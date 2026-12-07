@@ -1,0 +1,54 @@
+# Empacotamento do Grão (npm run dist). Windows: instalador NSIS e executável portátil.
+# Mac e Linux ficam configurados, mas não foram testados na v1.
+appId: app.grao.desktop
+productName: Grão
+copyright: Grão
+
+directories:
+  output: dist
+  # Ícones gerados por scripts/make-icons.mjs (pasta fora do git). Sem eles, ícone padrão do Electron.
+  buildResources: build
+
+asar: true
+
+# Só o que o app usa: o código compilado e o package.json. O renderizador e o processo principal
+# já saem do electron-vite com as bibliotecas embutidas, então nada de node_modules no pacote.
+files:
+  - package.json
+  - out/**/*
+  - "!**/*.map"
+  - "!node_modules/**/*"
+
+# Artes 3D, fora do asar: o protocolo grao-art lê de resources/art (ver src/main/art-protocol.ts).
+extraResources:
+  - from: assets/art
+    to: art
+    filter:
+      - "**/*.png"
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Grão
+  artifactName: Grao-${version}-instalador.${ext}
+
+portable:
+  artifactName: Grao-${version}-portatil.${ext}
+
+mac:
+  target: dmg
+  category: public.app-category.finance
+
+linux:
+  target: AppImage
+  category: Finance

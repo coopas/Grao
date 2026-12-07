@@ -1,0 +1,90 @@
+# Grão
+
+Finanças pessoais no seu computador: contas, lançamentos, resumo do mês e backup. Tudo fica
+salvo localmente; o app não usa a internet.
+
+## Rodar em desenvolvimento
+
+Precisa do Node 24 (ou mais novo) e do npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Se o `npm run dev` reclamar que o Electron não está instalado ("Electron failed to install
+correctly"), o download do Electron não aconteceu durante o `npm install`. Rode:
+
+```bash
+node node_modules/electron/install.js
+```
+
+Outros comandos úteis:
+
+| Comando | O que faz |
+| --- | --- |
+| `npm test` | roda os testes |
+| `npm run typecheck` | confere os tipos |
+| `npm run build` | compila o app em `out/` |
+
+## Gerar o instalador e o executável portátil (Windows)
+
+```bash
+npm install
+npm run dist
+```
+
+Os arquivos saem em `dist/`:
+
+- `Grao-<versão>-instalador.exe`: instala o Grão no Windows, com atalho na área de trabalho
+  e no menu Iniciar.
+- `Grao-<versão>-portatil.exe`: abre sem instalar. Dá para levar num pendrive e usar em outro
+  computador.
+
+`npm run dist:dir` gera só a pasta `dist/win-unpacked/` (o app já montado, sem instalador),
+que é mais rápido para testar.
+
+O ícone sai de `assets/art/logo/app-icon.png`; o `npm run dist` gera os arquivos de ícone em
+`build/` sozinho. Sem essa imagem, o pacote usa o ícone padrão do Electron.
+
+### Aviso do Windows na primeira vez
+
+O Grão não é assinado digitalmente (assinatura custa um certificado pago). Por isso, na primeira
+vez que abrir o instalador ou o portátil, o Windows pode mostrar "O Windows protegeu o
+computador" (SmartScreen). Clique em **Mais informações** e depois em **Executar assim mesmo**.
+
+## Onde ficam os dados
+
+Os dados ficam no arquivo `grao.db`, na pasta de dados do Grão:
+
+```
+C:\Users\<seu usuário>\AppData\Roaming\grao\
+```
+
+Essa pasta é a mesma para o app instalado, para o portátil e para o `npm run dev`. Para abri-la
+pelo app: **Configurações › Backup › Abrir a pasta**. Desinstalar o Grão não apaga essa pasta.
+
+## Backup
+
+- **Exportar:** Configurações › Backup › Exportar backup. Gera um arquivo `.grao` com todos os
+  seus dados. Guarde num lugar seguro (pendrive, nuvem).
+- **Importar:** Configurações › Backup › Importar backup. Antes de substituir, o Grão guarda uma
+  cópia dos dados atuais.
+- **Cópias automáticas:** uma por dia, ao abrir o app, na pasta `backups` ao lado do `grao.db`.
+  O Grão mantém as 7 mais recentes.
+- **Planilha:** Configurações › Backup › Exportar CSV gera os lançamentos para abrir no Excel.
+
+### Levar para outro computador
+
+1. No computador antigo, exporte um backup (`.grao`).
+2. No novo, abra o Grão (instalado ou portátil) e importe esse arquivo.
+
+## Pasta de dados alternativa (testes)
+
+Para testar sem mexer nos seus dados, aponte o Grão para outra pasta com a variável de ambiente
+`GRAO_USER_DATA`. No PowerShell:
+
+```powershell
+$env:GRAO_USER_DATA = "C:\temp\grao-teste"
+.\dist\Grao-0.1.0-portatil.exe
+```

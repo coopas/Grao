@@ -1,9 +1,15 @@
 import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { runBackupShots } from './dev-shots-backup'
+import { runConfiguracoesShots } from './dev-shots-configuracoes'
+import { runContasShots } from './dev-shots-contas'
+import { runInicioShots } from './dev-shots-inicio'
+import { runLancamentosShots } from './dev-shots-lancamentos'
 
-// Capturas da janela para comparar com as referências. Só em desenvolvimento e só
-// com GRAO_SHOTS=<pasta> no ambiente:  GRAO_SHOTS=./shots npm run dev
+// Capturas da janela para comparar com as referências. Só em desenvolvimento (o processo
+// principal só importa este módulo no build de desenvolvimento) e só com GRAO_SHOTS=<pasta>
+// no ambiente:  GRAO_SHOTS=./shots npm run dev
 // Grava PNGs nos tamanhos 1280×820 e 1040×680 e fecha o app no fim.
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -13,10 +19,17 @@ function within<T>(promise: Promise<T>, ms = 5000): Promise<T | undefined> {
   return Promise.race([promise.catch(() => undefined), wait(ms).then(() => undefined)])
 }
 
-export function shotsDir(): string | null {
-  const dir = process.env['GRAO_SHOTS']
-  return dir && !app.isPackaged ? dir : null
+/** Escolhe o roteiro pelo GRAO_SHOTS_FLOW; sem ele, o passeio pela casca. */
+export function runShotFlow(win: BrowserWindow, dir: string, flow: string | undefined): Promise<void> {
+  if (flow === 'configuracoes') return runConfiguracoesShots(win, dir)
+  if (flow?.startsWith('backup') || flow?.startsWith('recuperacao')) return runBackupShots(win, dir, flow)
+  if (flow?.startsWith('contas')) return runContasShots(win, dir, flow)
+  if (flow?.startsWith('lancamentos')) return runLancamentosShots(win, dir, flow)
+  if (flow?.startsWith('inicio')) return runInicioShots(win, dir, flow)
+  return runShots(win, dir)
 }
+
+export { devBackupUi } from './dev-shots-backup'
 
 export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true })

@@ -1,19 +1,17 @@
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, session, shell } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createDataHost, type DataHost } from './data-host'
 import { registerIpc, type BackupUi } from './ipc'
-import { registerArtProtocol, registerArtScheme } from './art-protocol'
-import { runShots, shotsDir } from './dev-shots'
-import { runConfiguracoesShots } from './dev-shots-configuracoes'
-import { runContasShots } from './dev-shots-contas'
-import { runLancamentosShots } from './dev-shots-lancamentos'
-import { runInicioShots } from './dev-shots-inicio'
-import { devBackupUi, runBackupShots } from './dev-shots-backup'
+import { artRoot, registerArtProtocol, registerArtScheme } from './art-protocol'
+import { TITLE_BAR_COLOR, titleBarOverlay } from './title-bar'
 
-// Mesma cor de --bg-top em src/renderer/styles/tokens.css: a faixa dos controles
-// nativos tem de se fundir com o topo do fundo do app.
-const TITLE_BAR_COLOR = '#bdbec2'
+// Capturas de desenvolvimento (GRAO_SHOTS=<pasta>, roteiro em GRAO_SHOTS_FLOW). Só existem no
+// build de desenvolvimento: com `import.meta.env.DEV` falso o import some do pacote final.
+const SHOTS_DIR = import.meta.env.DEV && !app.isPackaged ? process.env['GRAO_SHOTS'] || null : null
+const SHOTS_FLOW = process.env['GRAO_SHOTS_FLOW']
+const devShots = import.meta.env.DEV && SHOTS_DIR ? import('./dev-shots') : null
 
 // Pasta de dados alternativa (testes e verificações), para não tocar nos dados reais.
 // Precisa ser definida antes de qualquer uso de `userData`, inclusive do bloqueio de instância única.
@@ -56,6 +54,28 @@ const nativeUi: BackupUi = {
   }
 }
 
+/**
+ * Ícone da janela e da barra de tarefas. No app empacotado o Windows usa o do .exe (build/icon.ico);
+ * em desenvolvimento, o mesmo .ico se já foi gerado, senão a arte original.
+ */
+function windowIcon(): string | undefined {
+  if (app.isPackaged) return undefined
+  const ico = join(app.getAppPath(), 'build', 'icon.ico')
+  return existsSync(ico) ? ico : join(artRoot(), 'logo', 'app-icon.png')
+}
+
+/**
+ * Conferência de rede (só no build de desenvolvimento, com GRAO_NET_LOG=1): registra no terminal
+ * toda requisição que a janela fizer. Num build com `--mode development` carregado de arquivo,
+ * só devem aparecer `file:`, `grao-art:` e `data:`.
+ */
+function logRequests(): void {
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    console.log(`rede: ${details.method} ${details.url.slice(0, 160)}`)
+    callback({})
+  })
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -65,7 +85,8 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: TITLE_BAR_COLOR,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: TITLE_BAR_COLOR, symbolColor: '#232326', height: 36 },
+    titleBarOverlay: titleBarOverlay(),
+    icon: windowIcon(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       sandbox: true,
@@ -75,22 +96,9 @@ function createWindow(): BrowserWindow {
   })
 
   win.once('ready-to-show', () => win.show())
-  const shots = shotsDir()
-  const flow = process.env['GRAO_SHOTS_FLOW']
-  if (shots)
+  if (devShots && SHOTS_DIR)
     win.webContents.once('did-finish-load', () =>
-      (flow === 'configuracoes'
-        ? runConfiguracoesShots(win, shots)
-        : flow?.startsWith('backup') || flow?.startsWith('recuperacao')
-        ? runBackupShots(win, shots, flow)
-        : flow?.startsWith('contas')
-        ? runContasShots(win, shots, flow)
-        : flow?.startsWith('lancamentos')
-          ? runLancamentosShots(win, shots, flow)
-          : flow?.startsWith('inicio')
-            ? runInicioShots(win, shots, flow)
-            : runShots(win, shots)
-      ).catch((e) => console.error('capturas:', e))
+      devShots.then((m) => m.runShotFlow(win, SHOTS_DIR, SHOTS_FLOW)).catch((e) => console.error('capturas:', e))
     )
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -109,7 +117,7 @@ registerArtScheme()
 
 // Capturas de desenvolvimento: com a janela encoberta por outra, o Windows avisa o Chromium,
 // que para de desenhar e a captura devolve um quadro velho. Só com GRAO_SHOTS.
-if (shotsDir()) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+if (SHOTS_DIR) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -124,17 +132,17 @@ if (!app.requestSingleInstanceLock()) {
 
   void app
     .whenReady()
-    .then(() => {
+    .then(async () => {
       // Se o banco não abrir, `status()` guarda o motivo e a janela mostra só a tela de recuperação.
       const data = createDataHost(app.getPath('userData'))
       data.start()
       host = data
       const failed = data.status()
       if (failed) console.error(`banco: ${failed.reason}: ${failed.detail}`)
-      const shots = shotsDir()
-      const ui = shots && process.env['GRAO_SHOTS_FLOW']?.match(/^(backup|recuperacao)/) ? devBackupUi(nativeUi) : nativeUi
+      const ui = devShots && SHOTS_FLOW?.match(/^(backup|recuperacao)/) ? (await devShots).devBackupUi(nativeUi) : nativeUi
       registerIpc(data, ui, () => mainWindow, appOrigin)
       registerArtProtocol()
+      if (import.meta.env.DEV && process.env['GRAO_NET_LOG']) logRequests()
       createWindow()
       app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow()
