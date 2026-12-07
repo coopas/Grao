@@ -13,7 +13,7 @@ Esta pasta guarda as imagens do app. Elas são geradas pelo dono no ChatGPT com 
 | `metas/` | 10 ícones de meta | 512 |
 | `vazios/` | 6 ilustrações de tela vazia, com o Nino | 1024 |
 
-Todas são PNG com fundo transparente, menos `logo/app-icon.png`. A lista completa de nomes está em `src/shared/art-manifest.ts` e na seção 5 do documento de prompts; os nomes têm de ser exatamente aqueles (minúsculas, sem acento, com hífen).
+O tamanho da tabela é o alvo: um arquivo de 512 entregue em 1024×1024 também é aceito, porque o app redimensiona. Todas são PNG com fundo transparente, menos `logo/app-icon.png`. A lista completa de nomes está em `src/shared/art-manifest.ts` e na seção 5 do documento de prompts; os nomes têm de ser exatamente aqueles (minúsculas, sem acento, com hífen).
 
 ## Arquivo ausente não quebra o app
 
