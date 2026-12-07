@@ -27,6 +27,14 @@ describe('validateTransaction', () => {
   })
 })
 
+describe('validateTransaction com lançamento gravado', () => {
+  test('conta arquivada igual à gravada é aceita; outra arquivada não', () => {
+    const stored = { ...despesa, id: 1, accountId: arquivadaId }
+    expect(validateTransaction({ ...stored }, { ...ctx, stored })).toEqual([])
+    expect(validateTransaction({ ...despesa, accountId: arquivadaId }, ctx)).toContain('conta')
+  })
+})
+
 describe('validateAccount', () => {
   const ok = { name: 'Nubank', type: 'corrente', initialBalanceCents: -500 }
   test('válida, com saldo negativo', () => expect(validateAccount(ok)).toEqual([]))

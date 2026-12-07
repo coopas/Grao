@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from 'vitest'
 import {
   allTransactions, createTransaction, listTags, listTransactions, removeTransaction, updateTransaction
 } from '../../../src/main/repo/transactions'
-import { createCategory } from '../../../src/main/repo/categories'
+import { createCategory, updateCategory } from '../../../src/main/repo/categories'
+import { updateAccount } from '../../../src/main/repo/accounts'
 import { ValidationError } from '../../../src/shared/validate'
 import { makeEnv } from './fixtures'
 
@@ -105,6 +106,31 @@ describe('update', () => {
     const t = createTransaction(db, { ...despesa, tags: ['a'] })
     expect(() => updateTransaction(db, t.id, { ...despesa, amountCents: -5, tags: [] })).toThrow(ValidationError)
     expect(listTransactions(db).rows[0]).toEqual(t)
+  })
+  describe('referências arquivadas depois do lançamento', () => {
+    test('editar descrição com a conta arquivada funciona', () => {
+      const { db, despesa, conta } = env
+      const t = createTransaction(db, { ...despesa, status: 'pendente' })
+      updateAccount(db, conta.id, { archived: true })
+      expect(updateTransaction(db, t.id, { ...despesa, status: 'pago', description: 'nova' })).toMatchObject({ description: 'nova', status: 'pago' })
+    })
+    test('editar descrição com a categoria arquivada funciona', () => {
+      const { db, despesa, mercado } = env
+      const t = createTransaction(db, despesa)
+      updateCategory(db, mercado.id, { archived: true })
+      expect(updateTransaction(db, t.id, { ...despesa, description: 'nova' }).description).toBe('nova')
+    })
+    test('trocar para outra conta arquivada falha com conta', () => {
+      const { db, despesa, arquivadaId } = env
+      const t = createTransaction(db, despesa)
+      try { updateTransaction(db, t.id, { ...despesa, accountId: arquivadaId }); expect.unreachable() }
+      catch (e) { expect((e as ValidationError).codes).toContain('conta') }
+      expect(listTransactions(db).rows[0]).toEqual(t)
+    })
+    test('create em conta arquivada continua falhando', () => {
+      const { db, despesa, arquivadaId } = env
+      expect(() => createTransaction(db, { ...despesa, accountId: arquivadaId })).toThrow(ValidationError)
+    })
   })
   test('inexistente lança', () => expect(() => updateTransaction(env.db, 999, env.despesa)).toThrow())
 })

@@ -1,6 +1,6 @@
 import { MAX_CENTS } from './money'
 import { isISODate } from './dates'
-import type { Account, AccountType, Category, CategoryKind, TransactionInput } from './types'
+import type { Account, AccountType, Category, CategoryKind, Transaction, TransactionInput } from './types'
 
 export type TxError = 'valor' | 'data' | 'conta' | 'destino' | 'categoria' | 'descricao'
 export type AccountError = 'nome' | 'tipo' | 'saldo'
@@ -23,23 +23,26 @@ const isName = (v: unknown): boolean => typeof v === 'string' && v.trim().length
 
 export function validateTransaction(
   i: TransactionInput,
-  ctx: { accounts: Account[]; categories: Category[] }
+  ctx: { accounts: Account[]; categories: Category[]; stored?: Transaction }
 ): TxError[] {
   const errors: TxError[] = []
   if (!Number.isInteger(i.amountCents) || i.amountCents < 1 || i.amountCents > MAX_CENTS) errors.push('valor')
   if (typeof i.date !== 'string' || !isISODate(i.date)) errors.push('data')
   if (typeof i.description !== 'string' || i.description.trim().length > DESCRIPTION_MAX) errors.push('descricao')
 
-  const usable = (id: unknown) => ctx.accounts.find((a) => a.id === id && !a.archived)
-  if (!usable(i.accountId)) errors.push('conta')
+  // Na edição, uma referência arquivada é aceita se for a mesma que já está gravada no lançamento.
+  const { stored } = ctx
+  const usable = (id: unknown, kept: number | null | undefined) =>
+    ctx.accounts.find((a) => a.id === id && (!a.archived || (stored !== undefined && id === kept)))
+  if (!usable(i.accountId, stored?.accountId)) errors.push('conta')
 
   if (i.kind === 'transferencia') {
-    if (i.destAccountId == null || !usable(i.destAccountId) || i.destAccountId === i.accountId) errors.push('destino')
+    if (i.destAccountId == null || !usable(i.destAccountId, stored?.destAccountId) || i.destAccountId === i.accountId) errors.push('destino')
     if (i.categoryId != null) errors.push('categoria')
   } else {
     if (i.destAccountId != null) errors.push('destino')
     const cat = i.categoryId == null ? undefined : ctx.categories.find((c) => c.id === i.categoryId)
-    if (!cat || cat.archived || cat.kind !== i.kind) errors.push('categoria')
+    if (!cat || (cat.archived && !(stored !== undefined && cat.id === stored.categoryId)) || cat.kind !== i.kind) errors.push('categoria')
   }
   return errors
 }

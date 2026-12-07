@@ -121,8 +121,8 @@ function replaceTags(db: Db, txId: number, tags: string[]): void {
   }
 }
 
-function assertValid(db: Db, i: TransactionInput): void {
-  const errors = validateTransaction(i, { accounts: listAccounts(db), categories: listCategories(db) })
+function assertValid(db: Db, i: TransactionInput, stored?: Transaction): void {
+  const errors = validateTransaction(i, { accounts: listAccounts(db), categories: listCategories(db), stored })
   if (errors.length) throw new ValidationError(errors)
 }
 
@@ -142,8 +142,9 @@ export function createTransaction(db: Db, i: TransactionInput): Transaction {
 
 export function updateTransaction(db: Db, id: number, i: TransactionInput): Transaction {
   return db.transaction(() => {
-    if (!getTransaction(db, id)) throw new Error('Lançamento não encontrado')
-    assertValid(db, i)
+    const stored = getTransaction(db, id)
+    if (!stored) throw new Error('Lançamento não encontrado')
+    assertValid(db, i, stored)
     db.run(
       `UPDATE transactions SET kind = ?, status = ?, date = ?, amount_cents = ?, account_id = ?, dest_account_id = ?,
          category_id = ?, description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
