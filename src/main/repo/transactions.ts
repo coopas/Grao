@@ -1,14 +1,10 @@
 import type { Db } from '../db/connection'
-import type { ISODate } from '@shared/dates'
-import type { Transaction, TransactionInput, TxKind, TxStatus } from '@shared/types'
+import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
 import { ValidationError, validateTransaction } from '@shared/validate'
 import { listAccounts } from './accounts'
 import { listCategories } from './categories'
 
-export interface TxFilter {
-  from?: ISODate; to?: ISODate; accountId?: number; categoryId?: number
-  tag?: string; kind?: TxKind; status?: TxStatus; search?: string; limit?: number; offset?: number
-}
+export type { TxFilter }
 
 interface TxRow {
   id: number; kind: TxKind; status: TxStatus; date: string; amount_cents: number

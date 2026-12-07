@@ -1,4 +1,33 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
+import type { GraoApi } from '@shared/api'
 
-// Provisório: a API real entra na Tarefa 7.
-contextBridge.exposeInMainWorld('grao', { ping: () => 'pong' })
+// Sandbox: aqui só `electron` pode ser carregado; os tipos de @shared são apagados na compilação.
+const call = <T>(channel: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(`grao:${channel}`, ...args)
+
+const api: GraoApi = {
+  accounts: {
+    list: () => call('accounts.list'),
+    create: (i) => call('accounts.create', i),
+    update: (id, patch) => call('accounts.update', id, patch)
+  },
+  categories: {
+    list: () => call('categories.list'),
+    create: (i) => call('categories.create', i),
+    update: (id, patch) => call('categories.update', id, patch),
+    remove: (id, moveToId) => call('categories.remove', id, moveToId)
+  },
+  transactions: {
+    list: (f) => call('transactions.list', f),
+    create: (i) => call('transactions.create', i),
+    update: (id, i) => call('transactions.update', id, i),
+    remove: (id) => call('transactions.remove', id)
+  },
+  tags: { list: () => call('tags.list') },
+  dashboard: { get: (kind, ref) => call('dashboard.get', kind, ref) },
+  settings: {
+    get: (key) => call('settings.get', key),
+    set: (key, value) => call('settings.set', key, value)
+  }
+}
+
+contextBridge.exposeInMainWorld('grao', api)

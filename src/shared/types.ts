@@ -12,3 +12,7 @@ export interface Transaction {
   description: string; notes: string; tags: string[]
 }
 export type TransactionInput = Omit<Transaction, 'id'>
+export interface TxFilter {
+  from?: ISODate; to?: ISODate; accountId?: number; categoryId?: number
+  tag?: string; kind?: TxKind; status?: TxStatus; search?: string; limit?: number; offset?: number
+}

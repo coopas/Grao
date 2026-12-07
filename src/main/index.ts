@@ -1,6 +1,9 @@
 import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
-import { openDb } from './db/connection'
+import { pathToFileURL } from 'node:url'
+import type { Db } from './db/connection'
+import { registerIpc } from './ipc'
+import { startup } from './startup'
 import { registerArtProtocol, registerArtScheme } from './art-protocol'
 import { runShots, shotsDir } from './dev-shots'
 
@@ -8,12 +11,15 @@ import { runShots, shotsDir } from './dev-shots'
 // nativos tem de se fundir com o topo do fundo do app.
 const TITLE_BAR_COLOR = '#bdbec2'
 
-function checkSqlite(): void {
-  const db = openDb(':memory:')
-  const row = db.get<{ v: string }>('SELECT sqlite_version() AS v')
-  console.log(`sqlite ok ${row?.v}`)
-  db.close()
-}
+// Pasta de dados alternativa (testes e verificações), para não tocar nos dados reais.
+// Precisa ser definida antes de qualquer uso de `userData`, inclusive do bloqueio de instância única.
+if (process.env['GRAO_USER_DATA']) app.setPath('userData', process.env['GRAO_USER_DATA'])
+
+const RENDERER_FILE = join(__dirname, '../renderer/index.html')
+const appOrigin = { devUrl: process.env['ELECTRON_RENDERER_URL'], fileUrl: pathToFileURL(RENDERER_FILE).href }
+
+let db: Db | null = null
+let mainWindow: BrowserWindow | null = null
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -39,11 +45,13 @@ function createWindow(): BrowserWindow {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  if (appOrigin.devUrl) {
+    void win.loadURL(appOrigin.devUrl)
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
+    void win.loadFile(RENDERER_FILE)
   }
+  mainWindow = win
+  win.on('closed', () => { if (mainWindow === win) mainWindow = null })
   return win
 }
 
@@ -61,12 +69,25 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   void app.whenReady().then(() => {
-    checkSqlite()
+    const started = startup(app.getPath('userData'), new Date())
+    if (!started.ok) {
+      // A recuperação de falhas entra na Tarefa 13.
+      console.error(`banco: ${started.reason}: ${started.detail}`)
+      app.quit()
+      return
+    }
+    db = started.db
+    registerIpc(() => db!, () => mainWindow, appOrigin)
     registerArtProtocol()
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
+  })
+
+  app.on('will-quit', () => {
+    db?.close()
+    db = null
   })
 
   app.on('window-all-closed', () => {
