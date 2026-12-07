@@ -1,17 +1,368 @@
-import { ReceiptText } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { ChevronLeft, ChevronRight, ReceiptText, Search, SearchX, X } from 'lucide-react'
+import { addMonths, periodRange, todayLocal, type ISODate } from '@shared/dates'
+import { formatBRL } from '@shared/money'
+import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
+import { callApi, grao } from '../api'
+import { openQuickEntry, openTransactionEditor } from '../features/transaction-form/QuickEntry'
+import { accountOptions, categoryOptions } from '../features/transaction-form/options'
+import { GONE_MESSAGE, stillExists } from '../features/transaction-form/stale'
+import { settingKeys } from '../features/transaction-form/TransactionForm'
+import { dayLabel, groupByDay, monthLabel } from '../features/transaction-list/days'
+import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
+import { invalidateAll, useAccounts, useCategories, useTransactions } from '../queries'
+import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
+import { Picker, type PickerOption } from '../ui/Picker'
+import { useToast } from '../ui/Toast'
 import { ScreenHeader } from './ScreenHeader'
+import styles from './Lancamentos.module.css'
+
+const SEARCH_DELAY_MS = 250
+const SEARCH_MAX = 100
+
+interface Filters {
+  accountId?: number
+  categoryId?: number
+  kind?: TxKind
+  status?: TxStatus
+  tag?: string
+}
+
+const KIND_OPTIONS: PickerOption<TxKind>[] = [
+  { value: 'despesa', label: 'Despesas' },
+  { value: 'receita', label: 'Receitas' },
+  { value: 'transferencia', label: 'Transferências' }
+]
+const STATUS_OPTIONS: PickerOption<TxStatus>[] = [
+  { value: 'pago', label: 'Pagos' },
+  { value: 'pendente', label: 'Pendentes' }
+]
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms)
+    return () => clearTimeout(timer)
+  }, [value, ms])
+  return debounced
+}
+
+const toInput = ({ id: _id, ...rest }: Transaction): TransactionInput => rest
+
+/** Primeiro ancestral com rolagem: a raiz do observador que carrega a próxima página. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    const { overflowY } = getComputedStyle(p)
+    if (overflowY === 'auto' || overflowY === 'scroll') return p
+  }
+  return null
+}
 
 export function Lancamentos() {
+  const toast = useToast()
+  const { data: accounts } = useAccounts()
+  const { data: categories } = useCategories()
+  const { data: tags = [] } = useQuery({ queryKey: settingKeys.tags, queryFn: () => grao.tags.list() })
+  const anyTx = useQuery({ queryKey: ['transactions', 'any'], queryFn: () => grao.transactions.list({ limit: 1 }) })
+
+  const [month, setMonth] = useState<ISODate>(() => periodRange('mes', todayLocal()).from)
+  const [filters, setFilters] = useState<Filters>({})
+  const [searchText, setSearchText] = useState('')
+  const search = useDebounced(searchText.trim(), SEARCH_DELAY_MS)
+
+  const range = periodRange('mes', month)
+  const filter: Omit<TxFilter, 'limit' | 'offset'> = { from: range.from, to: range.to, ...filters, ...(search ? { search } : {}) }
+  const list = useTransactions(filter)
+  const { rows, total, hasNextPage, isFetchingNextPage, fetchNextPage } = list
+
+  const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
+  const groups = useMemo(() => groupByDay(rows), [rows])
+
+  // Próxima página ao chegar perto do fim.
+  const sentinel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el || !hasNextPage || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage()
+      },
+      { root: scrollParent(el), rootMargin: '0px 0px 900px 0px' }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, rows.length])
+
+  // Ações por linha: estáveis entre renders, para as linhas memorizadas não redesenharem.
+  const busy = useRef(new Set<number>())
+  const toastRef = useRef(toast)
+  toastRef.current = toast
+
+  const failed = useCallback(async (tx: Transaction, error: string) => {
+    if (!(await stillExists(tx))) {
+      await invalidateAll()
+      toastRef.current.show(GONE_MESSAGE)
+    } else {
+      toastRef.current.show(error)
+    }
+  }, [])
+
+  const actions = useMemo<RowActions>(
+    () => ({
+      edit: (tx) => openTransactionEditor(tx),
+      duplicate: (tx) => openQuickEntry({ ...toInput(tx), date: todayLocal() }),
+      async remove(tx) {
+        if (busy.current.has(tx.id)) return
+        busy.current.add(tx.id)
+        try {
+          const result = await callApi(() => grao.transactions.remove(tx.id))
+          if (!result.ok) return void (await failed(tx, result.error))
+          await invalidateAll()
+          const removed = result.value
+          toastRef.current.show('Lançamento excluído', {
+            label: 'Desfazer',
+            async run() {
+              const back = await callApi(() => grao.transactions.create(toInput(removed)))
+              await invalidateAll()
+              toastRef.current.show(back.ok ? 'Lançamento restaurado' : back.error)
+            }
+          })
+        } finally {
+          busy.current.delete(tx.id)
+        }
+      },
+      async markPaid(tx) {
+        if (busy.current.has(tx.id)) return
+        busy.current.add(tx.id)
+        try {
+          const result = await callApi(() => grao.transactions.update(tx.id, { ...toInput(tx), status: 'pago' }))
+          if (!result.ok) return void (await failed(tx, result.error))
+          await invalidateAll()
+          toastRef.current.show('Marcado como pago', {
+            label: 'Desfazer',
+            async run() {
+              const back = await callApi(() => grao.transactions.update(tx.id, { ...toInput(result.value), status: 'pendente' }))
+              await invalidateAll()
+              if (!back.ok) toastRef.current.show(back.error)
+            }
+          })
+        } finally {
+          busy.current.delete(tx.id)
+        }
+      }
+    }),
+    [failed]
+  )
+
+  // Opções dos filtros
+  const accountChoices = useMemo(() => accountOptions(accounts ?? [], (accounts ?? []).map((a) => a.id)), [accounts])
+  const categoryChoices = useMemo(
+    () => [
+      ...categoryOptions(categories ?? [], 'despesa'),
+      ...categoryOptions(categories ?? [], 'receita').map((o) => ({ ...o, hint: o.hint ?? 'receita' }))
+    ],
+    [categories]
+  )
+  const tagChoices = useMemo<PickerOption<string>[]>(() => tags.map((t) => ({ value: t, label: t })), [tags])
+
+  const setFilter = <K extends keyof Filters>(key: K, value: Filters[K] | undefined) =>
+    setFilters((current) => {
+      const next = { ...current }
+      if (value === undefined) delete next[key]
+      else next[key] = value
+      return next
+    })
+
+  const pills: { key: string; label: string; clear(): void }[] = []
+  if (filters.accountId !== undefined)
+    pills.push({ key: 'conta', label: `Conta: ${accountMap.get(filters.accountId)?.name ?? '—'}`, clear: () => setFilter('accountId', undefined) })
+  if (filters.categoryId !== undefined)
+    pills.push({
+      key: 'categoria',
+      label: `Categoria: ${categories?.find((c) => c.id === filters.categoryId)?.name ?? '—'}`,
+      clear: () => setFilter('categoryId', undefined)
+    })
+  if (filters.kind)
+    pills.push({ key: 'tipo', label: KIND_OPTIONS.find((o) => o.value === filters.kind)!.label, clear: () => setFilter('kind', undefined) })
+  if (filters.status)
+    pills.push({ key: 'situacao', label: STATUS_OPTIONS.find((o) => o.value === filters.status)!.label, clear: () => setFilter('status', undefined) })
+  if (filters.tag) pills.push({ key: 'etiqueta', label: `Etiqueta: ${filters.tag}`, clear: () => setFilter('tag', undefined) })
+  if (search) pills.push({ key: 'busca', label: `Busca: “${search}”`, clear: () => setSearchText('') })
+
+  const clearAll = () => {
+    setFilters({})
+    setSearchText('')
+  }
+
+  const loaded = list.isSuccess && !list.isPlaceholderData
+  const nothingAtAll = anyTx.data?.total === 0
+  const monthName = monthLabel(month)
+
   return (
     <>
       <ScreenHeader title="Lançamentos" subtitle="Entradas, saídas e transferências" />
-      <EmptyState
-        art="vazios/sem-lancamentos"
-        fallbackIcon={ReceiptText}
-        title="Nenhum lançamento ainda"
-        text="Os lançamentos que você fizer aparecem aqui, do mais recente para o mais antigo."
-      />
+
+      {nothingAtAll ? (
+        <EmptyState
+          art="vazios/sem-lancamentos"
+          fallbackIcon={ReceiptText}
+          title="Nenhum lançamento ainda"
+          text="Registre um gasto, uma entrada ou uma transferência em “Lançar”. Ctrl+N abre o lançamento rápido de qualquer tela."
+        />
+      ) : (
+        <>
+          <div className={styles.toolbar}>
+            <div className={styles.month} role="group" aria-label="Período">
+              <button type="button" className={styles.monthStep} aria-label="Mês anterior" onClick={() => setMonth(addMonths(month, -1))}>
+                <ChevronLeft size={18} strokeWidth={1.75} aria-hidden />
+              </button>
+              <span className={styles.monthName} aria-live="polite">
+                {monthName}
+              </span>
+              <button type="button" className={styles.monthStep} aria-label="Próximo mês" onClick={() => setMonth(addMonths(month, 1))}>
+                <ChevronRight size={18} strokeWidth={1.75} aria-hidden />
+              </button>
+            </div>
+
+            <label className={styles.search}>
+              <Search size={17} strokeWidth={1.75} aria-hidden />
+              <input
+                type="search"
+                aria-label="Buscar lançamentos"
+                placeholder="Buscar na descrição ou observação"
+                maxLength={SEARCH_MAX}
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                onKeyDown={(event) => event.key === 'Escape' && searchText && (event.stopPropagation(), setSearchText(''))}
+              />
+              {searchText && (
+                <button type="button" className={styles.searchClear} aria-label="Limpar busca" onClick={() => setSearchText('')}>
+                  <X size={15} strokeWidth={1.75} aria-hidden />
+                </button>
+              )}
+            </label>
+          </div>
+
+          <div className={styles.filters}>
+            <Picker
+              variant="filter"
+              label="Filtrar por conta"
+              placeholder="Conta"
+              options={accountChoices}
+              value={filters.accountId ?? null}
+              active={filters.accountId !== undefined}
+              onChange={(v) => setFilter('accountId', v)}
+            />
+            <Picker
+              variant="filter"
+              label="Filtrar por categoria"
+              placeholder="Categoria"
+              options={categoryChoices}
+              value={filters.categoryId ?? null}
+              active={filters.categoryId !== undefined}
+              searchable
+              searchPlaceholder="Buscar categoria"
+              onChange={(v) => setFilter('categoryId', v)}
+            />
+            <Picker
+              variant="filter"
+              label="Filtrar por tipo"
+              placeholder="Tipo"
+              options={KIND_OPTIONS}
+              value={filters.kind ?? null}
+              active={filters.kind !== undefined}
+              onChange={(v) => setFilter('kind', v)}
+            />
+            <Picker
+              variant="filter"
+              label="Filtrar por situação"
+              placeholder="Situação"
+              options={STATUS_OPTIONS}
+              value={filters.status ?? null}
+              active={filters.status !== undefined}
+              onChange={(v) => setFilter('status', v)}
+            />
+            <Picker
+              variant="filter"
+              label="Filtrar por etiqueta"
+              placeholder="Etiqueta"
+              options={tagChoices}
+              value={filters.tag ?? null}
+              active={filters.tag !== undefined}
+              searchable={tagChoices.length > 8}
+              searchPlaceholder="Buscar etiqueta"
+              empty="Nenhuma etiqueta em uso"
+              onChange={(v) => setFilter('tag', v)}
+            />
+          </div>
+
+          {pills.length > 0 && (
+            <div className={styles.pills} aria-label="Filtros ativos">
+              {pills.map((pill) => (
+                <button key={pill.key} type="button" className={styles.pill} onClick={pill.clear} aria-label={`Remover filtro ${pill.label}`}>
+                  {pill.label}
+                  <X size={14} strokeWidth={2} aria-hidden />
+                </button>
+              ))}
+              {pills.length > 1 && (
+                <button type="button" className={styles.clearAll} onClick={clearAll}>
+                  Limpar filtros
+                </button>
+              )}
+            </div>
+          )}
+
+          {list.isError && <p className={styles.notice}>Não foi possível carregar os lançamentos.</p>}
+
+          {loaded && total === 0 && (
+            <EmptyState
+              art="vazios/busca-vazia"
+              fallbackIcon={SearchX}
+              title="Nada por aqui"
+              text={
+                pills.length > 0
+                  ? `Nenhum lançamento de ${monthName.toLowerCase()} combina com esses filtros.`
+                  : `Nenhum lançamento em ${monthName.toLowerCase()}.`
+              }
+              action={
+                pills.length > 0 ? (
+                  <Button variant="secondary" onClick={clearAll}>
+                    Limpar filtros
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
+
+          {total > 0 && (
+            <>
+              <p className={styles.count}>
+                {total === 1 ? '1 lançamento' : `${total.toLocaleString('pt-BR')} lançamentos`}
+              </p>
+              <div className={styles.days}>
+                {groups.map((group) => (
+                  <section key={group.date} className={styles.day} aria-label={dayLabel(group.date)}>
+                    <header className={styles.dayHeader}>
+                      <h2>{dayLabel(group.date)}</h2>
+                      <span data-sign={Math.sign(group.netCents)}>{formatBRL(group.netCents, { sign: true })}</span>
+                    </header>
+                    <ul className={styles.rows}>
+                      {group.rows.map((tx) => (
+                        <TransactionRow key={tx.id} tx={tx} accounts={accountMap} categories={categories ?? []} actions={actions} />
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+              <div ref={sentinel} className={styles.more} aria-hidden={!isFetchingNextPage}>
+                {isFetchingNextPage ? 'Carregando mais…' : hasNextPage ? '' : rows.length > 20 ? 'Fim da lista' : ''}
+              </div>
+            </>
+          )}
+        </>
+      )}
     </>
   )
 }

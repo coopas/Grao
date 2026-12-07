@@ -136,6 +136,7 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
         </label>
         <MoneyInput
           id={ids.balance}
+          allowZero
           valueCents={cents}
           onChange={(value) => {
             setCents(value)

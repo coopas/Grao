@@ -1,0 +1,226 @@
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+
+/* Seletor de mês: pílula com setas */
+.month {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 3px;
+  border-radius: var(--r-full);
+  background: var(--pill);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-pill);
+}
+
+.monthStep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.monthStep:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.monthName {
+  min-width: 156px;
+  text-align: center;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+}
+
+.search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 40px;
+  padding: 0 var(--s-2) 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--field);
+  border: 1px solid var(--line);
+  box-shadow: var(--inset-field);
+  color: var(--muted);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.search:focus-within {
+  background: var(--field-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-body);
+  color: var(--ink);
+}
+
+.search input:focus-visible {
+  box-shadow: none;
+}
+
+.search input::placeholder {
+  color: var(--faint);
+}
+
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.searchClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.searchClear:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+/* Filtros ativos */
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 30px;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  font-size: var(--fs-label);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.pill:hover {
+  background: var(--grey-0);
+}
+
+.clearAll {
+  height: 30px;
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-size: var(--fs-label);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.clearAll:hover {
+  background: var(--chip);
+}
+
+.count {
+  margin: var(--s-5) 0 var(--s-3);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.notice {
+  color: var(--muted);
+  font-size: var(--fs-body);
+}
+
+.days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+/* Cada dia é um painel claro. content-visibility deixa os dias fora da tela sem custo de desenho. */
+.day {
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-card), var(--inset-top);
+  overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
+.dayHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) calc(var(--s-3) + 3 * 30px + 4px + var(--s-4)) var(--s-2) var(--s-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.dayHeader h2 {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--ink-soft);
+}
+
+.dayHeader span {
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.dayHeader span[data-sign='1'] {
+  color: var(--positive);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.more {
+  min-height: var(--s-8);
+  padding-top: var(--s-4);
+  text-align: center;
+  font-size: var(--fs-label);
+  color: var(--muted);
+}

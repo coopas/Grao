@@ -50,7 +50,7 @@ export function Contas() {
   }
 
   const newButton = (
-    <Button variant="primary" icon={Plus} onClick={() => setDrawer('new')}>
+    <Button variant="secondary" icon={Plus} onClick={() => setDrawer('new')}>
       Nova conta
     </Button>
   )

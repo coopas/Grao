@@ -1,0 +1,174 @@
+.row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  column-gap: var(--s-4);
+  min-height: 64px;
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5);
+  transition: background 0.15s;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.row:hover,
+.row:focus-within {
+  background: var(--highlight);
+}
+
+.art {
+  display: flex;
+}
+
+.badgeIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--ink-soft);
+  box-shadow: var(--inset-art);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--s-1) 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px var(--s-2);
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.meta > span:not(.tag) + span:not(.tag)::before {
+  content: '·';
+  margin-right: var(--s-2);
+}
+
+.tag {
+  padding: 0 var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--chip);
+  color: var(--ink-soft);
+  line-height: 18px;
+}
+
+.pending {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.seal {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  font-size: 11px;
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.pay {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 28px;
+  padding: 0 var(--s-3) 0 var(--s-2);
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-full);
+  background: var(--pill);
+  box-shadow: var(--shadow-pill);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
+  color: var(--accent);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pay:hover {
+  background: var(--pill-solid);
+}
+
+.amount {
+  grid-column: 4;
+  min-width: 112px;
+  text-align: right;
+  font-size: var(--fs-lead);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
+  white-space: nowrap;
+}
+
+.row[data-kind='receita'] .amount {
+  color: var(--positive);
+}
+
+.row[data-kind='transferencia'] .amount {
+  color: var(--muted);
+}
+
+.tools {
+  grid-column: 5;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.row:hover .tools,
+.row:focus-within .tools {
+  opacity: 1;
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tool:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+/* Telas estreitas: o "Marcar como pago" vira só o ícone. */
+@media (max-width: 1180px) {
+  .pay {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+}

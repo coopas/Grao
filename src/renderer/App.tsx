@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
+import { QuickEntry } from './features/transaction-form/QuickEntry'
 import { useNav, type Screen } from './nav'
 import { NinoCorner } from './nino/NinoCorner'
 import { Configuracoes } from './screens/Configuracoes'
@@ -55,6 +56,7 @@ function Shell() {
         </main>
       </div>
       <NinoCorner />
+      <QuickEntry />
     </div>
   )
 }

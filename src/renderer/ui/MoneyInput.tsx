@@ -7,8 +7,13 @@ function toFieldText(cents: number | null): string {
   return cents === null ? '' : formatBRL(cents).replace(/^R\$\s/, '')
 }
 
-function parseField(text: string): number | null {
-  return text.trim() === '' ? null : parseBRL(text)
+/** Zero escrito por extenso ("0", "0,00", "R$ 0"): aceito só onde o campo permite. */
+const ZERO = /^\s*(R\$)?\s*0+([.,]0{1,2})?\s*$/i
+
+function parseField(text: string, allowZero = false): number | null {
+  if (text.trim() === '') return null
+  if (allowZero && ZERO.test(text)) return 0
+  return parseBRL(text)
 }
 
 interface MoneyInputProps {
@@ -18,9 +23,11 @@ interface MoneyInputProps {
   id?: string
   label?: string
   autoFocus?: boolean
+  /** Aceita R$ 0,00 (saldo inicial). Num lançamento, zero continua inválido. */
+  allowZero?: boolean
 }
 
-export function MoneyInput({ valueCents, onChange, id, label = 'Valor', autoFocus }: MoneyInputProps) {
+export function MoneyInput({ valueCents, onChange, id, label = 'Valor', autoFocus, allowZero = false }: MoneyInputProps) {
   const [text, setText] = useState(() => toFieldText(valueCents))
   const textRef = useRef(text)
   textRef.current = text
@@ -29,10 +36,10 @@ export function MoneyInput({ valueCents, onChange, id, label = 'Valor', autoFocu
 
   // Valor trocado por fora (ex.: editar outro lançamento): o campo acompanha.
   useEffect(() => {
-    if (parseField(textRef.current) !== valueCents) setText(toFieldText(valueCents))
-  }, [valueCents])
+    if (parseField(textRef.current, allowZero) !== valueCents) setText(toFieldText(valueCents))
+  }, [valueCents, allowZero])
 
-  const invalid = text.trim() !== '' && parseField(text) === null
+  const invalid = text.trim() !== '' && parseField(text, allowZero) === null
 
   return (
     <div className={styles.field} data-invalid={invalid || undefined}>
@@ -53,10 +60,10 @@ export function MoneyInput({ valueCents, onChange, id, label = 'Valor', autoFocu
         value={text}
         onChange={(event) => {
           setText(event.target.value)
-          onChange(parseField(event.target.value))
+          onChange(parseField(event.target.value, allowZero))
         }}
         onBlur={() => {
-          const cents = parseField(text)
+          const cents = parseField(text, allowZero)
           if (cents !== null) setText(toFieldText(cents))
         }}
       />
