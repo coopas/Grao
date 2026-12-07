@@ -1,36 +1,48 @@
-/* Um só elemento: a superfície muda de grafite para o painel claro por transição de
-   cor (nada é trocado), enquanto o Motion anima a largura com mola. */
+/* Um só elemento com duas camadas de superfície (grafite e clara). A opacidade da
+   clara segue a largura e troca numa faixa estreita; texto, ícones, divisores, foco e
+   pílula seguem `data-surface`, que vira no mesmo ponto. Nenhuma cor faz transição
+   lenta, então nenhum quadro fica num cinza intermediário. */
+
+.wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+}
 
 .sidebar {
   position: relative;
-  flex: none;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: var(--s-3);
   border-radius: var(--r-xl);
-  background-color: var(--rail);
-  border: 1px solid transparent;
-  box-shadow: var(--shadow-rail), inset 0 1px 0 var(--rail-line);
+  overflow: hidden;
   color: var(--rail-icon);
-  transition:
-    background-color 0.35s ease,
-    border-color 0.35s ease,
-    box-shadow 0.35s ease,
-    color 0.35s ease;
+  box-shadow: var(--shadow-rail);
 }
 
-/* Fechando: a cor espera os rótulos saírem, junto com a largura. */
-.sidebar:not([data-open]) {
-  transition-delay: 0.08s;
-}
-
-.sidebar[data-open] {
-  background-color: var(--panel);
-  border-color: var(--panel-edge);
-  box-shadow: var(--shadow-panel), var(--inset-top);
-  backdrop-filter: blur(24px) saturate(1.1);
+.sidebar[data-surface='light'] {
   color: var(--ink-soft);
+  box-shadow: var(--shadow-panel);
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.surfaceDark {
+  background: var(--rail);
+  box-shadow: inset 0 1px 0 var(--rail-line);
+}
+
+.surfaceLight {
+  background: var(--panel-fill);
+  box-shadow:
+    inset 0 0 0 1px var(--panel-edge),
+    var(--inset-top);
 }
 
 /* Botão de recolher/expandir na faixa da barra de título, sobre a coluna de ícones. */
@@ -59,6 +71,12 @@
   color: var(--ink);
 }
 
+.brand,
+.section,
+.bottom {
+  position: relative;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -78,6 +96,10 @@
   font-size: 18px;
   font-weight: var(--fw-medium);
   letter-spacing: -0.01em;
+  color: var(--rail-icon-active);
+}
+
+.sidebar[data-surface='light'] .brandName {
   color: var(--ink);
 }
 
@@ -94,10 +116,15 @@
   height: 32px;
   padding-left: 10px;
   white-space: nowrap;
+  overflow: hidden;
 }
 
 .sectionLabel {
   font-size: var(--fs-label);
+  color: var(--rail-icon);
+}
+
+.sidebar[data-surface='light'] .sectionLabel {
   color: var(--muted);
 }
 
@@ -108,12 +135,10 @@
   top: 50%;
   height: 1px;
   background: var(--rail-line);
-  transition:
-    opacity 0.2s,
-    background-color 0.35s;
+  transition: opacity 0.2s;
 }
 
-.sidebar[data-open] .divider {
+.sidebar[data-surface='light'] .divider {
   background: var(--line);
 }
 
@@ -143,9 +168,6 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color 0.2s,
-    color 0.2s;
 }
 
 .item:hover {
@@ -153,7 +175,7 @@
   color: var(--rail-icon-active);
 }
 
-.sidebar[data-open] .item:hover {
+.sidebar[data-surface='light'] .item:hover {
   background: var(--chip);
   color: var(--ink);
 }
@@ -162,33 +184,32 @@
   color: var(--rail-icon-active);
 }
 
-.sidebar[data-open] .item[data-active] {
+.sidebar[data-surface='light'] .item[data-active] {
   color: var(--ink);
 }
 
+/* O anel acompanha a superfície visível: escuro + ciano no grafite, padrão no claro. */
 .item:focus-visible {
   box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--accent-bright);
 }
 
-.sidebar[data-open] .item:focus-visible {
+.sidebar[data-surface='light'] .item:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* Fechado: quadrado grafite claro. Aberto: pílula clara elevada. Mesmo elemento. */
+/* Fechado: quadrado grafite claro. Aberto: pílula clara elevada. Mesmo elemento,
+   que muda de forma com a largura; a cor troca junto com a superfície. */
 .indicator {
   position: absolute;
   inset: 0;
   border-radius: var(--r-md);
   background-color: var(--rail-active);
   box-shadow: var(--shadow-rail-active);
-  transition:
-    background-color 0.35s ease,
-    box-shadow 0.35s ease;
 }
 
-.sidebar[data-open] .indicator {
+.sidebar[data-surface='light'] .indicator {
   background-color: var(--pill-solid);
-  box-shadow: var(--shadow-pill), var(--inset-top);
+  box-shadow: var(--shadow-pill), inset 0 0 0 1px var(--card-edge), var(--inset-top);
 }
 
 .icon {
@@ -203,28 +224,32 @@
   text-overflow: ellipsis;
 }
 
-/* Dica com o nome do item, só no estado fechado (hover e foco de teclado). */
+/* Dica com o nome do item: só com a barra já fechada (hover e foco de teclado).
+   Fica fora do <nav>, que corta o que transborda, com posição fixa ao lado do item. */
 .tooltip {
-  position: absolute;
-  left: calc(100% + 14px);
-  top: 50%;
-  translate: -4px -50%;
+  position: fixed;
+  z-index: 30;
   padding: 6px 10px;
   border-radius: var(--r-xs);
   background: var(--toast);
   color: var(--toast-ink);
   font-size: var(--fs-label);
+  white-space: nowrap;
   box-shadow: var(--shadow-pill);
-  opacity: 0;
   pointer-events: none;
-  z-index: 20;
-  transition:
-    opacity 0.15s,
-    translate 0.15s;
+  translate: 0 -50%;
+  animation: tip-in 0.15s ease-out;
 }
 
-.item:hover .tooltip,
-.item:focus-visible .tooltip {
-  opacity: 1;
-  translate: 0 -50%;
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    translate: -4px -50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation: none;
+  }
 }

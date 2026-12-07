@@ -4,6 +4,13 @@
   object-fit: contain;
 }
 
+.fallback.initial {
+  background: var(--nino-fallback);
+  font-weight: var(--fw-light);
+  line-height: 1;
+  color: var(--ink-soft);
+}
+
 .fallback {
   display: inline-flex;
   flex: none;

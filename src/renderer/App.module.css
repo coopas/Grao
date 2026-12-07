@@ -20,20 +20,37 @@
   padding: 0 var(--s-4) var(--s-4);
 }
 
-/* Painel de conteúdo, claro e fosco. Acompanha a largura do menu (flex). */
+/* Painel de conteúdo, claro. Acompanha a largura do menu (flex). */
 .content {
+  position: relative;
   flex: 1;
   min-width: 0;
+  display: flex;
   border-radius: var(--r-xl);
-  background: var(--sheet);
+  background: var(--sheet-fill);
   border: 1px solid var(--sheet-edge);
   box-shadow: var(--shadow-panel), var(--inset-top);
-  backdrop-filter: blur(24px) saturate(1.1);
+  overflow: hidden;
+}
+
+/* Rolagem com espaço reservado para o Nino: em volta dele o conteúdo some num
+   círculo suave (nada fica "embaixo" dele), e o fim da página sempre sobe acima dele.
+   O centro do círculo é o do Nino, medido a partir da borda do painel. */
+.scroll {
+  --nino-x: calc(var(--nino-right) + var(--nino-size) / 2 - var(--s-4) - 1px);
+  --nino-y: calc(var(--nino-bottom) + var(--nino-size) / 2 - var(--s-4) - 1px);
+  flex: 1;
+  min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  mask-image: radial-gradient(
+    circle at calc(100% - var(--nino-x)) calc(100% - var(--nino-y)),
+    transparent calc(var(--nino-size) / 2 + 8px),
+    var(--mask-solid) calc(var(--nino-size) / 2 + 28px)
+  );
 }
 
 .screen {
-  padding: var(--s-7) var(--s-8) 120px;
+  padding: var(--s-7) var(--s-8) calc(var(--nino-clearance) + var(--s-6));
   min-height: 100%;
 }

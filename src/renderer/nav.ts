@@ -16,9 +16,6 @@ export const MENU_SECTIONS: { label: string; screens: Screen[] }[] = [
   { label: 'Dinheiro', screens: ['contas'] }
 ]
 
-/** Telas do bloco principal do trilho (Configurações fica no bloco de baixo). */
-export const RAIL_SCREENS: Screen[] = ['inicio', 'lancamentos', 'contas']
-
 let current: Screen = 'inicio'
 const listeners = new Set<() => void>()
 

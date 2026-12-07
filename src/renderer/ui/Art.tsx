@@ -26,11 +26,26 @@ interface ArtProps {
 
 /**
  * Arte 3D do manifesto. Se o arquivo não existir, mostra um círculo pastel com
- * o ícone de linha, no mesmo tamanho (sem salto de layout).
+ * o ícone de linha, no mesmo tamanho (sem salto de layout). Para o Nino, um círculo
+ * neutro com a inicial.
  */
 export function Art({ name, size, fallbackIcon: Icon, label, className }: ArtProps) {
   const [failedName, setFailedName] = useState<ArtKey | null>(null)
   const box = { width: size, height: size }
+
+  if (failedName === name && name.startsWith('nino/')) {
+    // O Nino ausente vira um círculo neutro com a inicial (assets/art/LEIAME.md).
+    return (
+      <span
+        role="figure"
+        aria-label={label}
+        className={[styles.fallback, styles.initial, className].filter(Boolean).join(' ')}
+        style={{ ...box, fontSize: Math.round(size * 0.42) }}
+      >
+        <span aria-hidden>N</span>
+      </span>
+    )
+  }
 
   if (failedName === name) {
     return (

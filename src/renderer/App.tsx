@@ -36,20 +36,22 @@ function Shell() {
       <div className={styles.body}>
         <Sidebar />
         <main className={styles.content}>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={Vitrine ? 'vitrine' : screen}
-              className={styles.screen}
-              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8, filter: 'blur(6px)' }}
-              animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4, filter: 'blur(4px)' }}
-              transition={reduced ? reducedFade : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <Suspense fallback={null}>
-                <Current />
-              </Suspense>
-            </motion.div>
-          </AnimatePresence>
+          <div className={styles.scroll}>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={Vitrine ? 'vitrine' : screen}
+                className={styles.screen}
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8, filter: 'blur(6px)' }}
+                animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4, filter: 'blur(4px)' }}
+                transition={reduced ? reducedFade : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <Suspense fallback={null}>
+                  <Current />
+                </Suspense>
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </main>
       </div>
       <NinoCorner />

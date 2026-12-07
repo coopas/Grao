@@ -14,7 +14,7 @@
   --grey-350: #bcbdc2;
   --grey-400: #aeafb4;
   --grey-500: #8d8d94;
-  --grey-600: #66666d;
+  --grey-600: #5c5c63;
   --grey-700: #4a4a50;
   --grey-800: #34343a;
   --grey-850: #2b2b2f;
@@ -39,6 +39,7 @@
   --pastel-5: #f0dfd6;
   --pastel-6: #dfe3ea;
   --pastel-ink: #3d3d43;
+  --nino-fallback: var(--grey-100);
 
   /* Papéis */
   --bg-top: #bdbec2; /* igual a TITLE_BAR_COLOR em src/main/index.ts */
@@ -52,7 +53,11 @@
   --line-strong: rgba(28, 28, 31, 0.13);
   --highlight: rgba(255, 255, 255, 0.85);
 
-  --panel: rgba(226, 226, 230, 0.78);
+  /* Painéis fixos sobre o fundo: preenchimento opaco em degradê, sem backdrop-filter
+     (o desfoque sobre um fundo parado só gerava faixas). O desfoque fica para gaveta e modal. */
+  --panel-fill: linear-gradient(180deg, #e3e3e6 0%, #dbdbdf 100%);
+  --sheet-fill: linear-gradient(180deg, #ececee 0%, #e6e6e9 100%);
+  --mask-solid: #000000;
   --panel-edge: rgba(255, 255, 255, 0.55);
   --sheet: rgba(240, 240, 243, 0.82);
   --sheet-edge: rgba(255, 255, 255, 0.75);
@@ -133,6 +138,11 @@
   /* Medidas da casca */
   --titlebar-h: 36px;
   --titlebar-controls-w: 148px;
+  --nino-size: 64px;
+  --nino-right: 32px;
+  --nino-bottom: 24px;
+  /* Espaço no fim da página para a última linha sempre poder subir acima do Nino. */
+  --nino-clearance: 96px;
 
   /* Foco */
   --focus-ring: 0 0 0 2px var(--grey-50), 0 0 0 4px var(--accent);

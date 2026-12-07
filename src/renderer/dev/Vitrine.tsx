@@ -102,7 +102,7 @@ export function Vitrine() {
             >
               Mostrar aviso
             </Button>
-            <Button variant="ghost" onClick={() => setReduceMotion(!reduceMotion)}>
+            <Button variant="ghost" onClick={() => setReduceMotion(!reduceMotion)} data-shot="reduzir">
               Reduzir movimento: {reduceMotion ? 'ligado' : 'desligado'}
             </Button>
           </div>

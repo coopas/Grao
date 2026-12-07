@@ -16,3 +16,11 @@ test('Art carrega a imagem pelo protocolo grao-art com o tamanho pedido', () => 
   expect(img).toHaveAttribute('src', 'grao-art://art/categorias/mercado.png')
   expect(img).toHaveStyle({ width: '34px', height: '34px' })
 })
+
+test('Nino ausente vira círculo neutro com a inicial', () => {
+  render(<Art name="nino/parado" size={64} fallbackIcon={ShoppingCart} label="Nino" />)
+  fireEvent.error(screen.getByRole('img'))
+  const fallback = screen.getByLabelText('Nino')
+  expect(fallback).toHaveTextContent('N')
+  expect(fallback.querySelector('svg')).toBeNull()
+})

@@ -43,3 +43,15 @@ test('lê o estado fechado salvo em localStorage', () => {
   // Fechado, os itens continuam acessíveis pelo nome.
   expect(screen.getByRole('button', { name: 'Contas' })).toBeInTheDocument()
 })
+
+test('fechado, a dica com o nome aparece no foco de teclado e some ao sair', async () => {
+  localStorage.setItem('grao.sidebar', 'closed')
+  render(<Sidebar />)
+  expect(screen.queryByText('Contas')).toBeNull()
+  // Tab: botão do menu, Início, Lançamentos, Contas.
+  for (let i = 0; i < 4; i++) await userEvent.tab()
+  expect(screen.getByRole('button', { name: 'Contas' })).toHaveFocus()
+  expect(screen.getByText('Contas')).toBeInTheDocument()
+  await userEvent.tab()
+  expect(screen.queryByText('Contas')).toBeNull()
+})

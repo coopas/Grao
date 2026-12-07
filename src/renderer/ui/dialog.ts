@@ -1,14 +1,19 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
 
-// Comportamento comum de Drawer e Modal: Esc fecha, foco preso, foco devolvido
-// ao fechar e contagem de janelas abertas (o Nino some enquanto houver alguma).
+// Comportamento comum de Drawer e Modal: Esc fecha só a janela do topo, foco preso,
+// foco devolvido ao fechar e pilha de janelas abertas (o Nino some enquanto houver
+// alguma; atalhos globais, como Ctrl+B, ficam parados).
 
-let openCount = 0
+const stack: symbol[] = []
 const listeners = new Set<() => void>()
 
-function setOpenCount(delta: number): void {
-  openCount += delta
+function notify(): void {
   listeners.forEach((l) => l())
+}
+
+/** Verdadeiro enquanto houver uma gaveta ou modal aberta (fora do React). */
+export function isAnyDialogOpen(): boolean {
+  return stack.length > 0
 }
 
 /** Verdadeiro enquanto houver uma gaveta ou modal aberta. */
@@ -18,7 +23,7 @@ export function useAnyDialogOpen(): boolean {
       listeners.add(l)
       return () => listeners.delete(l)
     },
-    () => openCount > 0
+    isAnyDialogOpen
   )
 }
 
@@ -36,8 +41,11 @@ export function useDialogBehavior(open: boolean, onClose: () => void, panelRef: 
 
   useEffect(() => {
     if (!open) return
-    setOpenCount(1)
+    const id = Symbol('dialog')
+    stack.push(id)
+    notify()
     const previous = document.activeElement as HTMLElement | null
+    const isTop = () => stack[stack.length - 1] === id
 
     // Foca o primeiro campo, ou o painel, depois que ele entra no DOM.
     const frame = requestAnimationFrame(() => {
@@ -49,7 +57,7 @@ export function useDialogBehavior(open: boolean, onClose: () => void, panelRef: 
 
     function onKeyDown(event: KeyboardEvent): void {
       const panel = panelRef.current
-      if (!panel) return
+      if (!panel || !isTop()) return
       if (event.key === 'Escape') {
         event.preventDefault()
         onCloseRef.current()
@@ -78,7 +86,8 @@ export function useDialogBehavior(open: boolean, onClose: () => void, panelRef: 
     return () => {
       cancelAnimationFrame(frame)
       document.removeEventListener('keydown', onKeyDown)
-      setOpenCount(-1)
+      stack.splice(stack.indexOf(id), 1)
+      notify()
       previous?.focus?.()
     }
   }, [open, panelRef])

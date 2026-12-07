@@ -49,10 +49,11 @@ export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
   const navTo = (label: string) => click(`nav[aria-label="Menu"] button[aria-label="${label}"]`)
 
   const base = win.webContents.getURL().split(/[?#]/)[0]
-  const toggle = () => click('nav[aria-label="Menu"] button[aria-expanded]')
+  const toggle = () => click('button[aria-expanded][aria-label$="menu"]')
   const load = async (query: string, sidebar: 'open' | 'closed' = 'open') => {
     await js(`localStorage.setItem('grao.sidebar', '${sidebar}')`)
     await within(win.loadURL(`${base}?${query}`))
+    win.webContents.focus()
     await wait(1200)
   }
 
@@ -81,13 +82,13 @@ export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
     await navTo('Início')
     await wait(600)
     await toggle()
-    await shot(`${tag}-menu-fechando`, 90)
+    await shot(`${tag}-menu-fechando-1`, 60)
+    await shot(`${tag}-menu-fechando-2`, 60)
     await shot(`${tag}-menu-fechado`)
     await load('t=' + Date.now(), 'closed')
-    for (let i = 0; i < 3; i++) await key('Tab')
-    await shot(`${tag}-menu-fechado-dica`)
     await toggle()
-    await shot(`${tag}-menu-abrindo`, 140)
+    await shot(`${tag}-menu-abrindo-1`, 60)
+    await shot(`${tag}-menu-abrindo-2`, 60)
     await load('vitrine', 'closed')
     await shot(`${tag}-vitrine-menu-fechado`)
     await load('vitrine')
@@ -102,6 +103,13 @@ export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
     await wait(400)
     await click('[data-shot="toast"]')
     await shot(`${tag}-toast`)
+    // Movimento reduzido: a largura troca na hora, só os rótulos esmaecem.
+    await click('[data-shot="reduzir"]')
+    await toggle()
+    await shot(`${tag}-reduzido-fechando`, 40)
+    await shot(`${tag}-reduzido-fechado`)
+    await toggle()
+    await shot(`${tag}-reduzido-abrindo`, 40)
   }
   app.quit()
 }

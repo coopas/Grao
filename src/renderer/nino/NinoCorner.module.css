@@ -1,7 +1,7 @@
 .corner {
   position: fixed;
-  right: var(--s-7);
-  bottom: var(--s-6);
+  right: var(--nino-right);
+  bottom: var(--nino-bottom);
   z-index: 40;
   pointer-events: none;
 }

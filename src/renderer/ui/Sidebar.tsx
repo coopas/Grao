@@ -1,17 +1,32 @@
-import { useCallback, useEffect, useState } from 'react'
-import { AnimatePresence, motion, type Transition } from 'motion/react'
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react'
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useMotionValueEvent,
+  useTransform,
+  type Transition
+} from 'motion/react'
 import { PanelLeft, PanelLeftClose, Sprout } from 'lucide-react'
 import { MENU_SECTIONS, SCREEN_INFO, useNav, type Screen } from '../nav'
 import { Art } from './Art'
+import { isAnyDialogOpen } from './dialog'
 import { reducedFade, spring, useReducedMotion } from './motion'
 import styles from './Sidebar.module.css'
 
 // Um só menu lateral com dois estados (referência 2): fechado é o trilho escuro só
 // com ícones; aberto é o painel claro com seções, rótulos e pílula ativa.
+//
+// A superfície tem duas camadas (grafite e clara) no mesmo elemento. A opacidade da
+// clara segue a largura e troca numa faixa estreita no meio do caminho, então nenhum
+// quadro fica num cinza intermediário; as cores de texto e ícone trocam nesse mesmo ponto.
 
 const STORAGE_KEY = 'grao.sidebar'
 const WIDTH_OPEN = 240
 const WIDTH_CLOSED = 64
+const CROSSOVER = (WIDTH_OPEN + WIDTH_CLOSED) / 2
+const CROSSFADE = 12 // meia faixa da troca de camadas, em px de largura
 
 function readOpen(): boolean {
   try {
@@ -35,10 +50,11 @@ function useSidebarOpen(): [boolean, () => void] {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'b') {
-        event.preventDefault()
-        toggle()
-      }
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'b') return
+      // Com gaveta ou modal aberta o menu fica atrás do fundo escurecido: não mexe nele.
+      if (isAnyDialogOpen()) return
+      event.preventDefault()
+      toggle()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -74,11 +90,25 @@ function Reveal({ show, className, children }: { show: boolean; className?: stri
   )
 }
 
-function NavItem({ screen, open }: { screen: Screen; open: boolean }) {
+interface TipHandlers {
+  onTipShow(el: HTMLElement, label: string): void
+  onTipHide(): void
+}
+
+function NavItem({ screen, open, onTipShow, onTipHide }: { screen: Screen; open: boolean } & TipHandlers) {
   const nav = useNav()
   const reduced = useReducedMotion()
   const { label, icon: Icon } = SCREEN_INFO[screen]
   const active = nav.screen === screen
+
+  // Foco vindo do mouse já tem a dica pelo hover; o resto (teclado) mostra a dica.
+  const pointerFocus = useRef(false)
+
+  function onFocus(event: FocusEvent<HTMLButtonElement>): void {
+    if (!pointerFocus.current) onTipShow(event.currentTarget, label)
+    pointerFocus.current = false
+  }
+
   return (
     <button
       type="button"
@@ -87,6 +117,13 @@ function NavItem({ screen, open }: { screen: Screen; open: boolean }) {
       aria-current={active ? 'page' : undefined}
       aria-label={label}
       onClick={() => nav.go(screen)}
+      onMouseEnter={(e: MouseEvent<HTMLButtonElement>) => onTipShow(e.currentTarget, label)}
+      onMouseLeave={onTipHide}
+      onPointerDown={() => {
+        pointerFocus.current = true
+      }}
+      onFocus={onFocus}
+      onBlur={onTipHide}
     >
       {active && (
         <motion.span
@@ -100,11 +137,6 @@ function NavItem({ screen, open }: { screen: Screen; open: boolean }) {
       <Reveal show={open} className={styles.label}>
         {label}
       </Reveal>
-      {!open && (
-        <span className={styles.tooltip} aria-hidden>
-          {label}
-        </span>
-      )}
     </button>
   )
 }
@@ -126,20 +158,44 @@ function SectionHead({ label, open }: { label?: string; open: boolean }) {
 export function Sidebar() {
   const [open, toggle] = useSidebarOpen()
   const reduced = useReducedMotion()
+  const width = useMotionValue(open ? WIDTH_OPEN : WIDTH_CLOSED)
+  const lightOpacity = useTransform(width, [CROSSOVER - CROSSFADE, CROSSOVER + CROSSFADE], [0, 1])
+  const [lightSurface, setLightSurface] = useState(open)
+  // Estado em que a largura parou por último: dica e foco do estado fechado só valem
+  // depois que a barra terminou de fechar.
+  const [settledOpen, setSettledOpen] = useState(open)
+  const [tip, setTip] = useState<{ el: HTMLElement; label: string } | null>(null)
+  const firstRun = useRef(true)
 
-  // Abrindo: a largura sai na frente e os rótulos entram depois.
-  // Fechando: os rótulos saem primeiro e a largura vem logo atrás.
-  const widthTransition: Transition = reduced ? { duration: 0 } : open ? spring.soft : { ...spring.soft, delay: 0.08 }
+  useMotionValueEvent(width, 'change', (w) => setLightSurface(w >= CROSSOVER))
+
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false
+      return
+    }
+    const target = open ? WIDTH_OPEN : WIDTH_CLOSED
+    if (reduced) {
+      width.set(target)
+      setSettledOpen(open)
+      return
+    }
+    // Abrindo: a largura sai na frente e os rótulos entram depois.
+    // Fechando: os rótulos saem primeiro e a largura vem logo atrás.
+    const transition: Transition = open ? spring.soft : { ...spring.soft, delay: 0.08 }
+    const controls = animate(width, target, { ...transition, onComplete: () => setSettledOpen(open) })
+    return () => controls.stop()
+  }, [open, reduced, width])
+
+  const showTip = !open && !settledOpen && tip
+  const tipRect = showTip ? tip.el.getBoundingClientRect() : null
+  const tipHandlers: TipHandlers = {
+    onTipShow: (el, label) => setTip({ el, label }),
+    onTipHide: () => setTip(null)
+  }
 
   return (
-    <motion.nav
-      className={styles.sidebar}
-      data-open={open || undefined}
-      aria-label="Menu"
-      initial={false}
-      animate={{ width: open ? WIDTH_OPEN : WIDTH_CLOSED }}
-      transition={widthTransition}
-    >
+    <div className={styles.wrap}>
       <button
         type="button"
         className={styles.toggle}
@@ -151,26 +207,42 @@ export function Sidebar() {
         {open ? <PanelLeftClose size={18} strokeWidth={1.5} aria-hidden /> : <PanelLeft size={18} strokeWidth={1.5} aria-hidden />}
       </button>
 
-      <div className={styles.brand}>
-        <Art name="logo/simbolo" size={30} fallbackIcon={Sprout} label="Grão" className={styles.brandArt} />
-        <Reveal show={open} className={styles.brandName}>
-          Grão
-        </Reveal>
-      </div>
+      <motion.nav
+        className={styles.sidebar}
+        data-surface={lightSurface ? 'light' : 'dark'}
+        aria-label="Menu"
+        style={{ width }}
+      >
+        <span className={`${styles.surface} ${styles.surfaceDark}`} aria-hidden />
+        <motion.span className={`${styles.surface} ${styles.surfaceLight}`} style={{ opacity: lightOpacity }} aria-hidden />
 
-      {MENU_SECTIONS.map((section) => (
-        <section key={section.label} className={styles.section} aria-label={section.label}>
-          <SectionHead label={section.label} open={open} />
-          {section.screens.map((screen) => (
-            <NavItem key={screen} screen={screen} open={open} />
-          ))}
-        </section>
-      ))}
+        <div className={styles.brand}>
+          <Art name="logo/simbolo" size={30} fallbackIcon={Sprout} label="Grão" className={styles.brandArt} />
+          <Reveal show={open} className={styles.brandName}>
+            Grão
+          </Reveal>
+        </div>
 
-      <div className={styles.bottom}>
-        <SectionHead open={open} />
-        <NavItem screen="configuracoes" open={open} />
-      </div>
-    </motion.nav>
+        {MENU_SECTIONS.map((section) => (
+          <section key={section.label} className={styles.section} aria-label={section.label}>
+            <SectionHead label={section.label} open={open} />
+            {section.screens.map((screen) => (
+              <NavItem key={screen} screen={screen} open={open} {...tipHandlers} />
+            ))}
+          </section>
+        ))}
+
+        <div className={styles.bottom}>
+          <SectionHead open={open} />
+          <NavItem screen="configuracoes" open={open} {...tipHandlers} />
+        </div>
+      </motion.nav>
+
+      {showTip && tipRect && (
+        <span className={styles.tooltip} style={{ top: tipRect.top + tipRect.height / 2, left: tipRect.right + 14 }} aria-hidden>
+          {tip.label}
+        </span>
+      )}
+    </div>
   )
 }
