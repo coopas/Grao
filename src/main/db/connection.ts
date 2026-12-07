@@ -16,6 +16,7 @@ export function openDb(path: string): Db {
   const db = new DatabaseSync(path)
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
+  let depth = 0
 
   return {
     exec: (sql) => db.exec(sql),
@@ -28,13 +29,22 @@ export function openDb(path: string): Db {
     all: <T>(sql: string, ...params: unknown[]) =>
       db.prepare(sql).all(...asParams(params)) as T[],
     transaction: <T>(fn: () => T): T => {
-      db.exec('BEGIN')
+      const nested = depth > 0
+      const savepoint = `sp_${depth}`
+      db.exec(nested ? `SAVEPOINT ${savepoint}` : 'BEGIN')
+      depth++
       try {
         const result = fn()
-        db.exec('COMMIT')
+        db.exec(nested ? `RELEASE ${savepoint}` : 'COMMIT')
+        depth--
         return result
       } catch (e) {
-        db.exec('ROLLBACK')
+        depth--
+        try {
+          db.exec(nested ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}` : 'ROLLBACK')
+        } catch {
+          // o erro original é o que importa
+        }
         throw e
       }
     },

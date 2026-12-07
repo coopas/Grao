@@ -1,0 +1,57 @@
+import { MAX_CENTS } from './money'
+import { isISODate } from './dates'
+import type { Account, AccountType, Category, CategoryKind, TransactionInput } from './types'
+
+export type TxError = 'valor' | 'data' | 'conta' | 'destino' | 'categoria' | 'descricao'
+export type AccountError = 'nome' | 'tipo' | 'saldo'
+export type CategoryError = 'nome' | 'pai'
+
+export const ACCOUNT_TYPES: readonly AccountType[] = ['corrente', 'poupanca', 'dinheiro', 'carteira', 'investimento']
+export const CATEGORY_KINDS: readonly CategoryKind[] = ['despesa', 'receita']
+export const NAME_MAX = 60
+export const DESCRIPTION_MAX = 140
+
+/** Erro de validação com a lista de códigos que o motivaram. */
+export class ValidationError<C extends string = string> extends Error {
+  constructor(public codes: C[]) {
+    super(`Dados inválidos: ${codes.join(', ')}`)
+    this.name = 'ValidationError'
+  }
+}
+
+const isName = (v: unknown): boolean => typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= NAME_MAX
+
+export function validateTransaction(
+  i: TransactionInput,
+  ctx: { accounts: Account[]; categories: Category[] }
+): TxError[] {
+  const errors: TxError[] = []
+  if (!Number.isInteger(i.amountCents) || i.amountCents < 1 || i.amountCents > MAX_CENTS) errors.push('valor')
+  if (typeof i.date !== 'string' || !isISODate(i.date)) errors.push('data')
+  if (typeof i.description !== 'string' || i.description.trim().length > DESCRIPTION_MAX) errors.push('descricao')
+
+  const usable = (id: unknown) => ctx.accounts.find((a) => a.id === id && !a.archived)
+  if (!usable(i.accountId)) errors.push('conta')
+
+  if (i.kind === 'transferencia') {
+    if (i.destAccountId == null || !usable(i.destAccountId) || i.destAccountId === i.accountId) errors.push('destino')
+    if (i.categoryId != null) errors.push('categoria')
+  } else {
+    if (i.destAccountId != null) errors.push('destino')
+    const cat = i.categoryId == null ? undefined : ctx.categories.find((c) => c.id === i.categoryId)
+    if (!cat || cat.archived || cat.kind !== i.kind) errors.push('categoria')
+  }
+  return errors
+}
+
+export function validateAccount(i: { name: string; type: string; initialBalanceCents: number }): AccountError[] {
+  const errors: AccountError[] = []
+  if (!isName(i.name)) errors.push('nome')
+  if (!(ACCOUNT_TYPES as readonly string[]).includes(i.type)) errors.push('tipo')
+  if (!Number.isInteger(i.initialBalanceCents) || Math.abs(i.initialBalanceCents) > MAX_CENTS) errors.push('saldo')
+  return errors
+}
+
+export function validateCategoryName(name: unknown): CategoryError[] {
+  return isName(name) ? [] : ['nome']
+}

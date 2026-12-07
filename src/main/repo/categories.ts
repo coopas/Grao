@@ -1,0 +1,91 @@
+import type { Db } from '../db/connection'
+import type { Category } from '@shared/types'
+import { CATEGORY_KINDS, ValidationError, validateCategoryName, type CategoryError } from '@shared/validate'
+
+interface CategoryRow { id: number; name: string; kind: Category['kind']; parent_id: number | null; art_key: string | null; archived: number }
+
+const toCategory = (r: CategoryRow): Category => ({
+  id: r.id, name: r.name, kind: r.kind, parentId: r.parent_id, artKey: r.art_key, archived: r.archived === 1
+})
+
+const COLUMNS = 'id, name, kind, parent_id, art_key, archived'
+
+export class CategoryInUseError extends Error {
+  constructor(public count: number) {
+    super(`Categoria em uso por ${count} item(ns)`)
+    this.name = 'CategoryInUseError'
+  }
+}
+
+export function listCategories(db: Db): Category[] {
+  return db.all<CategoryRow>(`SELECT ${COLUMNS} FROM categories ORDER BY id`).map(toCategory)
+}
+
+function getCategory(db: Db, id: number): Category {
+  const r = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, id)
+  if (!r) throw new Error('Categoria não encontrada')
+  return toCategory(r)
+}
+
+/** A mãe precisa existir, ser do mesmo tipo e não pode ser a própria categoria nem uma descendente dela. */
+function parentErrors(db: Db, kind: string, parentId: number | null, selfId?: number): CategoryError[] {
+  if (parentId == null) return []
+  if (!Number.isInteger(parentId)) return ['pai']
+  const parent = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, parentId)
+  if (!parent || parent.kind !== kind) return ['pai']
+  const seen = new Set<number>()
+  let cur: CategoryRow | undefined = parent
+  while (cur && !seen.has(cur.id)) {
+    if (cur.id === selfId) return ['pai']
+    seen.add(cur.id)
+    cur = cur.parent_id == null ? undefined : db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, cur.parent_id)
+  }
+  return []
+}
+
+export function createCategory(db: Db, i: Omit<Category, 'id' | 'archived'>): Category {
+  const errors: CategoryError[] = [...validateCategoryName(i.name)]
+  if (!(CATEGORY_KINDS as readonly string[]).includes(i.kind)) errors.push('pai')
+  else errors.push(...parentErrors(db, i.kind, i.parentId ?? null))
+  if (errors.length) throw new ValidationError(errors)
+  const r = db.run(
+    'INSERT INTO categories (name, kind, parent_id, art_key) VALUES (?, ?, ?, ?)',
+    i.name.trim(), i.kind, i.parentId ?? null, i.artKey ?? null
+  )
+  return getCategory(db, r.lastInsertRowid)
+}
+
+/** Só `name`, `parentId`, `artKey` e `archived` são aceitos; outras chaves (inclusive `kind`) são ignoradas. */
+export function updateCategory(db: Db, id: number, patch: Partial<Omit<Category, 'id' | 'kind'>>): Category {
+  const current = getCategory(db, id)
+  const next = {
+    name: patch.name !== undefined ? patch.name : current.name,
+    parentId: patch.parentId !== undefined ? patch.parentId : current.parentId,
+    artKey: patch.artKey !== undefined ? patch.artKey : current.artKey,
+    archived: patch.archived !== undefined ? Boolean(patch.archived) : current.archived
+  }
+  const errors = [...validateCategoryName(next.name), ...parentErrors(db, current.kind, next.parentId, id)]
+  if (errors.length) throw new ValidationError(errors)
+  db.run(
+    'UPDATE categories SET name = ?, parent_id = ?, art_key = ?, archived = ? WHERE id = ?',
+    next.name.trim(), next.parentId, next.artKey, next.archived ? 1 : 0, id
+  )
+  return getCategory(db, id)
+}
+
+export function removeCategory(db: Db, id: number, moveToId?: number): void {
+  db.transaction(() => {
+    const cat = getCategory(db, id)
+    const txCount = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?', id)!.n
+    const childCount = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM categories WHERE parent_id = ?', id)!.n
+    if (moveToId === undefined) {
+      if (txCount + childCount > 0) throw new CategoryInUseError(txCount + childCount)
+    } else {
+      const target = getCategory(db, moveToId)
+      if (target.id === id || target.kind !== cat.kind || target.parentId === id) throw new Error('Categoria de destino inválida')
+      db.run('UPDATE transactions SET category_id = ? WHERE category_id = ?', moveToId, id)
+      db.run('UPDATE categories SET parent_id = ? WHERE parent_id = ?', moveToId, id)
+    }
+    db.run('DELETE FROM categories WHERE id = ?', id)
+  })
+}
