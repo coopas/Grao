@@ -1,0 +1,43 @@
+export const MAX_CENTS = 99_999_999_999 // R$ 999.999.999,99
+
+/** Converte texto digitado em reais para centavos inteiros (> 0), ou null se inválido. */
+export function parseBRL(input: string): number | null {
+  const text = input.replace(/\s+/g, '').replace(/^R\$/i, '')
+  if (!/^[0-9.,]+$/.test(text)) return null
+
+  let intPart: string
+  let decPart = ''
+  const commas = text.split(',').length - 1
+  if (commas > 1) return null
+  if (commas === 1) {
+    const [left, right] = text.split(',')
+    if (!/^\d{1,2}$/.test(right)) return null
+    intPart = left.replace(/\./g, '')
+    decPart = right
+  } else {
+    const m = /^(.*)\.(\d{1,2})$/.exec(text)
+    const dots = text.split('.').length - 1
+    if (dots === 1 && m) {
+      intPart = m[1]
+      decPart = m[2]
+    } else {
+      intPart = text.replace(/\./g, '')
+    }
+  }
+  if (!/^\d+$/.test(intPart) || intPart.length > 12) return null
+
+  const cents = Number(intPart) * 100 + Number(decPart.padEnd(2, '0') || '0')
+  if (cents <= 0 || cents > MAX_CENTS) return null
+  return cents
+}
+
+/** Formata centavos como `R$ 1.234,56`, com espaço comum e sinal U+2212 para negativos. */
+export function formatBRL(cents: number, opts?: { sign?: boolean }): string {
+  const abs = Math.abs(Math.trunc(cents))
+  const reais = Math.floor(abs / 100)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  const body = `R$ ${reais},${String(abs % 100).padStart(2, '0')}`
+  if (cents < 0) return `\u2212 ${body}`
+  return opts?.sign && cents > 0 ? `+ ${body}` : body
+}
