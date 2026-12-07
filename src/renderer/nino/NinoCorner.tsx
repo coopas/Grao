@@ -2,14 +2,20 @@ import { AnimatePresence, motion } from 'motion/react'
 import { CircleUser } from 'lucide-react'
 import { Art } from '../ui/Art'
 import { useAnyDialogOpen } from '../ui/dialog'
+import { useCornerNinoHidden } from './presence'
 import { reducedFade, spring, useReducedMotion } from '../ui/motion'
 import styles from './NinoCorner.module.css'
 
 const NINO_SIZE = 64 // igual a --nino-size
 
-/** Nino parado no canto inferior direito, flutuando de leve. Some com gaveta ou modal aberta. */
+/**
+ * Nino parado no canto inferior direito, flutuando de leve. Some com gaveta ou modal aberta
+ * e quando a tela já mostra o Nino grande.
+ */
 export function NinoCorner() {
-  const hidden = useAnyDialogOpen()
+  const dialogOpen = useAnyDialogOpen()
+  const screenHides = useCornerNinoHidden()
+  const hidden = dialogOpen || screenHides
   const reduced = useReducedMotion()
 
   return (

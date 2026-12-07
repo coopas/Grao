@@ -23,6 +23,7 @@ import { useNav } from '../../src/renderer/nav'
 import { queryClient } from '../../src/renderer/queries'
 import { Inicio } from '../../src/renderer/screens/Inicio'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
+import { NinoCorner } from '../../src/renderer/nino/NinoCorner'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, api)
 
@@ -179,4 +180,66 @@ test('próximas contas: vencida em vermelho com "venceu há N dias"', async () =
   const overdue = await screen.findByText('venceu há 3 dias')
   expect(overdue.className).toMatch(/overdue/)
   expect(screen.getByText('vence hoje').className).not.toMatch(/overdue/)
+})
+
+test('a barra em destaque é a da maior categoria, mesmo fora de ordem', async () => {
+  api.dashboard.get.mockResolvedValue(
+    dashboard({
+      byCategory: [
+        { categoryId: 11, name: 'Restaurante', artKey: 'categorias/restaurante', cents: 141000 },
+        { categoryId: 10, name: 'Mercado', artKey: 'categorias/mercado', cents: 250000 },
+        { categoryId: 12, name: 'Lazer', artKey: null, cents: 90000 }
+      ]
+    })
+  )
+  renderInicio()
+  await screen.findByRole('heading', { name: 'Saldo total' })
+  const chart = card('Gastos por categoria')
+  const shapes = [...chart.querySelectorAll('svg rect[data-bar-shape]')]
+  const names = within(chart).getAllByRole('rowheader').map((th) => th.textContent)
+  const highlighted = shapes.findIndex((r) => r.hasAttribute('data-highlight'))
+  expect(chart.querySelectorAll('svg rect[data-highlight]')).toHaveLength(1)
+  expect(names[highlighted]).toBe('Mercado')
+  expect(names).toEqual(['Mercado', 'Restaurante', 'Lazer'])
+})
+
+test('"Sem categoria" aparece no gráfico, mas sem clique', async () => {
+  api.dashboard.get.mockResolvedValue(
+    dashboard({
+      byCategory: [
+        { categoryId: 10, name: 'Mercado', artKey: 'categorias/mercado', cents: 250000 },
+        { categoryId: 0, name: 'Sem categoria', artKey: null, cents: 30000 }
+      ]
+    })
+  )
+  renderInicio()
+  await screen.findByRole('button', { name: /^Mercado:/ })
+  expect(screen.queryByRole('button', { name: /^Sem categoria:/ })).not.toBeInTheDocument()
+  expect(within(card('Gastos por categoria')).getByRole('rowheader', { name: 'Sem categoria' })).toBeInTheDocument()
+})
+
+test('falha ao guardar o período: a troca vale e o erro vai para o log', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  api.settings.set.mockRejectedValue(new Error('ponte caiu'))
+  renderInicio()
+  await screen.findByRole('heading', { name: 'Saldo total' })
+  await userEvent.click(screen.getByRole('radio', { name: 'Semana' }))
+  expect(screen.getByRole('radio', { name: 'Semana' })).toBeChecked()
+  await waitFor(() => expect(log).toHaveBeenCalledWith('início: não foi possível guardar o período', expect.any(String)))
+  log.mockRestore()
+})
+
+test('sem conta, o Nino do canto some (o convite já tem o Nino)', async () => {
+  api.accounts.list.mockResolvedValue([])
+  const { unmount } = render(
+    <QueryClientProvider client={queryClient}>
+      <Inicio />
+      <NinoCorner />
+    </QueryClientProvider>
+  )
+  await screen.findByText('Comece pela sua primeira conta')
+  await waitFor(() => expect(screen.queryByRole('img', { name: 'Nino' })).not.toBeInTheDocument())
+  unmount()
+  render(<NinoCorner />)
+  expect(screen.getByRole('img', { name: 'Nino' })).toBeInTheDocument()
 })

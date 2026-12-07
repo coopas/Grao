@@ -6,6 +6,8 @@ import { join } from 'node:path'
 // GRAO_SHOTS_FLOW=inicio*). Usa o banco de GRAO_USER_DATA; nunca os dados reais.
 //   inicio-vazio: pasta vazia. Sem conta (convite), cria uma conta pela tela Contas e
 //                 captura o período vazio.
+//   inicio-misto: banco semeado com `--misto` (patrimônio negativo que vira positivo):
+//                 Mês e o hover na área.
 //   inicio:       banco semeado por `scripts/semear-lancamentos.mjs <pasta> --realista`.
 //                 Mês, Semana e Dia, o meio da troca, hover e foco numa barra, o fim da
 //                 página, o clique na barra, e confere os totais com a lista de Lançamentos.
@@ -79,8 +81,27 @@ export async function runInicioShots(win: BrowserWindow, dir: string, flow: stri
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * 0.45) }
     })()`)
 
+  // Cursor real sobre a área do patrimônio, a 40% da largura.
+  const areaHover = async () => {
+    const p = await js<{ x: number; y: number } | null>(`(() => {
+      const a = document.querySelector('main [aria-label^="Patrimônio"][tabindex]')
+      if (!a) return null
+      a.scrollIntoView({ block: 'center' })
+      const r = a.getBoundingClientRect()
+      return { x: Math.round(r.left + r.width * 0.4), y: Math.round(r.top + r.height * 0.5) }
+    })()`)
+    if (p) win.webContents.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y })
+  }
+
   await js(`localStorage.setItem('grao.sidebar', 'open')`)
   await wait(1200)
+
+  if (flow === 'inicio-misto') {
+    await bothSizes('misto', 1400)
+    await bothSizes('misto-hover-area', 500, areaHover)
+    app.quit()
+    return
+  }
 
   if (flow === 'inicio-vazio') {
     await bothSizes('sem-contas', 1000)
@@ -133,6 +154,7 @@ export async function runInicioShots(win: BrowserWindow, dir: string, flow: stri
     const p = await bar(2)
     if (p) win.webContents.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y })
   })
+  await bothSizes('hover-area', 500, areaHover)
   win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 })
   await bothSizes('foco-barra', 500, async () => {
     win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 })

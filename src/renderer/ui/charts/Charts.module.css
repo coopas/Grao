@@ -121,20 +121,21 @@ button.hit {
 
 .area {
   position: relative;
+  border-radius: var(--r-sm);
 }
 
 .areaFill {
   stroke: none;
 }
 
-.fillTop {
+.fillStrong {
   stop-color: var(--grey-500);
   stop-opacity: 0.3;
 }
 
-.fillBottom {
+.fillFaint {
   stop-color: var(--grey-500);
-  stop-opacity: 0;
+  stop-opacity: 0.02;
 }
 
 .areaLine {
@@ -184,7 +185,8 @@ button.hit {
   white-space: nowrap;
 }
 
-.areaLabels span[data-last] {
+.areaLabels span[data-last],
+.areaLabels span[data-active] {
   color: var(--ink);
   font-weight: var(--fw-medium);
 }

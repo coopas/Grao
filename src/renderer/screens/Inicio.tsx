@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight, ArrowRight, Wallet } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, ChevronRight, Wallet } from 'lucide-react'
 import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
 import { periodRange, todayLocal, type ISODate, type PeriodKind } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { Account, Category, Transaction } from '@shared/types'
-import { grao } from '../api'
+import { callApi, grao } from '../api'
 import { openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { CATEGORY_ICON, categoryArt } from '../features/transaction-form/options'
 import { dayLabel } from '../features/transaction-list/days'
 import { openLancamentosWith } from '../features/transaction-list/preset'
 import { go } from '../nav'
+import { useHideCornerNino } from '../nino/presence'
 import { queryClient, useAccounts, useCategories, useDashboard } from '../queries'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
@@ -93,11 +94,12 @@ function CardHead({ title, hint, action }: { title: string; hint?: string; actio
   )
 }
 
-function Total({ label, hint, cents, big }: { label: string; hint: string; cents: number; big?: boolean }) {
+/** `fit`: largura do número em `em` (ver `fitEm`), decidida por quem monta os cartões. */
+function Total({ label, hint, cents, fit, big }: { label: string; hint: string; cents: number; fit: number; big?: boolean }) {
   return (
     <Card className={big ? `${styles.total} ${styles.totalBig}` : styles.total}>
       <CardHead title={label} hint={hint} />
-      <div className={styles.figureBox} style={{ '--fit-em': fitEm(cents) } as React.CSSProperties}>
+      <div className={styles.figureBox} style={{ '--fit-em': fit } as React.CSSProperties}>
         <RollingNumber cents={cents} className={`${styles.figure} ${cents < 0 ? styles.negative : ''}`} />
       </div>
     </Card>
@@ -136,6 +138,7 @@ function TxRow({ tx, meta, accounts, categories }: RowProps) {
           </span>
         </span>
         <span className={styles.amount}>{amountText(tx)}</span>
+        <ChevronRight className={styles.chevron} size={16} strokeWidth={1.75} aria-hidden />
       </button>
     </li>
   )
@@ -154,23 +157,40 @@ export function Inicio() {
   const dashboard = useDashboard(period, today, saved.isFetched && !!accounts && !noAccounts)
   const data = dashboard.data
 
+  // O convite já traz o Nino grande; o do canto sai enquanto ele estiver na tela.
+  useHideCornerNino(noAccounts)
+
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
 
   function choose(value: string): void {
     const next = asPeriod(value)
     setChosen(next)
     queryClient.setQueryData(PERIOD_KEY, next)
-    grao.settings.set('periodoInicio', next).catch(() => {})
+    void callApi(async () => {
+      await grao.settings.set('periodoInicio', next)
+      return { ok: true, value: undefined }
+    }).then((result) => {
+      // A escolha continua valendo nesta sessão; só não fica lembrada para a próxima.
+      if (!result.ok) console.error('início: não foi possível guardar o período', result.error)
+    })
   }
 
   const hint = periodHint(period, today)
-  const bars: BarDatum[] = (data?.byCategory ?? []).slice(0, 7).map((c, i) => ({
-    key: c.categoryId,
-    label: c.name,
-    value: c.cents,
-    highlight: i === 0,
-    art: c.artKey && ART_SET.has(c.artKey) ? (c.artKey as ArtKey) : undefined
-  }))
+  // As 7 maiores, a maior em destaque. "Sem categoria" (id 0) não tem filtro em Lançamentos: sem clique.
+  const bars: BarDatum[] = [...(data?.byCategory ?? [])]
+    .sort((a, b) => b.cents - a.cents)
+    .slice(0, 7)
+    .map((c, i) => ({
+      key: c.categoryId,
+      label: c.name,
+      value: c.cents,
+      highlight: i === 0,
+      selectable: c.categoryId !== 0,
+      art: c.artKey && ART_SET.has(c.artKey) ? (c.artKey as ArtKey) : undefined
+    }))
+  // Entradas e Saídas no mesmo tamanho; a medida inclui o saldo para não mudar a cada
+  // período (nem no meio da rolagem dos dígitos).
+  const pairFit = data ? Math.max(fitEm(data.incomeCents), fitEm(data.expenseCents), fitEm(Math.abs(data.totalCents))) : 5
   const worth = (data?.netWorth ?? []).map((p) => ({ label: shortMonth(asDate(`${p.month}-01`)), value: p.cents }))
   const worthEmpty = worth.every((p) => p.value === 0)
 
@@ -178,7 +198,13 @@ export function Inicio() {
     <>
       <ScreenHeader
         title="Início"
-        subtitle={`${capitalize(MONTH_YEAR.format(asDate(today)))} · tudo salvo neste computador`}
+        subtitle={
+          // Sem espaço para tudo numa linha, a segunda parte quebra e fica escondida: só o mês.
+          <span className={styles.subtitle}>
+            <span>{capitalize(MONTH_YEAR.format(asDate(today)))}</span>
+            <span>· tudo salvo neste computador</span>
+          </span>
+        }
         actions={
           accounts && !noAccounts ? <Segmented options={PERIODS} value={period} onChange={choose} label="Período" /> : undefined
         }
@@ -205,9 +231,9 @@ export function Inicio() {
       {data && !noAccounts && (
         <div className={styles.page}>
           <div className={styles.totals}>
-            <Total label="Saldo total" hint="hoje, em todas as contas" cents={data.totalCents} big />
-            <Total label="Entradas" hint={hint} cents={data.incomeCents} />
-            <Total label="Saídas" hint={hint} cents={data.expenseCents} />
+            <Total label="Saldo total" hint="hoje, em todas as contas" cents={data.totalCents} fit={fitEm(data.totalCents)} big />
+            <Total label="Entradas" hint={hint} cents={data.incomeCents} fit={pairFit} />
+            <Total label="Saídas" hint={hint} cents={data.expenseCents} fit={pairFit} />
           </div>
 
           <div className={styles.charts}>
@@ -220,7 +246,7 @@ export function Inicio() {
                   onSelect={(d) =>
                     openLancamentosWith({
                       month: today,
-                      filters: d.key ? { categoryId: Number(d.key) } : { kind: 'despesa' }
+                      filters: { categoryId: Number(d.key) }
                     })
                   }
                   selectLabel={(d, value) => `${d.label}: ${value}. Ver lançamentos`}
@@ -235,8 +261,7 @@ export function Inicio() {
               {worthEmpty ? (
                 <p className={styles.nothing}>Nada neste período</p>
               ) : (
-                // A série não depende do período, mas redesenha na troca, junto das barras.
-                <AreaChart key={period} points={worth} label="Patrimônio nos últimos 6 meses" height={218} />
+                <AreaChart points={worth} label="Patrimônio nos últimos 6 meses" height={218} />
               )}
             </Card>
           </div>

@@ -18,6 +18,8 @@ export interface BarDatum {
   highlight?: boolean
   /** Arte mostrada sob a barra, junto do rótulo. */
   art?: ArtKey
+  /** Com `onSelect`, `false` deixa só esta barra sem clique (ex.: "Sem categoria"). */
+  selectable?: boolean
 }
 
 interface BarChartProps {
@@ -64,7 +66,7 @@ export function BarChart({ data, label, limit = 7, height = 150, format = format
   const base = TAG_ROOM + height
   const heightOf = (v: number) => (max <= 0 || v <= 0 ? 0 : Math.max(MIN_BAR, (v / max) * height))
   const centerOf = (i: number) => offset + slot * i + slot / 2
-  const columns = { gridTemplateColumns: `repeat(${n}, ${slot}px)` }
+  const columns = n > 0 ? { gridTemplateColumns: `repeat(${n}, ${slot}px)` } : undefined
   const clipId = `bars-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   // Um rótulo flutuante centrado na barra, mas sem passar das bordas do gráfico.
   const clampCenter = (i: number, text: string) => {
@@ -164,7 +166,7 @@ export function BarChart({ data, label, limit = 7, height = 150, format = format
               onFocus: () => setActive(i),
               onBlur: () => setActive((current) => (current === i ? null : current))
             }
-            return onSelect ? (
+            return onSelect && d.selectable !== false ? (
               <button
                 key={d.key ?? d.label}
                 type="button"

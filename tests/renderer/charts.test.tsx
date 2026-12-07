@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AreaChart, monotonePath, scaleY } from '../../src/renderer/ui/charts/AreaChart'
 import { BarChart, type BarDatum } from '../../src/renderer/ui/charts/BarChart'
@@ -85,8 +85,12 @@ test('AreaChart com valores negativos e um só mês diferente de zero', () => {
   expect(screen.queryByText(/NaN/)).not.toBeInTheDocument()
 })
 
-test('escala e curva: iguais ficam no meio, a curva não passa dos pontos', () => {
-  expect(scaleY([7, 7, 7], 0, 100)(7)).toBe(50)
+test('escala e curva: o zero sempre dentro, tudo zero no meio, a curva não passa dos pontos', () => {
+  expect(scaleY([0, 0, 0], 0, 100)(0)).toBe(50)
+  // Todos iguais e positivos: o zero é o chão, os valores ficam perto do topo.
+  const equal = scaleY([7, 7, 7], 0, 100)
+  expect(equal(0)).toBe(100)
+  expect(equal(7)).toBeLessThan(10)
   const y = scaleY([-100, 100], 0, 100)
   expect(y(-100)).toBeGreaterThan(y(100))
   expect(y(0)).toBeCloseTo(50)
@@ -112,4 +116,76 @@ test('BarChart não quebra se a barra sob o cursor some numa troca de dados', as
   expect(screen.getAllByRole('button')).toHaveLength(2)
   expect(screen.queryByText(/Categoria 6 ·/)).not.toBeInTheDocument()
   expect(container.querySelectorAll('svg rect[data-bar-shape]').length).toBeLessThanOrEqual(7)
+})
+
+// Altura padrão 170: o chão do desenho fica em 170 − 26 − 6 = 138; o topo em 34.
+const FLOOR = 138
+const TOP = 34
+const firstY = (d: string) => Number(/^M[\d.]+,([\d.-]+)/.exec(d)![1])
+const lineAndArea = (container: HTMLElement) => {
+  const [area, line] = [container.querySelector('svg path[fill]')!.getAttribute('d')!, container.querySelector('svg path:not([fill])')!.getAttribute('d')!]
+  return { area, line }
+}
+
+test('AreaChart só com positivos: a base é o zero, o menor valor não encosta no chão', () => {
+  // Patrimônio que não chega a dobrar em seis meses não pode parecer ter decuplicado.
+  const values = [1154270, 1235456, 1498330, 1462059, 1729300, 2253824]
+  const { container } = render(<AreaChart points={values.map((value, i) => ({ label: `m${i}`, value }))} label="Patrimônio" />)
+  const { area, line } = lineAndArea(container)
+  const yMin = firstY(line)
+  expect(FLOOR - yMin).toBeGreaterThan((FLOOR - TOP) * 0.4)
+  expect(area).toMatch(new RegExp(`,${FLOOR}Z$`))
+  // Sem negativos, nada de linha do zero tracejada.
+  expect(container.querySelector('svg line')).toBeNull()
+})
+
+test('AreaChart com sinais trocados: a linha do zero fica entre os pontos e a área fecha nela', () => {
+  const values = [-100000, -50000, 0, 50000, 100000, 150000]
+  const { container } = render(<AreaChart points={values.map((value, i) => ({ label: `m${i}`, value }))} label="Patrimônio" />)
+  const zero = container.querySelector('svg line')!
+  const zeroY = Number(zero.getAttribute('y1'))
+  const { area, line } = lineAndArea(container)
+  const lastY = Number(/,([\d.-]+)$/.exec(line)![1])
+  expect(firstY(line)).toBeGreaterThan(zeroY)
+  expect(lastY).toBeLessThan(zeroY)
+  expect(area).toMatch(new RegExp(`,${zeroY}Z$`))
+  // Duas metades de degradê: acima e abaixo do zero.
+  expect(container.querySelectorAll('svg path[fill]')).toHaveLength(2)
+})
+
+test('AreaChart: o cursor escolhe o mês mais próximo, com guia e valor', () => {
+  const values = [100000, 120000, 130000, 125000, 140000, 160000]
+  const { container } = render(<AreaChart points={values.map((value, i) => ({ label: `m${i}`, value }))} label="Patrimônio" />)
+  const plot = screen.getByRole('group', { name: 'Patrimônio' }).querySelector('[tabindex]') as HTMLElement
+  // Largura 420 no jsdom: pontos em 16 + i × 77,6. x = 175 fica mais perto do m2.
+  fireEvent.mouseMove(plot, { clientX: 175 })
+  expect(screen.getAllByText('m2 · R$ 1.300,00').length).toBeGreaterThan(0)
+  expect(container.querySelector('svg line')).not.toBeNull()
+  fireEvent.mouseLeave(plot)
+  expect(screen.queryAllByText('m2 · R$ 1.300,00')).toHaveLength(0)
+})
+
+test('AreaChart pelo teclado: foco mostra o último mês, setas andam pelos meses', async () => {
+  const values = [100000, 120000, 130000]
+  render(<AreaChart points={values.map((value, i) => ({ label: `m${i}`, value }))} label="Patrimônio" />)
+  await userEvent.tab()
+  const plot = screen.getByRole('group', { name: 'Patrimônio' }).querySelector('[tabindex]') as HTMLElement
+  expect(plot).toHaveFocus()
+  expect(screen.getByText('m2 · R$ 1.300,00')).toBeInTheDocument() // região viva
+  await userEvent.keyboard('{ArrowLeft}')
+  expect(screen.getAllByText('m1 · R$ 1.200,00').length).toBeGreaterThan(0)
+  await userEvent.keyboard('{Home}')
+  expect(screen.getAllByText('m0 · R$ 1.000,00').length).toBeGreaterThan(0)
+})
+
+test('BarChart: barra marcada como não selecionável não vira botão', () => {
+  const onSelect = vi.fn()
+  render(<BarChart data={[NINE[0], { ...NINE[1], selectable: false }]} label="Gastos" onSelect={onSelect} />)
+  expect(screen.getAllByRole('button')).toHaveLength(1)
+  expect(screen.getByRole('button')).toHaveAccessibleName('Categoria 1: R$ 900,00')
+})
+
+test('BarChart sem dados não monta grade vazia', () => {
+  const { container } = render(<BarChart data={[]} label="Gastos" />)
+  for (const el of container.querySelectorAll<HTMLElement>('[style]')) expect(el.style.gridTemplateColumns).not.toMatch(/repeat\(0/)
 })

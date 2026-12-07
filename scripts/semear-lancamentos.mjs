@@ -12,6 +12,11 @@
 // de uma vida plausível (salário, aluguel, mercado, transferência para a poupança...),
 // com contas pendentes, uma vencida, e imprime os totais de hoje, da semana e do mês
 // calculados direto no SQL, para conferir com a tela. Basta o app ter aberto uma vez.
+//
+//   node scripts/semear-lancamentos.mjs <pasta> --misto
+//
+// Patrimônio que começa negativo e passa a positivo (uma conta com saldo inicial de
+// −R$ 6.000,00 e sobra de uns R$ 1.800,00 por mês): o gráfico com os dois sinais.
 
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
@@ -23,8 +28,9 @@ if (!dir) {
 }
 const db = new DatabaseSync(join(dir, 'grao.db'))
 db.exec('PRAGMA foreign_keys = ON')
-if (countArg === '--realista') {
-  seedRealistic()
+if (countArg === '--realista' || countArg === '--misto') {
+  if (countArg === '--realista') seedRealistic()
+  else seedMixed()
   db.close()
   process.exit(0)
 }
@@ -147,4 +153,29 @@ function seedRealistic() {
   const initial = db.prepare('SELECT COALESCE(SUM(initial_balance_cents), 0) AS c FROM accounts WHERE archived = 0').get().c
   const flow = db.prepare(`SELECT COALESCE(SUM(CASE kind WHEN 'receita' THEN amount_cents WHEN 'despesa' THEN -amount_cents ELSE 0 END), 0) AS c FROM transactions WHERE status = 'pago' AND date <= ?`).get(todayIso).c
   console.log(`saldo total hoje: ${brl(initial + flow)}`)
+}
+
+function seedMixed() {
+  const p2 = (n) => String(n).padStart(2, '0')
+  const today = new Date()
+  const iso = (y, m, d) => { const t = new Date(y, m, d); return `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}` }
+  if (!db.prepare('SELECT id FROM accounts WHERE name = ?').get('Conta')) {
+    db.prepare('INSERT INTO accounts (name, type, initial_balance_cents) VALUES (?, ?, ?)').run('Conta', 'corrente', -600000)
+  }
+  const account = db.prepare('SELECT id FROM accounts WHERE name = ?').get('Conta').id
+  const cat = (name, kind = 'despesa') => db.prepare('SELECT id FROM categories WHERE name = ? AND kind = ?').get(name, kind).id
+  const insert = db.prepare(
+    `INSERT INTO transactions (kind, status, date, amount_cents, account_id, category_id, description) VALUES (?, 'pago', ?, ?, ?, ?, ?)`
+  )
+  db.exec('BEGIN')
+  for (let back = 5; back >= 0; back--) {
+    const y = today.getFullYear()
+    const m = today.getMonth() - back
+    const last = back === 0 ? today.getDate() : 28
+    if (5 <= last) insert.run('receita', iso(y, m, 5), 400000, account, cat('Salário', 'receita'), 'Salário')
+    if (6 <= last) insert.run('despesa', iso(y, m, 6), 140000, account, cat('Aluguel'), 'Aluguel')
+    if (2 <= last) insert.run('despesa', iso(y, m, 2), 80000, account, cat('Mercado'), 'Mercado')
+  }
+  db.exec('COMMIT')
+  console.log('patrimônio com os dois sinais semeado')
 }

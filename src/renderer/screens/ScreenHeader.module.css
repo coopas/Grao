@@ -6,6 +6,11 @@
   margin-bottom: var(--s-7);
 }
 
+/* Encolhe antes das ações: um subtítulo longo se ajusta em vez de empurrar os botões. */
+.text {
+  min-width: 0;
+}
+
 .title {
   font-size: var(--fs-title);
   font-weight: var(--fw-regular);

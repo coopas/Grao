@@ -56,14 +56,18 @@ export function monotonePath(pts: Pt[]): string {
 
 const r = (v: number) => Math.round(v * 10) / 10
 
-/** Escala vertical que aguenta valores todos iguais, um só ponto diferente de zero e negativos. */
+/**
+ * Escala vertical com o zero sempre dentro: uma área se lê como quantidade medida a
+ * partir da base, então cortar a base exageraria a variação. Aguenta valores todos
+ * iguais, um só ponto diferente de zero e negativos.
+ */
 export function scaleY(values: number[], top: number, bottom: number): (v: number) => number {
-  const min = Math.min(...values)
-  const max = Math.max(...values)
+  const min = Math.min(0, ...values)
+  const max = Math.max(0, ...values)
   if (!(max > min)) return () => (top + bottom) / 2
-  const pad = (max - min) * 0.12
-  const lo = min - pad
-  const hi = max + pad
+  const pad = (max - min) * 0.08
+  const lo = min < 0 ? min - pad : 0
+  const hi = max > 0 ? max + pad : 0
   return (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top)
 }
 
@@ -72,48 +76,103 @@ export function AreaChart({ points, label, height = 170, format = formatBRL }: A
   const reduced = useReducedMotion()
   const [ref, width, ready] = useWidth<HTMLDivElement>(420)
   const [hovered, setActive] = useState<number | null>(null)
-  const gradientId = `area-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
+  const id = `area-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
 
   const n = ready ? points.length : 0
   const active = hovered !== null && hovered < n ? hovered : null
   const bottom = height - BOTTOM
-  const xOf = (i: number) => (n <= 1 ? width / 2 : PAD_X + (i * (width - 2 * PAD_X)) / (n - 1))
-  const yOf = n > 0 ? scaleY(points.map((p) => p.value), TOP, bottom - 6) : () => bottom
+  const floor = bottom - 6
+  const step = n <= 1 ? 0 : (width - 2 * PAD_X) / (n - 1)
+  const xOf = (i: number) => (n <= 1 ? width / 2 : PAD_X + i * step)
+  const values = points.map((p) => p.value)
+  const yOf = n > 0 ? scaleY(values, TOP, floor) : () => floor
   const pts: Pt[] = points.map((p, i) => [xOf(i), yOf(p.value)])
   const line = monotonePath(pts)
-  const area = n > 0 ? `${line}L${r(pts[n - 1][0])},${bottom}L${r(pts[0][0])},${bottom}Z` : ''
-  const values = points.map((p) => p.value)
-  const crossesZero = n > 1 && Math.min(...values) < 0 && Math.max(...values) > 0
-  const zeroY = crossesZero ? yOf(0) : null
+  // A área fecha na linha do zero: acima dela o que é positivo, abaixo o negativo.
+  const zeroY = r(yOf(0))
+  const area = n > 0 ? `${line}L${r(pts[n - 1][0])},${zeroY}L${r(pts[0][0])},${zeroY}Z` : ''
+  const hasNegative = n > 0 && Math.min(...values) < 0
 
   const last = n - 1
   const shown = active ?? last
-  const tagText = active === null || active === last ? format(points[last]?.value ?? 0) : `${points[active].label} · ${format(points[active].value)}`
+  const pointText = (i: number) => `${points[i].label} · ${format(points[i].value)}`
+  const tagText = active === null || active === last ? format(points[last]?.value ?? 0) : pointText(active)
   const half = (tagText.length * CHAR_PX) / 2 + 12
   const tagLeft = n > 0 ? Math.min(Math.max(pts[shown][0], half), Math.max(half, width - half)) : 0
 
   const draw = { duration: 0.9, ease: [0.22, 1, 0.36, 1] as const }
+  const fillTransition = reduced ? { d: { duration: 0 }, opacity: reducedFade } : { d: spring.soft, opacity: { duration: 0.7, delay: 0.35 } }
+
+  /** Ponto mais próximo do cursor na horizontal. */
+  function onMouseMove(event: React.MouseEvent<HTMLDivElement>): void {
+    if (n === 0) return
+    const x = event.clientX - event.currentTarget.getBoundingClientRect().left
+    setActive(n === 1 ? 0 : Math.min(n - 1, Math.max(0, Math.round((x - PAD_X) / step))))
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    if (n === 0) return
+    const current = active ?? last
+    const next =
+      event.key === 'ArrowLeft' ? current - 1 : event.key === 'ArrowRight' ? current + 1 : event.key === 'Home' ? 0 : event.key === 'End' ? last : null
+    if (next === null) return
+    event.preventDefault()
+    setActive(Math.min(last, Math.max(0, next)))
+  }
 
   return (
     <figure className={styles.figure} role="group" aria-label={label}>
-      <div ref={ref} className={styles.area} style={{ height }} onMouseLeave={() => setActive(null)}>
+      <div
+        ref={ref}
+        className={styles.area}
+        style={{ height }}
+        tabIndex={n > 0 ? 0 : undefined}
+        aria-label={`${label}. Setas mostram cada mês.`}
+        onMouseMove={onMouseMove}
+        onMouseLeave={() => setActive(null)}
+        onFocus={() => setActive((current) => current ?? last)}
+        onBlur={() => setActive(null)}
+        onKeyDown={onKeyDown}
+      >
         {n > 0 && (
           <svg className={styles.svg} width={width} height={height} aria-hidden focusable="false">
             <defs>
-              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" className={styles.fillTop} />
-                <stop offset="100%" className={styles.fillBottom} />
+              {/* Degradê mais forte longe do zero, dos dois lados. */}
+              <linearGradient id={`${id}-up`} gradientUnits="userSpaceOnUse" x1="0" y1={TOP} x2="0" y2={zeroY}>
+                <stop offset="0%" className={styles.fillStrong} />
+                <stop offset="100%" className={styles.fillFaint} />
               </linearGradient>
+              <linearGradient id={`${id}-down`} gradientUnits="userSpaceOnUse" x1="0" y1={zeroY} x2="0" y2={floor}>
+                <stop offset="0%" className={styles.fillFaint} />
+                <stop offset="100%" className={styles.fillStrong} />
+              </linearGradient>
+              <clipPath id={`${id}-above`}>
+                <rect x={0} y={0} width={width} height={Math.max(0, zeroY)} />
+              </clipPath>
+              <clipPath id={`${id}-below`}>
+                <rect x={0} y={zeroY} width={width} height={Math.max(0, height - zeroY)} />
+              </clipPath>
             </defs>
-            {zeroY !== null && <line className={styles.zero} x1={0} x2={width} y1={zeroY} y2={zeroY} />}
             {/* Entrada: a linha se desenha da esquerda para a direita e o degradê aparece por baixo. */}
             <motion.path
               className={styles.areaFill}
-              fill={`url(#${gradientId})`}
+              fill={`url(#${id}-up)`}
+              clipPath={`url(#${id}-above)`}
               initial={{ d: area, opacity: 0 }}
               animate={{ d: area, opacity: 1 }}
-              transition={reduced ? { d: { duration: 0 }, opacity: reducedFade } : { d: spring.soft, opacity: { duration: 0.7, delay: 0.35 } }}
+              transition={fillTransition}
             />
+            {hasNegative && (
+              <motion.path
+                className={styles.areaFill}
+                fill={`url(#${id}-down)`}
+                clipPath={`url(#${id}-below)`}
+                initial={{ d: area, opacity: 0 }}
+                animate={{ d: area, opacity: 1 }}
+                transition={fillTransition}
+              />
+            )}
+            {hasNegative && <line className={styles.zero} x1={0} x2={width} y1={zeroY} y2={zeroY} />}
             <motion.path
               className={styles.areaLine}
               initial={reduced ? { d: line, opacity: 0 } : { d: line, pathLength: 0 }}
@@ -147,18 +206,16 @@ export function AreaChart({ points, label, height = 170, format = formatBRL }: A
 
         <div className={styles.areaLabels} aria-hidden>
           {points.map((p, i) => (
-            <span key={i} style={{ left: pts[i][0] }} data-last={i === last || undefined}>
+            <span key={i} style={{ left: pts[i][0] }} data-last={i === last || undefined} data-active={i === active || undefined}>
               {p.label}
             </span>
           ))}
         </div>
-
-        <div className={styles.hits} aria-hidden>
-          {points.map((p, i) => (
-            <span key={i} className={styles.hit} onMouseEnter={() => setActive(i)} />
-          ))}
-        </div>
       </div>
+
+      <span className="visually-hidden" aria-live="polite">
+        {active !== null ? pointText(active) : ''}
+      </span>
 
       <table className="visually-hidden">
         <caption>{label}</caption>
