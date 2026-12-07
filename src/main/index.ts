@@ -35,7 +35,7 @@ function createWindow(): BrowserWindow {
 
   win.once('ready-to-show', () => win.show())
   const shots = shotsDir()
-  if (shots) win.webContents.once('did-finish-load', () => void runShots(win, shots))
+  if (shots) win.webContents.once('did-finish-load', () => runShots(win, shots).catch((e) => console.error('capturas:', e)))
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
 

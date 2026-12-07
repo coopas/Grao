@@ -8,6 +8,11 @@ import { join } from 'node:path'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/** Um passo travado (captura ou navegação) não pode parar a sequência inteira. */
+function within<T>(promise: Promise<T>, ms = 5000): Promise<T | undefined> {
+  return Promise.race([promise.catch(() => undefined), wait(ms).then(() => undefined)])
+}
+
 export function shotsDir(): string | null {
   const dir = process.env['GRAO_SHOTS']
   return dir && !app.isPackaged ? dir : null
@@ -15,7 +20,13 @@ export function shotsDir(): string | null {
 
 export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true })
-  const js = (code: string) => win.webContents.executeJavaScript(code, true)
+  // Janela na frente durante as capturas: o teclado simulado e a captura dependem disso.
+  // Sem isso o Chromium pausa os quadros com a janela encoberta: animações param
+  // no meio e capturePage não volta.
+  win.webContents.setBackgroundThrottling(false)
+  win.setAlwaysOnTop(true)
+  win.focus()
+  const js = (code: string) => within(win.webContents.executeJavaScript(code, true))
   const click = (selector: string) => js(`document.querySelector(${JSON.stringify(selector)})?.click()`)
   const key = async (keyCode: string) => {
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode })
@@ -24,8 +35,16 @@ export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
   }
   const shot = async (name: string, settle = 900) => {
     await wait(settle)
-    const image = await win.webContents.capturePage()
-    writeFileSync(join(dir, `${name}.png`), image.toPNG())
+    // Logo depois de uma navegação a captura às vezes não volta: força um quadro e tenta de novo.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      win.webContents.invalidate()
+      const image = await within(win.webContents.capturePage(), 3000)
+      if (image) {
+        writeFileSync(join(dir, `${name}.png`), image.toPNG())
+        return
+      }
+    }
+    console.error(`capturas: ${name} não capturada`)
   }
   const navTo = (label: string) => click(`nav[aria-label="Menu"] button[aria-label="${label}"]`)
 
@@ -33,7 +52,7 @@ export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
   const toggle = () => click('nav[aria-label="Menu"] button[aria-expanded]')
   const load = async (query: string, sidebar: 'open' | 'closed' = 'open') => {
     await js(`localStorage.setItem('grao.sidebar', '${sidebar}')`)
-    await win.loadURL(`${base}?${query}`)
+    await within(win.loadURL(`${base}?${query}`))
     await wait(1200)
   }
 
@@ -41,6 +60,7 @@ export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
     [1280, 820],
     [1040, 680]
   ]) {
+    if (win.isMaximized()) win.unmaximize()
     win.setSize(w, h)
     const tag = `${w}x${h}`
     await load('t=' + Date.now())
