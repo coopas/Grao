@@ -6,6 +6,7 @@ import { registerIpc } from './ipc'
 import { startup } from './startup'
 import { registerArtProtocol, registerArtScheme } from './art-protocol'
 import { runShots, shotsDir } from './dev-shots'
+import { runContasShots } from './dev-shots-contas'
 
 // Mesma cor de --bg-top em src/renderer/styles/tokens.css: a faixa dos controles
 // nativos tem de se fundir com o topo do fundo do app.
@@ -41,7 +42,11 @@ function createWindow(): BrowserWindow {
 
   win.once('ready-to-show', () => win.show())
   const shots = shotsDir()
-  if (shots) win.webContents.once('did-finish-load', () => runShots(win, shots).catch((e) => console.error('capturas:', e)))
+  const flow = process.env['GRAO_SHOTS_FLOW']
+  if (shots)
+    win.webContents.once('did-finish-load', () =>
+      (flow?.startsWith('contas') ? runContasShots(win, shots, flow) : runShots(win, shots)).catch((e) => console.error('capturas:', e))
+    )
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
 

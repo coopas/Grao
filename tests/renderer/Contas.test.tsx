@@ -1,0 +1,104 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClientProvider } from '@tanstack/react-query'
+import type { GraoApi } from '../../src/shared/api'
+
+const api = vi.hoisted(() => ({
+  accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() }
+}))
+vi.hoisted(() => {
+  ;(window as unknown as { grao: unknown }).grao = {}
+})
+
+import { queryClient } from '../../src/renderer/queries'
+import { Contas } from '../../src/renderer/screens/Contas'
+import { ToastProvider } from '../../src/renderer/ui/Toast'
+
+;(window as unknown as { grao: Partial<GraoApi> }).grao.accounts = api.accounts as unknown as GraoApi['accounts']
+
+const nubank = { id: 1, name: 'Nubank', type: 'corrente', initialBalanceCents: 100000, archived: false, balanceCents: 100000 }
+const carteira = { id: 2, name: 'Carteira', type: 'dinheiro', initialBalanceCents: 5000, archived: true, balanceCents: 5000 }
+
+function renderContas() {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <Contas />
+      </ToastProvider>
+    </QueryClientProvider>
+  )
+}
+
+beforeEach(() => {
+  queryClient.clear()
+  api.accounts.list.mockReset().mockResolvedValue([])
+  api.accounts.create.mockReset()
+  api.accounts.update.mockReset()
+})
+
+test('sem contas mostra o estado vazio com o botão de criar', async () => {
+  renderContas()
+  expect(await screen.findByText('Nenhuma conta cadastrada')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Nova conta' })).toBeInTheDocument()
+})
+
+test('criar conta envia os centavos e o sinal escolhidos', async () => {
+  api.accounts.create.mockResolvedValue({ ok: true, value: { ...nubank } })
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+
+  await userEvent.type(within(drawer).getByLabelText('Nome'), '  Nubank ')
+  await userEvent.click(within(drawer).getByRole('radio', { name: /Conta corrente/ }))
+  await userEvent.type(within(drawer).getByLabelText('Saldo inicial'), '1.000,00')
+  await userEvent.click(within(drawer).getByRole('switch', { name: 'Saldo negativo' }))
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+
+  expect(api.accounts.create).toHaveBeenCalledWith({ name: 'Nubank', type: 'corrente', initialBalanceCents: -100000 })
+})
+
+test('saldo vazio vira R$ 0,00 positivo', async () => {
+  api.accounts.create.mockResolvedValue({ ok: true, value: { ...nubank } })
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  await userEvent.type(within(drawer).getByLabelText('Nome'), 'Caixa')
+  await userEvent.click(within(drawer).getByRole('radio', { name: /Dinheiro/ }))
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+  expect(api.accounts.create).toHaveBeenCalledWith({ name: 'Caixa', type: 'dinheiro', initialBalanceCents: 0 })
+})
+
+test('falha de validação mostra a mensagem no campo e mantém a gaveta aberta', async () => {
+  api.accounts.create.mockResolvedValue({ ok: false, error: 'Dados inválidos', codes: ['nome', 'tipo'] })
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+
+  expect(await within(drawer).findByText('Dê um nome à conta (até 60 caracteres)')).toBeInTheDocument()
+  expect(within(drawer).getByText('Escolha um tipo')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Nova conta' })).toBeInTheDocument()
+})
+
+test('contas arquivadas ficam na seção recolhida "Arquivadas"', async () => {
+  api.accounts.list.mockResolvedValue([nubank, carteira])
+  renderContas()
+  expect(await screen.findByText('Nubank')).toBeInTheDocument()
+  expect(screen.queryByText('Carteira')).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: /Arquivadas \(1\)/ }))
+  expect(await screen.findByText('Carteira')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Desarquivar/ })).toBeInTheDocument()
+})
+
+test('arquivar pede confirmação antes de gravar', async () => {
+  api.accounts.list.mockResolvedValue([nubank])
+  api.accounts.update.mockResolvedValue({ ok: true, value: { ...nubank, archived: true } })
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Arquivar Nubank' }))
+  expect(api.accounts.update).not.toHaveBeenCalled()
+  const modal = await screen.findByRole('dialog', { name: 'Arquivar conta?' })
+  await userEvent.click(within(modal).getByRole('button', { name: 'Arquivar' }))
+  expect(api.accounts.update).toHaveBeenCalledWith(1, { archived: true })
+})

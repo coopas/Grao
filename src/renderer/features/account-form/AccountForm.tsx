@@ -1,0 +1,177 @@
+import { useId, useState, type FormEvent } from 'react'
+import type { AccountType, Account } from '@shared/types'
+import type { AccountInput } from '@shared/api'
+import { grao } from '../../api'
+import { invalidateAll } from '../../queries'
+import { Art } from '../../ui/Art'
+import { Button } from '../../ui/Button'
+import { MoneyInput } from '../../ui/MoneyInput'
+import { useToast } from '../../ui/Toast'
+import { ACCOUNT_TYPE_INFO, ACCOUNT_TYPE_ORDER } from './accountTypes'
+import styles from './AccountForm.module.css'
+
+const FIELD_MESSAGES: Record<string, string> = {
+  nome: 'Dê um nome à conta (até 60 caracteres)',
+  tipo: 'Escolha um tipo',
+  saldo: 'Saldo fora do limite'
+}
+
+interface AccountFormProps {
+  /** Sem conta: cria; com conta: edita. */
+  account?: Account
+  onClose(): void
+}
+
+export function AccountForm({ account, onClose }: AccountFormProps) {
+  const toast = useToast()
+  const ids = { name: useId(), balance: useId(), nameError: useId() }
+  const stored = account?.initialBalanceCents ?? 0
+
+  const [name, setName] = useState(account?.name ?? '')
+  const [type, setType] = useState<AccountType | null>(account?.type ?? null)
+  const [cents, setCents] = useState<number | null>(stored === 0 ? null : Math.abs(stored))
+  const [negative, setNegative] = useState(stored < 0)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+
+  function clear(field: string): void {
+    setErrors((current) => {
+      if (!(field in current)) return current
+      const { [field]: _removed, ...rest } = current
+      return rest
+    })
+  }
+
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    if (saving) return
+    const amount = cents ?? 0
+    const input = {
+      name: name.trim(),
+      type: type as AccountType,
+      initialBalanceCents: negative && amount > 0 ? -amount : amount
+    } satisfies AccountInput
+    setSaving(true)
+    try {
+      const result = account ? await grao.accounts.update(account.id, input) : await grao.accounts.create(input)
+      if (result.ok) {
+        await invalidateAll()
+        toast.show(account ? 'Conta atualizada' : 'Conta criada')
+        onClose()
+        return
+      }
+      const known = (result.codes ?? []).filter((code) => code in FIELD_MESSAGES)
+      if (known.length > 0) setErrors(Object.fromEntries(known.map((code) => [code, FIELD_MESSAGES[code]])))
+      else toast.show(result.error)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className={styles.form} onSubmit={submit} noValidate>
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor={ids.name}>
+          Nome
+        </label>
+        <input
+          id={ids.name}
+          className={styles.text}
+          type="text"
+          autoComplete="off"
+          autoFocus
+          placeholder="Ex.: Nubank"
+          value={name}
+          aria-invalid={errors['nome'] ? true : undefined}
+          aria-describedby={errors['nome'] ? ids.nameError : undefined}
+          onChange={(event) => {
+            setName(event.target.value)
+            clear('nome')
+          }}
+        />
+        {errors['nome'] && (
+          <p id={ids.nameError} className={styles.error} role="alert">
+            {errors['nome']}
+          </p>
+        )}
+      </div>
+
+      <div className={styles.field}>
+        <span className={styles.label} id={`${ids.name}-type`}>
+          Tipo
+        </span>
+        <div className={styles.types} role="radiogroup" aria-labelledby={`${ids.name}-type`}>
+          {ACCOUNT_TYPE_ORDER.map((value) => {
+            const info = ACCOUNT_TYPE_INFO[value]
+            const selected = type === value
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                className={styles.type}
+                data-selected={selected || undefined}
+                onClick={() => {
+                  setType(value)
+                  clear('tipo')
+                }}
+              >
+                <Art name={info.art} size={44} fallbackIcon={info.icon} label="" />
+                <span>{info.label}</span>
+              </button>
+            )
+          })}
+        </div>
+        {errors['tipo'] && (
+          <p className={styles.error} role="alert">
+            {errors['tipo']}
+          </p>
+        )}
+      </div>
+
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor={ids.balance}>
+          Saldo inicial
+        </label>
+        <MoneyInput
+          id={ids.balance}
+          valueCents={cents}
+          onChange={(value) => {
+            setCents(value)
+            clear('saldo')
+          }}
+        />
+        <button
+          type="button"
+          role="switch"
+          aria-checked={negative}
+          className={styles.switch}
+          onClick={() => {
+            setNegative(!negative)
+            clear('saldo')
+          }}
+        >
+          <span className={styles.track} aria-hidden>
+            <span className={styles.thumb} />
+          </span>
+          Saldo negativo
+        </button>
+        {errors['saldo'] && (
+          <p className={styles.error} role="alert">
+            {errors['saldo']}
+          </p>
+        )}
+      </div>
+
+      <div className={styles.actions}>
+        <Button variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button variant="primary" type="submit" disabled={saving}>
+          {account ? 'Salvar' : 'Criar conta'}
+        </Button>
+      </div>
+    </form>
+  )
+}

@@ -1,0 +1,153 @@
+.grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--s-4);
+}
+
+.account {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--s-5) var(--s-6) var(--s-6);
+}
+
+.top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: var(--s-4);
+}
+
+.tools {
+  display: flex;
+  gap: var(--s-1);
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.tool:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.name {
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.type {
+  font-size: var(--fs-label);
+  color: var(--muted);
+  margin-bottom: var(--s-5);
+}
+
+.balance {
+  margin-top: auto;
+  font-size: 34px;
+}
+
+.negative {
+  color: var(--negative);
+}
+
+.notice {
+  color: var(--muted);
+  font-size: var(--fs-body);
+}
+
+.archived {
+  margin-top: var(--s-7);
+}
+
+.archivedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-size: var(--fs-label);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.archivedToggle:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.archivedToggle svg {
+  transition: transform 0.25s;
+  transform: rotate(-90deg);
+}
+
+.archivedToggle svg[data-open] {
+  transform: none;
+}
+
+.archivedList {
+  list-style: none;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.archivedRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-2);
+}
+
+.archivedRow + .archivedRow {
+  border-top: 1px solid var(--line);
+}
+
+.archivedText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+.archivedText small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.modalText {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+}
