@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { SavedMotionPref } from './features/settings/motionPref'
 import { QuickEntry } from './features/transaction-form/QuickEntry'
@@ -9,8 +9,10 @@ import { Contas } from './screens/Contas'
 import { Inicio } from './screens/Inicio'
 import { Lancamentos } from './screens/Lancamentos'
 import { MotionPrefsProvider, reducedFade, useReducedMotion } from './ui/motion'
+import { useAnyDialogOpen } from './ui/dialog'
 import { Sidebar } from './ui/Sidebar'
 import { ToastProvider } from './ui/Toast'
+import { grao } from './api'
 import styles from './App.module.css'
 
 const SCREENS: Record<Screen, () => React.JSX.Element> = {
@@ -27,9 +29,21 @@ const Vitrine =
     ? lazy(() => import('./dev/Vitrine').then((m) => ({ default: m.Vitrine })))
     : null
 
+/**
+ * A faixa dos controles nativos da janela é desenhada pelo sistema, fora da página: com gaveta
+ * ou modal aberta, pede ao processo principal a cor do fundo já escurecido.
+ */
+function useTitleBarScrim(reduced: boolean): void {
+  const dialogOpen = useAnyDialogOpen()
+  useEffect(() => {
+    grao.window.titleBar(dialogOpen ? (reduced ? 'scrim-reduced' : 'scrim') : 'normal').catch(() => {})
+  }, [dialogOpen, reduced])
+}
+
 function Shell() {
   const { screen } = useNav()
   const reduced = useReducedMotion()
+  useTitleBarScrim(reduced)
   const Current = Vitrine ?? SCREENS[screen]
 
   return (
@@ -56,9 +70,9 @@ function Shell() {
               </motion.div>
             </AnimatePresence>
           </div>
+          <NinoCorner />
         </main>
       </div>
-      <NinoCorner />
       <QuickEntry />
     </div>
   )

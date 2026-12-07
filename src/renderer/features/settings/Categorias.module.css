@@ -123,18 +123,24 @@ button.art:hover {
   color: var(--faint);
 }
 
-/* As ferramentas aparecem com o mouse ou o teclado sobre a linha, sem poluir a lista. */
+/* As ferramentas ficam sempre à vista, mais apagadas (a lista não parece só de leitura);
+   com o mouse ou o teclado sobre a linha ganham o tom cheio. Apagadas ainda passam de 3:1. */
 .tools {
   display: flex;
   flex: none;
   gap: 2px;
-  opacity: 0;
+  opacity: 0.72;
   transition: opacity 0.15s;
 }
 
 .row:hover .tools,
 .row:focus-within .tools {
   opacity: 1;
+}
+
+.row:hover .tool,
+.row:focus-within .tool {
+  color: var(--ink-soft);
 }
 
 .tool {
@@ -153,7 +159,7 @@ button.art:hover {
     color 0.2s;
 }
 
-.tool:hover {
+.row .tool:hover {
   background: var(--chip);
   color: var(--ink);
 }

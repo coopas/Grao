@@ -75,11 +75,14 @@ export function scaleY(values: number[], top: number, bottom: number): (v: numbe
 export function AreaChart({ points, label, height = 170, format = formatBRL }: AreaChartProps) {
   const reduced = useReducedMotion()
   const [ref, width, ready] = useWidth<HTMLDivElement>(420)
-  const [hovered, setActive] = useState<number | null>(null)
+  // Mouse e teclado em separado: o mouse só mostra; só o teclado muda o valor anunciado.
+  const [hovered, setHovered] = useState<number | null>(null)
+  const [cursor, setCursor] = useState<number | null>(null) // posição do teclado, com o foco no gráfico
   const id = `area-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
 
   const n = ready ? points.length : 0
-  const active = hovered !== null && hovered < n ? hovered : null
+  const inRange = (i: number | null) => (i !== null && i < n ? i : null)
+  const active = inRange(hovered) ?? inRange(cursor)
   const bottom = height - BOTTOM
   const floor = bottom - 6
   const step = n <= 1 ? 0 : (width - 2 * PAD_X) / (n - 1)
@@ -107,17 +110,18 @@ export function AreaChart({ points, label, height = 170, format = formatBRL }: A
   function onMouseMove(event: React.MouseEvent<HTMLDivElement>): void {
     if (n === 0) return
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left
-    setActive(n === 1 ? 0 : Math.min(n - 1, Math.max(0, Math.round((x - PAD_X) / step))))
+    setHovered(n === 1 ? 0 : Math.min(n - 1, Math.max(0, Math.round((x - PAD_X) / step))))
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
     if (n === 0) return
-    const current = active ?? last
+    const current = inRange(cursor) ?? last
     const next =
       event.key === 'ArrowLeft' ? current - 1 : event.key === 'ArrowRight' ? current + 1 : event.key === 'Home' ? 0 : event.key === 'End' ? last : null
     if (next === null) return
     event.preventDefault()
-    setActive(Math.min(last, Math.max(0, next)))
+    setHovered(null)
+    setCursor(Math.min(last, Math.max(0, next)))
   }
 
   return (
@@ -126,12 +130,20 @@ export function AreaChart({ points, label, height = 170, format = formatBRL }: A
         ref={ref}
         className={styles.area}
         style={{ height }}
+        // Um controle que anda pelos meses com as setas: o leitor de tela anuncia o mês e o
+        // valor a cada tecla (aria-valuetext), e nada quando o mouse passa.
+        role={n > 0 ? 'slider' : undefined}
+        aria-label={n > 0 ? `${label} por mês` : undefined}
+        aria-orientation={n > 0 ? 'horizontal' : undefined}
+        aria-valuemin={n > 0 ? 0 : undefined}
+        aria-valuemax={n > 0 ? last : undefined}
+        aria-valuenow={n > 0 ? (inRange(cursor) ?? last) : undefined}
+        aria-valuetext={n > 0 ? pointText(inRange(cursor) ?? last) : undefined}
         tabIndex={n > 0 ? 0 : undefined}
-        aria-label={`${label}. Setas mostram cada mês.`}
         onMouseMove={onMouseMove}
-        onMouseLeave={() => setActive(null)}
-        onFocus={() => setActive((current) => current ?? last)}
-        onBlur={() => setActive(null)}
+        onMouseLeave={() => setHovered(null)}
+        onFocus={() => setCursor((current) => current ?? last)}
+        onBlur={() => setCursor(null)}
         onKeyDown={onKeyDown}
       >
         {n > 0 && (
@@ -212,10 +224,6 @@ export function AreaChart({ points, label, height = 170, format = formatBRL }: A
           ))}
         </div>
       </div>
-
-      <span className="visually-hidden" aria-live="polite">
-        {active !== null ? pointText(active) : ''}
-      </span>
 
       <table className="visually-hidden">
         <caption>{label}</caption>

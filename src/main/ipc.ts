@@ -22,6 +22,7 @@ import {
   allTransactions, createTransaction, listTags, listTransactions, removeTransaction, updateTransaction
 } from './repo/transactions'
 import * as guard from './ipc-guards'
+import { applyTitleBar } from './title-bar'
 
 type Handler = (...args: unknown[]) => unknown
 
@@ -50,7 +51,7 @@ function failure(e: unknown): Result<never> {
   }
   if (e instanceof NotFoundError) return { ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] }
   if (e instanceof InvalidDestinationError) {
-    return { ok: false, error: 'Escolha outra categoria de destino: ela precisa ser do mesmo tipo e não pode ser a própria categoria nem uma subcategoria dela.', codes: ['destino'] }
+    return { ok: false, error: 'Escolha outra categoria de destino: ela precisa ser do mesmo tipo, não pode ser a própria categoria nem uma subcategoria dela e, para receber subcategorias, precisa ser uma categoria principal.', codes: ['destino'] }
   }
   console.error('ipc:', e)
   return { ok: false, error: GENERIC }
@@ -253,7 +254,11 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
 
 /** Registra os canais; chamadas de qualquer outra janela, quadro ou origem são recusadas. */
 export function registerIpc(host: DataHost, ui: BackupUi, getWindow: () => BrowserWindow | null, origin: AppOrigin): void {
-  const handlers = { ...buildHandlers(() => host.db()), ...buildBackupHandlers(host, ui) }
+  const handlers: Record<string, Handler> = {
+    ...buildHandlers(() => host.db()),
+    ...buildBackupHandlers(host, ui),
+    'grao:window.titleBar': (state: unknown) => plain(() => applyTitleBar(getWindow(), guard.titleBarState(state)))
+  }
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args) => {
       if (!isTrustedSender(event, getWindow(), origin)) {

@@ -15,7 +15,7 @@ import { Segmented } from '../../ui/Segmented'
 import { useToast } from '../../ui/Toast'
 import { DateField } from './DateField'
 import { accountOptions, categoryOptions } from './options'
-import { GONE_MESSAGE, stillExists } from './stale'
+import { GONE_MESSAGE, isGone } from './stale'
 import { TagsInput } from './TagsInput'
 import styles from './TransactionForm.module.css'
 
@@ -192,7 +192,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
       const known = (result.codes ?? []).filter((code): code is TxError => code in FIELD_MESSAGES)
       if (known.length > 0) {
         setErrors(Object.fromEntries(known.map((code) => [code, FIELD_MESSAGES[code]])))
-      } else if (stored && !(await stillExists(stored))) {
+      } else if (stored && isGone(result)) {
         await invalidateAll()
         toast.show(GONE_MESSAGE)
         onGone?.()

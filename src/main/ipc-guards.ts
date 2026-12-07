@@ -2,6 +2,7 @@ import { isISODate, type PeriodKind } from '@shared/dates'
 import { SETTING_KEYS, type AccountInput, type AccountPatch, type CategoryInput, type CategoryPatch, type SettingKey } from '@shared/api'
 import type { TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
 import { ACCOUNT_TYPES, CATEGORY_KINDS } from '@shared/validate'
+import { TITLE_BAR_STATES, type TitleBarState } from './title-bar'
 
 // O renderizador não é confiável: tudo o que chega por IPC passa por aqui antes de tocar o banco.
 // As funções devolvem objetos novos só com as chaves conhecidas e lançam GuardError se a forma estiver errada.
@@ -150,6 +151,8 @@ export function settingKey(v: unknown): SettingKey {
   return k as SettingKey
 }
 export function settingValue(v: unknown): string { return str(v, 'valor', LIMITS.settingValue) }
+
+export function titleBarState(v: unknown): TitleBarState { return oneOf(v, TITLE_BAR_STATES, 'faixa da janela') }
 
 /**
  * Só a própria janela do app: em desenvolvimento o servidor de dev (mesma origem), no app empacotado

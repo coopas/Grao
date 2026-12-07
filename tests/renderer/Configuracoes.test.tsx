@@ -217,6 +217,15 @@ test('Preferências: o interruptor grava e aplica na hora', async () => {
   expect(api.settings.set).toHaveBeenLastCalledWith('reduzirMovimento', 'false')
 })
 
+test('Preferências aponta para a aba Backup', async () => {
+  renderScreen()
+  await userEvent.click(screen.getByRole('radio', { name: 'Preferências' }))
+  expect(screen.queryByText(/em breve/)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Abrir Backup' }))
+  expect(screen.getByRole('radio', { name: 'Backup' })).toBeChecked()
+  expect(await screen.findByText('C:/dados')).toBeInTheDocument()
+})
+
 test('se a gravação falhar, o ajuste volta e o aviso aparece', async () => {
   api.settings.set.mockRejectedValue(new Error('x'))
   renderScreen()

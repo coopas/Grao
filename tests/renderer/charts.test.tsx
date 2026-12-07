@@ -156,11 +156,14 @@ test('AreaChart com sinais trocados: a linha do zero fica entre os pontos e a á
 test('AreaChart: o cursor escolhe o mês mais próximo, com guia e valor', () => {
   const values = [100000, 120000, 130000, 125000, 140000, 160000]
   const { container } = render(<AreaChart points={values.map((value, i) => ({ label: `m${i}`, value }))} label="Patrimônio" />)
-  const plot = screen.getByRole('group', { name: 'Patrimônio' }).querySelector('[tabindex]') as HTMLElement
+  const plot = screen.getByRole('slider', { name: 'Patrimônio por mês' })
   // Largura 420 no jsdom: pontos em 16 + i × 77,6. x = 175 fica mais perto do m2.
   fireEvent.mouseMove(plot, { clientX: 175 })
   expect(screen.getAllByText('m2 · R$ 1.300,00').length).toBeGreaterThan(0)
   expect(container.querySelector('svg line')).not.toBeNull()
+  // O mouse só mostra: o valor anunciado continua o do último mês, sem região viva.
+  expect(plot).toHaveAttribute('aria-valuetext', 'm5 · R$ 1.600,00')
+  expect(container.querySelector('[aria-live]')).toBeNull()
   fireEvent.mouseLeave(plot)
   expect(screen.queryAllByText('m2 · R$ 1.300,00')).toHaveLength(0)
 })
@@ -169,13 +172,16 @@ test('AreaChart pelo teclado: foco mostra o último mês, setas andam pelos mese
   const values = [100000, 120000, 130000]
   render(<AreaChart points={values.map((value, i) => ({ label: `m${i}`, value }))} label="Patrimônio" />)
   await userEvent.tab()
-  const plot = screen.getByRole('group', { name: 'Patrimônio' }).querySelector('[tabindex]') as HTMLElement
+  const plot = screen.getByRole('slider', { name: 'Patrimônio por mês' })
   expect(plot).toHaveFocus()
-  expect(screen.getByText('m2 · R$ 1.300,00')).toBeInTheDocument() // região viva
+  expect(plot).toHaveAttribute('aria-valuetext', 'm2 · R$ 1.300,00')
   await userEvent.keyboard('{ArrowLeft}')
   expect(screen.getAllByText('m1 · R$ 1.200,00').length).toBeGreaterThan(0)
+  expect(plot).toHaveAttribute('aria-valuetext', 'm1 · R$ 1.200,00')
+  expect(plot).toHaveAttribute('aria-valuenow', '1')
   await userEvent.keyboard('{Home}')
   expect(screen.getAllByText('m0 · R$ 1.000,00').length).toBeGreaterThan(0)
+  expect(plot).toHaveAttribute('aria-valuetext', 'm0 · R$ 1.000,00')
 })
 
 test('BarChart: barra marcada como não selecionável não vira botão', () => {

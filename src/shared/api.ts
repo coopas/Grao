@@ -62,6 +62,10 @@ export interface GraoApi {
     folder(): Promise<string>
     openFolder(): Promise<void>
   }
+  window: {
+    /** Escurece a faixa dos controles nativos junto com o fundo de gaveta e modal. */
+    titleBar(state: 'normal' | 'scrim' | 'scrim-reduced'): Promise<void>
+  }
   /** Tela de recuperação: funciona sem banco aberto. */
   recovery: {
     /** `null` com o banco aberto normalmente. */

@@ -1,11 +1,32 @@
+/* Disco fosco no canto do painel de conteúdo, com o Nino de pé dentro dele. O disco é opaco
+   o bastante para nunca parecer que "apaga" o que está atrás; o conteúdo nem chega até ele
+   (ver --content-pad-right). */
 .corner {
-  position: fixed;
-  right: var(--nino-right);
-  bottom: var(--nino-bottom);
-  z-index: 40;
+  position: absolute;
+  right: var(--nino-inset);
+  bottom: var(--nino-inset);
+  z-index: 5;
+  width: var(--nino-disc);
+  height: var(--nino-disc);
   pointer-events: none;
 }
 
+.disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--nino-disc-fill);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-pill), var(--inset-top);
+}
+
+.float {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  margin-left: calc(var(--nino-size) / -2);
+}
+
 .art {
-  filter: var(--drop-float);
+  filter: drop-shadow(0 4px 6px rgba(24, 24, 32, 0.18));
 }

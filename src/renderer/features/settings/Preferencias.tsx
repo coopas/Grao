@@ -1,10 +1,12 @@
 import { HardDrive } from 'lucide-react'
+import { Button } from '../../ui/Button'
 import { useMotionPrefs } from '../../ui/motion'
 import { useToast } from '../../ui/Toast'
 import { saveReduceMotion } from './motionPref'
 import styles from './Preferencias.module.css'
 
-export function Preferencias() {
+/** `onOpenBackup` troca para a aba Backup das configurações. */
+export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
   const { reduceMotion, setReduceMotion } = useMotionPrefs()
   const toast = useToast()
 
@@ -59,8 +61,11 @@ export function Preferencias() {
           </span>
           <div className={styles.text}>
             <span className={styles.label}>Seus dados ficam neste computador</span>
-            <span className={styles.hint}>Nada é enviado pela internet. As cópias de segurança chegam em breve.</span>
+            <span className={styles.hint}>
+              Nada é enviado pela internet. Na aba Backup você exporta uma cópia e vê as cópias automáticas.
+            </span>
           </div>
+          {onOpenBackup && <Button onClick={onOpenBackup}>Abrir Backup</Button>}
         </div>
       </section>
     </div>

@@ -100,6 +100,8 @@ export function removeCategory(db: Db, id: number, moveToId?: number): void {
       const targetRow = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, moveToId)
       // o destino não pode ser a própria categoria nem descendente dela (as filhas passariam a ficar sob si mesmas)
       if (!targetRow || targetRow.kind !== cat.kind || isSelfOrDescendantOf(db, targetRow, id)) throw new InvalidDestinationError()
+      // a árvore tem dois níveis: filhas só podem passar para uma categoria principal
+      if (childCount > 0 && targetRow.parent_id !== null) throw new InvalidDestinationError()
       db.run('UPDATE transactions SET category_id = ? WHERE category_id = ?', moveToId, id)
       db.run('UPDATE categories SET parent_id = ? WHERE parent_id = ?', moveToId, id)
     }

@@ -21,7 +21,7 @@ export function Configuracoes() {
         <Segmented options={TABS} value={tab} onChange={setTab} label="Seções das configurações" />
       </div>
       {tab === 'categorias' && <Categorias />}
-      {tab === 'preferencias' && <Preferencias />}
+      {tab === 'preferencias' && <Preferencias onOpenBackup={() => setTab('backup')} />}
       {tab === 'backup' && <Backup />}
     </>
   )

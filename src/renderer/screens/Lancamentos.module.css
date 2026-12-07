@@ -83,7 +83,7 @@
 }
 
 .search input::placeholder {
-  color: var(--faint);
+  color: var(--placeholder);
 }
 
 .search input::-webkit-search-cancel-button {
@@ -215,7 +215,7 @@
   padding: 0;
 }
 
-/* Fim da lista: o respiro da tela (--nino-clearance) já deixa a última linha acima do Nino e dos avisos. */
+/* Fim da lista: o respiro da tela (--end-clearance) já deixa a última linha acima dos avisos. */
 .more {
   min-height: var(--s-8);
   padding-top: var(--s-5);

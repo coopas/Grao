@@ -43,3 +43,27 @@ test('zero é inválido por padrão e aceito com allowZero', async () => {
   await userEvent.tab()
   expect(input).toHaveValue('0,00')
 })
+
+test('sem a parte inteira vale zero reais: ",50" é R$ 0,50', async () => {
+  const onChange = vi.fn()
+  render(<MoneyInput valueCents={null} onChange={onChange} />)
+  const input = screen.getByRole('textbox')
+  await userEvent.type(input, ',50')
+  expect(onChange).toHaveBeenLastCalledWith(50)
+  expect(input).not.toHaveAttribute('aria-invalid')
+  await userEvent.tab()
+  expect(input).toHaveValue('0,50')
+})
+
+test('",00" é zero: inválido por padrão, aceito com allowZero', async () => {
+  const onChange = vi.fn()
+  const { unmount } = render(<MoneyInput valueCents={null} onChange={onChange} />)
+  await userEvent.type(screen.getByRole('textbox'), ',00')
+  expect(onChange).toHaveBeenLastCalledWith(null)
+  unmount()
+
+  const onZero = vi.fn()
+  render(<MoneyInput valueCents={null} onChange={onZero} allowZero />)
+  await userEvent.type(screen.getByRole('textbox'), ',00')
+  expect(onZero).toHaveBeenLastCalledWith(0)
+})

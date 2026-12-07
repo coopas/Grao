@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { runBackupShots } from './dev-shots-backup'
 import { runConfiguracoesShots } from './dev-shots-configuracoes'
 import { runContasShots } from './dev-shots-contas'
+import { runFinalShots } from './dev-shots-final'
 import { runInicioShots } from './dev-shots-inicio'
 import { runLancamentosShots } from './dev-shots-lancamentos'
 
@@ -26,6 +27,7 @@ export function runShotFlow(win: BrowserWindow, dir: string, flow: string | unde
   if (flow?.startsWith('contas')) return runContasShots(win, dir, flow)
   if (flow?.startsWith('lancamentos')) return runLancamentosShots(win, dir, flow)
   if (flow?.startsWith('inicio')) return runInicioShots(win, dir, flow)
+  if (flow?.startsWith('final')) return runFinalShots(win, dir, flow)
   return runShots(win, dir)
 }
 

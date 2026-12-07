@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { CategoryInUseError, createCategory, listCategories, removeCategory, updateCategory } from '../../../src/main/repo/categories'
 import { createTransaction, listTransactions } from '../../../src/main/repo/transactions'
+import { InvalidDestinationError } from '../../../src/main/repo/errors'
 import { ValidationError } from '../../../src/shared/validate'
 import { makeEnv } from './fixtures'
 
@@ -41,6 +42,21 @@ describe('com filhas', () => {
     removeCategory(db, mae.id, restaurante.id)
     expect(listCategories(db).find((c) => c.id === filha.id)!.parentId).toBe(restaurante.id)
   })
+  test('destino que é subcategoria de outra é rejeitado (a árvore tem dois níveis) e nada muda', () => {
+    const { db, restaurante } = env
+    const mae = createCategory(db, { name: 'Mãe', kind: 'despesa', parentId: null, artKey: null })
+    createCategory(db, { name: 'Filha', kind: 'despesa', parentId: mae.id, artKey: null })
+    const sub = createCategory(db, { name: 'Sub de restaurante', kind: 'despesa', parentId: restaurante.id, artKey: null })
+    const before = listCategories(db)
+    expect(() => removeCategory(db, mae.id, sub.id)).toThrow(InvalidDestinationError)
+    expect(listCategories(db)).toEqual(before)
+  })
+})
+test('sem filhas, os lançamentos podem ir para uma subcategoria', () => {
+  const { db, mercado, restaurante } = env
+  const sub = createCategory(db, { name: 'Sub de restaurante', kind: 'despesa', parentId: restaurante.id, artKey: null })
+  removeCategory(db, mercado.id, sub.id)
+  expect(listTransactions(db).rows[0].categoryId).toBe(sub.id)
 })
 describe('destino inválido não muda nada', () => {
   test.each(['de outro tipo', 'a própria', 'inexistente'])('%s', (caso) => {

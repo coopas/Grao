@@ -1,5 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode
+} from 'react'
 import { AnimatePresence, motion } from 'motion/react'
+import { useAnyDialogOpen } from './dialog'
 import { reducedFade, spring, useReducedMotion } from './motion'
 import styles from './Toast.module.css'
 
@@ -31,10 +34,67 @@ export function useToast(): ToastApi {
   return api
 }
 
+const GAP = 16 // distância do aviso até a janela aberta e até a borda
+const SIDE_MIN = 300 // largura mínima de uma faixa livre ao lado da janela aberta
+const ROOM_MIN = 72 // altura mínima livre abaixo ou acima da janela aberta
+
+/**
+ * Onde a pilha de avisos fica enquanto uma gaveta ou modal está aberta, para nunca cobrir
+ * os botões dela: na faixa livre ao lado (gaveta), abaixo ou acima (modal). `null` mantém
+ * o lugar de sempre, embaixo e no centro.
+ */
+export function toastPlacement(panel: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>, vw: number, vh: number): CSSProperties | null {
+  const leftRoom = panel.left
+  const rightRoom = vw - panel.right
+  if (Math.max(leftRoom, rightRoom) >= SIDE_MIN) {
+    const onLeft = leftRoom >= rightRoom
+    const width = (onLeft ? leftRoom : rightRoom) - 2 * GAP
+    return { left: onLeft ? leftRoom / 2 : panel.right + rightRoom / 2, bottom: GAP + 8, maxWidth: width }
+  }
+  if (vh - panel.bottom >= ROOM_MIN) return { top: panel.bottom + GAP, bottom: 'auto' }
+  if (panel.top >= ROOM_MIN) return { bottom: vh - panel.top + GAP }
+  // Janela ocupando quase tudo: fica na faixa mais larga ao lado, mesmo estreita.
+  const onLeft = leftRoom >= rightRoom
+  return { left: onLeft ? leftRoom / 2 : panel.right + rightRoom / 2, bottom: GAP, maxWidth: Math.max(160, (onLeft ? leftRoom : rightRoom) - GAP) }
+}
+
+/** Mede a janela aberta do topo (a última no DOM) e acompanha mudanças de tamanho. */
+function useDialogAvoidance(active: boolean): CSSProperties | null {
+  const dialogOpen = useAnyDialogOpen()
+  const [placement, setPlacement] = useState<CSSProperties | null>(null)
+
+  useLayoutEffect(() => {
+    if (!dialogOpen || !active) {
+      setPlacement(null)
+      return
+    }
+    let panel: HTMLElement | null = null
+    const measure = () => {
+      const panels = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')
+      panel = panels[panels.length - 1] ?? null
+      setPlacement(panel ? toastPlacement(panel.getBoundingClientRect(), window.innerWidth, window.innerHeight) : null)
+    }
+    measure()
+    // A janela entra com uma mola: mede de novo quando ela assenta e se o conteúdo mudar de altura.
+    const settle = setTimeout(measure, 350)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    if (panel && observer) observer.observe(panel)
+    window.addEventListener('resize', measure)
+    return () => {
+      clearTimeout(settle)
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [dialogOpen, active])
+
+  return placement
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([])
   const nextId = useRef(1)
   const reduced = useReducedMotion()
+  const placement = useDialogAvoidance(items.length > 0)
 
   const dismiss = useCallback((id: number) => setItems((list) => list.filter((t) => t.id !== id)), [])
 
@@ -56,7 +116,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className={styles.stack} role="status" aria-live="polite">
+      <div className={styles.stack} style={placement ?? undefined} role="status" aria-live="polite">
         <AnimatePresence initial={false}>
           {items.map((item) => (
             <motion.div

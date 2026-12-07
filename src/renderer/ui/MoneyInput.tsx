@@ -7,8 +7,8 @@ function toFieldText(cents: number | null): string {
   return cents === null ? '' : formatBRL(cents).replace(/^R\$\s/, '')
 }
 
-/** Zero escrito por extenso ("0", "0,00", "R$ 0"): aceito só onde o campo permite. */
-const ZERO = /^\s*(R\$)?\s*0+([.,]0{1,2})?\s*$/i
+/** Zero escrito por extenso ("0", "0,00", ",00", "R$ 0"): aceito só onde o campo permite. */
+const ZERO = /^\s*(R\$)?\s*(0+([.,]0{1,2})?|[.,]0{1,2})\s*$/i
 
 function parseField(text: string, allowZero = false): number | null {
   if (text.trim() === '') return null

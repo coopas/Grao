@@ -41,7 +41,7 @@
 }
 
 .text::placeholder {
-  color: var(--faint);
+  color: var(--placeholder);
 }
 
 .text:focus-visible {
@@ -257,7 +257,7 @@
 }
 
 .tagInput::placeholder {
-  color: var(--faint);
+  color: var(--placeholder);
 }
 
 .suggestions {

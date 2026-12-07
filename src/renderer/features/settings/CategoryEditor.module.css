@@ -30,7 +30,7 @@
 }
 
 .text::placeholder {
-  color: var(--faint);
+  color: var(--placeholder);
 }
 
 .text:focus-visible {

@@ -49,6 +49,8 @@ function wrap(ui: React.ReactNode) {
 }
 
 const noop = () => {}
+/** O que o processo principal devolve quando o lançamento já não está no banco. */
+const GONE = { ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] }
 
 beforeEach(() => {
   queryClient.clear()
@@ -238,12 +240,34 @@ test('excluir mostra "Desfazer", que recria o lançamento devolvido', async () =
 test('excluir um lançamento que já sumiu avisa e atualiza a lista', async () => {
   const row = tx()
   listWith([row])
-  api.transactions.remove.mockResolvedValue({ ok: false, error: 'Algo deu errado. Nada foi alterado.' })
+  api.transactions.remove.mockResolvedValue(GONE)
   wrap(<Lancamentos />)
   const button = await screen.findByRole('button', { name: 'Excluir Feira' })
   listWith([])
+  const listCalls = api.transactions.list.mock.calls.length
   await userEvent.click(button)
   expect(await screen.findByText('Esse lançamento já não existe.')).toBeInTheDocument()
+  // A lista é relida (a linha some), sem consulta extra só para descobrir que ela sumiu.
+  await waitFor(() => expect(api.transactions.list.mock.calls.length).toBeGreaterThan(listCalls))
+})
+
+test('outra falha ao excluir mostra a mensagem do erro', async () => {
+  listWith([tx()])
+  api.transactions.remove.mockResolvedValue({ ok: false, error: 'Algo deu errado. Nada foi alterado.' })
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Feira' }))
+  expect(await screen.findByText('Algo deu errado. Nada foi alterado.')).toBeInTheDocument()
+  expect(screen.queryByText('Esse lançamento já não existe.')).not.toBeInTheDocument()
+})
+
+test('salvar a edição de um lançamento que sumiu avisa e fecha', async () => {
+  const onGone = vi.fn()
+  api.transactions.update.mockResolvedValue(GONE)
+  wrap(<TransactionForm stored={tx() as never} onSaved={noop} onCancel={noop} onGone={onGone} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Salvar' })).toBeEnabled())
+  await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+  expect(await screen.findByText('Esse lançamento já não existe.')).toBeInTheDocument()
+  expect(onGone).toHaveBeenCalled()
 })
 
 test('"Marcar como pago" grava pago mantendo a data, com Desfazer', async () => {
@@ -355,7 +379,7 @@ test('desfazer "Marcar como pago" de um lançamento que sumiu avisa', async () =
   await userEvent.click(await screen.findByRole('button', { name: 'Marcar como pago' }))
   const undo = await screen.findByRole('button', { name: 'Desfazer' })
   listWith([])
-  api.transactions.update.mockResolvedValue({ ok: false, error: 'Algo deu errado. Nada foi alterado.' })
+  api.transactions.update.mockResolvedValue(GONE)
   await userEvent.click(undo)
   expect(await screen.findByText('Esse lançamento já não existe.')).toBeInTheDocument()
 })

@@ -1,10 +1,11 @@
 export const MAX_CENTS = 99_999_999_999 // R$ 999.999.999,99
 
-/** Converte texto digitado em reais para centavos inteiros (> 0), ou null se inválido. */
+/** Converte texto digitado em reais para centavos inteiros (> 0), ou null se inválido. ",50" vale 50 centavos. */
 export function parseBRL(input: string): number | null {
   const text = input.replace(/\s+/g, '').replace(/^R\$/i, '')
   if (!/^[0-9.,]+$/.test(text)) return null
 
+  // Sem a parte inteira (",50" ou ".5") vale zero reais.
   let intPart: string
   let decPart = ''
   const commas = text.split(',').length - 1
@@ -12,13 +13,13 @@ export function parseBRL(input: string): number | null {
   if (commas === 1) {
     const [left, right] = text.split(',')
     if (!/^\d{1,2}$/.test(right)) return null
-    intPart = left.replace(/\./g, '')
+    intPart = left === '' ? '0' : left.replace(/\./g, '')
     decPart = right
   } else {
     const m = /^(.*)\.(\d{1,2})$/.exec(text)
     const dots = text.split('.').length - 1
     if (dots === 1 && m) {
-      intPart = m[1]
+      intPart = m[1] === '' ? '0' : m[1]
       decPart = m[2]
     } else {
       intPart = text.replace(/\./g, '')

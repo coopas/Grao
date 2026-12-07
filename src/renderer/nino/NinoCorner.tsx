@@ -6,11 +6,11 @@ import { useCornerNinoHidden } from './presence'
 import { reducedFade, spring, useReducedMotion } from '../ui/motion'
 import styles from './NinoCorner.module.css'
 
-const NINO_SIZE = 64 // igual a --nino-size
+const NINO_SIZE = 56 // igual a --nino-size
 
 /**
- * Nino parado no canto inferior direito, flutuando de leve. Some com gaveta ou modal aberta
- * e quando a tela já mostra o Nino grande.
+ * Nino parado no canto inferior direito do painel de conteúdo, num disco fosco, flutuando de
+ * leve. Some com gaveta ou modal aberta e quando a tela já mostra o Nino grande.
  */
 export function NinoCorner() {
   const dialogOpen = useAnyDialogOpen()
@@ -24,12 +24,16 @@ export function NinoCorner() {
         <motion.div
           className={styles.corner}
           initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.8, filter: 'blur(4px)' }}
-          animate={reduced ? { opacity: 1 } : { opacity: 1, scale: 1, filter: 'blur(0px)' }}
+          // O ajuste salvo chega logo depois da abertura, às vezes com a entrada já começada:
+          // o alvo reduzido também fecha escala e desfoque, senão o Nino fica pequeno e borrado.
+          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
           exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.8, filter: 'blur(4px)' }}
           transition={reduced ? reducedFade : spring.soft}
         >
+          <span className={styles.disc} aria-hidden />
           <motion.div
-            animate={reduced ? { y: 0 } : { y: [0, -5, 0] }}
+            className={styles.float}
+            animate={reduced ? { y: 0 } : { y: [0, -3, 0] }}
             transition={reduced ? { duration: 0 } : { duration: 3.2, ease: 'easeInOut', repeat: Infinity }}
           >
             <Art name="nino/parado" size={NINO_SIZE} fallbackIcon={CircleUser} label="Nino" className={styles.art} />

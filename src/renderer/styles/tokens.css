@@ -48,7 +48,8 @@
   --ink: var(--grey-950);
   --ink-soft: var(--grey-700);
   --muted: var(--grey-600);
-  --faint: var(--grey-500);
+  --faint: var(--grey-500); /* só ícones e traços (3:1); texto nunca */
+  --placeholder: #6b6b72; /* texto de exemplo nos campos: 4,5:1 sobre o campo */
   --line: rgba(28, 28, 31, 0.08);
   --line-strong: rgba(28, 28, 31, 0.13);
   --highlight: rgba(255, 255, 255, 0.85);
@@ -57,7 +58,6 @@
      (o desfoque sobre um fundo parado só gerava faixas). O desfoque fica para gaveta e modal. */
   --panel-fill: linear-gradient(180deg, #e3e3e6 0%, #dbdbdf 100%);
   --sheet-fill: linear-gradient(180deg, #ececee 0%, #e6e6e9 100%);
-  --mask-solid: #000000;
   --panel-edge: rgba(255, 255, 255, 0.55);
   --sheet: rgba(240, 240, 243, 0.82);
   --sheet-edge: rgba(255, 255, 255, 0.75);
@@ -68,6 +68,7 @@
   --field: rgba(255, 255, 255, 0.55);
   --field-focus: rgba(255, 255, 255, 0.85);
   --chip: rgba(28, 28, 31, 0.06);
+  --nino-disc-fill: linear-gradient(180deg, #f7f7f9 0%, #ebebee 100%);
 
   --rail: var(--grey-900);
   --rail-hover: #303035;
@@ -140,11 +141,19 @@
   /* Medidas da casca */
   --titlebar-h: 36px;
   --titlebar-controls-w: 148px;
-  --nino-size: 64px;
-  --nino-right: 32px;
-  --nino-bottom: 24px;
-  /* Espaço no fim da página para a última linha sempre poder subir acima do Nino. */
-  --nino-clearance: 96px;
+  /* Nino do canto: um disco fosco preso ao canto do painel de conteúdo. O conteúdo tem uma
+     margem direita que nunca chega ao disco, então nada (botão, valor, barra de rolagem) passa
+     por baixo dele, rolando ou não. */
+  --nino-size: 56px; /* caixa da arte */
+  --nino-disc: 52px;
+  --nino-inset: 6px; /* do disco até as bordas do painel */
+  --scrollbar-w: 10px;
+  --content-pad-x: calc(var(--s-8) + var(--s-2));
+  --content-pad-right: calc(2 * var(--nino-inset) + var(--nino-disc) - var(--scrollbar-w));
+  /* Fim da página: a última linha sempre pode subir acima dos avisos (embaixo, no centro). */
+  --end-clearance: 88px;
+  /* Largura das abas de uma coluna em Configurações (Preferências e Backup). */
+  --settings-w: 720px;
   /* Coluna do valor nas listas: largura fixa, números alinhados à direita. */
   --amount-w: 128px;
 

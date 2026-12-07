@@ -3,11 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, ReceiptText, Search, SearchX, X } from 'lucide-react'
 import { addMonths, periodRange, todayLocal, type ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
+import type { Result } from '@shared/api'
 import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
 import { callApi, grao } from '../api'
 import { openQuickEntry, openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { accountOptions, archivedCategoryOptions, categoryOptions } from '../features/transaction-form/options'
-import { GONE_MESSAGE, stillExists } from '../features/transaction-form/stale'
+import { GONE_MESSAGE, isGone } from '../features/transaction-form/stale'
 import { dayLabel, groupByDay, monthLabel } from '../features/transaction-list/days'
 import { clearListPreset, listPreset } from '../features/transaction-list/preset'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
@@ -109,12 +110,12 @@ export function Lancamentos() {
   const toastRef = useRef(toast)
   toastRef.current = toast
 
-  const failed = useCallback(async (tx: Transaction, error: string) => {
-    if (!(await stillExists(tx))) {
+  const failed = useCallback(async (result: Extract<Result<unknown>, { ok: false }>) => {
+    if (isGone(result)) {
       await invalidateAll()
       toastRef.current.show(GONE_MESSAGE)
     } else {
-      toastRef.current.show(error)
+      toastRef.current.show(result.error)
     }
   }, [])
 
@@ -127,7 +128,7 @@ export function Lancamentos() {
         busy.current.add(tx.id)
         try {
           const result = await callApi(() => grao.transactions.remove(tx.id))
-          if (!result.ok) return void (await failed(tx, result.error))
+          if (!result.ok) return void (await failed(result))
           await invalidateAll()
           const removed = result.value
           toastRef.current.show(removed.description ? `“${clamp(removed.description)}” foi excluído` : 'Lançamento excluído', {
@@ -147,13 +148,13 @@ export function Lancamentos() {
         busy.current.add(tx.id)
         try {
           const result = await callApi(() => grao.transactions.update(tx.id, { ...toInput(tx), status: 'pago' }))
-          if (!result.ok) return void (await failed(tx, result.error))
+          if (!result.ok) return void (await failed(result))
           await invalidateAll()
           toastRef.current.show('Marcado como pago', {
             label: 'Desfazer',
             async run() {
               const back = await callApi(() => grao.transactions.update(tx.id, { ...toInput(result.value), status: 'pendente' }))
-              if (!back.ok) return void (await failed(tx, back.error))
+              if (!back.ok) return void (await failed(back))
               await invalidateAll()
             }
           })
