@@ -10,6 +10,8 @@ directories:
   buildResources: build
 
 asar: true
+# Interface só em português: os outros idiomas do Chromium só ocupariam espaço.
+electronLanguages: [pt-BR, en-US]
 
 # Só o que o app usa: o código compilado e o package.json. O renderizador e o processo principal
 # já saem do electron-vite com as bibliotecas embutidas, então nada de node_modules no pacote.
