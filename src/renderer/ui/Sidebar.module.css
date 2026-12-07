@@ -1,0 +1,230 @@
+/* Um só elemento: a superfície muda de grafite para o painel claro por transição de
+   cor (nada é trocado), enquanto o Motion anima a largura com mola. */
+
+.sidebar {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s-3);
+  border-radius: var(--r-xl);
+  background-color: var(--rail);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-rail), inset 0 1px 0 var(--rail-line);
+  color: var(--rail-icon);
+  transition:
+    background-color 0.35s ease,
+    border-color 0.35s ease,
+    box-shadow 0.35s ease,
+    color 0.35s ease;
+}
+
+/* Fechando: a cor espera os rótulos saírem, junto com a largura. */
+.sidebar:not([data-open]) {
+  transition-delay: 0.08s;
+}
+
+.sidebar[data-open] {
+  background-color: var(--panel);
+  border-color: var(--panel-edge);
+  box-shadow: var(--shadow-panel), var(--inset-top);
+  backdrop-filter: blur(24px) saturate(1.1);
+  color: var(--ink-soft);
+}
+
+/* Botão de recolher/expandir na faixa da barra de título, sobre a coluna de ícones. */
+.toggle {
+  position: absolute;
+  top: calc(-1 * var(--titlebar-h) + 4px);
+  left: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.toggle:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: 48px;
+  padding-left: 5px;
+  margin-bottom: var(--s-1);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.brandArt {
+  flex: none;
+}
+
+.brandName {
+  font-size: 18px;
+  font-weight: var(--fw-medium);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sectionHead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding-left: 10px;
+  white-space: nowrap;
+}
+
+.sectionLabel {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.divider {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 1px;
+  background: var(--rail-line);
+  transition:
+    opacity 0.2s,
+    background-color 0.35s;
+}
+
+.sidebar[data-open] .divider {
+  background: var(--line);
+}
+
+.divider[data-hidden] {
+  opacity: 0;
+}
+
+.bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  height: 44px;
+  padding: 0 0 0 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font-size: var(--fs-menu);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+
+.item:hover {
+  background: var(--rail-hover);
+  color: var(--rail-icon-active);
+}
+
+.sidebar[data-open] .item:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.item[data-active] {
+  color: var(--rail-icon-active);
+}
+
+.sidebar[data-open] .item[data-active] {
+  color: var(--ink);
+}
+
+.item:focus-visible {
+  box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--accent-bright);
+}
+
+.sidebar[data-open] .item:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* Fechado: quadrado grafite claro. Aberto: pílula clara elevada. Mesmo elemento. */
+.indicator {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-md);
+  background-color: var(--rail-active);
+  box-shadow: var(--shadow-rail-active);
+  transition:
+    background-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+
+.sidebar[data-open] .indicator {
+  background-color: var(--pill-solid);
+  box-shadow: var(--shadow-pill), var(--inset-top);
+}
+
+.icon {
+  position: relative;
+  flex: none;
+}
+
+.label {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Dica com o nome do item, só no estado fechado (hover e foco de teclado). */
+.tooltip {
+  position: absolute;
+  left: calc(100% + 14px);
+  top: 50%;
+  translate: -4px -50%;
+  padding: 6px 10px;
+  border-radius: var(--r-xs);
+  background: var(--toast);
+  color: var(--toast-ink);
+  font-size: var(--fs-label);
+  box-shadow: var(--shadow-pill);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 20;
+  transition:
+    opacity 0.15s,
+    translate 0.15s;
+}
+
+.item:hover .tooltip,
+.item:focus-visible .tooltip {
+  opacity: 1;
+  translate: 0 -50%;
+}

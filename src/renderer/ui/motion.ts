@@ -1,0 +1,46 @@
+import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from 'react'
+import { MotionConfig, useReducedMotion as useSystemReducedMotion, type Transition } from 'motion/react'
+
+/** Molas do app: leve ultrapassagem (amortecimento ~0,75). */
+export const spring = {
+  soft: { type: 'spring', stiffness: 240, damping: 23, mass: 1 },
+  snappy: { type: 'spring', stiffness: 560, damping: 36, mass: 1 }
+} as const satisfies Record<string, Transition>
+
+/** Com movimento reduzido: sem mola, sem desfoque, só um fade curto. */
+export const reducedFade: Transition = { duration: 0.12, ease: 'linear' }
+
+interface MotionPrefs {
+  /** Ajuste do app "Reduzir movimento" (Configurações liga numa tarefa futura). */
+  reduceMotion: boolean
+  setReduceMotion(value: boolean): void
+}
+
+const MotionPrefsContext = createContext<MotionPrefs>({
+  reduceMotion: false,
+  setReduceMotion: () => {}
+})
+
+export function MotionPrefsProvider({ children }: { children: ReactNode }) {
+  const [reduceMotion, setReduceMotion] = useState(false)
+  const value = useMemo(() => ({ reduceMotion, setReduceMotion }), [reduceMotion])
+  // MotionConfig faz o Motion pular transformações quando o ajuste do app está ligado;
+  // 'user' segue a preferência do sistema.
+  return createElement(
+    MotionPrefsContext.Provider,
+    { value },
+    createElement(MotionConfig, { reducedMotion: reduceMotion ? 'always' : 'user' }, children)
+  )
+}
+
+/** Leitura e escrita do ajuste do app (não inclui a preferência do sistema). */
+export function useMotionPrefs(): MotionPrefs {
+  return useContext(MotionPrefsContext)
+}
+
+/** Verdadeiro se o sistema pede menos movimento OU o ajuste "Reduzir movimento" está ligado. */
+export function useReducedMotion(): boolean {
+  const system = useSystemReducedMotion() ?? false
+  const { reduceMotion } = useContext(MotionPrefsContext)
+  return system || reduceMotion
+}

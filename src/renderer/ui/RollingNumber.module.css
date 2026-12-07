@@ -1,0 +1,36 @@
+/* Totais: grandes e finos. O tamanho vem do pai (font-size); o resto é proporcional. */
+.number {
+  display: inline-block;
+  font-size: var(--fs-total);
+  font-weight: var(--fw-light);
+  line-height: 1;
+  letter-spacing: var(--tracking-tight);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.digits {
+  display: inline-flex;
+  align-items: baseline;
+  will-change: filter;
+}
+
+.sign:not(:empty) {
+  margin-right: 0.12em;
+}
+
+.currency {
+  font-size: 0.36em;
+  font-weight: var(--fw-regular);
+  letter-spacing: 0;
+  color: var(--muted);
+  margin-right: 0.3em;
+  align-self: flex-start;
+  margin-top: 0.22em;
+}
+
+.fraction {
+  font-size: 0.46em;
+  color: var(--muted);
+  letter-spacing: 0;
+}

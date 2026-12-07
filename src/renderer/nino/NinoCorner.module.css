@@ -1,0 +1,11 @@
+.corner {
+  position: fixed;
+  right: var(--s-7);
+  bottom: var(--s-6);
+  z-index: 40;
+  pointer-events: none;
+}
+
+.art {
+  filter: var(--drop-float);
+}

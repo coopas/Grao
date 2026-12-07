@@ -1,10 +1,12 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react'
 
 // Datas locais: fixa o fuso antes de os workers iniciarem (vale tambem no Windows).
 process.env.TZ = 'America/Sao_Paulo'
 
 export default defineConfig({
+  plugins: [react()],
   resolve: {
     alias: {
       '@shared': resolve('src/shared'),
@@ -13,7 +15,26 @@ export default defineConfig({
     }
   },
   test: {
-    environment: 'node',
-    include: ['tests/**/*.test.{ts,tsx}']
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: ['tests/**/*.test.{ts,tsx}'],
+          exclude: ['tests/renderer/**']
+        }
+      },
+      {
+        // Componentes do renderizador rodam em jsdom; o resto continua em node.
+        extends: true,
+        test: {
+          name: 'renderer',
+          environment: 'jsdom',
+          include: ['tests/renderer/**/*.test.{ts,tsx}'],
+          setupFiles: ['tests/renderer/setup.ts']
+        }
+      }
+    ]
   }
 })

@@ -1,0 +1,52 @@
+.stack {
+  position: fixed;
+  left: 50%;
+  bottom: var(--s-6);
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 46px;
+  max-width: 520px;
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-5);
+  border-radius: var(--r-lg);
+  background: var(--toast);
+  color: var(--toast-ink);
+  box-shadow: var(--shadow-rail);
+  backdrop-filter: blur(20px);
+  pointer-events: auto;
+}
+
+.message {
+  font-size: var(--fs-body);
+  padding: var(--s-1) 0;
+}
+
+.action {
+  height: 32px;
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--toast-action);
+  color: var(--accent-bright);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.action:hover {
+  background: var(--toast-action-hover);
+}
+
+.toast:not(:has(.action)) {
+  padding-right: var(--s-5);
+}

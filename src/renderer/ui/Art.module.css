@@ -1,0 +1,15 @@
+.image {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
+.fallback {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--pastel-ink);
+  box-shadow: var(--inset-art);
+}

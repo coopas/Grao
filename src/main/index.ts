@@ -1,8 +1,12 @@
 import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { openDb } from './db/connection'
+import { registerArtProtocol, registerArtScheme } from './art-protocol'
+import { runShots, shotsDir } from './dev-shots'
 
-const BACKGROUND = '#eeeff1'
+// Mesma cor de --bg-top em src/renderer/styles/tokens.css: a faixa dos controles
+// nativos tem de se fundir com o topo do fundo do app.
+const TITLE_BAR_COLOR = '#bdbec2'
 
 function checkSqlite(): void {
   const db = openDb(':memory:')
@@ -18,9 +22,9 @@ function createWindow(): BrowserWindow {
     minWidth: 1040,
     minHeight: 680,
     show: false,
-    backgroundColor: BACKGROUND,
+    backgroundColor: TITLE_BAR_COLOR,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: BACKGROUND, symbolColor: '#1f2328', height: 36 },
+    titleBarOverlay: { color: TITLE_BAR_COLOR, symbolColor: '#232326', height: 36 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       sandbox: true,
@@ -30,6 +34,8 @@ function createWindow(): BrowserWindow {
   })
 
   win.once('ready-to-show', () => win.show())
+  const shots = shotsDir()
+  if (shots) win.webContents.once('did-finish-load', () => void runShots(win, shots))
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
 
@@ -40,6 +46,8 @@ function createWindow(): BrowserWindow {
   }
   return win
 }
+
+registerArtScheme()
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -54,6 +62,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     checkSqlite()
+    registerArtProtocol()
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

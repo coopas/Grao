@@ -1,0 +1,20 @@
+.card {
+  position: relative;
+  padding: var(--s-5) var(--s-6);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-card), var(--inset-top);
+  transition: box-shadow 0.35s;
+}
+
+.card:hover {
+  box-shadow: var(--shadow-card-hover), var(--inset-top);
+}
+
+.label {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-regular);
+  color: var(--muted);
+  margin-bottom: var(--s-3);
+}

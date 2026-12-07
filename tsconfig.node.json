@@ -23,5 +23,6 @@
     "src/shared/**/*",
     "src/core/**/*",
     "tests/**/*"
-  ]
+  ],
+  "exclude": ["tests/renderer/**/*"]
 }

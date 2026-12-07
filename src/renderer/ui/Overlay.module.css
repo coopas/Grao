@@ -1,0 +1,91 @@
+/* Camada comum de Drawer e Modal. */
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+.centered {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--titlebar-h) var(--s-6) var(--s-6);
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  backdrop-filter: blur(6px) saturate(0.9);
+}
+
+.scrim[data-reduced] {
+  background: var(--scrim-reduced);
+  backdrop-filter: none;
+}
+
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--sheet);
+  border: 1px solid var(--sheet-edge);
+  box-shadow: var(--shadow-float), var(--inset-top);
+  backdrop-filter: blur(28px) saturate(1.2);
+  outline: none;
+}
+
+.drawer {
+  /* Alinhada aos painéis da casca: começa abaixo da faixa dos controles da janela. */
+  position: absolute;
+  top: var(--titlebar-h);
+  right: var(--s-4);
+  bottom: var(--s-4);
+  width: min(440px, calc(100vw - 2 * var(--s-4)));
+  border-radius: var(--r-xl);
+}
+
+.modal {
+  width: min(480px, 100%);
+  max-height: calc(100vh - 2 * var(--s-6));
+  border-radius: var(--r-xl);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-5) var(--s-5) var(--s-3) var(--s-6);
+}
+
+.title {
+  font-size: 22px;
+  font-weight: var(--fw-regular);
+  letter-spacing: -0.01em;
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.close:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.body {
+  flex: 1;
+  overflow: auto;
+  padding: var(--s-2) var(--s-6) var(--s-6);
+}

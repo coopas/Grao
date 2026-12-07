@@ -1,3 +1,68 @@
+import { lazy, Suspense } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useNav, type Screen } from './nav'
+import { NinoCorner } from './nino/NinoCorner'
+import { Configuracoes } from './screens/Configuracoes'
+import { Contas } from './screens/Contas'
+import { Inicio } from './screens/Inicio'
+import { Lancamentos } from './screens/Lancamentos'
+import { MotionPrefsProvider, reducedFade, useReducedMotion } from './ui/motion'
+import { Sidebar } from './ui/Sidebar'
+import { ToastProvider } from './ui/Toast'
+import styles from './App.module.css'
+
+const SCREENS: Record<Screen, () => React.JSX.Element> = {
+  inicio: Inicio,
+  lancamentos: Lancamentos,
+  contas: Contas,
+  configuracoes: Configuracoes
+}
+
+// Só em desenvolvimento: `?vitrine` na URL mostra os componentes dentro da casca.
+// O import dinâmico some do build de produção.
+const Vitrine =
+  import.meta.env.DEV && new URLSearchParams(window.location.search).has('vitrine')
+    ? lazy(() => import('./dev/Vitrine').then((m) => ({ default: m.Vitrine })))
+    : null
+
+function Shell() {
+  const { screen } = useNav()
+  const reduced = useReducedMotion()
+  const Current = Vitrine ?? SCREENS[screen]
+
+  return (
+    <div className={styles.app}>
+      <div className={styles.titlebar} aria-hidden />
+      <div className={styles.body}>
+        <Sidebar />
+        <main className={styles.content}>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={Vitrine ? 'vitrine' : screen}
+              className={styles.screen}
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8, filter: 'blur(6px)' }}
+              animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, filter: 'blur(0px)' }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4, filter: 'blur(4px)' }}
+              transition={reduced ? reducedFade : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <Suspense fallback={null}>
+                <Current />
+              </Suspense>
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
+      <NinoCorner />
+    </div>
+  )
+}
+
 export function App() {
-  return <h1>Grão</h1>
+  return (
+    <MotionPrefsProvider>
+      <ToastProvider>
+        <Shell />
+      </ToastProvider>
+    </MotionPrefsProvider>
+  )
 }

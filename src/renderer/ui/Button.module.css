@@ -1,0 +1,55 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  height: 40px;
+  padding: 0 var(--s-5);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s,
+    color 0.2s;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.primary {
+  background: var(--accent);
+  color: var(--grey-0);
+  box-shadow: var(--shadow-button), var(--inset-on-accent);
+}
+
+.primary:hover {
+  background: var(--accent-hover);
+}
+
+.secondary {
+  background: var(--pill);
+  border-color: var(--card-edge);
+  color: var(--ink);
+  box-shadow: var(--shadow-pill);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 0 var(--s-3);
+}
+
+.ghost:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.button:focus-visible {
+  box-shadow: var(--focus-ring);
+}

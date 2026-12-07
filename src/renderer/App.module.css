@@ -1,0 +1,39 @@
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Faixa arrastável; à direita ficam os controles nativos da janela. */
+.titlebar {
+  flex: none;
+  height: var(--titlebar-h);
+  margin-right: var(--titlebar-controls-w);
+  -webkit-app-region: drag;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--s-3);
+  padding: 0 var(--s-4) var(--s-4);
+}
+
+/* Painel de conteúdo, claro e fosco. Acompanha a largura do menu (flex). */
+.content {
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--r-xl);
+  background: var(--sheet);
+  border: 1px solid var(--sheet-edge);
+  box-shadow: var(--shadow-panel), var(--inset-top);
+  backdrop-filter: blur(24px) saturate(1.1);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.screen {
+  padding: var(--s-7) var(--s-8) 120px;
+  min-height: 100%;
+}
