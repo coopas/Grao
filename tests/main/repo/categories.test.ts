@@ -59,6 +59,15 @@ describe('destino inválido não muda nada', () => {
     expect(listCategories(db).find((c) => c.id === filha.id)!.parentId).toBe(mae.id)
   })
 })
+test('destino que é neta da própria categoria é rejeitado e nada muda', () => {
+  const { db } = env
+  const mae = createCategory(db, { name: 'Mãe', kind: 'despesa', parentId: null, artKey: null })
+  const filha = createCategory(db, { name: 'Filha', kind: 'despesa', parentId: mae.id, artKey: null })
+  const neta = createCategory(db, { name: 'Neta', kind: 'despesa', parentId: filha.id, artKey: null })
+  const before = listCategories(db)
+  expect(() => removeCategory(db, mae.id, neta.id)).toThrow()
+  expect(listCategories(db)).toEqual(before)
+})
 describe('create/update', () => {
   test('rejeita nome vazio, pai de outro tipo e ciclo', () => {
     const { db, mercado, salarioId } = env

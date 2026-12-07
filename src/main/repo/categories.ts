@@ -27,19 +27,25 @@ function getCategory(db: Db, id: number): Category {
   return toCategory(r)
 }
 
+/** Sobe a cadeia de mães de `start` (inclusive) e diz se passa por `ancestorId`. */
+function isSelfOrDescendantOf(db: Db, start: CategoryRow, ancestorId: number): boolean {
+  const seen = new Set<number>()
+  let cur: CategoryRow | undefined = start
+  while (cur && !seen.has(cur.id)) {
+    if (cur.id === ancestorId) return true
+    seen.add(cur.id)
+    cur = cur.parent_id == null ? undefined : db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, cur.parent_id)
+  }
+  return false
+}
+
 /** A mãe precisa existir, ser do mesmo tipo e não pode ser a própria categoria nem uma descendente dela. */
 function parentErrors(db: Db, kind: string, parentId: number | null, selfId?: number): CategoryError[] {
   if (parentId == null) return []
   if (!Number.isInteger(parentId)) return ['pai']
   const parent = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, parentId)
   if (!parent || parent.kind !== kind) return ['pai']
-  const seen = new Set<number>()
-  let cur: CategoryRow | undefined = parent
-  while (cur && !seen.has(cur.id)) {
-    if (cur.id === selfId) return ['pai']
-    seen.add(cur.id)
-    cur = cur.parent_id == null ? undefined : db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, cur.parent_id)
-  }
+  if (selfId !== undefined && isSelfOrDescendantOf(db, parent, selfId)) return ['pai']
   return []
 }
 
@@ -82,7 +88,9 @@ export function removeCategory(db: Db, id: number, moveToId?: number): void {
       if (txCount + childCount > 0) throw new CategoryInUseError(txCount + childCount)
     } else {
       const target = getCategory(db, moveToId)
-      if (target.id === id || target.kind !== cat.kind || target.parentId === id) throw new Error('Categoria de destino inválida')
+      const targetRow = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, moveToId)!
+      // o destino não pode ser a própria categoria nem descendente dela (as filhas passariam a ficar sob si mesmas)
+      if (target.kind !== cat.kind || isSelfOrDescendantOf(db, targetRow, id)) throw new Error('Categoria de destino inválida')
       db.run('UPDATE transactions SET category_id = ? WHERE category_id = ?', moveToId, id)
       db.run('UPDATE categories SET parent_id = ? WHERE parent_id = ?', moveToId, id)
     }
