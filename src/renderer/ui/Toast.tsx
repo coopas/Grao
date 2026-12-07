@@ -15,6 +15,8 @@ interface ToastItem {
   id: number
   message: string
   action?: ToastAction
+  /** Muda quando o mesmo aviso é pedido de novo: o tempo recomeça sem empilhar uma cópia. */
+  stamp: number
 }
 
 interface ToastApi {
@@ -39,8 +41,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const api = useMemo<ToastApi>(
     () => ({
       show(message, action) {
-        const id = nextId.current++
-        setItems((list) => [...list, { id, message, action }].slice(-MAX_TOASTS))
+        const stamp = nextId.current++
+        setItems((list) => {
+          const same = list.find((t) => t.message === message && t.action?.label === action?.label)
+          if (same) return list.map((t) => (t === same ? { ...t, action, stamp } : t))
+          return [...list, { id: stamp, message, action, stamp }].slice(-MAX_TOASTS)
+        })
       }
     }),
     []
@@ -61,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
               transition={reduced ? reducedFade : spring.soft}
             >
-              <ToastTimer id={item.id} onDone={dismiss} />
+              <ToastTimer key={item.stamp} id={item.id} onDone={dismiss} />
               <span className={styles.message}>{item.message}</span>
               {item.action && (
                 <button

@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { MotionConfig, useReducedMotion as useSystemReducedMotion, type Transition } from 'motion/react'
 
 /** Molas do app: leve ultrapassagem (amortecimento ~0,75). */
@@ -24,6 +24,15 @@ const MotionPrefsContext = createContext<MotionPrefs>({
 export function MotionPrefsProvider({ children }: { children: ReactNode }) {
   const [reduceMotion, setReduceMotion] = useState(false)
   const value = useMemo(() => ({ reduceMotion, setReduceMotion }), [reduceMotion])
+  const system = useSystemReducedMotion() ?? false
+  // Marca a raiz do documento: base.css zera as transições e animações de CSS de todos
+  // os módulos com isso, sem cada arquivo precisar da própria guarda.
+  const reduced = system || reduceMotion
+  useEffect(() => {
+    const root = document.documentElement
+    if (reduced) root.dataset.reducedMotion = 'true'
+    else delete root.dataset.reducedMotion
+  }, [reduced])
   // MotionConfig faz o Motion pular transformações quando o ajuste do app está ligado;
   // 'user' segue a preferência do sistema.
   return createElement(

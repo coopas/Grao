@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import type { AccountType, Account } from '@shared/types'
 import type { AccountInput } from '@shared/api'
-import { grao } from '../../api'
+import { callApi, grao } from '../../api'
 import { invalidateAll } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
@@ -53,7 +53,7 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
     } satisfies AccountInput
     setSaving(true)
     try {
-      const result = account ? await grao.accounts.update(account.id, input) : await grao.accounts.create(input)
+      const result = await callApi(() => (account ? grao.accounts.update(account.id, input) : grao.accounts.create(input)))
       if (result.ok) {
         await invalidateAll()
         toast.show(account ? 'Conta atualizada' : 'Conta criada')

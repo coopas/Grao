@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Archive, ArchiveRestore, ChevronDown, Pencil, Plus, Wallet } from 'lucide-react'
 import type { Account } from '@shared/types'
-import { grao } from '../api'
+import { callApi, grao } from '../api'
 import { ACCOUNT_TYPE_INFO } from '../features/account-form/accountTypes'
 import { AccountForm } from '../features/account-form/AccountForm'
 import { invalidateAll, useAccounts } from '../queries'
@@ -34,7 +34,7 @@ export function Contas() {
   const archived = accounts?.filter((a) => a.archived) ?? []
 
   async function setArchived(account: AccountRow, value: boolean): Promise<void> {
-    const result = await grao.accounts.update(account.id, { archived: value })
+    const result = await callApi(() => grao.accounts.update(account.id, { archived: value }))
     if (result.ok) {
       await invalidateAll()
       toast.show(value ? `“${account.name}” foi arquivada` : `“${account.name}” voltou para as contas`)

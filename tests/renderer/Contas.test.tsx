@@ -102,3 +102,27 @@ test('arquivar pede confirmação antes de gravar', async () => {
   await userEvent.click(within(modal).getByRole('button', { name: 'Arquivar' }))
   expect(api.accounts.update).toHaveBeenCalledWith(1, { archived: true })
 })
+
+test('falha da ponte ao criar mostra o aviso e mantém a gaveta aberta', async () => {
+  api.accounts.create.mockRejectedValue(new Error('ponte caiu'))
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  await userEvent.type(within(drawer).getByLabelText('Nome'), 'Caixa')
+  await userEvent.click(within(drawer).getByRole('radio', { name: /Dinheiro/ }))
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+
+  expect(await screen.findByText('Algo deu errado. Nada foi alterado.')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Nova conta' })).toBeInTheDocument()
+  expect(within(drawer).getByRole('button', { name: 'Criar conta' })).toBeEnabled()
+})
+
+test('falha da ponte ao arquivar mostra o aviso', async () => {
+  api.accounts.list.mockResolvedValue([nubank])
+  api.accounts.update.mockRejectedValue(new Error('ponte caiu'))
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Arquivar Nubank' }))
+  const modal = await screen.findByRole('dialog', { name: 'Arquivar conta?' })
+  await userEvent.click(within(modal).getByRole('button', { name: 'Arquivar' }))
+  expect(await screen.findByText('Algo deu errado. Nada foi alterado.')).toBeInTheDocument()
+})
