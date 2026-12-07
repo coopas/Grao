@@ -28,6 +28,22 @@ const api: GraoApi = {
   settings: {
     get: (key) => call('settings.get', key),
     set: (key, value) => call('settings.set', key, value)
+  },
+  backup: {
+    export: () => call('backup.export'),
+    pick: () => call('backup.pick'),
+    import: (path) => call('backup.import', path),
+    exportCsv: () => call('backup.exportCsv'),
+    listAuto: () => call('backup.listAuto'),
+    restoreAuto: (path) => call('backup.restoreAuto', path),
+    folder: () => call('backup.folder'),
+    openFolder: () => call('backup.openFolder')
+  },
+  recovery: {
+    status: () => call('recovery.status'),
+    restore: (path) => call('recovery.restore', path),
+    startFresh: () => call('recovery.startFresh'),
+    openFolder: () => call('recovery.openFolder')
   }
 }
 

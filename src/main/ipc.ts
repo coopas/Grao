@@ -1,10 +1,19 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { existsSync, writeFileSync } from 'node:fs'
 import { periodRange, todayLocal } from '@shared/dates'
 import type { Dashboard, Result } from '@shared/api'
+import type { PickResult } from '@shared/backup'
 import { ValidationError } from '@shared/validate'
 import { accountBalance, totalBalance } from '@core/balances'
 import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
 import type { Db } from './db/connection'
+import { listAutoBackups } from './backup/auto'
+import { transactionsCsv } from './backup/csv'
+import { exportBackup } from './backup/export'
+import { removeWithSideFiles, renameRetrying, tempBeside, touchesLive } from './backup/files'
+import { assertImportable, BackupRefusedError, importBackup, inspectBackup } from './backup/import'
+import { recoverFromBackup, startFresh } from './backup/recover'
+import { MaintenanceError, type DataHost } from './data-host'
 import { createAccount, listAccounts, updateAccount } from './repo/accounts'
 import { CategoryInUseError, categoryUsage, createCategory, listCategories, removeCategory, updateCategory } from './repo/categories'
 import { InvalidDestinationError, NotFoundError } from './repo/errors'
@@ -27,6 +36,8 @@ const CODE_TEXT: Record<string, string> = {
 /** Erros esperados viram mensagem em português; o resto é registrado e vira a mensagem genérica. */
 function failure(e: unknown): Result<never> {
   if (e instanceof guard.GuardError) return { ok: false, error: e.message }
+  if (e instanceof MaintenanceError) return { ok: false, error: e.message, codes: ['manutencao'] }
+  if (e instanceof BackupRefusedError) return { ok: false, error: e.message, codes: [e.reason] }
   if (e instanceof ValidationError) {
     const motivos = e.codes.map((c) => CODE_TEXT[c] ?? c).join('; ')
     return { ok: false, error: `Confira os dados: ${motivos}.`, codes: e.codes }
@@ -59,7 +70,7 @@ function plain<T>(fn: () => T): T {
   try {
     return fn()
   } catch (e) {
-    if (e instanceof guard.GuardError) throw new Error(e.message)
+    if (e instanceof guard.GuardError || e instanceof MaintenanceError) throw new Error(e.message)
     console.error('ipc:', e)
     throw new Error(GENERIC)
   }
@@ -129,9 +140,121 @@ export function isTrustedSender(event: Pick<IpcMainInvokeEvent, 'sender' | 'send
   )
 }
 
+/** Diálogos e ações de janela de que o backup precisa; nos testes, falsos. */
+export interface BackupUi {
+  /** Diálogo de salvar; `null` se a pessoa cancelar. */
+  chooseSavePath(kind: 'backup' | 'csv', suggestedName: string): Promise<string | null>
+  /** Diálogo de abrir um backup; `null` se a pessoa cancelar. */
+  chooseBackupFile(): Promise<string | null>
+  openFolder(path: string): Promise<void>
+  /** Recarrega o renderizador (depois de trocar o banco). */
+  reload(): void
+}
+
+const NOT_OVER_LIVE = 'Escolha outro nome ou lugar: esse é o arquivo de dados que o Grão está usando.'
+const STILL_FAILING = 'A cópia foi colocada no lugar, mas o Grão ainda não conseguiu abrir os dados. Tente outra cópia.'
+
+/**
+ * Canais de backup e de recuperação. Caminhos de arquivo nunca vêm do renderizador como texto livre:
+ * importar só aceita o arquivo escolhido no diálogo (guardado aqui), restaurar só uma cópia da lista.
+ */
+export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Date = () => new Date()): Record<string, Handler> {
+  let picked: string | null = null
+  const today = () => todayLocal(now())
+  const autoPaths = () => listAutoBackups(host.backupsDir).map((b) => b.path)
+
+  /** Grava no caminho escolhido no diálogo de salvar (que já perguntou se pode substituir). */
+  function saveTo(dest: string, write: (temp: string) => void): void {
+    if (touchesLive(dest, host.livePath)) throw new guard.GuardError(NOT_OVER_LIVE)
+    const temp = tempBeside(dest, now())
+    try {
+      write(temp)
+      renameRetrying(temp, dest)
+    } catch (e) {
+      removeWithSideFiles(temp)
+      throw e
+    }
+  }
+
+  /**
+   * Troca o banco com a conexão fechada. Recarrega a janela quando ela precisa mostrar outra coisa:
+   * os dados novos (sucesso) ou a tela de recuperação (o banco não reabriu). Numa falha que não
+   * muda nada, não recarrega, para a mensagem de erro continuar à vista.
+   */
+  function replaceData(work: () => void): void {
+    const wasOpen = host.status() === null
+    let error: unknown = null
+    try {
+      host.swap(work)
+    } catch (e) {
+      error = e
+    }
+    const isOpen = host.status() === null
+    if (isOpen !== wasOpen || (isOpen && error === null)) ui.reload()
+    if (error !== null) throw error
+    if (!isOpen) throw new guard.GuardError(STILL_FAILING)
+  }
+
+  async function save(kind: 'backup' | 'csv', name: string, write: (temp: string) => void): Promise<Result<{ path: string }> | null> {
+    const dest = await ui.chooseSavePath(kind, name)
+    if (!dest) return null
+    return safe(() => {
+      saveTo(dest, write)
+      return { path: dest }
+    })
+  }
+
+  return {
+    'grao:backup.export': () => save('backup', `grao-backup-${today()}.grao`, (temp) => exportBackup(host.db(), temp)),
+    'grao:backup.exportCsv': () =>
+      save('csv', `grao-lancamentos-${today()}.csv`, (temp) => writeFileSync(temp, transactionsCsv(host.db()), 'utf8')),
+    'grao:backup.pick': async () => {
+      picked = null
+      const path = await ui.chooseBackupFile()
+      if (!path) return null
+      picked = path
+      const result: PickResult = touchesLive(path, host.livePath) ? { ok: false, reason: 'banco-atual' } : inspectBackup(path)
+      return { path, result }
+    },
+    'grao:backup.import': (p) => safe(() => {
+      const path = guard.chosenPath(p, picked)
+      picked = null
+      assertImportable(path, host.livePath) // recusa sem fechar o banco
+      replaceData(() => importBackup({ livePath: host.livePath, backupPath: path, backupsDir: host.backupsDir, now: now() }))
+    }),
+    'grao:backup.listAuto': () => plain(() => listAutoBackups(host.backupsDir)),
+    'grao:backup.restoreAuto': (p) => safe(() => {
+      const path = guard.listedPath(p, autoPaths())
+      assertImportable(path, host.livePath)
+      replaceData(() => importBackup({ livePath: host.livePath, backupPath: path, backupsDir: host.backupsDir, now: now() }))
+    }),
+    'grao:backup.folder': () => host.dataDir,
+    'grao:backup.openFolder': () => ui.openFolder(host.dataDir),
+
+    // Recuperação: funciona sem banco aberto e só enquanto a abertura estiver falhando.
+    'grao:recovery.status': () => host.status(),
+    'grao:recovery.restore': (p) => safe(() => {
+      const status = host.status()
+      if (!status) throw new guard.GuardError('Os dados já estão abertos. Para voltar uma cópia, use Configurações › Backup.')
+      const path = guard.listedPath(p, status.autoBackups.map((b) => b.path))
+      const prefix = status.reason === 'corrompido' ? 'corrompido' : 'anterior'
+      replaceData(() => recoverFromBackup({ livePath: host.livePath, backupPath: path, now: now(), prefix }))
+    }),
+    'grao:recovery.startFresh': () => safe(() => {
+      const status = host.status()
+      if (status?.reason !== 'corrompido' || !existsSync(host.livePath)) {
+        throw new guard.GuardError('Começar do zero só vale quando o arquivo de dados está danificado.')
+      }
+      replaceData(() => startFresh({ livePath: host.livePath, now: now(), prefix: 'corrompido' }))
+    }),
+    'grao:recovery.openFolder': () => ui.openFolder(host.dataDir)
+  }
+}
+
 /** Registra os canais; chamadas de qualquer outra janela, quadro ou origem são recusadas. */
-export function registerIpc(getDb: () => Db, getWindow: () => BrowserWindow | null, origin: AppOrigin): void {
-  for (const [channel, handler] of Object.entries(buildHandlers(getDb))) {
+export function registerIpc(host: DataHost, ui: BackupUi, getWindow: () => BrowserWindow | null, origin: AppOrigin): void {
+  const handlers = { ...buildHandlers(() => host.db()), ...buildBackupHandlers(host, ui) }
+  for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args) => {
       if (!isTrustedSender(event, getWindow(), origin)) {
         console.error(`ipc: chamada recusada em ${channel} (origem não autorizada)`)

@@ -1,0 +1,166 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Mesma faixa arrastável da casca do app; à direita ficam os controles nativos. */
+.titlebar {
+  flex: none;
+  height: var(--titlebar-h);
+  margin-right: var(--titlebar-controls-w);
+  -webkit-app-region: drag;
+}
+
+.sheet {
+  flex: 1;
+  min-height: 0;
+  margin: 0 var(--s-4) var(--s-4);
+  border-radius: var(--r-xl);
+  background: var(--sheet-fill);
+  border: 1px solid var(--sheet-edge);
+  box-shadow: var(--shadow-panel), var(--inset-top);
+  overflow-y: auto;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: var(--s-8) var(--s-6);
+  text-align: center;
+}
+
+.art {
+  margin-bottom: var(--s-4);
+}
+
+.title {
+  font-size: 26px;
+  font-weight: var(--fw-regular);
+  letter-spacing: var(--tracking-tight);
+}
+
+.lead {
+  margin-top: var(--s-2);
+  font-size: var(--fs-lead);
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.safe {
+  margin-top: var(--s-1);
+  font-size: var(--fs-body);
+  color: var(--muted);
+}
+
+.panel {
+  align-self: stretch;
+  margin-top: var(--s-6);
+  padding: var(--s-5) var(--s-6);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-card), var(--inset-top);
+  text-align: left;
+}
+
+.heading {
+  margin-bottom: var(--s-1);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-regular);
+  color: var(--muted);
+}
+
+.hint {
+  margin-top: var(--s-1);
+  font-size: var(--fs-label);
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.copies {
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.copy {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 52px;
+}
+
+.copy + .copy {
+  border-top: 1px solid var(--line);
+}
+
+.copyIcon {
+  flex: none;
+  color: var(--faint);
+}
+
+.copyDate {
+  min-width: 0;
+  font-size: var(--fs-body);
+}
+
+.copyDate::first-letter {
+  text-transform: uppercase;
+}
+
+.badge {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.copyAction {
+  margin-left: auto;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+  margin-top: var(--s-6);
+}
+
+.folder {
+  margin-top: var(--s-3);
+  font-size: var(--fs-small);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.error {
+  margin-top: var(--s-4);
+  font-size: var(--fs-body);
+  color: var(--negative);
+}
+
+.body {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+
+.body strong {
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+}

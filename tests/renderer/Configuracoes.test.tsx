@@ -7,7 +7,8 @@ import type { Category } from '../../src/shared/types'
 
 const api = vi.hoisted(() => ({
   categories: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), usage: vi.fn() },
-  settings: { get: vi.fn(), set: vi.fn() }
+  settings: { get: vi.fn(), set: vi.fn() },
+  backup: { listAuto: vi.fn(async () => []), folder: vi.fn(async () => 'C:/dados') }
 }))
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
@@ -21,7 +22,8 @@ import { ToastProvider } from '../../src/renderer/ui/Toast'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, {
   categories: api.categories,
-  settings: api.settings
+  settings: api.settings,
+  backup: api.backup
 })
 
 const cat = (id: number, name: string, kind: Category['kind'], parentId: number | null = null, extra: Partial<Category> = {}): Category => ({
@@ -236,8 +238,9 @@ test('o ajuste salvo vale desde a abertura, sem visitar Configurações', async 
   expect(api.settings.get).toHaveBeenCalledWith('reduzirMovimento')
 })
 
-test('a aba Backup mostra o espaço reservado', async () => {
+test('a aba Backup mostra as ações de backup', async () => {
   renderScreen()
   await userEvent.click(screen.getByRole('radio', { name: 'Backup' }))
-  expect(await screen.findByText('Cópias de segurança em breve')).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Exportar backup' })).toBeInTheDocument()
+  expect(await screen.findByText(/Nenhuma cópia ainda/)).toBeInTheDocument()
 })

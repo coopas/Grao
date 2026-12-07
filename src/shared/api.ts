@@ -3,6 +3,7 @@ import type {
   Account, Category, Transaction, TransactionInput, TxFilter
 } from './types'
 import type { spendingByCategory } from '../core/summary'
+import type { AutoBackup, PickResult, RecoveryStatus } from './backup'
 
 export interface Dashboard {
   totalCents: number; incomeCents: number; expenseCents: number
@@ -46,5 +47,29 @@ export interface GraoApi {
   tags: { list(): Promise<string[]> }
   dashboard: { get(kind: PeriodKind, ref: ISODate): Promise<Dashboard> }
   settings: { get(key: SettingKey): Promise<string | null>; set(key: SettingKey, value: string): Promise<void> }
-  // backup: acrescentado na Tarefa 13
+  backup: {
+    /** Diálogo de salvar e cópia do banco; `null` se a pessoa cancelar. */
+    export(): Promise<Result<{ path: string }> | null>
+    /** Diálogo de abrir e conferência do arquivo; `null` se a pessoa cancelar. */
+    pick(): Promise<{ path: string; result: PickResult } | null>
+    /** Só aceita o caminho devolvido pelo último `pick`. Depois do sucesso a janela recarrega. */
+    import(path: string): Promise<Result<void>>
+    exportCsv(): Promise<Result<{ path: string }> | null>
+    listAuto(): Promise<AutoBackup[]>
+    /** Só aceita um caminho de `listAuto`. Depois do sucesso a janela recarrega. */
+    restoreAuto(path: string): Promise<Result<void>>
+    /** Pasta dos dados (onde ficam o banco e as cópias). */
+    folder(): Promise<string>
+    openFolder(): Promise<void>
+  }
+  /** Tela de recuperação: funciona sem banco aberto. */
+  recovery: {
+    /** `null` com o banco aberto normalmente. */
+    status(): Promise<RecoveryStatus | null>
+    /** Só aceita um caminho de `status().autoBackups`. */
+    restore(path: string): Promise<Result<void>>
+    /** Guarda o arquivo danificado de lado e abre um banco vazio. */
+    startFresh(): Promise<Result<void>>
+    openFolder(): Promise<void>
+  }
 }

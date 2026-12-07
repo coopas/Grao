@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { openDb } from '../../../src/main/db/connection'
-import { APP_ID, MIGRATIONS, MigrationError, SCHEMA_VERSION, migrate } from '../../../src/main/db/migrate'
+import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, SCHEMA_VERSION, migrate } from '../../../src/main/db/migrate'
 import type { Migration } from '../../../src/main/db/migrate'
 
 test('banco novo chega à versão atual com categorias padrão', () => {
@@ -27,4 +27,33 @@ test('o banco recusa transferência para a mesma conta e despesa sem categoria',
   db.run("INSERT INTO accounts (name, type) VALUES ('A', 'corrente')")
   expect(() => db.run("INSERT INTO transactions (kind,status,date,amount_cents,account_id,dest_account_id) VALUES ('transferencia','pago','2026-12-07',100,1,1)")).toThrow()
   expect(() => db.run("INSERT INTO transactions (kind,status,date,amount_cents,account_id) VALUES ('despesa','pago','2026-12-07',100,1)")).toThrow()
+})
+test('banco de versão mais nova é recusado antes de qualquer escrita', () => {
+  const db = openDb(':memory:')
+  db.exec(`PRAGMA application_id = ${APP_ID}; PRAGMA user_version = ${SCHEMA_VERSION + 1}`)
+  expect(() => migrate(db)).toThrow(NewerDatabaseError)
+  expect(db.get<{ user_version: number }>('PRAGMA user_version')!.user_version).toBe(SCHEMA_VERSION + 1)
+})
+test('banco de outro programa não é carimbado nem migrado', () => {
+  const db = openDb(':memory:')
+  db.exec('CREATE TABLE notas (a)')
+  expect(() => migrate(db)).toThrow(ForeignDatabaseError)
+  expect(db.get<{ application_id: number }>('PRAGMA application_id')!.application_id).toBe(0)
+  expect(db.get("SELECT name FROM sqlite_master WHERE name='accounts'")).toBeUndefined()
+  const other = openDb(':memory:')
+  other.exec('PRAGMA application_id = 1234')
+  expect(() => migrate(other)).toThrow(ForeignDatabaseError)
+  expect(other.get<{ application_id: number }>('PRAGMA application_id')!.application_id).toBe(1234)
+})
+test('o carimbo do Grão entra junto com a primeira migração: se ela falha, nada fica carimbado', () => {
+  const db = openDb(':memory:')
+  const bad: Migration = { version: 1, up: () => { throw new Error('quebrou') } }
+  expect(() => migrate(db, [bad])).toThrow(MigrationError)
+  expect(db.get<{ application_id: number }>('PRAGMA application_id')!.application_id).toBe(0)
+})
+test('banco do Grão já atualizado: migrar não escreve nada', () => {
+  const db = openDb(':memory:'); migrate(db)
+  const spy = vi.spyOn(db, 'exec')
+  migrate(db)
+  expect(spy).not.toHaveBeenCalled()
 })

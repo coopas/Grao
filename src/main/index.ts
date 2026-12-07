@@ -1,15 +1,15 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog, shell } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Db } from './db/connection'
-import { registerIpc } from './ipc'
-import { startup } from './startup'
+import { createDataHost, type DataHost } from './data-host'
+import { registerIpc, type BackupUi } from './ipc'
 import { registerArtProtocol, registerArtScheme } from './art-protocol'
 import { runShots, shotsDir } from './dev-shots'
 import { runConfiguracoesShots } from './dev-shots-configuracoes'
 import { runContasShots } from './dev-shots-contas'
 import { runLancamentosShots } from './dev-shots-lancamentos'
 import { runInicioShots } from './dev-shots-inicio'
+import { devBackupUi, runBackupShots } from './dev-shots-backup'
 
 // Mesma cor de --bg-top em src/renderer/styles/tokens.css: a faixa dos controles
 // nativos tem de se fundir com o topo do fundo do app.
@@ -22,8 +22,39 @@ if (process.env['GRAO_USER_DATA']) app.setPath('userData', process.env['GRAO_USE
 const RENDERER_FILE = join(__dirname, '../renderer/index.html')
 const appOrigin = { devUrl: process.env['ELECTRON_RENDERER_URL'], fileUrl: pathToFileURL(RENDERER_FILE).href }
 
-let db: Db | null = null
+let host: DataHost | null = null
 let mainWindow: BrowserWindow | null = null
+
+/** Diálogos nativos do backup, presos à janela do app. */
+const nativeUi: BackupUi = {
+  async chooseSavePath(kind, suggestedName) {
+    const options = {
+      title: kind === 'backup' ? 'Exportar backup' : 'Exportar CSV',
+      defaultPath: join(app.getPath('documents'), suggestedName),
+      filters: kind === 'backup' ? [{ name: 'Backup do Grão', extensions: ['grao'] }] : [{ name: 'Planilha CSV', extensions: ['csv'] }]
+    }
+    const r = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
+    return r.canceled || !r.filePath ? null : r.filePath
+  },
+  async chooseBackupFile() {
+    const options = {
+      title: 'Importar backup',
+      defaultPath: app.getPath('documents'),
+      properties: ['openFile' as const],
+      filters: [{ name: 'Backup do Grão', extensions: ['grao'] }, { name: 'Todos os arquivos', extensions: ['*'] }]
+    }
+    const r = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
+  },
+  async openFolder(path) {
+    const error = await shell.openPath(path)
+    if (error) console.error('pasta dos dados:', error)
+  },
+  reload() {
+    // Um instante para a resposta da chamada chegar antes de a página sumir.
+    setTimeout(() => mainWindow?.webContents.reload(), 250)
+  }
+}
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -50,6 +81,8 @@ function createWindow(): BrowserWindow {
     win.webContents.once('did-finish-load', () =>
       (flow === 'configuracoes'
         ? runConfiguracoesShots(win, shots)
+        : flow?.startsWith('backup') || flow?.startsWith('recuperacao')
+        ? runBackupShots(win, shots, flow)
         : flow?.startsWith('contas')
         ? runContasShots(win, shots, flow)
         : flow?.startsWith('lancamentos')
@@ -89,26 +122,34 @@ if (!app.requestSingleInstanceLock()) {
     }
   })
 
-  void app.whenReady().then(() => {
-    const started = startup(app.getPath('userData'), new Date())
-    if (!started.ok) {
-      // A recuperação de falhas entra na Tarefa 13.
-      console.error(`banco: ${started.reason}: ${started.detail}`)
-      app.quit()
-      return
-    }
-    db = started.db
-    registerIpc(() => db!, () => mainWindow, appOrigin)
-    registerArtProtocol()
-    createWindow()
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  void app
+    .whenReady()
+    .then(() => {
+      // Se o banco não abrir, `status()` guarda o motivo e a janela mostra só a tela de recuperação.
+      const data = createDataHost(app.getPath('userData'))
+      data.start()
+      host = data
+      const failed = data.status()
+      if (failed) console.error(`banco: ${failed.reason}: ${failed.detail}`)
+      const shots = shotsDir()
+      const ui = shots && process.env['GRAO_SHOTS_FLOW']?.match(/^(backup|recuperacao)/) ? devBackupUi(nativeUi) : nativeUi
+      registerIpc(data, ui, () => mainWindow, appOrigin)
+      registerArtProtocol()
+      createWindow()
+      app.on('activate', () => {
+        if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      })
     })
-  })
+    .catch((e) => {
+      // Último recurso: nunca deixar o app vivo e sem janela.
+      console.error('abertura:', e)
+      dialog.showErrorBox('O Grão não conseguiu abrir', 'Algo inesperado aconteceu ao abrir o app. Seus dados não foram apagados. Feche e abra o Grão de novo.')
+      app.quit()
+    })
 
   app.on('will-quit', () => {
-    db?.close()
-    db = null
+    host?.close()
+    host = null
   })
 
   app.on('window-all-closed', () => {

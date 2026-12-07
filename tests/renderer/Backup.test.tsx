@@ -1,0 +1,165 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClientProvider } from '@tanstack/react-query'
+import type { GraoApi } from '../../src/shared/api'
+import { REFUSAL_TEXT, type RefusalReason } from '../../src/shared/backup'
+
+const api = vi.hoisted(() => ({
+  backup: {
+    export: vi.fn(), pick: vi.fn(), import: vi.fn(), exportCsv: vi.fn(), listAuto: vi.fn(),
+    restoreAuto: vi.fn(), folder: vi.fn(), openFolder: vi.fn()
+  }
+}))
+vi.hoisted(() => {
+  ;(window as unknown as { grao: unknown }).grao = {}
+})
+
+import { queryClient } from '../../src/renderer/queries'
+import { Backup } from '../../src/renderer/features/settings/Backup'
+import { MotionPrefsProvider } from '../../src/renderer/ui/motion'
+import { ToastProvider } from '../../src/renderer/ui/Toast'
+
+Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, { backup: api.backup })
+
+const FILE = 'C:\\Users\\ana\\Documentos\\grao-backup-2026-12-01.grao'
+const AUTOS = [
+  { path: 'C:\\dados\\backups\\auto-2026-12-07.db', date: '2026-12-07' },
+  { path: 'C:\\dados\\backups\\auto-2026-12-06.db', date: '2026-12-06' }
+]
+
+function renderTab() {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MotionPrefsProvider>
+        <ToastProvider>
+          <Backup />
+        </ToastProvider>
+      </MotionPrefsProvider>
+    </QueryClientProvider>
+  )
+}
+
+beforeEach(() => {
+  queryClient.clear()
+  for (const fn of Object.values(api.backup)) fn.mockReset()
+  api.backup.listAuto.mockResolvedValue(AUTOS)
+  api.backup.folder.mockResolvedValue('C:\\dados')
+  api.backup.openFolder.mockResolvedValue(undefined)
+  api.backup.import.mockResolvedValue({ ok: true, value: undefined })
+  api.backup.restoreAuto.mockResolvedValue({ ok: true, value: undefined })
+})
+
+test('mostra as três ações, as cópias automáticas e a pasta dos dados', async () => {
+  renderTab()
+  for (const name of ['Exportar backup', 'Importar backup', 'Exportar CSV']) expect(screen.getByRole('button', { name })).toBeInTheDocument()
+  const list = await screen.findByRole('list', { name: 'Cópias automáticas' })
+  expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+  expect(within(list).getByText('segunda-feira, 7 de dezembro de 2026')).toBeInTheDocument()
+  expect(await screen.findByText('C:\\dados')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Abrir a pasta' }))
+  expect(api.backup.openFolder).toHaveBeenCalled()
+})
+
+test('importar: mostra o resumo e avisa que os dados serão substituídos; confirmar chama import com o caminho escolhido', async () => {
+  api.backup.pick.mockResolvedValue({
+    path: FILE,
+    result: { ok: true, info: { schemaVersion: 1, transactions: 128, accounts: 3, firstDate: '2026-01-03', lastDate: '2026-12-01' } }
+  })
+  renderTab()
+  await userEvent.click(screen.getByRole('button', { name: 'Importar backup' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Importar este backup?' })
+  expect(within(dialog).getByText('grao-backup-2026-12-01.grao')).toBeInTheDocument()
+  expect(within(dialog).getByText('128 lançamentos')).toBeInTheDocument()
+  expect(within(dialog).getByText('3 contas')).toBeInTheDocument()
+  expect(within(dialog).getByText('03/01/2026 a 01/12/2026')).toBeInTheDocument()
+  expect(dialog).toHaveTextContent(/serão substituídos/)
+  expect(dialog).toHaveTextContent(/cópia de segurança/)
+  expect(api.backup.import).not.toHaveBeenCalled()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Substituir meus dados' }))
+  expect(api.backup.import).toHaveBeenCalledWith(FILE)
+  expect(await within(dialog).findByText(/O Grão vai recarregar/)).toBeInTheDocument()
+})
+
+test('importar: cancelar não chama import', async () => {
+  api.backup.pick.mockResolvedValue({ path: FILE, result: { ok: true, info: { schemaVersion: 1, transactions: 0, accounts: 0, firstDate: null, lastDate: null } } })
+  renderTab()
+  await userEvent.click(screen.getByRole('button', { name: 'Importar backup' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Importar este backup?' })
+  expect(within(dialog).getByText('Nenhum lançamento')).toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+  expect(api.backup.import).not.toHaveBeenCalled()
+})
+
+test('fechar o diálogo de abrir não mostra nada', async () => {
+  api.backup.pick.mockResolvedValue(null)
+  renderTab()
+  await userEvent.click(screen.getByRole('button', { name: 'Importar backup' }))
+  expect(api.backup.pick).toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test.each(['ilegivel', 'nao-e-grao', 'versao-mais-nova', 'corrompido', 'banco-atual'] as RefusalReason[])(
+  'recusa "%s" tem mensagem própria e não oferece importar',
+  async (reason) => {
+    api.backup.pick.mockResolvedValue({ path: FILE, result: { ok: false, reason } })
+    renderTab()
+    await userEvent.click(screen.getByRole('button', { name: 'Importar backup' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Este arquivo não pode ser importado' })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(REFUSAL_TEXT[reason])
+    expect(within(dialog).queryByRole('button', { name: 'Substituir meus dados' })).not.toBeInTheDocument()
+    expect(api.backup.import).not.toHaveBeenCalled()
+  }
+)
+
+test('as mensagens de recusa são diferentes entre si', () => {
+  expect(new Set(Object.values(REFUSAL_TEXT)).size).toBe(Object.keys(REFUSAL_TEXT).length)
+})
+
+test('falha ao importar mostra o erro e permite tentar de novo', async () => {
+  api.backup.pick.mockResolvedValue({ path: FILE, result: { ok: true, info: { schemaVersion: 1, transactions: 1, accounts: 1, firstDate: '2026-12-01', lastDate: '2026-12-01' } } })
+  api.backup.import.mockResolvedValue({ ok: false, error: REFUSAL_TEXT.corrompido, codes: ['corrompido'] })
+  renderTab()
+  await userEvent.click(screen.getByRole('button', { name: 'Importar backup' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Importar este backup?' })
+  expect(within(dialog).getByText('01/12/2026')).toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Substituir meus dados' }))
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(REFUSAL_TEXT.corrompido)
+  expect(within(dialog).getByRole('button', { name: 'Substituir meus dados' })).toBeEnabled()
+})
+
+test('restaurar uma cópia automática pede confirmação antes', async () => {
+  renderTab()
+  const list = await screen.findByRole('list', { name: 'Cópias automáticas' })
+  await userEvent.click(within(list).getAllByRole('button', { name: /Restaurar a cópia de/ })[1])
+  expect(api.backup.restoreAuto).not.toHaveBeenCalled()
+  const dialog = await screen.findByRole('dialog', { name: 'Restaurar esta cópia?' })
+  expect(dialog).toHaveTextContent(/domingo, 6 de dezembro de 2026/)
+  expect(dialog).toHaveTextContent(/cópia de segurança/)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+  expect(api.backup.restoreAuto).not.toHaveBeenCalled()
+
+  await userEvent.click(within(list).getAllByRole('button', { name: /Restaurar a cópia de/ })[0])
+  const again = await screen.findByRole('dialog', { name: 'Restaurar esta cópia?' })
+  await userEvent.click(within(again).getByRole('button', { name: 'Restaurar' }))
+  expect(api.backup.restoreAuto).toHaveBeenCalledWith(AUTOS[0].path)
+})
+
+test('exportar: cancelar não avisa nada; sucesso avisa com o nome do arquivo; falha mostra o erro', async () => {
+  renderTab()
+  api.backup.export.mockResolvedValueOnce(null)
+  await userEvent.click(screen.getByRole('button', { name: 'Exportar backup' }))
+  expect(screen.queryByText(/Backup salvo/)).not.toBeInTheDocument()
+  api.backup.export.mockResolvedValueOnce({ ok: true, value: { path: 'C:\\x\\grao-backup-2026-12-07.grao' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Exportar backup' }))
+  expect(await screen.findByText('Backup salvo: grao-backup-2026-12-07.grao')).toBeInTheDocument()
+  api.backup.exportCsv.mockResolvedValueOnce({ ok: false, error: 'Escolha outro nome ou lugar.' })
+  await userEvent.click(screen.getByRole('button', { name: 'Exportar CSV' }))
+  expect(await screen.findByText('Escolha outro nome ou lugar.')).toBeInTheDocument()
+})
+
+test('sem cópias automáticas ainda: diz quando a primeira será feita', async () => {
+  api.backup.listAuto.mockResolvedValue([])
+  renderTab()
+  expect(await screen.findByText(/Nenhuma cópia ainda/)).toBeInTheDocument()
+})

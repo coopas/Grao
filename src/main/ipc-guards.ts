@@ -165,3 +165,18 @@ export function isAppUrl(url: string, app: { devUrl?: string; fileUrl: string })
     return false
   }
 }
+
+/**
+ * Caminho de arquivo vindo do renderizador: só vale se for exatamente o que o processo principal
+ * guardou depois do diálogo de abrir (nunca um texto qualquer).
+ */
+export function chosenPath(v: unknown, remembered: string | null): string {
+  if (typeof v !== 'string' || remembered === null || v !== remembered) bad('arquivo escolhido')
+  return v as string
+}
+
+/** Caminho de cópia automática: só um dos que a lista atual devolve. */
+export function listedPath(v: unknown, listed: readonly string[]): string {
+  if (typeof v !== 'string' || !listed.includes(v)) bad('cópia automática')
+  return v as string
+}

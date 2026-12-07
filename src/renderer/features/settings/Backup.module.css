@@ -1,0 +1,194 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  max-width: 720px;
+}
+
+.panel {
+  padding: var(--s-5) var(--s-6);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-card), var(--inset-top);
+}
+
+.heading {
+  margin-bottom: var(--s-3);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-regular);
+  color: var(--muted);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows > .row + .row {
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-medium);
+}
+
+.hint,
+.intro {
+  font-size: var(--fs-label);
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.intro {
+  margin-bottom: var(--s-3);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--ink-soft);
+  box-shadow: var(--inset-art);
+}
+
+.row > button {
+  flex: none;
+  min-width: 156px;
+}
+
+.copies {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.copy {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 44px;
+}
+
+.copy + .copy {
+  border-top: 1px solid var(--line);
+}
+
+.copyIcon {
+  flex: none;
+  color: var(--faint);
+}
+
+.copyDate {
+  font-size: var(--fs-body);
+  color: var(--ink);
+}
+
+.copyDate::first-letter {
+  text-transform: uppercase;
+}
+
+.badge {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.copyAction {
+  margin-left: auto;
+}
+
+.path {
+  font-size: var(--fs-body);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* Modais */
+
+.file {
+  margin-bottom: var(--s-3);
+  font-size: var(--fs-label);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3) var(--s-5);
+  margin: 0 0 var(--s-4);
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--chip);
+}
+
+.summary dt {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.summary dd {
+  margin: 2px 0 0;
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-medium);
+}
+
+.body {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+
+.body strong {
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.note {
+  margin-top: var(--s-3);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.error {
+  margin-top: var(--s-3);
+  font-size: var(--fs-body);
+  color: var(--negative);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+}
