@@ -84,6 +84,7 @@
   --toast-action-hover: rgba(255, 255, 255, 0.14);
 
   /* Raios */
+  --r-2xs: 5px;
   --r-xs: 8px;
   --r-sm: 10px;
   --r-md: 12px;
@@ -100,6 +101,7 @@
   --shadow-pill: 0 10px 22px -10px rgba(24, 24, 32, 0.3), 0 1px 3px rgba(24, 24, 32, 0.08);
   --shadow-float: 0 40px 90px -20px rgba(20, 20, 28, 0.4), 0 16px 32px -12px rgba(20, 20, 28, 0.2);
   --shadow-button: 0 10px 20px -10px rgba(14, 116, 144, 0.6), 0 1px 2px rgba(20, 20, 28, 0.12);
+  --shadow-header-scrolled: 0 10px 16px -14px rgba(24, 24, 32, 0.35);
   --inset-top: inset 0 1px 0 var(--highlight);
   --inset-field: inset 0 1px 2px rgba(28, 28, 31, 0.06);
   --inset-art: inset 0 1px 0 var(--highlight), inset 0 -6px 14px -8px rgba(28, 28, 31, 0.12);

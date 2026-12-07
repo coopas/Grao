@@ -52,11 +52,22 @@
 }
 
 .header {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
   padding: var(--s-5) var(--s-5) var(--s-3) var(--s-6);
+  border-bottom: 1px solid transparent;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.header[data-scrolled] {
+  border-bottom-color: var(--line);
+  box-shadow: var(--shadow-header-scrolled);
 }
 
 .title {

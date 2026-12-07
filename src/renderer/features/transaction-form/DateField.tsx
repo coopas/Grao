@@ -1,11 +1,5 @@
-import { CalendarDays } from 'lucide-react'
-import { todayLocal, type ISODate } from '@shared/dates'
+import { todayLocal, yesterdayLocal, type ISODate } from '@shared/dates'
 import styles from './TransactionForm.module.css'
-
-export function yesterdayLocal(now: Date = new Date()): ISODate {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
-  return todayLocal(d)
-}
 
 interface DateFieldProps {
   id: string
@@ -15,14 +9,13 @@ interface DateFieldProps {
   describedBy?: string
 }
 
-/** Campo de data do sistema (dd/mm/aaaa em pt-BR) com atalhos "Hoje" e "Ontem". */
+/** Campo de data do sistema (dd/mm/aaaa em pt-BR, com o calendário dele) e atalhos "Hoje" e "Ontem". */
 export function DateField({ id, value, onChange, invalid, describedBy }: DateFieldProps) {
   const today = todayLocal()
   const yesterday = yesterdayLocal()
   return (
     <div className={styles.dateRow}>
       <div className={styles.dateBox} data-invalid={invalid || undefined}>
-        <CalendarDays size={17} strokeWidth={1.75} className={styles.dateIcon} aria-hidden />
         <input
           id={id}
           type="date"

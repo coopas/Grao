@@ -10,12 +10,14 @@ interface EmptyStateProps {
   title: string
   text?: string
   action?: ReactNode
+  /** Arte menor e menos respiro: para caber abaixo de filtros em janelas baixas. */
+  compact?: boolean
 }
 
-export function EmptyState({ art, fallbackIcon, title, text, action }: EmptyStateProps) {
+export function EmptyState({ art, fallbackIcon, title, text, action, compact = false }: EmptyStateProps) {
   return (
-    <div className={styles.empty}>
-      <Art name={art} size={168} fallbackIcon={fallbackIcon} label={title} className={styles.art} />
+    <div className={styles.empty} data-compact={compact || undefined}>
+      <Art name={art} size={compact ? 120 : 168} fallbackIcon={fallbackIcon} label={title} className={styles.art} />
       <h2 className={styles.title}>{title}</h2>
       {text && <p className={styles.text}>{text}</p>}
       {action && <div className={styles.action}>{action}</div>}

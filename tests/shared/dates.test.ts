@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addMonths, isISODate, monthKey, periodRange, todayLocal } from '@shared/dates'
+import { addMonths, isISODate, monthKey, periodRange, todayLocal, yesterdayLocal } from '@shared/dates'
 
 test('o fuso dos testes é America/Sao_Paulo', () => {
   expect(process.env.TZ).toBe('America/Sao_Paulo')
@@ -26,4 +26,10 @@ test('periodRange', () => {
 })
 test('monthKey', () => {
   expect(monthKey('2026-12-07')).toBe('2026-12')
+})
+
+test('yesterdayLocal volta um dia local, virando mês e ano', () => {
+  expect(yesterdayLocal(new Date(2026, 11, 7, 0, 5))).toBe('2026-12-06')
+  expect(yesterdayLocal(new Date(2026, 2, 1, 23, 50))).toBe('2026-02-28')
+  expect(yesterdayLocal(new Date(2027, 0, 1, 0, 0))).toBe('2026-12-31')
 })

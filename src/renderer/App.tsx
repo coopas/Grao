@@ -43,7 +43,9 @@ function Shell() {
                 key={Vitrine ? 'vitrine' : screen}
                 className={styles.screen}
                 initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8, filter: 'blur(6px)' }}
-                animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, filter: 'blur(0px)' }}
+                // Sem filtro depois de entrar: um `blur(0px)` que fica faz a tela inteira ser
+                // redesenhada a cada quadro de rolagem (4x mais lento numa lista longa).
+                animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
                 exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4, filter: 'blur(4px)' }}
                 transition={reduced ? reducedFade : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               >

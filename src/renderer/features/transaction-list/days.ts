@@ -1,6 +1,5 @@
-import { todayLocal, type ISODate } from '@shared/dates'
+import { todayLocal, yesterdayLocal, type ISODate } from '@shared/dates'
 import type { Transaction } from '@shared/types'
-import { yesterdayLocal } from '../transaction-form/DateField'
 
 export interface DayGroup {
   date: ISODate

@@ -28,3 +28,11 @@
 .action {
   margin-top: var(--s-5);
 }
+
+.empty[data-compact] {
+  padding: var(--s-6) var(--s-6) 0;
+}
+
+.empty[data-compact] .art {
+  margin-bottom: var(--s-4);
+}

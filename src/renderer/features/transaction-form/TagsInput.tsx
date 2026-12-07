@@ -29,12 +29,19 @@ export function TagsInput({ id, value, onChange, known }: TagsInputProps) {
     return known.filter((t) => !chosen.has(lower(t)) && lower(t).includes(q)).slice(0, SUGGESTIONS_SHOWN)
   }, [known, chosen, text])
 
+  /** Adiciona uma ou várias (texto separado por vírgulas), sem repetir e até o limite. */
   function add(raw: string): void {
-    const name = raw.trim().slice(0, TAG_MAX)
     setText('')
-    if (!name || full || chosen.has(lower(name))) return
-    // Mesma etiqueta com outra grafia: usa a que já existe.
-    onChange([...value, known.find((t) => lower(t) === lower(name)) ?? name])
+    const next = [...value]
+    const taken = new Set(chosen)
+    for (const part of raw.split(',')) {
+      const name = part.trim().slice(0, TAG_MAX)
+      if (!name || taken.has(lower(name)) || next.length >= TAGS_MAX) continue
+      taken.add(lower(name))
+      // Mesma etiqueta com outra grafia: usa a que já existe.
+      next.push(known.find((t) => lower(t) === lower(name)) ?? name)
+    }
+    if (next.length !== value.length) onChange(next)
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
@@ -71,7 +78,23 @@ export function TagsInput({ id, value, onChange, known }: TagsInputProps) {
           disabled={full}
           placeholder={full ? `Até ${TAGS_MAX} etiquetas` : value.length ? '' : 'Ex.: viagem, casa'}
           value={text}
-          onChange={(event) => setText(event.target.value.replace(',', ''))}
+          onChange={(event) => {
+            const typed = event.target.value
+            // Vírgula no meio (texto colado, por exemplo): o que vem antes de cada uma vira ficha.
+            if (typed.includes(',')) {
+              const cut = typed.lastIndexOf(',')
+              add(typed.slice(0, cut))
+              setText(typed.slice(cut + 1).trimStart())
+            } else {
+              setText(typed)
+            }
+          }}
+          onPaste={(event) => {
+            const pasted = event.clipboardData.getData('text')
+            if (!pasted.includes(',')) return
+            event.preventDefault()
+            add(text + pasted)
+          }}
           onKeyDown={onKeyDown}
           onBlur={() => text.trim() && add(text)}
         />

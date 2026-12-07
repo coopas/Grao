@@ -43,6 +43,8 @@
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  /* Espaço da barra de rolagem sempre reservado: o topo da tela não pula quando ela aparece. */
+  scrollbar-gutter: stable;
   mask-image: radial-gradient(
     circle at calc(100% - var(--nino-x)) calc(100% - var(--nino-y)),
     transparent calc(var(--nino-size) / 2 + 8px),

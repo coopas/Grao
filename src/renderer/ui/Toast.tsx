@@ -43,8 +43,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       show(message, action) {
         const stamp = nextId.current++
         setItems((list) => {
-          const same = list.find((t) => t.message === message && t.action?.label === action?.label)
-          if (same) return list.map((t) => (t === same ? { ...t, action, stamp } : t))
+          // Só avisos sem ação se juntam: cada "Desfazer" desfaz uma coisa diferente e precisa ficar.
+          const same = action ? undefined : list.find((t) => t.message === message && !t.action)
+          if (same) return list.map((t) => (t === same ? { ...t, stamp } : t))
           return [...list, { id: stamp, message, action, stamp }].slice(-MAX_TOASTS)
         })
       }

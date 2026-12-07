@@ -6,7 +6,7 @@ import type { Transaction, TransactionInput, TxKind, TxStatus } from '@shared/ty
 import { validateTransaction, type TxError } from '@shared/validate'
 import { callApi, grao } from '../../api'
 import { useNav } from '../../nav'
-import { invalidateAll, queryClient, useAccounts, useCategories } from '../../queries'
+import { invalidateAll, keys, queryClient, useAccounts, useCategories } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
 import { MoneyInput } from '../../ui/MoneyInput'
@@ -41,8 +41,6 @@ const STATUSES: { value: TxStatus; label: string }[] = [
   { value: 'pendente', label: 'Pendente' }
 ]
 
-export const settingKeys = { ultimaConta: ['settings', 'ultimaConta'] as const, tags: ['tags'] as const }
-
 /** O que "Salvar e abrir outro" leva para o próximo formulário. */
 export type Carry = Pick<TransactionInput, 'kind' | 'accountId' | 'date'>
 
@@ -63,9 +61,9 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   const { go } = useNav()
   const { data: accounts } = useAccounts()
   const { data: categories } = useCategories()
-  const { data: knownTags = [] } = useQuery({ queryKey: settingKeys.tags, queryFn: () => grao.tags.list() })
+  const { data: knownTags = [] } = useQuery({ queryKey: keys.tags, queryFn: () => grao.tags.list() })
   const { data: lastAccount, isFetched: lastAccountFetched } = useQuery({
-    queryKey: settingKeys.ultimaConta,
+    queryKey: keys.ultimaConta,
     queryFn: () => grao.settings.get('ultimaConta'),
     enabled: !stored
   })
@@ -117,6 +115,20 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
 
   const active = useMemo(() => accounts?.filter((a) => !a.archived) ?? [], [accounts])
 
+  // Lançamento novo (duplicado ou preenchido por outra tela) não nasce em conta ou categoria
+  // arquivada: o campo volta a vazio e a pessoa escolhe uma ativa. A edição mantém o que tinha.
+  useEffect(() => {
+    if (stored || !accounts) return
+    const usable = (id: number | null) => id === null || accounts.some((a) => a.id === id && !a.archived)
+    if (!usable(accountId)) setAccountId(null)
+    if (!usable(destId)) setDestId(null)
+    // Só quando as contas chegam: depois disso as escolhas vêm do seletor, que só oferece ativas.
+  }, [stored, accounts])
+  useEffect(() => {
+    if (stored || !categories || categoryId === null) return
+    if (!categories.some((c) => c.id === categoryId && !c.archived)) setCategoryId(null)
+  }, [stored, categories])
+
   // Conta padrão de um lançamento novo: a última usada, se ainda ativa; senão a primeira.
   useEffect(() => {
     if (stored || accountId !== null || !accounts || !lastAccountFetched) return
@@ -164,7 +176,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     try {
       const result = await callApi(() => (stored ? grao.transactions.update(stored.id, input) : grao.transactions.create(input)))
       if (result.ok) {
-        queryClient.setQueryData(settingKeys.ultimaConta, String(input.accountId))
+        queryClient.setQueryData(keys.ultimaConta, String(input.accountId))
         void callApi(async () => {
           await grao.settings.set('ultimaConta', String(input.accountId))
           return { ok: true, value: undefined }
@@ -380,7 +392,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
           <Button variant="ghost" onClick={onCancel}>
             Cancelar
           </Button>
-          <Button variant="primary" type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" disabled={saving || !accounts || !categories}>
             {stored ? 'Salvar' : 'Lançar'}
           </Button>
         </div>

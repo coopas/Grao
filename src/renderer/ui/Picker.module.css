@@ -26,11 +26,15 @@
   background: var(--field-focus);
 }
 
-.trigger:focus-visible,
+.trigger:focus-visible:not([data-pointer-focus]),
 .trigger[data-open] {
   background: var(--field-focus);
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.trigger[data-pointer-focus]:focus-visible {
+  box-shadow: var(--inset-field);
 }
 
 .trigger[aria-invalid] {
@@ -146,6 +150,15 @@
   white-space: nowrap;
 }
 
+.group {
+  margin-top: var(--s-1);
+  padding: var(--s-2) var(--s-2) var(--s-1);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  color: var(--muted);
+  cursor: default;
+}
+
 .hint {
   font-size: var(--fs-small);
   color: var(--muted);
@@ -191,7 +204,11 @@
   font-weight: var(--fw-medium);
 }
 
-.root[data-variant='filter'] .trigger:focus-visible {
+.root[data-variant='filter'] .trigger[data-pointer-focus] {
+  box-shadow: var(--shadow-pill);
+}
+
+.root[data-variant='filter'] .trigger:focus-visible:not([data-pointer-focus]) {
   box-shadow: var(--focus-ring);
 }
 

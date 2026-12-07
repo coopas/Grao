@@ -6,14 +6,12 @@ import { formatBRL } from '@shared/money'
 import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
 import { callApi, grao } from '../api'
 import { openQuickEntry, openTransactionEditor } from '../features/transaction-form/QuickEntry'
-import { accountOptions, categoryOptions } from '../features/transaction-form/options'
+import { accountOptions, archivedCategoryOptions, categoryOptions } from '../features/transaction-form/options'
 import { GONE_MESSAGE, stillExists } from '../features/transaction-form/stale'
-import { settingKeys } from '../features/transaction-form/TransactionForm'
 import { dayLabel, groupByDay, monthLabel } from '../features/transaction-list/days'
 import { clearListPreset, listPreset } from '../features/transaction-list/preset'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
-import { invalidateAll, useAccounts, useCategories, useTransactions } from '../queries'
-import { Button } from '../ui/Button'
+import { invalidateAll, keys, useAccounts, useCategories, useTransactions } from '../queries'
 import { EmptyState } from '../ui/EmptyState'
 import { Picker, type PickerOption } from '../ui/Picker'
 import { useToast } from '../ui/Toast'
@@ -22,6 +20,7 @@ import styles from './Lancamentos.module.css'
 
 const SEARCH_DELAY_MS = 250
 const SEARCH_MAX = 100
+const ARCHIVED_GROUP = 'Arquivadas'
 
 interface Filters {
   accountId?: number
@@ -65,7 +64,7 @@ export function Lancamentos() {
   const toast = useToast()
   const { data: accounts } = useAccounts()
   const { data: categories } = useCategories()
-  const { data: tags = [] } = useQuery({ queryKey: settingKeys.tags, queryFn: () => grao.tags.list() })
+  const { data: tags = [] } = useQuery({ queryKey: keys.tags, queryFn: () => grao.tags.list() })
   const anyTx = useQuery({ queryKey: ['transactions', 'any'], queryFn: () => grao.transactions.list({ limit: 1 }) })
 
   // Vindo de outra tela (barra do Início), abre no mês e nos filtros dela.
@@ -78,7 +77,7 @@ export function Lancamentos() {
   const range = periodRange('mes', month)
   const filter: Omit<TxFilter, 'limit' | 'offset'> = { from: range.from, to: range.to, ...filters, ...(search ? { search } : {}) }
   const list = useTransactions(filter)
-  const { rows, total, hasNextPage, isFetchingNextPage, fetchNextPage } = list
+  const { rows, total, hasNextPage, isFetching, isFetchingNextPage, fetchNextPage } = list
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
   const groups = useMemo(() => groupByDay(rows), [rows])
@@ -87,16 +86,18 @@ export function Lancamentos() {
   const sentinel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = sentinel.current
-    if (!el || !hasNextPage || typeof IntersectionObserver === 'undefined') return
+    // Nada enquanto qualquer busca da lista estiver em andamento (inclusive a recarga depois
+    // de uma gravação): pedir a próxima página no meio dela juntaria páginas de momentos diferentes.
+    if (!el || !hasNextPage || isFetching || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage()
+        if (entries.some((e) => e.isIntersecting)) void fetchNextPage({ cancelRefetch: false })
       },
       { root: scrollParent(el), rootMargin: '0px 0px 900px 0px' }
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, rows.length])
+  }, [hasNextPage, isFetching, fetchNextPage, rows.length])
 
   // Ações por linha: estáveis entre renders, para as linhas memorizadas não redesenharem.
   const busy = useRef(new Set<number>())
@@ -124,7 +125,7 @@ export function Lancamentos() {
           if (!result.ok) return void (await failed(tx, result.error))
           await invalidateAll()
           const removed = result.value
-          toastRef.current.show('Lançamento excluído', {
+          toastRef.current.show(removed.description ? `“${removed.description}” foi excluído` : 'Lançamento excluído', {
             label: 'Desfazer',
             async run() {
               const back = await callApi(() => grao.transactions.create(toInput(removed)))
@@ -147,8 +148,8 @@ export function Lancamentos() {
             label: 'Desfazer',
             async run() {
               const back = await callApi(() => grao.transactions.update(tx.id, { ...toInput(result.value), status: 'pendente' }))
+              if (!back.ok) return void (await failed(tx, back.error))
               await invalidateAll()
-              if (!back.ok) toastRef.current.show(back.error)
             }
           })
         } finally {
@@ -160,14 +161,22 @@ export function Lancamentos() {
   )
 
   // Opções dos filtros
-  const accountChoices = useMemo(() => accountOptions(accounts ?? [], (accounts ?? []).map((a) => a.id)), [accounts])
-  const categoryChoices = useMemo(
-    () => [
-      ...categoryOptions(categories ?? [], 'despesa'),
-      ...categoryOptions(categories ?? [], 'receita').map((o) => ({ ...o, hint: o.hint ?? 'receita' }))
-    ],
-    [categories]
-  )
+  // Arquivadas também filtram (lançamentos antigos), num grupo à parte no fim.
+  const accountChoices = useMemo(() => {
+    const all = accountOptions(accounts ?? [], (accounts ?? []).map((a) => a.id))
+    return [
+      ...all.filter((o) => !o.hint),
+      ...all.filter((o) => o.hint).map((o) => ({ ...o, hint: undefined, group: ARCHIVED_GROUP }))
+    ]
+  }, [accounts])
+  const categoryChoices = useMemo(() => {
+    const all = categories ?? []
+    return [
+      ...categoryOptions(all, 'despesa'),
+      ...categoryOptions(all, 'receita').map((o) => ({ ...o, hint: 'receita' })),
+      ...archivedCategoryOptions(all).map((o) => ({ ...o, group: ARCHIVED_GROUP }))
+    ]
+  }, [categories])
   const tagChoices = useMemo<PickerOption<string>[]>(() => tags.map((t) => ({ value: t, label: t })), [tags])
 
   const setFilter = <K extends keyof Filters>(key: K, value: Filters[K] | undefined) =>
@@ -188,9 +197,13 @@ export function Lancamentos() {
       clear: () => setFilter('categoryId', undefined)
     })
   if (filters.kind)
-    pills.push({ key: 'tipo', label: KIND_OPTIONS.find((o) => o.value === filters.kind)!.label, clear: () => setFilter('kind', undefined) })
+    pills.push({ key: 'tipo', label: `Tipo: ${KIND_OPTIONS.find((o) => o.value === filters.kind)!.label}`, clear: () => setFilter('kind', undefined) })
   if (filters.status)
-    pills.push({ key: 'situacao', label: STATUS_OPTIONS.find((o) => o.value === filters.status)!.label, clear: () => setFilter('status', undefined) })
+    pills.push({
+      key: 'situacao',
+      label: `Situação: ${STATUS_OPTIONS.find((o) => o.value === filters.status)!.label}`,
+      clear: () => setFilter('status', undefined)
+    })
   if (filters.tag) pills.push({ key: 'etiqueta', label: `Etiqueta: ${filters.tag}`, clear: () => setFilter('tag', undefined) })
   if (search) pills.push({ key: 'busca', label: `Busca: “${search}”`, clear: () => setSearchText('') })
 
@@ -309,7 +322,7 @@ export function Lancamentos() {
                   <X size={14} strokeWidth={2} aria-hidden />
                 </button>
               ))}
-              {pills.length > 1 && (
+              {(pills.length > 1 || (loaded && total === 0)) && (
                 <button type="button" className={styles.clearAll} onClick={clearAll}>
                   Limpar filtros
                 </button>
@@ -329,13 +342,7 @@ export function Lancamentos() {
                   ? `Nenhum lançamento de ${monthName.toLowerCase()} combina com esses filtros.`
                   : `Nenhum lançamento em ${monthName.toLowerCase()}.`
               }
-              action={
-                pills.length > 0 ? (
-                  <Button variant="secondary" onClick={clearAll}>
-                    Limpar filtros
-                  </Button>
-                ) : undefined
-              }
+              compact
             />
           )}
 

@@ -53,3 +53,10 @@ export function accountOptions(accounts: Account[], keepIds: (number | null | un
       hint: a.archived ? 'arquivada' : undefined
     }))
 }
+
+/** Categorias arquivadas (dos dois tipos), para filtrar lançamentos antigos. */
+export function archivedCategoryOptions(categories: Category[]): PickerOption<number>[] {
+  return categories
+    .filter((c) => c.archived)
+    .map((c) => ({ value: c.id, label: c.name, art: categoryArt(c, categories), icon: CATEGORY_ICON }))
+}

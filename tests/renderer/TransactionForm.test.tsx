@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -16,7 +16,7 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = api
 })
 
-import { queryClient } from '../../src/renderer/queries'
+import { invalidateAll, queryClient } from '../../src/renderer/queries'
 import { TransactionForm } from '../../src/renderer/features/transaction-form/TransactionForm'
 import { QuickEntry, openQuickEntry } from '../../src/renderer/features/transaction-form/QuickEntry'
 import { Lancamentos } from '../../src/renderer/screens/Lancamentos'
@@ -229,7 +229,7 @@ test('excluir mostra "Desfazer", que recria o lançamento devolvido', async () =
   wrap(<Lancamentos />)
   await userEvent.click(await screen.findByRole('button', { name: 'Excluir Feira' }))
   expect(api.transactions.remove).toHaveBeenCalledWith(7)
-  expect(await screen.findByText('Lançamento excluído')).toBeInTheDocument()
+  expect(await screen.findByText('“Feira” foi excluído')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Desfazer' }))
   const { id: _id, ...input } = row
   await waitFor(() => expect(api.transactions.create).toHaveBeenCalledWith(input))
@@ -263,7 +263,7 @@ test('filtro vira pílula removível e a busca espera antes de consultar', async
   await userEvent.click(await screen.findByRole('button', { name: 'Filtrar por tipo' }))
   await userEvent.click(screen.getByRole('option', { name: 'Receitas' }))
   await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'receita' })))
-  const pill = screen.getByRole('button', { name: 'Remover filtro Receitas' })
+  const pill = screen.getByRole('button', { name: 'Remover filtro Tipo: Receitas' })
 
   await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar lançamentos' }), 'feira')
   await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'feira' })))
@@ -292,4 +292,161 @@ test('grupos por dia: rótulos e total líquido do dia sem transferências nem p
     ['2026-12-07', 7500],
     ['2026-12-06', -100]
   ])
+})
+
+// Rodada de correções da revisão
+
+test('duplicar com conta e categoria arquivadas deixa os campos vazios para escolher ativas', async () => {
+  wrap(<TransactionForm preset={tx({ accountId: 3, categoryId: 12 }) as never} onSaved={noop} onCancel={noop} />)
+  // A conta arquivada sai; entra a padrão (primeira ativa). A categoria arquivada fica vazia.
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Conta/ })).toHaveTextContent('Nubank'))
+  expect(screen.getByRole('button', { name: /^Categoria/ })).toHaveTextContent('Escolha a categoria')
+})
+
+test('o botão de salvar espera contas e categorias carregarem', async () => {
+  let release: (v: unknown) => void = noop
+  api.categories.list.mockReturnValue(new Promise((r) => (release = r)))
+  wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+  expect(await screen.findByRole('button', { name: 'Lançar' })).toBeDisabled()
+  await act(async () => release(categories))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Lançar' })).toBeEnabled())
+})
+
+test('colar "viagem,casa,praia" nas etiquetas cria três fichas', async () => {
+  wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+  const input = await screen.findByLabelText('Etiquetas')
+  await userEvent.click(input)
+  await userEvent.paste('viagem,casa,praia')
+  for (const tag of ['viagem', 'casa', 'praia']) expect(screen.getByText(tag)).toBeInTheDocument()
+  expect(input).toHaveValue('')
+})
+
+test('filtro de categoria lista as arquivadas num grupo "Arquivadas" no fim', async () => {
+  listWith([tx()])
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Filtrar por categoria' }))
+  const list = screen.getByRole('listbox')
+  expect(list.lastElementChild).toHaveTextContent('Velharia')
+  expect(within(list).getByText('Arquivadas')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('option', { name: /Velharia/ }))
+  await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ categoryId: 12 })))
+})
+
+test('dois "Excluir" seguidos: cada aviso tem o seu Desfazer', async () => {
+  const a = tx({ id: 7, description: 'Feira' })
+  const b = tx({ id: 8, description: 'Padaria' })
+  listWith([a, b])
+  api.transactions.remove.mockImplementation(async (id: number) => ({ ok: true, value: id === 7 ? a : b }))
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Feira' }))
+  await screen.findByText('“Feira” foi excluído')
+  await userEvent.click(screen.getByRole('button', { name: 'Excluir Padaria' }))
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Desfazer' })).toHaveLength(2))
+  await userEvent.click(screen.getAllByRole('button', { name: 'Desfazer' })[0])
+  const { id: _id, ...input } = a
+  await waitFor(() => expect(api.transactions.create).toHaveBeenCalledWith(input))
+})
+
+test('desfazer "Marcar como pago" de um lançamento que sumiu avisa', async () => {
+  const row = tx({ status: 'pendente' })
+  listWith([row])
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Marcar como pago' }))
+  const undo = await screen.findByRole('button', { name: 'Desfazer' })
+  listWith([])
+  api.transactions.update.mockResolvedValue({ ok: false, error: 'Algo deu errado. Nada foi alterado.' })
+  await userEvent.click(undo)
+  expect(await screen.findByText('Esse lançamento já não existe.')).toBeInTheDocument()
+})
+
+// Páginas: um banco em memória com paginação por deslocamento e um observador manual:
+// `seeEnd()` faz de conta que a pessoa rolou até perto do fim.
+describe('páginas da lista depois de gravar', () => {
+  let rows: ReturnType<typeof tx>[] = []
+  const errors = vi.spyOn(console, 'error')
+  const observers = new Set<ManualObserver>()
+
+  class ManualObserver {
+    constructor(private cb: IntersectionObserverCallback) {}
+    observe() {
+      observers.add(this)
+    }
+    disconnect() {
+      observers.delete(this)
+    }
+    fire() {
+      this.cb([{ isIntersecting: true } as IntersectionObserverEntry], this as never)
+    }
+  }
+  const seeEnd = () => act(() => [...observers].forEach((o) => o.fire()))
+
+  beforeEach(() => {
+    vi.stubGlobal('IntersectionObserver', ManualObserver)
+    observers.clear()
+    errors.mockClear()
+    rows = Array.from({ length: 250 }, (_, i) => tx({ id: 1000 - i, description: `L${i}` }))
+    api.transactions.list.mockImplementation(async (f: { limit?: number; offset?: number }) => {
+      const snapshot = rows
+      await new Promise((r) => setTimeout(r, 30))
+      const offset = f?.offset ?? 0
+      const limit = f?.limit ?? 100
+      return { rows: snapshot.slice(offset, offset + limit), total: snapshot.length }
+    })
+    api.transactions.remove.mockImplementation(async (id: number) => {
+      const gone = rows.find((r) => r.id === id)!
+      rows = rows.filter((r) => r.id !== id)
+      return { ok: true, value: gone }
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const titles = () =>
+    Array.from(document.querySelectorAll('li[data-kind]')).map((li) => li.querySelector('button > span:first-child')!.textContent)
+
+  /** Rola até o fim repetidamente até não haver mais páginas. */
+  async function scrollToEnd(expected: number) {
+    await waitFor(
+      async () => {
+        await seeEnd()
+        expect(titles()).toHaveLength(expected)
+      },
+      { timeout: 3000 }
+    )
+  }
+
+  test('excluir e rolar enquanto a lista recarrega: nada pula, nada repete, o excluído some', async () => {
+    wrap(<Lancamentos />)
+    await waitFor(() => expect(titles()).toHaveLength(100))
+    await seeEnd()
+    await waitFor(() => expect(titles()).toHaveLength(200))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir L5' }))
+    await seeEnd() // fim à vista durante a recarga
+    await scrollToEnd(249)
+
+    const shown = titles()
+    expect(new Set(shown).size).toBe(249)
+    expect(shown).not.toContain('L5')
+    expect(shown).toContain('L200')
+    expect(shown).toContain('L249')
+  })
+
+  test('criar um mais novo e rolar durante a recarga não repete a linha da divisa', async () => {
+    wrap(<Lancamentos />)
+    await waitFor(() => expect(titles()).toHaveLength(100))
+    await seeEnd()
+    await waitFor(() => expect(titles()).toHaveLength(200))
+
+    rows = [tx({ id: 2000, description: 'Novo' }), ...rows]
+    let done: Promise<void> = Promise.resolve()
+    act(() => {
+      done = invalidateAll()
+    })
+    await seeEnd()
+    await act(() => done)
+    await scrollToEnd(251)
+    expect(new Set(titles()).size).toBe(251)
+    expect(titles()[0]).toBe('Novo')
+    expect(errors).not.toHaveBeenCalledWith(expect.stringContaining('same key'), expect.anything(), expect.anything())
+  })
 })

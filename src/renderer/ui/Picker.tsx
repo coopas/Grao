@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, Search, type LucideIcon } from 'lucide-react'
 import type { ArtKey } from '@shared/art-manifest'
 import { Art } from './Art'
@@ -12,8 +12,10 @@ export interface PickerOption<V extends string | number = string | number> {
   icon?: LucideIcon
   /** 1 = subcategoria, recuada sob a mãe. */
   depth?: 0 | 1
-  /** Texto pequeno à direita (ex.: "arquivada") ou, na busca, o nome da mãe. */
+  /** Texto pequeno à direita (ex.: "arquivada"). */
   hint?: string
+  /** Opções com grupo entram sob um título (ex.: "Arquivadas"), no fim da lista. */
+  group?: string
 }
 
 interface PickerProps<V extends string | number> {
@@ -61,6 +63,8 @@ export function Picker<V extends string | number>({
   const listRef = useRef<HTMLUListElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  // Escolha feita com o mouse: o foco volta ao botão sem o anel de foco do teclado.
+  const [pointerFocus, setPointerFocus] = useState(false)
   const listId = useId()
   const valueId = useId()
 
@@ -84,8 +88,9 @@ export function Picker<V extends string | number>({
     if (refocus) triggerRef.current?.focus()
   }
 
-  function choose(option: PickerOption<V>): void {
+  function choose(option: PickerOption<V>, byPointer = false): void {
     onChange(option.value)
+    setPointerFocus(byPointer)
     close(true)
   }
 
@@ -161,6 +166,8 @@ export function Picker<V extends string | number>({
         className={styles.trigger}
         data-open={open || undefined}
         data-active={active || undefined}
+        data-pointer-focus={pointerFocus || undefined}
+        onBlur={() => setPointerFocus(false)}
         aria-invalid={invalid || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -169,7 +176,10 @@ export function Picker<V extends string | number>({
         aria-label={labelledBy ? undefined : label}
         aria-describedby={describedBy}
         onClick={() => (open ? close(false) : openList())}
-        onKeyDown={onTriggerKey}
+        onKeyDown={(event) => {
+          setPointerFocus(false)
+          onTriggerKey(event)
+        }}
       >
         {variant === 'field' && selected && <OptionArt option={selected} size={28} />}
         <span id={valueId} className={selected && variant === 'field' ? styles.value : styles.placeholder}>
@@ -219,25 +229,32 @@ export function Picker<V extends string | number>({
             {shown.length === 0 && <li className={styles.empty}>{empty}</li>}
             {shown.map((option, index) => {
               const isSelected = option.value === value
+              const heading = option.group && option.group !== shown[index - 1]?.group ? option.group : null
               return (
-                <li
-                  key={String(option.value)}
-                  id={`${listId}-${index}`}
-                  data-index={index}
-                  role="option"
-                  aria-selected={isSelected}
-                  className={styles.option}
-                  data-active={index === cursor || undefined}
-                  data-depth={query ? undefined : option.depth || undefined}
-                  onMouseMove={() => setCursor(index)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(option)}
-                >
-                  <OptionArt option={option} size={option.depth && !query ? 26 : 30} />
-                  <span className={styles.optionLabel}>{option.label}</span>
-                  {option.hint && <span className={styles.hint}>{option.hint}</span>}
-                  {isSelected && <Check size={16} strokeWidth={2} className={styles.check} aria-hidden />}
-                </li>
+                <Fragment key={String(option.value)}>
+                  {heading && (
+                    <li role="presentation" className={styles.group}>
+                      {heading}
+                    </li>
+                  )}
+                  <li
+                    id={`${listId}-${index}`}
+                    data-index={index}
+                    role="option"
+                    aria-selected={isSelected}
+                    className={styles.option}
+                    data-active={index === cursor || undefined}
+                    data-depth={query ? undefined : option.depth || undefined}
+                    onMouseMove={() => setCursor(index)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => choose(option, true)}
+                  >
+                    <OptionArt option={option} size={option.depth && !query ? 26 : 30} />
+                    <span className={styles.optionLabel}>{option.label}</span>
+                    {option.hint && <span className={styles.hint}>{option.hint}</span>}
+                    {isSelected && <Check size={16} strokeWidth={2} className={styles.check} aria-hidden />}
+                  </li>
+                </Fragment>
               )
             })}
           </ul>

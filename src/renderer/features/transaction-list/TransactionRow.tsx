@@ -69,9 +69,14 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
       {pending && (
         <span className={styles.pending}>
           <span className={styles.seal}>Pendente</span>
-          <button type="button" className={styles.pay} title="Marcar como pago" onClick={() => actions.markPaid(tx)}>
+          <button type="button" className={styles.pay} aria-label="Marcar como pago" onClick={() => actions.markPaid(tx)}>
             <Check size={14} strokeWidth={2} aria-hidden />
-            Marcar como pago
+            <span className={styles.payLong} aria-hidden>
+              Marcar como pago
+            </span>
+            <span className={styles.payShort} aria-hidden>
+              Pagar
+            </span>
           </button>
         </span>
       )}

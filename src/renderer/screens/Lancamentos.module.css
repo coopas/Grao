@@ -175,15 +175,13 @@
   gap: var(--s-4);
 }
 
-/* Cada dia é um painel claro. content-visibility deixa os dias fora da tela sem custo de desenho. */
+/* Cada dia é um painel claro. */
 .day {
   border-radius: var(--r-lg);
   background: var(--card);
   border: 1px solid var(--card-edge);
   box-shadow: var(--shadow-card), var(--inset-top);
   overflow: hidden;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 240px;
 }
 
 .dayHeader {
@@ -191,7 +189,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--s-3);
-  padding: var(--s-3) calc(var(--s-3) + 3 * 30px + 4px + var(--s-4)) var(--s-2) var(--s-5);
+  padding: var(--s-3) var(--s-5) var(--s-2);
   border-bottom: 1px solid var(--line);
 }
 
@@ -217,9 +215,10 @@
   padding: 0;
 }
 
+/* Fim da lista: o respiro da tela (--nino-clearance) já deixa a última linha acima do Nino e dos avisos. */
 .more {
   min-height: var(--s-8);
-  padding-top: var(--s-4);
+  padding-top: var(--s-5);
   text-align: center;
   font-size: var(--fs-label);
   color: var(--muted);

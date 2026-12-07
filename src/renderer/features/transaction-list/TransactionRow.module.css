@@ -1,10 +1,11 @@
 .row {
+  position: relative;
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: var(--s-4);
   min-height: 64px;
-  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5);
+  padding: var(--s-2) var(--s-5);
   transition: background 0.15s;
 }
 
@@ -132,17 +133,31 @@
   color: var(--muted);
 }
 
+/* Ferramentas flutuam sobre o valor (sem reservar coluna): aparecem no hover e no foco do teclado. */
 .tools {
-  grid-column: 5;
+  position: absolute;
+  top: 50%;
+  right: var(--s-3);
   display: flex;
   gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--pill-solid);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-pill);
   opacity: 0;
-  transition: opacity 0.15s;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(4px);
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
 }
 
 .row:hover .tools,
 .row:focus-within .tools {
   opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%);
 }
 
 .tool {
@@ -163,12 +178,17 @@
   color: var(--ink);
 }
 
-/* Telas estreitas: o "Marcar como pago" vira só o ícone. */
+.payShort {
+  display: none;
+}
+
+/* Telas estreitas: "Marcar como pago" vira "Pagar" (o nome acessível continua o completo). */
 @media (max-width: 1180px) {
-  .pay {
-    width: 28px;
-    padding: 0;
-    justify-content: center;
-    font-size: 0;
+  .payLong {
+    display: none;
+  }
+
+  .payShort {
+    display: inline;
   }
 }

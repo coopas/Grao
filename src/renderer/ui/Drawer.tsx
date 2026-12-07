@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { X } from 'lucide-react'
@@ -18,7 +18,12 @@ export function Drawer({ open, onClose, title, children }: DrawerProps) {
   const reduced = useReducedMotion()
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  // Com o corpo rolado, o cabeçalho ganha uma divisória: o conteúdo some sob ela, não "cortado".
+  const [scrolled, setScrolled] = useState(false)
   useDialogBehavior(open, onClose, panelRef)
+  useEffect(() => {
+    if (!open) setScrolled(false)
+  }, [open])
 
   return createPortal(
     <AnimatePresence>
@@ -45,7 +50,7 @@ export function Drawer({ open, onClose, title, children }: DrawerProps) {
             exit={reduced ? { opacity: 0 } : { opacity: 0, x: 48 }}
             transition={reduced ? reducedFade : spring.soft}
           >
-            <header className={styles.header}>
+            <header className={styles.header} data-scrolled={scrolled || undefined}>
               <h2 id={titleId} className={styles.title}>
                 {title}
               </h2>
@@ -53,7 +58,9 @@ export function Drawer({ open, onClose, title, children }: DrawerProps) {
                 <X size={18} strokeWidth={1.75} aria-hidden />
               </button>
             </header>
-            <div className={styles.body}>{children}</div>
+            <div className={styles.body} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}>
+              {children}
+            </div>
           </motion.div>
         </div>
       )}

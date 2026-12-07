@@ -141,21 +141,23 @@ export async function runLancamentosShots(win: BrowserWindow, dir: string, flow:
       if (state && state.rows !== lastCount) lastCount = state.rows
       await wait(120)
     }
-    // Tempo de um quadro com tudo carregado: rola de cima a baixo e mede o pior intervalo.
-    const jank = await js<number>(
+    // Quadros com tudo carregado: 240 passos de rolagem de baixo para cima; média e pior intervalo.
+    const frames = await js<{ avg: number; worst: number; px: number }>(
       `new Promise((resolve) => {
         const scroller = [...document.querySelectorAll('main *')].find(e => getComputedStyle(e).overflowY === 'auto')
-        let worst = 0, last = performance.now(), y = 0
+        const times = []
+        let last = performance.now(), n = 0
         function step(now) {
-          worst = Math.max(worst, now - last); last = now
-          y += 400; scroller.scrollTop = scroller.scrollHeight - y
-          if (y < scroller.scrollHeight) requestAnimationFrame(step); else resolve(Math.round(worst))
+          times.push(now - last); last = now
+          scroller.scrollTop = scroller.scrollHeight - (++n) * 600
+          if (n < 240) requestAnimationFrame(step)
+          else resolve({ avg: Math.round(times.slice(1).reduce((a, b) => a + b, 0) / (times.length - 1)), worst: Math.round(Math.max(...times.slice(1))), px: scroller.scrollHeight })
         }
         requestAnimationFrame(step)
       })`,
       60000
     )
-    console.log(`capturas: pior quadro rolando a lista inteira: ${jank} ms`)
+    console.log(`capturas: rolagem com a lista inteira (${frames?.px} px): quadro médio ${frames?.avg} ms, pior ${frames?.worst} ms`)
     await js(`(() => { const s = [...document.querySelectorAll('main *')].find(e => getComputedStyle(e).overflowY === 'auto'); s.scrollTop = s.scrollHeight })()`)
     await bothSizes('muitos-fim', 900)
     app.quit()
@@ -212,6 +214,9 @@ export async function runLancamentosShots(win: BrowserWindow, dir: string, flow:
   await wait(250)
   await clickText(`${dialog} [role="option"]`, 'Carteira')
   await bothSizes('gaveta-transferencia', 700)
+  // Corpo da gaveta rolado: o cabeçalho ganha divisória; o campo de data à vista.
+  await js(`document.querySelector('${dialog} header').nextElementSibling.scrollTop = 230`)
+  await bothSizes('gaveta-rolada', 600)
   // Esc com o formulário preenchido: pede confirmação.
   key('Escape')
   await bothSizes('gaveta-descartar', 600)
@@ -237,11 +242,28 @@ export async function runLancamentosShots(win: BrowserWindow, dir: string, flow:
   await clickText('main button', 'Limpar filtros')
   await wait(900)
 
-  // Excluir e o aviso com "Desfazer".
+  // Linha com o mouse em cima: ferramentas sobre o valor.
+  for (const [w, h] of SIZES) {
+    win.setSize(w, h)
+    await wait(500)
+    const at = await js<{ x: number; y: number }>(`(() => {
+      const li = [...document.querySelectorAll('main li[data-kind]')].find(e => e.textContent.includes('Almoço'))
+      const r = li.getBoundingClientRect()
+      return { x: Math.round(r.left + r.width * 0.6), y: Math.round(r.top + r.height / 2) }
+    })()`)
+    if (at) win.webContents.sendInputEvent({ type: 'mouseMove', x: at.x, y: at.y })
+    await shot(`t10-linha-hover-${w}x${h}`, 500)
+  }
+  win.setSize(SIZES[0][0], SIZES[0][1])
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 })
+
+  // Dois "Excluir" seguidos: dois avisos, cada um com o seu "Desfazer".
   await js(`document.querySelector('[aria-label="Excluir Pizza"]')?.click()`)
+  await wait(500)
+  await js(`document.querySelector('[aria-label="Excluir Almoço"]')?.click()`)
   await wait(400)
   await bothSizes('desfazer', 400)
-  await clickText('[role="status"] button', 'Desfazer')
+  await js(`[...document.querySelectorAll('[role="status"] button')].forEach(b => b.click())`)
   await wait(1200)
   await bothSizes('depois-de-desfazer', 900)
 

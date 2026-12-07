@@ -20,6 +20,11 @@ export function todayLocal(now: Date = new Date()): ISODate {
   return fmt(now.getFullYear(), now.getMonth() + 1, now.getDate())
 }
 
+/** Data local da véspera de `now`. */
+export function yesterdayLocal(now: Date = new Date()): ISODate {
+  return todayLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
+}
+
 /** Aceita só datas reais no formato YYYY-MM-DD. */
 export function isISODate(s: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
