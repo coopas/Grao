@@ -24,7 +24,8 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-function go(screen: Screen): void {
+/** Troca de tela também fora de componentes (atalhos que levam a outra tela já filtrada). */
+export function go(screen: Screen): void {
   if (screen === current) return
   current = screen
   listeners.forEach((l) => l())

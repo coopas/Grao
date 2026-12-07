@@ -1,0 +1,261 @@
+/* Os blocos se reorganizam pela largura do conteúdo (o menu aberto ou fechado muda isso). */
+.page {
+  container: inicio / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: var(--s-4);
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: var(--s-4);
+}
+
+.lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-4);
+}
+
+@container inicio (max-width: 780px) {
+  .charts,
+  .lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Cabeçalho de cada cartão: título à esquerda, período ou ação à direita. */
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-regular);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.hint {
+  margin-left: auto;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* Totais: números grandes e finos, que encolhem para caber no cartão. */
+.total {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 148px;
+}
+
+.figureBox {
+  margin-top: auto;
+  --fit-max: var(--fs-figure);
+}
+
+.totalBig .figureBox {
+  --fit-max: var(--fs-total);
+}
+
+.figureBox .figure {
+  font-size: min(var(--fit-max), calc(100cqi / var(--fit-em, 5)));
+}
+
+.negative {
+  color: var(--negative);
+}
+
+/* Gráficos */
+.chartCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nothing {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  font-size: var(--fs-body);
+  color: var(--muted);
+}
+
+/* Listas */
+.listCard {
+  min-width: 0;
+  padding-bottom: var(--s-3);
+}
+
+.more {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 2px var(--s-2);
+  margin-right: calc(-1 * var(--s-2));
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.more:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.rows {
+  list-style: none;
+  margin: 0 calc(-1 * var(--s-3));
+  padding: 0;
+}
+
+.rows li + li {
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.row:hover {
+  background: var(--highlight);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--ink-soft);
+  box-shadow: var(--inset-art);
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.rowTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+}
+
+.rowMeta {
+  display: flex;
+  gap: var(--s-2);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.rowMeta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowMeta > span + span::before {
+  content: '·';
+  margin-right: var(--s-2);
+}
+
+.overdue {
+  color: var(--negative);
+}
+
+.amount {
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.row[data-kind='receita'] .amount {
+  color: var(--positive);
+}
+
+.row[data-kind='transferencia'] .amount {
+  color: var(--muted);
+}
+
+.quiet {
+  padding: var(--s-5) 0 var(--s-4);
+  font-size: var(--fs-body);
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Sem conta nenhuma: o convite. */
+.invite {
+  display: flex;
+  align-items: center;
+  gap: var(--s-7);
+  max-width: 760px;
+  padding: var(--s-7) var(--s-8);
+}
+
+.inviteText h2 {
+  font-size: 22px;
+  font-weight: var(--fw-regular);
+  letter-spacing: -0.01em;
+}
+
+.inviteText p {
+  margin: var(--s-2) 0 var(--s-5);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  color: var(--muted);
+  max-width: 44ch;
+}
+
+.notice {
+  color: var(--muted);
+  font-size: var(--fs-body);
+  margin-bottom: var(--s-4);
+}

@@ -8,6 +8,7 @@ import { registerArtProtocol, registerArtScheme } from './art-protocol'
 import { runShots, shotsDir } from './dev-shots'
 import { runContasShots } from './dev-shots-contas'
 import { runLancamentosShots } from './dev-shots-lancamentos'
+import { runInicioShots } from './dev-shots-inicio'
 
 // Mesma cor de --bg-top em src/renderer/styles/tokens.css: a faixa dos controles
 // nativos tem de se fundir com o topo do fundo do app.
@@ -50,7 +51,9 @@ function createWindow(): BrowserWindow {
         ? runContasShots(win, shots, flow)
         : flow?.startsWith('lancamentos')
           ? runLancamentosShots(win, shots, flow)
-          : runShots(win, shots)
+          : flow?.startsWith('inicio')
+            ? runInicioShots(win, shots, flow)
+            : runShots(win, shots)
       ).catch((e) => console.error('capturas:', e))
     )
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

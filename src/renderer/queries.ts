@@ -1,4 +1,4 @@
-import { QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import type { ISODate, PeriodKind } from '@shared/dates'
 import type { TxFilter } from '@shared/types'
 import { grao } from './api'
@@ -27,8 +27,14 @@ export function useCategories() {
   return useQuery({ queryKey: keys.categories, queryFn: () => grao.categories.list() })
 }
 
-export function useDashboard(kind: PeriodKind, ref: ISODate) {
-  return useQuery({ queryKey: keys.dashboard(kind, ref), queryFn: () => grao.dashboard.get(kind, ref) })
+/** Ao trocar de período, o painel anterior fica na tela até o novo chegar (os números rolam de um ao outro). */
+export function useDashboard(kind: PeriodKind, ref: ISODate, enabled = true) {
+  return useQuery({
+    queryKey: keys.dashboard(kind, ref),
+    queryFn: () => grao.dashboard.get(kind, ref),
+    placeholderData: keepPreviousData,
+    enabled
+  })
 }
 
 /** Lançamentos em páginas de 100 por `offset`; `total` é o do servidor para o filtro. */

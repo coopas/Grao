@@ -10,6 +10,7 @@ import { accountOptions, categoryOptions } from '../features/transaction-form/op
 import { GONE_MESSAGE, stillExists } from '../features/transaction-form/stale'
 import { settingKeys } from '../features/transaction-form/TransactionForm'
 import { dayLabel, groupByDay, monthLabel } from '../features/transaction-list/days'
+import { clearListPreset, listPreset } from '../features/transaction-list/preset'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
 import { invalidateAll, useAccounts, useCategories, useTransactions } from '../queries'
 import { Button } from '../ui/Button'
@@ -67,8 +68,10 @@ export function Lancamentos() {
   const { data: tags = [] } = useQuery({ queryKey: settingKeys.tags, queryFn: () => grao.tags.list() })
   const anyTx = useQuery({ queryKey: ['transactions', 'any'], queryFn: () => grao.transactions.list({ limit: 1 }) })
 
-  const [month, setMonth] = useState<ISODate>(() => periodRange('mes', todayLocal()).from)
-  const [filters, setFilters] = useState<Filters>({})
+  // Vindo de outra tela (barra do Início), abre no mês e nos filtros dela.
+  const [month, setMonth] = useState<ISODate>(() => periodRange('mes', listPreset()?.month ?? todayLocal()).from)
+  const [filters, setFilters] = useState<Filters>(() => ({ ...listPreset()?.filters }))
+  useEffect(clearListPreset, [])
   const [searchText, setSearchText] = useState('')
   const search = useDebounced(searchText.trim(), SEARCH_DELAY_MS)
 

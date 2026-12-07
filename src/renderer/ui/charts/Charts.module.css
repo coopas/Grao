@@ -1,0 +1,190 @@
+.figure {
+  position: relative;
+  margin: 0;
+}
+
+.svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+/* Barras */
+
+.barBody {
+  position: relative;
+}
+
+.plot {
+  position: relative;
+}
+
+.baseline {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.bar {
+  fill: var(--grey-300);
+  transition: fill 0.2s;
+}
+
+.bar[data-active] {
+  fill: var(--grey-400);
+}
+
+.bar[data-highlight] {
+  fill: var(--accent-bright);
+}
+
+/* As colunas (largura de cada vaga) vêm do componente, iguais às das barras. */
+.legend {
+  display: grid;
+  justify-content: center;
+  margin-top: var(--s-3);
+}
+
+.legendItem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+  padding: 0 2px;
+  text-align: center;
+}
+
+.legendText {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+  font-size: var(--fs-small);
+  line-height: 1.25;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  transition: color 0.2s;
+}
+
+.legendItem[data-highlight] .legendText,
+.legendItem[data-active] .legendText {
+  color: var(--ink);
+}
+
+.hits {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-content: center;
+}
+
+.hit {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+}
+
+button.hit {
+  cursor: pointer;
+}
+
+/* Valores flutuantes: o do destaque, claro; o do hover/foco, escuro. */
+.tag,
+.tip {
+  position: absolute;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+}
+
+.tag {
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+
+.tip {
+  padding: 0 var(--s-2);
+  border-radius: var(--r-xs);
+  background: var(--toast);
+  color: var(--toast-ink);
+  box-shadow: var(--shadow-pill);
+  z-index: 1;
+}
+
+/* Área */
+
+.area {
+  position: relative;
+}
+
+.areaFill {
+  stroke: none;
+}
+
+.fillTop {
+  stop-color: var(--grey-500);
+  stop-opacity: 0.3;
+}
+
+.fillBottom {
+  stop-color: var(--grey-500);
+  stop-opacity: 0;
+}
+
+.areaLine {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 1.75;
+  /* Ponta reta: com ponta redonda, o traço vazio do desenho de entrada vira um ponto no fim. */
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+.zero {
+  stroke: var(--line-strong);
+  stroke-dasharray: 3 4;
+}
+
+.guide {
+  stroke: var(--line-strong);
+}
+
+.dot {
+  fill: var(--accent-bright);
+  stroke: var(--grey-0);
+  stroke-width: 2.5;
+}
+
+.dotMuted {
+  fill: var(--grey-400);
+  stroke: var(--grey-0);
+  stroke-width: 2;
+}
+
+.areaLabels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+}
+
+.areaLabels span {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  font-size: var(--fs-small);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.areaLabels span[data-last] {
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
