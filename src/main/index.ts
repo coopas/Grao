@@ -71,6 +71,10 @@ function createWindow(): BrowserWindow {
 
 registerArtScheme()
 
+// Capturas de desenvolvimento: com a janela encoberta por outra, o Windows avisa o Chromium,
+// que para de desenhar e a captura devolve um quadro velho. Só com GRAO_SHOTS.
+if (shotsDir()) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {

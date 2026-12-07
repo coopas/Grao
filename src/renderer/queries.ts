@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query'
+import { useMemo, useSyncExternalStore } from 'react'
+import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery, type InfiniteData, type Query } from '@tanstack/react-query'
 import type { ISODate, PeriodKind } from '@shared/dates'
 import type { Transaction, TxFilter } from '@shared/types'
 import { grao } from './api'
@@ -69,16 +69,79 @@ export function useTransactions(filter: Omit<TxFilter, 'limit' | 'offset'> = {})
   }
 }
 
+/** Maior página que o processo principal aceita (LIMITS em ipc-guards / MAX_LIMIT no repositório). */
+const SNAPSHOT_CHUNK = 500
+
+// Enquanto uma lista é relida depois de uma gravação, ela não pede a próxima página
+// (a releitura substituiria a página recém-chegada).
+let refreshing = 0
+const refreshListeners = new Set<() => void>()
+function setRefreshing(delta: number): void {
+  refreshing += delta
+  refreshListeners.forEach((l) => l())
+}
+
+/** Verdadeiro enquanto alguma lista de lançamentos está sendo relida depois de uma gravação. */
+export function useTransactionsRefreshing(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      refreshListeners.add(l)
+      return () => refreshListeners.delete(l)
+    },
+    () => refreshing > 0
+  )
+}
+
+/**
+ * Relê de uma vez todas as linhas que a lista já mostra (do início até onde a pessoa rolou),
+ * em blocos de até 500, e só então troca o cache: um retrato consistente do banco, sem
+ * encolher a lista no meio (a rolagem fica onde estava).
+ */
+async function refreshLoadedRange(query: Query): Promise<void> {
+  const data = query.state.data as InfiniteData<TxPage, number> | undefined
+  const filter = query.queryKey[1] as Omit<TxFilter, 'limit' | 'offset'>
+  const loaded = Math.max(TX_PAGE_SIZE, (data?.pages ?? []).reduce((n, p) => n + p.rows.length, 0))
+  const rows: Transaction[] = []
+  let total = 0
+  for (let offset = 0; offset < loaded; offset += SNAPSHOT_CHUNK) {
+    const limit = Math.min(SNAPSHOT_CHUNK, loaded - offset)
+    const chunk = await grao.transactions.list({ ...filter, limit, offset })
+    rows.push(...chunk.rows)
+    total = chunk.total
+    if (chunk.rows.length < limit) break
+  }
+  const pages: TxPage[] = []
+  const pageParams: number[] = []
+  for (let i = 0; i === 0 || i < rows.length; i += TX_PAGE_SIZE) {
+    pages.push({ rows: rows.slice(i, i + TX_PAGE_SIZE), total })
+    pageParams.push(i)
+  }
+  queryClient.setQueryData<InfiniteData<TxPage, number>>(query.queryKey, { pages, pageParams })
+}
+
+const isTxList = (query: Query) => {
+  const data = query.state.data as { pages?: unknown } | undefined
+  return query.queryKey[0] === 'transactions' && Array.isArray(data?.pages)
+}
+
 /**
  * Chamar depois de qualquer gravação: saldos, painel e listas dependem uns dos outros.
- * As listas de lançamentos voltam à primeira página (as seguintes recarregam ao rolar),
- * em vez de buscar de novo todas as páginas já carregadas.
+ * Listas de lançamentos na tela são relidas por inteiro num retrato só (ver acima); o resto
+ * é invalidado como de costume.
  */
-export function invalidateAll(): Promise<void> {
-  queryClient.setQueriesData<InfiniteData<TxPage, number>>({ queryKey: ['transactions'] }, (data) =>
-    data && Array.isArray(data.pages) && data.pages.length > 1
-      ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) }
-      : data
-  )
-  return queryClient.invalidateQueries()
+export async function invalidateAll(): Promise<void> {
+  const lists = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ['transactions'] })
+    .filter((q) => isTxList(q) && q.getObserversCount() > 0)
+  const others = queryClient.invalidateQueries({ predicate: (q) => !lists.includes(q) })
+  setRefreshing(1)
+  try {
+    await Promise.all([
+      others,
+      ...lists.map((q) => refreshLoadedRange(q).catch(() => queryClient.invalidateQueries({ queryKey: q.queryKey, exact: true })))
+    ])
+  } finally {
+    setRefreshing(-1)
+  }
 }

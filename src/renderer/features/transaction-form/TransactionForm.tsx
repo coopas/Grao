@@ -59,8 +59,11 @@ interface TransactionFormProps {
 export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChange, onGone }: TransactionFormProps) {
   const toast = useToast()
   const { go } = useNav()
-  const { data: accounts } = useAccounts()
-  const { data: categories } = useCategories()
+  const accountsQuery = useAccounts()
+  const categoriesQuery = useCategories()
+  const accounts = accountsQuery.data
+  const categories = categoriesQuery.data
+  const loadFailed = (!accounts && accountsQuery.isError) || (!categories && categoriesQuery.isError)
   const { data: knownTags = [] } = useQuery({ queryKey: keys.tags, queryFn: () => grao.tags.list() })
   const { data: lastAccount, isFetched: lastAccountFetched } = useQuery({
     queryKey: keys.ultimaConta,
@@ -376,6 +379,21 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
           onChange={(event) => edit(setNotes)(event.target.value)}
         />
       </div>
+
+      {loadFailed && (
+        <p className={styles.loadError} role="alert">
+          Não foi possível carregar as contas e categorias.
+          <button
+            type="button"
+            onClick={() => {
+              if (accountsQuery.isError) void accountsQuery.refetch()
+              if (categoriesQuery.isError) void categoriesQuery.refetch()
+            }}
+          >
+            Tentar de novo
+          </button>
+        </p>
+      )}
 
       <div className={styles.footer}>
         <p className={styles.keys}>

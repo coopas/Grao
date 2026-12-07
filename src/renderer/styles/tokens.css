@@ -145,6 +145,8 @@
   --nino-bottom: 24px;
   /* Espaço no fim da página para a última linha sempre poder subir acima do Nino. */
   --nino-clearance: 96px;
+  /* Coluna do valor nas listas: largura fixa, números alinhados à direita. */
+  --amount-w: 128px;
 
   /* Foco */
   --focus-ring: 0 0 0 2px var(--grey-50), 0 0 0 4px var(--accent);

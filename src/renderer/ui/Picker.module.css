@@ -150,10 +150,20 @@
   white-space: nowrap;
 }
 
-.group {
+.groupBox {
   margin-top: var(--s-1);
-  padding: var(--s-2) var(--s-2) var(--s-1);
   border-top: 1px solid var(--line);
+}
+
+.groupList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.group {
+  display: block;
+  padding: var(--s-2) var(--s-2) var(--s-1);
   font-size: var(--fs-small);
   color: var(--muted);
   cursor: default;

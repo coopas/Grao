@@ -327,7 +327,8 @@ test('filtro de categoria lista as arquivadas num grupo "Arquivadas" no fim', as
   await userEvent.click(await screen.findByRole('button', { name: 'Filtrar por categoria' }))
   const list = screen.getByRole('listbox')
   expect(list.lastElementChild).toHaveTextContent('Velharia')
-  expect(within(list).getByText('Arquivadas')).toBeInTheDocument()
+  const group = within(list).getByRole('group', { name: 'Arquivadas' })
+  expect(within(group).getByRole('option', { name: /Velharia/ })).toBeInTheDocument()
   await userEvent.click(screen.getByRole('option', { name: /Velharia/ }))
   await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ categoryId: 12 })))
 })
@@ -357,6 +358,28 @@ test('desfazer "Marcar como pago" de um lançamento que sumiu avisa', async () =
   api.transactions.update.mockResolvedValue({ ok: false, error: 'Algo deu errado. Nada foi alterado.' })
   await userEvent.click(undo)
   expect(await screen.findByText('Esse lançamento já não existe.')).toBeInTheDocument()
+})
+
+test('falha ao carregar contas e categorias mostra o aviso e "Tentar de novo"', async () => {
+  queryClient.setQueryDefaults(['categories'], { retry: false })
+  api.categories.list.mockRejectedValueOnce(new Error('ponte caiu'))
+  wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+  expect(await screen.findByText('Não foi possível carregar as contas e categorias.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Lançar' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Lançar' })).toBeEnabled())
+  expect(screen.queryByText('Não foi possível carregar as contas e categorias.')).not.toBeInTheDocument()
+  queryClient.setQueryDefaults(['categories'], {})
+})
+
+test('aviso de exclusão encurta descrição longa numa linha', async () => {
+  const long = 'Compra parcelada da geladeira nova na loja do centro, terceira parcela'
+  const row = tx({ description: long })
+  listWith([row])
+  api.transactions.remove.mockResolvedValue({ ok: true, value: row })
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: `Excluir ${long}` }))
+  expect(await screen.findByText('“Compra parcelada da geladeira nova na l…” foi excluído')).toBeInTheDocument()
 })
 
 // Páginas: um banco em memória com paginação por deslocamento e um observador manual:
@@ -448,5 +471,33 @@ describe('páginas da lista depois de gravar', () => {
     expect(new Set(titles()).size).toBe(251)
     expect(titles()[0]).toBe('Novo')
     expect(errors).not.toHaveBeenCalledWith(expect.stringContaining('same key'), expect.anything(), expect.anything())
+  })
+
+  test('depois de excluir lá embaixo, a lista é relida inteira em blocos de 500 sem encolher', async () => {
+    rows = Array.from({ length: 700 }, (_, i) => tx({ id: 5000 - i, description: `L${i}` }))
+    wrap(<Lancamentos />)
+    await waitFor(() => expect(titles()).toHaveLength(100))
+    for (let n = 200; n <= 600; n += 100) {
+      await seeEnd()
+      await waitFor(() => expect(titles()).toHaveLength(n))
+    }
+
+    let fewest = Infinity
+    const watch = new MutationObserver(() => (fewest = Math.min(fewest, titles().length)))
+    watch.observe(document.body, { childList: true, subtree: true })
+    api.transactions.list.mockClear()
+    await userEvent.click(screen.getByRole('button', { name: 'Excluir L550' }))
+    await waitFor(() => expect(titles()).not.toContain('L550'))
+    watch.disconnect()
+
+    // Mesmas 600 linhas (a 601ª sobe para o lugar da excluída), num retrato só.
+    expect(titles()).toHaveLength(600)
+    expect(new Set(titles()).size).toBe(600)
+    expect(titles()).toContain('L600')
+    expect(fewest).toBeGreaterThanOrEqual(599)
+    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 500, offset: 0 }))
+    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 500 }))
+    // Nada de reler página por página.
+    expect(api.transactions.list).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 100 }))
   })
 })

@@ -66,33 +66,37 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
         </span>
       </button>
 
-      {pending && (
-        <span className={styles.pending}>
-          <span className={styles.seal}>Pendente</span>
-          <button type="button" className={styles.pay} aria-label="Marcar como pago" onClick={() => actions.markPaid(tx)}>
-            <Check size={14} strokeWidth={2} aria-hidden />
-            <span className={styles.payLong} aria-hidden>
-              Marcar como pago
-            </span>
-            <span className={styles.payShort} aria-hidden>
-              Pagar
-            </span>
+      {/* Fim da linha: selo e "Pagar" (pendentes) e o valor, sempre à vista. As ferramentas
+          flutuam logo à esquerda deste bloco, sobre o espaço vazio do meio. */}
+      <span className={styles.end}>
+        <span className={styles.tools}>
+          <button type="button" className={styles.tool} aria-label={`Editar ${title}`} title="Editar" onClick={() => actions.edit(tx)}>
+            <Pencil size={15} strokeWidth={1.75} aria-hidden />
+          </button>
+          <button type="button" className={styles.tool} aria-label={`Duplicar ${title}`} title="Duplicar" onClick={() => actions.duplicate(tx)}>
+            <Copy size={15} strokeWidth={1.75} aria-hidden />
+          </button>
+          <button type="button" className={styles.tool} aria-label={`Excluir ${title}`} title="Excluir" onClick={() => actions.remove(tx)}>
+            <Trash2 size={15} strokeWidth={1.75} aria-hidden />
           </button>
         </span>
-      )}
 
-      <span className={styles.amount}>{amountText(tx)}</span>
+        {pending && (
+          <>
+            <span className={styles.seal}>Pendente</span>
+            <button type="button" className={styles.pay} aria-label="Marcar como pago" onClick={() => actions.markPaid(tx)}>
+              <Check size={14} strokeWidth={2} aria-hidden />
+              <span className={styles.payLong} aria-hidden>
+                Marcar como pago
+              </span>
+              <span className={styles.payShort} aria-hidden>
+                Pagar
+              </span>
+            </button>
+          </>
+        )}
 
-      <span className={styles.tools}>
-        <button type="button" className={styles.tool} aria-label={`Editar ${title}`} title="Editar" onClick={() => actions.edit(tx)}>
-          <Pencil size={15} strokeWidth={1.75} aria-hidden />
-        </button>
-        <button type="button" className={styles.tool} aria-label={`Duplicar ${title}`} title="Duplicar" onClick={() => actions.duplicate(tx)}>
-          <Copy size={15} strokeWidth={1.75} aria-hidden />
-        </button>
-        <button type="button" className={styles.tool} aria-label={`Excluir ${title}`} title="Excluir" onClick={() => actions.remove(tx)}>
-          <Trash2 size={15} strokeWidth={1.75} aria-hidden />
-        </button>
+        <span className={styles.amount}>{amountText(tx)}</span>
       </span>
     </li>
   )

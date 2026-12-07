@@ -270,6 +270,31 @@
   height: 30px;
 }
 
+.loadError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--negative-soft);
+  font-size: var(--fs-label);
+  color: var(--ink);
+}
+
+.loadError button {
+  flex: none;
+  height: 30px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-sm);
+  background: var(--pill-solid);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+  cursor: pointer;
+}
+
 /* Rodapé fixo no fim da gaveta: as ações ficam sempre à vista. */
 .footer {
   position: sticky;

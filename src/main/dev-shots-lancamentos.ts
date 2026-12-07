@@ -65,6 +65,8 @@ export async function runLancamentosShots(win: BrowserWindow, dir: string, flow:
   }
   const shot = async (name: string, settle = 900) => {
     await wait(settle)
+    // Dois quadros desenhados antes de capturar: sem isso a captura pode vir de um quadro anterior.
+    await within(win.webContents.executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))', true), 2000)
     for (let attempt = 0; attempt < 3; attempt++) {
       win.webContents.invalidate()
       const image = await within(win.webContents.capturePage(), 3000)
@@ -117,8 +119,77 @@ export async function runLancamentosShots(win: BrowserWindow, dir: string, flow:
     }
   }
 
+  const scroller = `[...document.querySelectorAll('main *')].find(e => getComputedStyle(e).overflowY === 'auto')`
+  /** O que está à vista: posição da rolagem e os títulos das linhas visíveis. */
+  const viewState = () =>
+    js<{ top: number; rows: number; visible: string[] }>(`(() => {
+      const s = ${scroller}
+      const box = s.getBoundingClientRect()
+      const visible = [...document.querySelectorAll('main li[data-kind]')]
+        .filter(li => { const r = li.getBoundingClientRect(); return r.bottom > box.top + 1 && r.top < box.bottom - 1 })
+        .map(li => li.querySelector('button > span').textContent)
+      return { top: Math.round(s.scrollTop), rows: document.querySelectorAll('main li[data-kind]').length, visible }
+    })()`)
+
+  /**
+   * Prova da rolagem (banco com 1.000+ lançamentos no mês): rola até a linha ~600, marca uma
+   * pendente como paga, exclui uma linha e desfaz; depois de cada gravação as mesmas linhas
+   * continuam à vista. Imprime scrollTop e as linhas visíveis antes e depois.
+   */
+  async function runScrollProof(): Promise<void> {
+    await clickLabel('Lançamentos')
+    await wait(1200)
+    for (const [w, h] of SIZES) {
+      if (win.isMinimized()) win.restore()
+      if (win.isMaximized()) win.unmaximize()
+      win.setSize(w, h)
+      await wait(900)
+      console.log(`capturas: janela ${win.getSize().join('x')}`)
+      for (let i = 0; i < 40; i++) {
+        const st = await viewState()
+        if (st && st.rows >= 700) break
+        await js(`(() => { const s = ${scroller}; s.scrollTop = s.scrollHeight })()`)
+        await wait(250)
+      }
+      await js(`document.querySelectorAll('main li[data-kind]')[600].scrollIntoView({ block: 'center' })`)
+      await wait(700)
+      const log = async (label: string) => {
+        const st = await viewState()
+        console.log(`capturas: rolagem ${w}x${h} ${label}: scrollTop=${st?.top} linhas=${st?.rows} à vista=${st?.visible.join(' | ')}`)
+        await shot(`t10-rolagem-${label}-${w}x${h}`, 600)
+      }
+      await log('antes')
+      // Marcar como pago a primeira pendente à vista.
+      await js(`(() => {
+        const s = ${scroller}; const box = s.getBoundingClientRect()
+        const li = [...document.querySelectorAll('main li[data-pending]')].find(li => { const r = li.getBoundingClientRect(); return r.top > box.top && r.bottom < box.bottom })
+        li?.querySelector('[aria-label="Marcar como pago"]').click()
+      })()`)
+      await wait(1500)
+      await log('depois-de-pagar')
+      // Excluir a terceira linha à vista e desfazer.
+      await js(`(() => {
+        const s = ${scroller}; const box = s.getBoundingClientRect()
+        const li = [...document.querySelectorAll('main li[data-kind]')].filter(li => { const r = li.getBoundingClientRect(); return r.top > box.top && r.bottom < box.bottom })[2]
+        li?.querySelector('[aria-label^="Excluir"]').click()
+      })()`)
+      await wait(1500)
+      await log('depois-de-excluir')
+      await js(`[...document.querySelectorAll('[role="status"] button')].forEach(b => b.textContent === 'Desfazer' && b.click())`)
+      await wait(1500)
+      await log('depois-de-desfazer')
+      await wait(5000) // avisos somem antes do próximo tamanho
+    }
+  }
+
   await js(`localStorage.setItem('grao.sidebar', 'open')`)
   await wait(500)
+
+  if (flow === 'lancamentos-rolagem') {
+    await runScrollProof()
+    app.quit()
+    return
+  }
 
   if (flow === 'lancamentos-muitos') {
     await clickLabel('Lançamentos')
@@ -242,20 +313,43 @@ export async function runLancamentosShots(win: BrowserWindow, dir: string, flow:
   await clickText('main button', 'Limpar filtros')
   await wait(900)
 
-  // Linha com o mouse em cima: ferramentas sobre o valor.
+  // Linha com o mouse em cima (comum e pendente) e linha com foco do teclado: valor e ferramentas juntos.
   for (const [w, h] of SIZES) {
+    if (win.isMaximized()) win.unmaximize()
     win.setSize(w, h)
-    await wait(500)
-    const at = await js<{ x: number; y: number }>(`(() => {
-      const li = [...document.querySelectorAll('main li[data-kind]')].find(e => e.textContent.includes('Almoço'))
-      const r = li.getBoundingClientRect()
-      return { x: Math.round(r.left + r.width * 0.6), y: Math.round(r.top + r.height / 2) }
-    })()`)
-    if (at) win.webContents.sendInputEvent({ type: 'mouseMove', x: at.x, y: at.y })
-    await shot(`t10-linha-hover-${w}x${h}`, 500)
+    await wait(900)
+    for (const [name, text] of [
+      ['linha-hover', 'Almoço'],
+      ['linha-hover-pendente', 'Conta de internet']
+    ]) {
+      const at = await js<{ x: number; y: number }>(`(() => {
+        const li = [...document.querySelectorAll('main li[data-kind]')].find(e => e.textContent.includes(${JSON.stringify(text)}))
+        li.scrollIntoView({ block: 'center' })
+        const r = li.getBoundingClientRect()
+        return { x: Math.round(r.left + r.width * 0.3), y: Math.round(r.top + r.height / 2) }
+      })()`)
+      await wait(400)
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 })
+      await wait(100)
+      if (at) win.webContents.sendInputEvent({ type: 'mouseMove', x: at.x, y: at.y })
+      await shot(`t10-${name}-${w}x${h}`, 900)
+    }
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 })
+    await wait(300)
+    for (const [name, label] of [
+      ['linha-foco', 'Editar Mercado da semana'],
+      ['linha-foco-pendente', 'Editar Conta de internet']
+    ]) {
+      await js(`document.querySelector('[aria-label=${JSON.stringify(label)}]').focus()`)
+      await wait(200)
+      key('Tab')
+      await shot(`t10-${name}-${w}x${h}`, 900)
+    }
+    await js(`document.activeElement.blur()`)
   }
   win.setSize(SIZES[0][0], SIZES[0][1])
-  win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 })
+  await js(`(() => { const s = ${scroller}; s.scrollTop = 0 })()`)
+  await wait(400)
 
   // Dois "Excluir" seguidos: dois avisos, cada um com o seu "Desfazer".
   await js(`document.querySelector('[aria-label="Excluir Pizza"]')?.click()`)
@@ -275,5 +369,13 @@ export async function runLancamentosShots(win: BrowserWindow, dir: string, flow:
   await bothSizes('contas-ctrl-n', 900)
   key('Escape')
   await wait(500)
+
+  // Aviso de exclusão com descrição longa: uma linha só.
+  await clickLabel('Lançamentos')
+  await wait(800)
+  await enter({ kind: 'Despesa', amount: '1.250,00', description: 'Compra parcelada da geladeira nova na loja do centro, terceira parcela', daysAgo: 0, account: 'Nubank', category: 'Compras' })
+  await wait(6500)
+  await js(`document.querySelector('[aria-label^="Excluir Compra parcelada"]')?.click()`)
+  await bothSizes('desfazer-longo', 500)
   app.quit()
 }

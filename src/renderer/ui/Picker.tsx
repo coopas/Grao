@@ -227,17 +227,12 @@ export function Picker<V extends string | number>({
             onKeyDown={onListKey}
           >
             {shown.length === 0 && <li className={styles.empty}>{empty}</li>}
-            {shown.map((option, index) => {
-              const isSelected = option.value === value
-              const heading = option.group && option.group !== shown[index - 1]?.group ? option.group : null
-              return (
-                <Fragment key={String(option.value)}>
-                  {heading && (
-                    <li role="presentation" className={styles.group}>
-                      {heading}
-                    </li>
-                  )}
+            {sections(shown).map((section) => {
+              const items = section.options.map(({ option, index }) => {
+                const isSelected = option.value === value
+                return (
                   <li
+                    key={String(option.value)}
                     id={`${listId}-${index}`}
                     data-index={index}
                     role="option"
@@ -254,7 +249,19 @@ export function Picker<V extends string | number>({
                     {option.hint && <span className={styles.hint}>{option.hint}</span>}
                     {isSelected && <Check size={16} strokeWidth={2} className={styles.check} aria-hidden />}
                   </li>
-                </Fragment>
+                )
+              })
+              if (!section.group) return <Fragment key="geral">{items}</Fragment>
+              // Grupo anunciado pelo leitor de tela (ex.: "Arquivadas"), com título visível.
+              return (
+                <li key={section.group} role="presentation" className={styles.groupBox}>
+                  <span className={styles.group} aria-hidden>
+                    {section.group}
+                  </span>
+                  <ul role="group" aria-label={section.group} className={styles.groupList}>
+                    {items}
+                  </ul>
+                </li>
               )
             })}
           </ul>
@@ -262,6 +269,17 @@ export function Picker<V extends string | number>({
       )}
     </div>
   )
+}
+
+/** Opções seguidas do mesmo grupo ficam juntas; as sem grupo, soltas. */
+function sections<V extends string | number>(options: PickerOption<V>[]) {
+  const out: { group?: string; options: { option: PickerOption<V>; index: number }[] }[] = []
+  options.forEach((option, index) => {
+    const last = out[out.length - 1]
+    if (last && last.group === option.group) last.options.push({ option, index })
+    else out.push({ group: option.group, options: [{ option, index }] })
+  })
+  return out
 }
 
 function OptionArt({ option, size }: { option: PickerOption; size: number }) {

@@ -11,7 +11,7 @@ import { GONE_MESSAGE, stillExists } from '../features/transaction-form/stale'
 import { dayLabel, groupByDay, monthLabel } from '../features/transaction-list/days'
 import { clearListPreset, listPreset } from '../features/transaction-list/preset'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
-import { invalidateAll, keys, useAccounts, useCategories, useTransactions } from '../queries'
+import { invalidateAll, keys, useAccounts, useCategories, useTransactions, useTransactionsRefreshing } from '../queries'
 import { EmptyState } from '../ui/EmptyState'
 import { Picker, type PickerOption } from '../ui/Picker'
 import { useToast } from '../ui/Toast'
@@ -51,6 +51,10 @@ function useDebounced<T>(value: T, ms: number): T {
 
 const toInput = ({ id: _id, ...rest }: Transaction): TransactionInput => rest
 
+const TOAST_TEXT_MAX = 40
+/** Descrição curta para caber numa linha do aviso. */
+const clamp = (text: string) => (text.length > TOAST_TEXT_MAX ? `${text.slice(0, TOAST_TEXT_MAX - 1).trimEnd()}…` : text)
+
 /** Primeiro ancestral com rolagem: a raiz do observador que carrega a próxima página. */
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
   for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
@@ -78,6 +82,7 @@ export function Lancamentos() {
   const filter: Omit<TxFilter, 'limit' | 'offset'> = { from: range.from, to: range.to, ...filters, ...(search ? { search } : {}) }
   const list = useTransactions(filter)
   const { rows, total, hasNextPage, isFetching, isFetchingNextPage, fetchNextPage } = list
+  const refreshing = useTransactionsRefreshing()
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
   const groups = useMemo(() => groupByDay(rows), [rows])
@@ -86,9 +91,9 @@ export function Lancamentos() {
   const sentinel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = sentinel.current
-    // Nada enquanto qualquer busca da lista estiver em andamento (inclusive a recarga depois
+    // Nada enquanto qualquer busca da lista estiver em andamento (inclusive a releitura depois
     // de uma gravação): pedir a próxima página no meio dela juntaria páginas de momentos diferentes.
-    if (!el || !hasNextPage || isFetching || typeof IntersectionObserver === 'undefined') return
+    if (!el || !hasNextPage || isFetching || refreshing || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) void fetchNextPage({ cancelRefetch: false })
@@ -97,7 +102,7 @@ export function Lancamentos() {
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasNextPage, isFetching, fetchNextPage, rows.length])
+  }, [hasNextPage, isFetching, refreshing, fetchNextPage, rows.length])
 
   // Ações por linha: estáveis entre renders, para as linhas memorizadas não redesenharem.
   const busy = useRef(new Set<number>())
@@ -125,7 +130,7 @@ export function Lancamentos() {
           if (!result.ok) return void (await failed(tx, result.error))
           await invalidateAll()
           const removed = result.value
-          toastRef.current.show(removed.description ? `“${removed.description}” foi excluído` : 'Lançamento excluído', {
+          toastRef.current.show(removed.description ? `“${clamp(removed.description)}” foi excluído` : 'Lançamento excluído', {
             label: 'Desfazer',
             async run() {
               const back = await callApi(() => grao.transactions.create(toInput(removed)))

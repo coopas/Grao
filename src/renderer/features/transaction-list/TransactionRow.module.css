@@ -1,7 +1,7 @@
 .row {
   position: relative;
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--s-4);
   min-height: 64px;
@@ -78,8 +78,8 @@
   line-height: 18px;
 }
 
-.pending {
-  grid-column: 3;
+.end {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--s-2);
@@ -116,8 +116,8 @@
 }
 
 .amount {
-  grid-column: 4;
-  min-width: 112px;
+  min-width: var(--amount-w);
+  margin-left: var(--s-2);
   text-align: right;
   font-size: var(--fs-lead);
   font-variant-numeric: tabular-nums;
@@ -133,17 +133,18 @@
   color: var(--muted);
 }
 
-/* Ferramentas flutuam sobre o valor (sem reservar coluna): aparecem no hover e no foco do teclado. */
+/* Ferramentas: pílula opaca que flutua logo à esquerda do fim da linha (selo, "Pagar" e valor),
+   sobre o espaço vazio do meio. Não reserva coluna nem cobre o valor; aparece no hover e no foco. */
 .tools {
   position: absolute;
   top: 50%;
-  right: var(--s-3);
+  right: calc(100% + var(--s-2));
   display: flex;
   gap: 2px;
   padding: 3px;
   border-radius: var(--r-md);
-  background: var(--pill-solid);
-  border: 1px solid var(--card-edge);
+  background: var(--grey-0);
+  border: 1px solid var(--line);
   box-shadow: var(--shadow-pill);
   opacity: 0;
   pointer-events: none;
@@ -171,6 +172,12 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+}
+
+.tool:focus-visible {
+  background: var(--chip);
+  color: var(--ink);
+  box-shadow: var(--focus-ring);
 }
 
 .tool:hover {

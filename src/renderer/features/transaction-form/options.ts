@@ -54,9 +54,28 @@ export function accountOptions(accounts: Account[], keepIds: (number | null | un
     }))
 }
 
-/** Categorias arquivadas (dos dois tipos), para filtrar lançamentos antigos. */
+/**
+ * Categorias arquivadas (dos dois tipos), para filtrar lançamentos antigos. Subcategoria arquivada
+ * fica recuada sob a mãe arquivada; com a mãe ainda ativa, entra sozinha como "Mãe › Filha".
+ */
 export function archivedCategoryOptions(categories: Category[]): PickerOption<number>[] {
-  return categories
-    .filter((c) => c.archived)
-    .map((c) => ({ value: c.id, label: c.name, art: categoryArt(c, categories), icon: CATEGORY_ICON }))
+  const option = (c: Category, depth: 0 | 1, label = c.name): PickerOption<number> => ({
+    value: c.id,
+    label,
+    art: categoryArt(c, categories),
+    icon: CATEGORY_ICON,
+    depth
+  })
+  const archived = categories.filter((c) => c.archived)
+  const out: PickerOption<number>[] = []
+  for (const c of archived) {
+    const parent = c.parentId == null ? undefined : categories.find((p) => p.id === c.parentId)
+    if (!parent) {
+      out.push(option(c, 0))
+      for (const child of archived.filter((k) => k.parentId === c.id)) out.push(option(child, 1))
+    } else if (!parent.archived) {
+      out.push(option(c, 0, `${parent.name} › ${c.name}`))
+    }
+  }
+  return out
 }
