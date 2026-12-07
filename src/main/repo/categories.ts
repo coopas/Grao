@@ -1,5 +1,6 @@
 import type { Db } from '../db/connection'
 import type { Category } from '@shared/types'
+import { InvalidDestinationError, NotFoundError } from './errors'
 import { CATEGORY_KINDS, ValidationError, validateCategoryName, type CategoryError } from '@shared/validate'
 
 interface CategoryRow { id: number; name: string; kind: Category['kind']; parent_id: number | null; art_key: string | null; archived: number }
@@ -23,7 +24,7 @@ export function listCategories(db: Db): Category[] {
 
 function getCategory(db: Db, id: number): Category {
   const r = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, id)
-  if (!r) throw new Error('Categoria não encontrada')
+  if (!r) throw new NotFoundError('Categoria')
   return toCategory(r)
 }
 
@@ -79,6 +80,15 @@ export function updateCategory(db: Db, id: number, patch: Partial<Omit<Category,
   return getCategory(db, id)
 }
 
+/** Quantos lançamentos e subcategorias dependem da categoria (o que a exclusão precisaria mover). */
+export function categoryUsage(db: Db, id: number): { transactions: number; children: number } {
+  getCategory(db, id)
+  return {
+    transactions: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?', id)!.n,
+    children: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM categories WHERE parent_id = ?', id)!.n
+  }
+}
+
 export function removeCategory(db: Db, id: number, moveToId?: number): void {
   db.transaction(() => {
     const cat = getCategory(db, id)
@@ -87,10 +97,9 @@ export function removeCategory(db: Db, id: number, moveToId?: number): void {
     if (moveToId === undefined) {
       if (txCount + childCount > 0) throw new CategoryInUseError(txCount + childCount)
     } else {
-      const target = getCategory(db, moveToId)
-      const targetRow = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, moveToId)!
+      const targetRow = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, moveToId)
       // o destino não pode ser a própria categoria nem descendente dela (as filhas passariam a ficar sob si mesmas)
-      if (target.kind !== cat.kind || isSelfOrDescendantOf(db, targetRow, id)) throw new Error('Categoria de destino inválida')
+      if (!targetRow || targetRow.kind !== cat.kind || isSelfOrDescendantOf(db, targetRow, id)) throw new InvalidDestinationError()
       db.run('UPDATE transactions SET category_id = ? WHERE category_id = ?', moveToId, id)
       db.run('UPDATE categories SET parent_id = ? WHERE parent_id = ?', moveToId, id)
     }

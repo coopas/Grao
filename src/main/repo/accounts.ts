@@ -1,5 +1,6 @@
 import type { Db } from '../db/connection'
 import type { Account } from '@shared/types'
+import { NotFoundError } from './errors'
 import { ValidationError, validateAccount } from '@shared/validate'
 
 interface AccountRow { id: number; name: string; type: Account['type']; initial_balance_cents: number; archived: number }
@@ -16,7 +17,7 @@ export function listAccounts(db: Db): Account[] {
 
 function getAccount(db: Db, id: number): Account {
   const r = db.get<AccountRow>(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`, id)
-  if (!r) throw new Error('Conta não encontrada')
+  if (!r) throw new NotFoundError('Conta')
   return toAccount(r)
 }
 

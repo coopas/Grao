@@ -33,6 +33,8 @@ export interface GraoApi {
     list(): Promise<Category[]>
     create(i: CategoryInput): Promise<Result<Category>>
     update(id: number, patch: CategoryPatch): Promise<Result<Category>>
+    /** Quantos lançamentos e subcategorias a exclusão teria de mover. */
+    usage(id: number): Promise<Result<{ transactions: number; children: number }>>
     remove(id: number, moveToId?: number): Promise<Result<void>>
   }
   transactions: {

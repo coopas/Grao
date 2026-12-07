@@ -65,6 +65,7 @@ describe('cenário principal', () => {
     expect(await call('grao:settings.get', 'periodoInicio')).toBeNull()
   })
   test('erro inesperado vira mensagem genérica e é registrado', async () => {
+    vi.spyOn(env.db, 'get').mockImplementation(() => { throw new Error('disco cheio') })
     expect(await call('grao:transactions.remove', 9999)).toEqual({ ok: false, error: 'Algo deu errado. Nada foi alterado.' })
     expect(console.error).toHaveBeenCalled()
   })
@@ -108,6 +109,41 @@ describe('argumentos não confiáveis', () => {
       await refused('grao:categories.remove', bad)
     }
     await refused('grao:categories.remove', env.mercado.id, 'x')
+  })
+  test('categories.usage conta lançamentos e subcategorias', async () => {
+    createTransaction(env.db, env.despesa)
+    await call('grao:categories.create', { name: 'Padaria', kind: 'despesa', parentId: env.mercado.id })
+    expect(await call('grao:categories.usage', env.mercado.id)).toEqual({ ok: true, value: { transactions: 1, children: 1 } })
+    expect(await call('grao:categories.usage', env.restaurante.id)).toEqual({ ok: true, value: { transactions: 0, children: 0 } })
+  })
+  test('categories.usage valida o identificador e avisa de categoria inexistente', async () => {
+    for (const bad of ['1', 0, -3, 1.2, null, undefined]) await refused('grao:categories.usage', bad)
+    expect(await call('grao:categories.usage', 99_999)).toEqual({ ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] })
+  })
+  test('linha que não existe vira "nao-encontrado" em categoria, conta e lançamento', async () => {
+    const gone = { ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] }
+    expect(await call('grao:categories.update', 99_999, { name: 'x' })).toEqual(gone)
+    expect(await call('grao:categories.remove', 99_999)).toEqual(gone)
+    expect(await call('grao:accounts.update', 99_999, { name: 'x' })).toEqual(gone)
+    expect(await call('grao:transactions.update', 99_999, env.despesa)).toEqual(gone)
+    expect(await call('grao:transactions.remove', 99_999)).toEqual(gone)
+  })
+  test('destino inválido na exclusão vira "destino" e nada muda', async () => {
+    createTransaction(env.db, env.despesa)
+    const filha = (await call('grao:categories.create', { name: 'Padaria', kind: 'despesa', parentId: env.mercado.id })).value
+    const before = listCategories(env.db)
+    for (const to of [env.mercado.id, filha.id, env.salarioId, 99_999]) {
+      const r = await call('grao:categories.remove', env.mercado.id, to)
+      expect(r).toMatchObject({ ok: false, codes: ['destino'] })
+      expect(r.error).toMatch(/outra categoria de destino/)
+    }
+    expect(listCategories(env.db)).toEqual(before)
+  })
+  test('excluir com destino válido move lançamentos e subcategorias', async () => {
+    createTransaction(env.db, env.despesa)
+    const filha = (await call('grao:categories.create', { name: 'Padaria', kind: 'despesa', parentId: env.mercado.id })).value
+    expect(await call('grao:categories.remove', env.mercado.id, env.restaurante.id)).toEqual({ ok: true, value: undefined })
+    expect(listCategories(env.db).find((c) => c.id === filha.id)?.parentId).toBe(env.restaurante.id)
   })
   test('conta e categoria: formas erradas', async () => {
     await refused('grao:accounts.create', 'x')

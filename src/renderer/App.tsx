@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
+import { SavedMotionPref } from './features/settings/motionPref'
 import { QuickEntry } from './features/transaction-form/QuickEntry'
 import { useNav, type Screen } from './nav'
 import { NinoCorner } from './nino/NinoCorner'
@@ -66,6 +67,7 @@ function Shell() {
 export function App() {
   return (
     <MotionPrefsProvider>
+      <SavedMotionPref />
       <ToastProvider>
         <Shell />
       </ToastProvider>

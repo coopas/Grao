@@ -1,0 +1,86 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.label {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.text {
+  height: 48px;
+  padding: 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--field);
+  border: 1px solid var(--line);
+  box-shadow: var(--inset-field);
+  font-size: var(--fs-lead);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.text::placeholder {
+  color: var(--faint);
+}
+
+.text:focus-visible {
+  background: var(--field-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.text[aria-invalid] {
+  border-color: var(--negative);
+}
+
+.error {
+  font-size: var(--fs-label);
+  color: var(--negative);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: var(--s-2);
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: var(--s-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--field);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.tile:hover {
+  background: var(--field-focus);
+}
+
+.tile[data-selected] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}

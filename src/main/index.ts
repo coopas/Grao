@@ -6,6 +6,7 @@ import { registerIpc } from './ipc'
 import { startup } from './startup'
 import { registerArtProtocol, registerArtScheme } from './art-protocol'
 import { runShots, shotsDir } from './dev-shots'
+import { runConfiguracoesShots } from './dev-shots-configuracoes'
 import { runContasShots } from './dev-shots-contas'
 import { runLancamentosShots } from './dev-shots-lancamentos'
 import { runInicioShots } from './dev-shots-inicio'
@@ -47,7 +48,9 @@ function createWindow(): BrowserWindow {
   const flow = process.env['GRAO_SHOTS_FLOW']
   if (shots)
     win.webContents.once('did-finish-load', () =>
-      (flow?.startsWith('contas')
+      (flow === 'configuracoes'
+        ? runConfiguracoesShots(win, shots)
+        : flow?.startsWith('contas')
         ? runContasShots(win, shots, flow)
         : flow?.startsWith('lancamentos')
           ? runLancamentosShots(win, shots, flow)

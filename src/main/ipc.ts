@@ -6,7 +6,8 @@ import { accountBalance, totalBalance } from '@core/balances'
 import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
 import type { Db } from './db/connection'
 import { createAccount, listAccounts, updateAccount } from './repo/accounts'
-import { CategoryInUseError, createCategory, listCategories, removeCategory, updateCategory } from './repo/categories'
+import { CategoryInUseError, categoryUsage, createCategory, listCategories, removeCategory, updateCategory } from './repo/categories'
+import { InvalidDestinationError, NotFoundError } from './repo/errors'
 import { getSetting, setSetting } from './repo/settings'
 import {
   allTransactions, createTransaction, listTags, listTransactions, removeTransaction, updateTransaction
@@ -35,6 +36,10 @@ function failure(e: unknown): Result<never> {
       ok: false,
       error: `Esta categoria está em uso por ${e.count} lançamento(s) ou subcategoria(s). Escolha outra categoria para receber os itens.`
     }
+  }
+  if (e instanceof NotFoundError) return { ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] }
+  if (e instanceof InvalidDestinationError) {
+    return { ok: false, error: 'Escolha outra categoria de destino: ela precisa ser do mesmo tipo e não pode ser a própria categoria nem uma subcategoria dela.', codes: ['destino'] }
   }
   console.error('ipc:', e)
   return { ok: false, error: GENERIC }
@@ -77,6 +82,7 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
     'grao:categories.list': () => plain(() => listCategories(getDb())),
     'grao:categories.create': (i) => safe(() => createCategory(getDb(), guard.categoryInput(i))),
     'grao:categories.update': (id, patch) => safe(() => updateCategory(getDb(), guard.id(id), guard.categoryPatch(patch))),
+    'grao:categories.usage': (id) => safe(() => categoryUsage(getDb(), guard.id(id))),
     'grao:categories.remove': (id, moveToId) =>
       safe(() => removeCategory(getDb(), guard.id(id), moveToId === undefined ? undefined : guard.id(moveToId, 'categoria de destino'))),
 

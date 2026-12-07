@@ -1,6 +1,7 @@
 import type { Db } from '../db/connection'
 import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
 import { ValidationError, validateTransaction } from '@shared/validate'
+import { NotFoundError } from './errors'
 import { listAccounts } from './accounts'
 import { listCategories } from './categories'
 
@@ -139,7 +140,7 @@ export function createTransaction(db: Db, i: TransactionInput): Transaction {
 export function updateTransaction(db: Db, id: number, i: TransactionInput): Transaction {
   return db.transaction(() => {
     const stored = getTransaction(db, id)
-    if (!stored) throw new Error('Lançamento não encontrado')
+    if (!stored) throw new NotFoundError('Lançamento')
     assertValid(db, i, stored)
     db.run(
       `UPDATE transactions SET kind = ?, status = ?, date = ?, amount_cents = ?, account_id = ?, dest_account_id = ?,
@@ -155,7 +156,7 @@ export function updateTransaction(db: Db, id: number, i: TransactionInput): Tran
 export function removeTransaction(db: Db, id: number): Transaction {
   return db.transaction(() => {
     const t = getTransaction(db, id)
-    if (!t) throw new Error('Lançamento não encontrado')
+    if (!t) throw new NotFoundError('Lançamento')
     db.run('DELETE FROM transactions WHERE id = ?', id) // transaction_tags some em cascata
     return t
   })

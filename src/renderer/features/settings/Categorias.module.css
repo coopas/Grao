@@ -1,0 +1,207 @@
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+  align-items: start;
+}
+
+/* Janela estreita: as colunas empilham. */
+@media (max-width: 1180px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.column {
+  padding: var(--s-5) var(--s-3) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-card), var(--inset-top);
+}
+
+.columnHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin: 0 var(--s-3) var(--s-3);
+}
+
+.columnTitle {
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-medium);
+}
+
+.tree,
+.children,
+.archivedList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.children {
+  margin-left: var(--s-6);
+  padding-left: var(--s-3);
+  border-left: 1px solid var(--line-strong);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 56px;
+  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
+  border-radius: var(--r-md);
+  transition: background 0.15s;
+}
+
+.row[data-child] {
+  min-height: 46px;
+}
+
+.row:hover,
+.row:focus-within {
+  background: var(--highlight);
+}
+
+.art {
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  cursor: pointer;
+  transition: transform 0.2s;
+}
+
+span.art {
+  cursor: default;
+}
+
+button.art:hover {
+  transform: scale(1.06);
+}
+
+.art[data-dim] {
+  opacity: 0.55;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--ink-soft);
+  box-shadow: var(--inset-art);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+}
+
+.row[data-child] .name {
+  font-weight: var(--fw-regular);
+  color: var(--ink-soft);
+}
+
+.name[data-dim] {
+  font-weight: var(--fw-regular);
+  color: var(--muted);
+}
+
+.prefix {
+  color: var(--faint);
+}
+
+/* As ferramentas aparecem com o mouse ou o teclado sobre a linha, sem poluir a lista. */
+.tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.row:hover .tools,
+.row:focus-within .tools {
+  opacity: 1;
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.tool:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.empty,
+.notice {
+  margin: 0 var(--s-3);
+  font-size: var(--fs-body);
+  color: var(--muted);
+}
+
+.archived {
+  margin-top: var(--s-3);
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line);
+}
+
+.archivedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: var(--s-2);
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-size: var(--fs-label);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.archivedToggle:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.archivedToggle svg {
+  transition: transform 0.25s;
+  transform: rotate(-90deg);
+}
+
+.archivedToggle svg[data-open] {
+  transform: none;
+}
+
+.archivedList {
+  overflow: hidden;
+}

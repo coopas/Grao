@@ -1,17 +1,28 @@
-import { SlidersHorizontal } from 'lucide-react'
-import { EmptyState } from '../ui/EmptyState'
+import { useState } from 'react'
+import { Backup } from '../features/settings/Backup'
+import { Categorias } from '../features/settings/Categorias'
+import { Preferencias } from '../features/settings/Preferencias'
+import { Segmented } from '../ui/Segmented'
 import { ScreenHeader } from './ScreenHeader'
+import styles from './Configuracoes.module.css'
+
+const TABS = [
+  { value: 'categorias', label: 'Categorias' },
+  { value: 'preferencias', label: 'Preferências' },
+  { value: 'backup', label: 'Backup' }
+]
 
 export function Configuracoes() {
+  const [tab, setTab] = useState('categorias')
   return (
     <>
-      <ScreenHeader title="Configurações" subtitle="Categorias, backup e preferências" />
-      <EmptyState
-        art="nino/pensando"
-        fallbackIcon={SlidersHorizontal}
-        title="Nada para ajustar por enquanto"
-        text="Categorias, importação de extrato, backup e as preferências do Nino ficam nesta tela."
-      />
+      <ScreenHeader title="Configurações" subtitle="Categorias, preferências e backup" />
+      <div className={styles.tabs}>
+        <Segmented options={TABS} value={tab} onChange={setTab} label="Seções das configurações" />
+      </div>
+      {tab === 'categorias' && <Categorias />}
+      {tab === 'preferencias' && <Preferencias />}
+      {tab === 'backup' && <Backup />}
     </>
   )
 }
