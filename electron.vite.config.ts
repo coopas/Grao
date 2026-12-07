@@ -9,7 +9,12 @@ const alias = {
 
 export default defineConfig({
   main: { resolve: { alias } },
-  preload: { resolve: { alias } },
+  preload: {
+    resolve: { alias },
+    build: {
+      rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } }
+    }
+  },
   renderer: {
     root: 'src/renderer',
     resolve: { alias },

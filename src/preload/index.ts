@@ -1,2 +1,4 @@
-// Ponte entre renderizador e main. A API exposta (contextBridge) entra na Tarefa de IPC.
-export {}
+import { contextBridge } from 'electron'
+
+// Provisório: a API real entra na Tarefa 7.
+contextBridge.exposeInMainWorld('grao', { ping: () => 'pong' })
