@@ -23,7 +23,13 @@ export const keys = {
   ultimoOnde: ['settings', 'ultimoOnde'] as const,
   cards: ['cards'] as const,
   recurrences: ['recurrences'] as const,
-  invoices: (cardId: number) => ['invoices', cardId] as const
+  invoices: (cardId: number) => ['invoices', cardId] as const,
+  calendar: (from: ISODate, to: ISODate) => ['calendar', from, to] as const
+}
+
+/** Itens de cada dia de `from` a `to` (pendentes, contas fixas feitas e previstas, fechamento e vencimento de faturas). */
+export function useCalendar(from: ISODate, to: ISODate) {
+  return useQuery({ queryKey: keys.calendar(from, to), queryFn: () => grao.calendar.get(from, to) })
 }
 
 /** Todos os cartões, arquivados inclusive, com a posição de hoje (devido, comprometido, disponível). */

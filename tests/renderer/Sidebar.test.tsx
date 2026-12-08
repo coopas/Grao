@@ -122,11 +122,11 @@ test('fechado, a dica com o nome aparece no foco de teclado e some ao sair', asy
   localStorage.setItem('grao.sidebar', 'closed')
   renderSidebar()
   expect(screen.queryByText('Contas')).toBeNull()
-  // Tab: botão do menu, Início, Lançamentos, Contas.
+  // Tab: botão do menu, Início, Lançamentos, Calendário, Contas.
   await userEvent.tab()
   expect(toggle()).toHaveFocus()
   expect(screen.getByText('Expandir menu · Ctrl+B')).toBeInTheDocument()
-  for (let i = 0; i < 3; i++) await userEvent.tab()
+  for (let i = 0; i < 4; i++) await userEvent.tab()
   expect(screen.getByRole('button', { name: 'Contas' })).toHaveFocus()
   expect(screen.getByText('Contas')).toBeInTheDocument()
   await userEvent.tab()

@@ -160,6 +160,14 @@
   cursor: pointer;
 }
 
+/* Janela baixa (680) com o menu aberto: itens um pouco mais baixos, para "Suas contas" ainda mostrar contas
+   com o Calendário no menu. Fechado, o quadrado do item ativo continua quadrado. */
+@media (max-height: 720px) {
+  .sidebar[data-open] .item {
+    height: var(--tool-size);
+  }
+}
+
 .item:hover {
   background: var(--chip);
   color: var(--ink);

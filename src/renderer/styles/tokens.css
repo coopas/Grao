@@ -172,6 +172,10 @@
   --meter-h: 6px;
   --tile-min: 260px;
   --tile-min-wide: 290px;
+  /* Calendário: altura de uma semana da grade (cabem o dia e três marcas; a grade sempre tem a altura de
+     seis, para não pular entre meses de 4, 5 ou 6 semanas) e o ponto de cada marca. */
+  --calendar-week: 84px;
+  --calendar-dot: 6px;
 
   /* Foco */
   --focus-ring: 0 0 0 2px var(--grey-50), 0 0 0 4px var(--accent);

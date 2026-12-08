@@ -1,7 +1,8 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { formatBRL } from '@shared/money'
-import { isTxDate, todayLocal, type ISODate } from '@shared/dates'
-import type { Account, Transaction } from '@shared/types'
+import { isTxDate, type ISODate } from '@shared/dates'
+import type { Account, TxKind } from '@shared/types'
+import { useToday } from '../../today'
 import { Button } from '../../ui/Button'
 import { Picker } from '../../ui/Picker'
 import { DateField } from '../transaction-form/DateField'
@@ -18,8 +19,21 @@ export function paymentDate(stored: ISODate, today: ISODate): ISODate {
   return stored > today ? today : stored
 }
 
+/**
+ * O mínimo para mostrar e sugerir o pagamento: um lançamento pendente, ou uma ocorrência prevista de conta
+ * fixa paga antes do dia (calendário).
+ */
+export interface PayableItem {
+  kind: TxKind
+  date: ISODate
+  amountCents: number
+  accountId: number | null
+  destAccountId: number | null
+  description: string
+}
+
 interface MarkPaidProps {
-  tx: Transaction
+  tx: PayableItem
   accounts: Account[]
   busy?: boolean
   onConfirm(payment: Payment): void
@@ -29,7 +43,8 @@ interface MarkPaidProps {
 /** Conteúdo do modal "Marcar como pago": pede a data e a conta do pagamento. Enter confirma. */
 export function MarkPaid({ tx, accounts, busy = false, onConfirm, onCancel }: MarkPaidProps) {
   const id = useId()
-  const [date, setDate] = useState<ISODate>(() => paymentDate(tx.date, todayLocal()))
+  const today = useToday()
+  const [date, setDate] = useState<ISODate>(() => paymentDate(tx.date, today))
   const [accountId, setAccountId] = useState<number | null>(tx.accountId)
   const [dateError, setDateError] = useState(false)
 
@@ -40,7 +55,7 @@ export function MarkPaid({ tx, accounts, busy = false, onConfirm, onCancel }: Ma
     event.preventDefault()
     if (busy) return
     if (!isTxDate(date)) return setDateError(true)
-    // Só pendente chega aqui, e pendente é sempre de conta.
+    // Só pendente ou prevista em conta chega aqui: sempre de conta.
     if (accountId === null) return
     onConfirm({ date, accountId })
   }
