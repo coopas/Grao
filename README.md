@@ -26,7 +26,6 @@ Os arquivos ficam na página da [última versão](https://github.com/coopas/Grao
 | Windows 10 e 11 | `Grao-<versão>-instalador.exe` | a maioria: instala só para o seu usuário (sem senha de administrador), com atalho no menu Iniciar e, se quiser, na área de trabalho |
 | Windows 10 e 11 | `Grao-<versão>-portatil.exe` | quem não quer instalar: um arquivo só, que abre direto |
 | Linux (x86-64) | `Grao-<versão>-linux-x86_64.AppImage` | a maioria das distribuições: dê permissão de execução (`chmod +x`) e abra |
-| Debian, Ubuntu e derivados | `Grao-<versão>-linux-amd64.deb` | quem prefere instalar pelo sistema: `sudo apt install ./Grao-<versão>-linux-amd64.deb` |
 
 Junto vai o `SHA256SUMS.txt`, com a soma SHA-256 de cada arquivo, para conferir o download.
 
@@ -38,9 +37,11 @@ Junto vai o `SHA256SUMS.txt`, com a soma SHA-256 de cada arquivo, para conferir 
   com a mensagem "Falha ao instalar WebView2! O programa não pode executar sem ele."; rode de novo com
   internet). O portátil não instala nada: sem o WebView2, ele não abre (o Grão foi feito para avisar isso numa
   caixa em português, mas essa caixa ainda não foi vista numa máquina sem WebView2).
-- **Linux.** O AppImage e o `.deb` saem da construção automática do GitHub (Ubuntu 22.04) e **ainda não foram
-  testados à mão** por ninguém. Se algo não funcionar, abra uma issue. Em algumas distribuições o AppImage só
-  abre com o pacote da FUSE 2 instalado (`libfuse2`).
+- **Linux.** Por enquanto só o AppImage, que sai da construção automática do GitHub (Ubuntu 22.04) e **ainda não
+  foi testado à mão** por ninguém; um pacote `.deb` está nos planos. O AppImage tem cerca de 100 MB porque leva
+  junto o WebKitGTK (o motor da tela). Se algo não funcionar, abra uma issue. Em algumas distribuições o AppImage
+  só abre com o pacote da FUSE 2 instalado (`libfuse2`). Feche outros programas que abram o `grao.db` antes de
+  importar um backup: no Windows o Grão recusa a troca dos dados nesse caso; no Linux ela acontece mesmo assim.
 - **macOS.** Ainda não há versão para macOS.
 
 ## O que o Grão faz
@@ -222,7 +223,7 @@ npm run dev
 | `npm run typecheck` | confere os tipos |
 | `npm run build` | compila o app de release em `src-tauri/target/release/`, sem pacote |
 | `npm run smoke` | a fumaça: compila em depuração e roda o app de ponta a ponta com a janela escondida, numa pasta de dados descartável (só conferida no Windows) |
-| `npm run dist` | constrói os pacotes do sistema e copia para `dist/`: no Windows o instalador e o portátil, no Linux o AppImage e o `.deb` |
+| `npm run dist` | constrói os pacotes do sistema e copia para `dist/`: no Windows o instalador e o portátil, no Linux o AppImage (o `.deb` só com `GRAO_DIST_DEB=1`) |
 | `npm run diferencial -- --seed 1 --n 200` | o teste diferencial contra o TypeScript do 0.2 ([`tools/diferencial`](tools/diferencial/README.md)) |
 | `npm run cargo -- …` / `npm run tauri -- …` | `cargo` e `tauri` com o Rust no PATH |
 
@@ -272,7 +273,7 @@ estão em [`docs/decisoes-0.3.md`](docs/decisoes-0.3.md); a conferência à mão
   aberto e a cópia automática de hora em hora; arrastar um arquivo para a janela, Ctrl+clique e clique do meio
   não fazem nada; a janela inicial aparece só depois de a página carregar, centralizada, com 1280×820 e no
   mínimo 1040×680; e fechar o app pelo desligamento ou pela saída do Windows. Também não foram conferidos à mão
-  o AppImage e o `.deb`, nem nada no macOS.
+  o AppImage, nem nada no macOS.
 
 ### Fixtures congeladas
 
