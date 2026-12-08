@@ -1,0 +1,16 @@
+﻿data;tipo;situacao;descricao;categoria;conta;conta_destino;valor;etiquetas;observacao;cartao;fatura;parcela;total_parcelas_restantes;fatura_movida;conta_fixa
+01/12/2026;despesa;pago;Vinte emoji;Mercado;Conta azul;;-10,00;casa, casa nova, 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀;;;;;;;
+01/12/2026;despesa;pago;'=1+1;Feira livre 🥕;Conta azul;;-1,00;;'﻿=1+1;;;;;;
+02/12/2026;despesa;pago;'+2;Feira livre 🥕;Conta azul;;-1,01;;' +2;;;;;;
+03/12/2026;despesa;pago;'-3;Feira livre 🥕;Conta azul;;-1,02;;'　-3;;;;;;
+04/12/2026;despesa;pago;'@4;Feira livre 🥕;Conta azul;;-1,03;;' @4;;;;;;
+05/12/2026;despesa;pago;'=5;Feira livre 🥕;Conta azul;;-1,04;;'	=5;;;;;;
+05/12/2026;despesa;pago;'=compra;Mercado;;;-42,00;;'﻿@cartão;'＝SOMA(1)😀;12/2026;;;;
+06/12/2026;despesa;pago;'＝6;Feira livre 🥕;Conta azul;;-1,05;;'＝6;;;;;;
+07/12/2026;despesa;pago;'＋7;Feira livre 🥕;Conta azul;;-1,06;;'＋7;;;;;;
+08/12/2026;despesa;pago;'＠conta fixa;Feira livre 🥕;Conta azul;;-100,00;;' =1;;;;;;'＠conta fixa
+08/12/2026;despesa;pago;'－menos;Mercado;;;-100,00;;;'＝SOMA(1)😀;12/2026;;;;'－menos
+08/12/2026;despesa;pago;'－8;Feira livre 🥕;Conta azul;;-1,07;;'－8;;;;;;
+09/12/2026;despesa;pago;'＠9;Feira livre 🥕;Conta azul;;-1,08;;'＠9;;;;;;
+10/12/2026;despesa;pago;'=10;Feira livre 🥕;Conta azul;;-1,09;;"'=10";;;;;;
+11/12/2026;despesa;pago;'=11;Feira livre 🥕;Conta azul;;-1,10;;' 	 =11;;;;;;

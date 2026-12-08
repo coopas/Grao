@@ -9,7 +9,7 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[[1,"casa"],[2,"lar"]]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[[1,1,1],[2,1,2],[3,2,1]]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 15:00:00","2026-12-08 15:00:00",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 15:00:00","2026-12-08 15:00:00",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
 }}},
 {"op":"call","channel":"grao:tags.listWithUsage","args":[],"now":"2026-12-07T12:00:00","result":[{"name":"casa","count":2},{"name":"lar","count":1}]},
 {"op":"call","channel":"grao:tags.rename","args":["casa","Lar"],"now":"2026-12-07T12:00:00","result":{"ok":false,"error":"Já existe a etiqueta “lar”. Confirme para juntar as duas.","codes":["existe"]}},
@@ -24,7 +24,7 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[[2,"lar"]]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[[2,1,2],[4,2,2]]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","<ts>","<ts>",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","<ts>","<ts>",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
 }}},
 {"op":"call","channel":"grao:tags.listWithUsage","args":[],"now":"2026-12-07T12:00:00","result":[{"name":"lar","count":2}]},
 {"op":"call","channel":"grao:tags.rename","args":["lar","Casa"],"now":"2026-12-07T12:00:00","result":{"ok":true,"value":{"merged":false}}},
@@ -38,7 +38,7 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[[2,"Casa"]]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[[2,1,2],[4,2,2]]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","<ts>","<ts>",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","<ts>","<ts>",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
 }}},
 {"op":"call","channel":"grao:tags.remove","args":["casa"],"now":"2026-12-07T12:00:00","result":{"ok":true,"value":{"count":2}}},
 {"op":"dump","tables":{"userVersion":2,"applicationId":1196573007,"tables":{
@@ -51,7 +51,7 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","<ts>","<ts>",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","<ts>","<ts>",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
 }}},
 {"op":"call","channel":"grao:tags.remove","args":["casa"],"now":"2026-12-07T12:00:00","result":{"ok":false,"error":"Esse item já não existe.","codes":["nao-encontrado"]}},
 {"op":"call","channel":"grao:tags.listWithUsage","args":[],"now":"2026-12-07T12:00:00","result":[]},
@@ -65,6 +65,6 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","<ts>","<ts>",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","<ts>","<ts>",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null],[2,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
 }}}
 ]}
