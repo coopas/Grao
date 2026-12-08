@@ -101,6 +101,11 @@ describe('devido e comprometido', () => {
     const p = cardPosition(C, invs, [...full, { cardId: 1, closeMonth: '2027-02', upToAsOf: true, cents: -60_000 }], '2026-12-05')
     expect(p).toMatchObject({ owedCents: -18_000, committedCents: 14_000 })
   })
+  test('estorno com data futura reduz o comprometido, que pode ficar negativo sem compras futuras', () => {
+    const futuro: CardFlow = { cardId: 1, closeMonth: '2027-02', upToAsOf: false, cents: -3_000 }
+    expect(cardPosition(C, invs, [futuro], '2026-12-05')).toMatchObject({ owedCents: 0, committedCents: -3_000 })
+    expect(cardPosition(C, invs, [...full, futuro], '2026-12-05')).toMatchObject({ owedCents: 42_000, committedCents: 11_000 })
+  })
   test('cardsOwed soma só cartões ativos', () => {
     const c2: Card = { ...C, id: 2, archived: false }
     const invs2: Invoice[] = [...invs, { id: 9, cardId: 2, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20' }]

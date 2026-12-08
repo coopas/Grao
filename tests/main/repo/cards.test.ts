@@ -7,7 +7,8 @@ import { allTransactions } from '../../../src/main/repo/transactions'
 import { NotFoundError } from '../../../src/main/repo/errors'
 import { ValidationError } from '../../../src/shared/validate'
 import type { Db } from '../../../src/main/db/connection'
-import type { Card, CardInput } from '../../../src/shared/types'
+import type { Card, CardInput, CardPatch } from '../../../src/shared/types'
+import { invoiceMonthFor } from '../../../src/core/cycle'
 import { makeEnv } from './fixtures'
 
 let env: ReturnType<typeof makeEnv>
@@ -69,6 +70,13 @@ describe('cartões', () => {
     try { updateCard(db, outro.id, { payAccountId: env.conta.id }, '2026-12-07'); expect.unreachable() }
     catch (e) { expect((e as ValidationError).codes).toEqual(['conta']) }
   })
+  test('arquivado só aceita booleano de verdade', () => {
+    for (const archived of ['false', 1, 'sim', null]) {
+      try { updateCard(db, env.cartao.id, { archived } as unknown as CardPatch, '2026-12-07'); expect.unreachable() }
+      catch (e) { expect((e as ValidationError).codes).toEqual(['arquivado']) }
+    }
+    expect(getCard(db, env.cartao.id).archived).toBe(false)
+  })
   test('arquivar com saldo devedor é permitido; as linhas continuam lá', () => {
     const id = row(env.cartao, '2026-12', '2026-12-01', 30_000)
     expect(updateCard(db, env.cartao.id, { archived: true }, '2026-12-15').archived).toBe(true)
@@ -88,12 +96,11 @@ describe('faturas', () => {
     expect(ensureInvoice(db, c.id, '2027-02')).toMatchObject({ closingDate: '2027-02-28', dueDate: '2027-03-07' })
   })
   test('fechamento e vencimento no fim do mês podem dar o mesmo vencimento a duas faturas num mês curto', () => {
-    const c = createCard(db, input({ closingDay: 30, dueDay: 31 }))
-    expect(ensureInvoice(db, c.id, '2027-01')).toMatchObject({ closingDate: '2027-01-30', dueDate: '2027-01-31' })
-    expect(ensureInvoice(db, c.id, '2027-02')).toMatchObject({ closingDate: '2027-02-28', dueDate: '2027-03-31' })
-    const c2 = createCard(db, input({ closingDay: 29, dueDay: 28 }))
-    expect(ensureInvoice(db, c2.id, '2027-01').dueDate).toBe('2027-02-28')
-    expect(ensureInvoice(db, c2.id, '2027-02').dueDate).toBe('2027-03-28')
+    const c = createCard(db, input({ closingDay: 28, dueDay: 30 }))
+    const fev = ensureInvoice(db, c.id, '2027-02'); const mar = ensureInvoice(db, c.id, '2027-03')
+    expect(fev).toMatchObject({ closingDate: '2027-02-28', dueDate: '2027-03-30' })
+    expect(mar).toMatchObject({ closingDate: '2027-03-28', dueDate: '2027-03-30' })
+    expect(listInvoices(db, c.id)).toEqual([fev, mar])
   })
   test.each(['2026-13', '2026-1', '26-12', '2026-12-01', '', '1899-12'])('mês %s inválido', (m) => {
     try { ensureInvoice(db, env.cartao.id, m); expect.unreachable() } catch (e) { expect((e as ValidationError).codes).toEqual(['fatura']) }
@@ -193,6 +200,47 @@ describe('mudar o fechamento', () => {
     updateCard(db, c.id, { name: 'Outro', limitCents: 1 }, '2026-12-05')
     expect(invoiceOf(c, '2026-12')).toEqual(dez)
   })
+})
+
+describe('mudar o fechamento perto do fim do mês (o dia preso ao fim do mês)', () => {
+  const today = '2027-01-15'
+  type Spec = [month: string, date: string, moved?: 'movida']
+  function scenario(from: number, to: number, specs: Spec[], expected: string[]) {
+    const c = createCard(db, input({ closingDay: from, dueDay: 5 }))
+    for (const m of ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05']) ensureInvoice(db, c.id, m)
+    const ids = specs.map(([m, date, moved], k) => row(c, m, date, 1_000 + k, { moved: moved === 'movida' }))
+    const p1 = parcela(c, '2027-01', '2027-01-05', 500, null, 1, 2)
+    const p2 = parcela(c, '2027-02', '2027-02-05', 500, p1, 2, 2)
+    const fixed = [...ids.filter((_, k) => specs[k][2] === 'movida'), p1, p2]
+    const fixedBefore = fixed.map(rowInvoiceMonth)
+    const closedBefore = listInvoices(db, c.id).filter((i) => i.closingDate <= today)
+    const totals = () => db.get('SELECT COUNT(*) AS n, SUM(amount_cents) AS cents FROM transactions WHERE card_id = ?', c.id)
+    const totalsBefore = totals()
+
+    updateCard(db, c.id, { closingDay: to }, today)
+
+    const after = listInvoices(db, c.id)
+    expect(after.filter((i) => closedBefore.some((x) => x.id === i.id))).toEqual(closedBefore)
+    ids.forEach((id, k) => {
+      if (specs[k][2] !== 'movida') expect([specs[k][1], rowInvoiceMonth(id)]).toEqual([specs[k][1], invoiceMonthFor(specs[k][1], to, after)])
+    })
+    expect(fixed.map(rowInvoiceMonth)).toEqual(fixedBefore)
+    expect(totals()).toEqual(totalsBefore)
+    expect(ids.map(rowInvoiceMonth)).toEqual(expected)
+  }
+
+  test('30 → 31: jan e mar mudam, fev e abr não; compras de 30/01 e 30/03 voltam', () => scenario(30, 31, [
+    ['2026-12', '2026-12-10'], ['2027-01', '2027-01-10'], ['2027-02', '2027-01-30'], ['2027-02', '2027-02-10'],
+    ['2027-03', '2027-02-28'], ['2027-04', '2027-03-30'], ['2027-04', '2027-04-10'], ['2027-02', '2027-01-10', 'movida']
+  ], ['2026-12', '2027-01', '2027-01', '2027-02', '2027-03', '2027-03', '2027-04', '2027-02']))
+  test('31 → 30: compras de 30/01 e 30/03 avançam', () => scenario(31, 30, [
+    ['2026-12', '2026-12-10'], ['2027-01', '2027-01-30'], ['2027-02', '2027-01-31'], ['2027-02', '2027-02-27'],
+    ['2027-03', '2027-02-28'], ['2027-03', '2027-03-30'], ['2027-04', '2027-04-29'], ['2027-01', '2027-01-30', 'movida']
+  ], ['2026-12', '2027-02', '2027-02', '2027-02', '2027-03', '2027-04', '2027-04', '2027-01']))
+  test('28 → 31 atravessando fevereiro (fev continua 28/02)', () => scenario(28, 31, [
+    ['2026-12', '2026-12-10'], ['2027-02', '2027-01-29'], ['2027-02', '2027-01-28'], ['2027-03', '2027-02-28'],
+    ['2027-04', '2027-03-29'], ['2027-04', '2027-04-27'], ['2027-05', '2027-04-29'], ['2027-03', '2027-01-29', 'movida']
+  ], ['2026-12', '2027-01', '2027-01', '2027-03', '2027-03', '2027-04', '2027-04', '2027-03']))
 })
 
 describe('somas', () => {

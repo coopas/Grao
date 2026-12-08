@@ -42,6 +42,7 @@ export function cardPosition(card: Card, invoices: Invoice[], flows: CardFlow[],
   for (const f of flows) {
     if (f.cardId !== card.id) continue
     if (f.upToAsOf && (f.cents < 0 || f.closeMonth <= openMonth)) owedCents += f.cents
+    // Estorno com data futura cai aqui e reduz o comprometido (pode deixá-lo ≤ 0: a tela mostra zero).
     else committedCents += f.cents
   }
   return {

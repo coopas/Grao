@@ -46,8 +46,8 @@ export function createCard(db: Db, i: CardInput): Card {
 
 /**
  * Mudança de fechamento/vencimento refaz as datas das faturas com fechamento depois de `today`; a aberta
- * só se o novo fechamento ainda for depois de `today`. Depois realoca as compras à vista não movidas dessas
- * faturas. Só as chaves de `Card` (menos `id`) são aceitas; outras são ignoradas. Tudo numa transação.
+ * só se o novo fechamento ainda for depois de `today`. Mudando o fechamento, realoca as compras à vista não
+ * movidas dessas faturas. `archived` só aceita booleano. Só as chaves de `Card` (menos `id`) são aceitas; outras são ignoradas. Tudo numa transação.
  */
 export function updateCard(db: Db, id: number, patch: CardPatch, today: ISODate): Card {
   return db.transaction(() => {
@@ -57,15 +57,18 @@ export function updateCard(db: Db, id: number, patch: CardPatch, today: ISODate)
       name: pick('name'), limitCents: pick('limitCents'), closingDay: pick('closingDay'), dueDay: pick('dueDay'),
       payAccountId: pick('payAccountId') ?? null, artKey: pick('artKey') ?? null
     }
-    const archived = Boolean(pick('archived'))
-    const errors = validateCard(next, { accounts: listAccounts(db), stored: current })
+    const archived = pick('archived')
+    const errors: string[] = validateCard(next, { accounts: listAccounts(db), stored: current })
+    if (typeof archived !== 'boolean') errors.push('arquivado') // só booleano de verdade ('false' não arquiva)
     if (errors.length) throw new ValidationError(errors)
     db.run(
       `UPDATE cards SET name = ?, limit_cents = ?, closing_day = ?, due_day = ?, pay_account_id = ?, art_key = ?, archived = ?
        WHERE id = ?`,
       next.name.trim(), next.limitCents, next.closingDay, next.dueDay, next.payAccountId, next.artKey, archived ? 1 : 0, id
     )
-    if (next.closingDay !== current.closingDay || next.dueDay !== current.dueDay) redoCycles(db, id, next, today)
+    if (next.closingDay !== current.closingDay || next.dueDay !== current.dueDay) {
+      redoCycles(db, id, next, today, next.closingDay !== current.closingDay)
+    }
     return getCard(db, id)
   })
 }
@@ -76,11 +79,10 @@ export function updateCard(db: Db, id: number, patch: CardPatch, today: ISODate)
  * só o vencimento é refeito, sempre depois do fechamento que ficou. Fechamento e vencimento mudam no
  * mesmo UPDATE (o banco exige vencimento depois do fechamento). Fatura fechada nunca muda.
  */
-function redoCycles(db: Db, cardId: number, days: CardDays, today: ISODate): void {
+function redoCycles(db: Db, cardId: number, days: CardDays, today: ISODate, closingChanged: boolean): void {
   const pending = db.all<InvoiceRow>(
     `SELECT ${INVOICE_COLUMNS} FROM invoices WHERE card_id = ? AND closing_date > ? ORDER BY close_month`, cardId, today
   )
-  const moved: number[] = []
   for (const inv of pending) {
     const m = inv.close_month
     let closing = closingDate(m, days.closingDay)
@@ -93,13 +95,14 @@ function redoCycles(db: Db, cardId: number, days: CardDays, today: ISODate): voi
     }
     if (closing === inv.closing_date && due === inv.due_date) continue
     db.run('UPDATE invoices SET closing_date = ?, due_date = ? WHERE id = ?', closing, due, inv.id)
-    if (closing !== inv.closing_date) moved.push(inv.id)
   }
-  if (moved.length) reallocate(db, cardId, days, moved, today)
+  // Todas as faturas não fechadas, não só as que mudaram de fechamento: a fatura de uma linha depende
+  // também do fechamento da anterior (30 → 31 muda jan, mas fev continua 28/02 e perde a compra de 30/01).
+  if (closingChanged && pending.length) reallocate(db, cardId, days, pending.map((p) => p.id), today)
 }
 
 /**
- * Compras e estornos à vista que a pessoa não moveu, nas faturas cujo fechamento mudou, vão para a fatura
+ * Compras e estornos à vista que a pessoa não moveu, nas faturas ainda não fechadas, vão para a fatura
  * da regra (com os fechamentos guardados). Parcelas e pagamentos ficam onde estão. A linha nunca vai para
  * uma fatura já fechada: se a regra apontar para uma, ela fica onde estava.
  */
@@ -138,7 +141,8 @@ export function ensureInvoice(db: Db, cardId: number, closeMonth: MonthKey): Inv
   const found = find()
   if (found) return toInvoice(found)
   db.run(
-    'INSERT INTO invoices (card_id, close_month, closing_date, due_date) VALUES (?, ?, ?, ?)',
+    `INSERT INTO invoices (card_id, close_month, closing_date, due_date) VALUES (?, ?, ?, ?)
+     ON CONFLICT (card_id, close_month) DO NOTHING`,
     cardId, closeMonth, closingDate(closeMonth, card.closingDay), dueDate(closeMonth, card)
   )
   return toInvoice(find()!)
