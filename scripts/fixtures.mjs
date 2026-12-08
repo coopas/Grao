@@ -10,11 +10,20 @@ const out = join(root, 'conformance')
 const parts = join(root, 'node_modules', '.grao-fixtures')
 
 // Tudo o que foi gerado sai antes (um roteiro renomeado não pode ficar para trás); o retrato do esquema e o README
-// são escritos à mão.
+// são escritos à mão, e `files/rust` é o backup exportado pelo Rust (não sai deste gerador).
 const KEPT = ['schema.snapshot.txt', 'README.md']
+const KEPT_IN_FILES = ['rust']
 rmSync(parts, { recursive: true, force: true })
 if (existsSync(out)) {
-  for (const name of readdirSync(out)) if (!KEPT.includes(name)) rmSync(join(out, name), { recursive: true, force: true })
+  for (const name of readdirSync(out)) {
+    if (KEPT.includes(name)) continue
+    if (name === 'files') {
+      for (const inner of readdirSync(join(out, name)))
+        if (!KEPT_IN_FILES.includes(inner)) rmSync(join(out, name, inner), { recursive: true, force: true })
+      continue
+    }
+    rmSync(join(out, name), { recursive: true, force: true })
+  }
 }
 
 const vitest = join(root, 'node_modules', 'vitest', 'vitest.mjs')
