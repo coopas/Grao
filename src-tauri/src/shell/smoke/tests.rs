@@ -483,3 +483,104 @@ fn passo_smoke_done_entra_no_resultado() {
         json!({ "name": "smoke_done", "ok": false, "error": "csv: sem BOM" })
     );
 }
+
+// --- A recusa antes de abrir qualquer coisa ------------------------------------------------------------------------
+
+/// A pasta que a casca resolveu tem de ser a descartável, e nunca a de verdade (`<config_dir>/grao`). Só caminhos de
+/// mentira: a pasta de verdade nunca é tocada num teste.
+#[test]
+fn pasta_resolvida_de_verdade_ou_outra_e_recusada() {
+    let config = Path::new("/c/config-de-mentira");
+    let smoke_dir = Path::new("/tmp/grao-smoke-x/dados");
+    assert_eq!(resolved_data_ok(smoke_dir, smoke_dir, config), Ok(()));
+    refused(
+        resolved_data_ok(&config.join("grao"), smoke_dir, config),
+        "é a de verdade",
+    );
+    // Mesmo que a "descartável" conferida fosse a de verdade, a abertura para.
+    refused(
+        resolved_data_ok(&config.join("grao"), &config.join("grao"), config),
+        "é a de verdade",
+    );
+    refused(
+        resolved_data_ok(Path::new("/tmp/outra"), smoke_dir, config),
+        "não é a descartável",
+    );
+}
+
+/// Variável que o processo filho lê para rodar só `from_env` (e nada do app).
+const CHILD: &str = "GRAO_TESTE_FILHO_FROM_ENV";
+
+/// O processo filho: só lê as variáveis da fumaça. Se `from_env` aceitar, sai com 99 (nunca abre app nem janela).
+#[test]
+fn filho_le_as_variaveis_da_fumaca() {
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    let config = from_env();
+    std::process::exit(if config.is_some() { 99 } else { 98 });
+}
+
+/// Roda este mesmo binário de testes só com `filho_le_as_variaveis_da_fumaca`, com as variáveis dadas.
+fn child(vars: &[(&str, Option<&Path>)]) -> (Option<i32>, String) {
+    let exe = std::env::current_exe().unwrap();
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args([
+        "shell::smoke::tests::filho_le_as_variaveis_da_fumaca",
+        "--exact",
+        "--test-threads=1",
+    ])
+    .env(CHILD, "1")
+    .env_remove("GRAO_SMOKE_WINDOW")
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+    for (name, value) in vars {
+        match value {
+            Some(v) => cmd.env(name, v),
+            None => cmd.env_remove(name),
+        };
+    }
+    let status = cmd.status().unwrap();
+    let result = vars
+        .iter()
+        .find(|(n, _)| *n == "GRAO_SMOKE")
+        .and_then(|(_, p)| *p)
+        .and_then(|p| fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    (status.code(), result)
+}
+
+/// A fumaça sem `GRAO_USER_DATA` (ou com uma pasta que não é a descartável) sai com 3 e grava o motivo, antes de
+/// qualquer janela ou banco: o processo filho só chama `from_env`.
+#[test]
+fn fumaca_sem_pasta_descartavel_sai_com_3_antes_de_tudo() {
+    let root = Root::new(ROOT_PREFIX);
+    let (out, result) = (root.out(), root.result());
+    let (code, text) = child(&[
+        ("GRAO_SMOKE", Some(&result)),
+        ("GRAO_USER_DATA", None),
+        ("GRAO_SMOKE_OUT", Some(&out)),
+    ]);
+    assert_eq!(code, Some(3), "{text}");
+    assert!(text.contains("faltam GRAO_USER_DATA"), "{text}");
+
+    let root = Root::new(ROOT_PREFIX);
+    let (data2, out2, result2) = (root.data(), root.out(), root.result());
+    fs::write(data2.join("grao.db"), b"dados").unwrap();
+    let (code, text) = child(&[
+        ("GRAO_SMOKE", Some(&result2)),
+        ("GRAO_USER_DATA", Some(&data2)),
+        ("GRAO_SMOKE_OUT", Some(&out2)),
+    ]);
+    assert_eq!(code, Some(3), "{text}");
+    assert!(text.contains("não está vazia"), "{text}");
+
+    // A pasta descartável de verdade é aceita (o filho sai com 99 sem abrir nada).
+    let root = Root::new(ROOT_PREFIX);
+    let (code, _) = child(&[
+        ("GRAO_SMOKE", Some(&root.result())),
+        ("GRAO_USER_DATA", Some(&root.data())),
+        ("GRAO_SMOKE_OUT", Some(&root.out())),
+    ]);
+    assert_eq!(code, Some(99));
+}

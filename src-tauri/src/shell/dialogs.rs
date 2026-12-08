@@ -66,6 +66,14 @@ pub fn save_labels(kind: SaveKind) -> (&'static str, &'static str, &'static str)
     }
 }
 
+/// O texto do diálogo de abrir (título e filtros, na ordem), como em `chooseBackupFile`.
+pub fn open_labels() -> (&'static str, [(&'static str, &'static str); 2]) {
+    (
+        "Importar backup",
+        [("Backup do Grão", "grao"), ("Todos os arquivos", "*")],
+    )
+}
+
 impl BackupUi for NativeUi {
     fn choose_save_path(&self, kind: SaveKind, suggested_name: &str) -> Option<PathBuf> {
         let (title, filter, extension) = save_labels(kind);
@@ -77,10 +85,11 @@ impl BackupUi for NativeUi {
     }
 
     fn choose_backup_file(&self) -> Option<PathBuf> {
-        let dialog = self
-            .file_dialog("Importar backup")
-            .add_filter("Backup do Grão", &["grao"])
-            .add_filter("Todos os arquivos", &["*"]);
+        let (title, filters) = open_labels();
+        let mut dialog = self.file_dialog(title);
+        for (name, extension) in filters {
+            dialog = dialog.add_filter(name, &[extension]);
+        }
         wait_for(|done| dialog.pick_file(done))
     }
 
@@ -170,6 +179,17 @@ mod tests {
         assert_eq!(
             save_labels(SaveKind::Csv),
             ("Exportar CSV", "Planilha CSV", "csv")
+        );
+    }
+
+    #[test]
+    fn dialogo_de_abrir_com_os_textos_do_electron() {
+        assert_eq!(
+            open_labels(),
+            (
+                "Importar backup",
+                [("Backup do Grão", "grao"), ("Todos os arquivos", "*")]
+            )
         );
     }
 

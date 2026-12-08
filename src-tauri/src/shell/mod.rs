@@ -197,12 +197,8 @@ fn open(
     // A fumaça só abre o banco na pasta descartável que ela conferiu (`smoke::throwaway`).
     #[cfg(debug_assertions)]
     if let Some(smoke) = smoke {
-        if data != smoke.config().user_data() {
-            return Err(format!(
-                "fumaça: a pasta de dados resolvida ({}) não é a descartável",
-                data.display()
-            ));
-        }
+        smoke::resolved_data_ok(&data, smoke.config().user_data(), &config_dir)
+            .map_err(|why| format!("fumaça: {why}"))?;
     }
 
     #[cfg(debug_assertions)]
@@ -258,7 +254,7 @@ fn open(
 }
 
 /// Monta o app e roda até a janela fechar (ou a fumaça terminar). Não volta.
-pub fn run() -> ! {
+pub fn run() {
     #[cfg(debug_assertions)]
     let smoke = smoke::from_env().map(smoke::Smoke::new);
     #[cfg(debug_assertions)]
@@ -279,11 +275,14 @@ pub fn run() -> ! {
     }
 
     let user_data = data_dir::override_from_env();
-    // A fumaça nunca roda na pasta de dados de verdade.
     #[cfg(debug_assertions)]
-    if smoke.is_some() && user_data.is_none() {
-        failure.fail("fumaça", "sem GRAO_USER_DATA");
-    }
+    let in_smoke = smoke.is_some();
+    #[cfg(not(debug_assertions))]
+    let in_smoke = false;
+    let single_instance = match wants_single_instance(user_data.as_deref(), in_smoke) {
+        Ok(single) => single,
+        Err(why) => failure.fail("fumaça", why),
+    };
     #[cfg(debug_assertions)]
     let presentation = smoke
         .as_ref()
@@ -292,9 +291,9 @@ pub fn run() -> ! {
     let presentation = Presentation::Normal;
 
     let mut builder = tauri::Builder::default();
-    // Instância única, menos com uma pasta de dados de teste (só em depuração; a fumaça sempre tem uma): um teste
-    // nunca traz para a frente a janela do app que o dono está usando.
-    if user_data.is_none() {
+    // Registrada antes de o `setup` abrir o banco (o Tauri inicia os plugins no `build`): a camada de dados não trava
+    // o arquivo, e só isso impede dois processos de abrirem a mesma pasta.
+    if single_instance {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             bring_to_front(app)
         }));
@@ -361,17 +360,32 @@ pub fn run() -> ! {
                 shell.watch.check_now();
             }
         }
-        // Saída (`will-quit`): para o vigia, faz a cópia do dia se faltar e fecha o banco.
         RunEvent::Exit => {
             if let Some(shell) = app.try_state::<Shell>() {
-                shell.watch.stop();
-                shell.api.auto_backup();
-                shell.api.close();
+                on_exit(&shell.watch, &shell.api);
             }
         }
         _ => {}
     });
-    std::process::exit(0)
+    // `App::run` não volta no desktop: o laço de eventos do tao encerra o processo com o código do `app.exit`.
+}
+
+/// A saída (`will-quit`): para o vigia, faz a cópia do dia se faltar e fecha o banco.
+fn on_exit(watch: &watch::Watch, api: &Api) {
+    watch.stop();
+    api.auto_backup();
+    api.close();
+}
+
+/// Se a instância única é registrada: em release sempre (lá `user_data` é sempre `None`); em depuração, não com uma
+/// pasta de dados de teste (`GRAO_USER_DATA`) nem na fumaça, senão um teste traria para a frente a janela do app que
+/// o dono está usando e sairia. A fumaça sem pasta de dados de teste é recusada (nunca a pasta de verdade).
+fn wants_single_instance(user_data: Option<&str>, smoke: bool) -> Result<bool, &'static str> {
+    match (user_data, smoke) {
+        (None, true) => Err("sem GRAO_USER_DATA"),
+        (None, false) => Ok(true),
+        (Some(_), _) => Ok(false),
+    }
 }
 
 #[cfg(test)]

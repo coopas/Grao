@@ -59,7 +59,13 @@ fn api(dir: &Temp, started: bool) -> Api {
 }
 
 fn app_url() -> Url {
-    Url::parse("http://tauri.localhost/index.html").unwrap()
+    // A origem que o Tauri usa neste sistema.
+    let page = if cfg!(windows) {
+        "http://tauri.localhost/index.html"
+    } else {
+        "tauri://localhost/index.html"
+    };
+    Url::parse(page).unwrap()
 }
 
 /// O comando chamado pela janela do app, sem barra de título.
@@ -306,4 +312,37 @@ fn copias_ilegiveis_rejeitam_com_a_frase_generica() {
         Err(GENERIC.to_string())
     );
     api.close();
+}
+
+/// A instância única nunca na fumaça nem com uma pasta de dados de teste (traria para a frente a janela do app que o
+/// dono está usando); sempre no app de verdade; a fumaça sem pasta de teste é recusada.
+#[test]
+fn instancia_unica_so_no_app_de_verdade_e_fumaca_so_com_pasta_de_teste() {
+    assert_eq!(wants_single_instance(None, false), Ok(true));
+    assert_eq!(wants_single_instance(Some("/tmp/t"), false), Ok(false));
+    assert_eq!(wants_single_instance(Some("/tmp/t"), true), Ok(false));
+    assert_eq!(wants_single_instance(None, true), Err("sem GRAO_USER_DATA"));
+}
+
+/// A saída (`will-quit`): a cópia automática do dia, se faltar, e o banco fechado.
+#[test]
+fn saida_faz_a_copia_do_dia_e_fecha_o_banco() {
+    let dir = Temp::new("saida");
+    let api = api(&dir, true);
+    let created = call(
+        &api,
+        "grao:accounts.create",
+        r#"[{"name":"Conta","type":"corrente","initialBalanceCents":100}]"#,
+    )
+    .unwrap();
+    assert_eq!(created["ok"], json!(true), "{created}");
+    let copy = dir.0.join("backups").join("auto-2026-12-08.db");
+    assert!(!copy.exists(), "a abertura (banco vazio) não copia");
+    let watch = watch::Watch::default();
+    on_exit(&watch, &api);
+    assert!(copy.exists(), "a saída faz a cópia do dia");
+    // Fechado: os canais de dados respondem manutenção.
+    assert!(call(&api, "grao:accounts.list", "[]")
+        .unwrap_err()
+        .contains("manutenção"));
 }

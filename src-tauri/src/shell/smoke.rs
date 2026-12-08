@@ -182,6 +182,27 @@ pub fn throwaway(
     Ok(())
 }
 
+/// A pasta de dados que a casca resolveu é a descartável conferida ([`throwaway`]) e não é a de verdade
+/// (`<config_dir>/grao`, a do Electron). Senão a abertura para antes do banco.
+pub fn resolved_data_ok(data: &Path, smoke_dir: &Path, config_dir: &Path) -> Result<(), String> {
+    let real = super::data_dir::data_dir(config_dir, None, false);
+    // Só comparação de caminho: a pasta de verdade nem é consultada no disco (a descartável já foi resolvida e
+    // conferida dentro da pasta temporária por `throwaway`).
+    if data == real {
+        return Err(format!(
+            "a pasta de dados resolvida ({}) é a de verdade",
+            data.display()
+        ));
+    }
+    if data != smoke_dir {
+        return Err(format!(
+            "a pasta de dados resolvida ({}) não é a descartável",
+            data.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Grava a falha e sai, sem janela nem caixa de mensagem (a fumaça nunca mostra nada).
 pub fn fail_before_window(result: &Path, error: &str, code: i32) -> ! {
     write_result(result, &json!({ "ok": false, "error": error }));
