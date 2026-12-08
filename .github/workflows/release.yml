@@ -1,5 +1,5 @@
-# Pacotes de uma versão: o instalador e o portátil do Windows, o AppImage e o .deb do Linux, e um rascunho de release
-# no GitHub com os quatro arquivos, o SHA256SUMS.txt e as notas de docs/notas/<tag>.md. Os binários não são
+# Pacotes de uma versão: o instalador e o portátil do Windows e o AppImage do Linux, e um rascunho de release no
+# GitHub com os três arquivos, o SHA256SUMS.txt e as notas de docs/notas/<tag>.md. Os binários não são
 # assinados. O rascunho só fica público quando alguém o publica à mão.
 name: Release
 
@@ -82,9 +82,10 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux (AppImage e .deb)
+    name: Linux (AppImage)
     needs: versao
-    # A LTS mais antiga com suporte: o AppImage e o .deb rodam em mais distribuições.
+    # A LTS mais antiga com suporte: o AppImage roda em mais distribuições. O .deb fica de fora por enquanto (ver o
+    # GRAO_DIST_DEB em scripts/dist.mjs).
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -115,7 +116,6 @@ jobs:
           name: linux
           path: |
             dist/Grao-${{ needs.versao.outputs.version }}-linux-x86_64.AppImage
-            dist/Grao-${{ needs.versao.outputs.version }}-linux-amd64.deb
           if-no-files-found: error
 
   release:
@@ -138,7 +138,7 @@ jobs:
         run: |
           sha256sum Grao-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          test "$(wc -l < SHA256SUMS.txt)" -eq 4
+          test "$(wc -l < SHA256SUMS.txt)" -eq 3
       - name: Rascunho do release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -3,9 +3,9 @@
 //   Windows  `tauri build --bundles nsis`
 //            src-tauri/target/release/bundle/nsis/*-setup.exe  → dist/Grao-<versão>-instalador.exe
 //            src-tauri/target/release/grao.exe                 → dist/Grao-<versão>-portatil.exe
-//   Linux    `tauri build --bundles appimage,deb`
+//   Linux    `tauri build --bundles appimage` (com GRAO_DIST_DEB=1, `appimage,deb`)
 //            src-tauri/target/release/bundle/appimage/*.AppImage → dist/Grao-<versão>-linux-x86_64.AppImage
-//            src-tauri/target/release/bundle/deb/*.deb           → dist/Grao-<versão>-linux-amd64.deb
+//            src-tauri/target/release/bundle/deb/*.deb           → dist/Grao-<versão>-linux-amd64.deb (só com GRAO_DIST_DEB=1)
 //   macOS    `tauri build --bundles dmg` (nunca rodado: não há build de macOS ainda)
 //            src-tauri/target/release/bundle/dmg/*.dmg           → dist/Grao-<versão>-macos-<arquitetura>.dmg
 // Só constrói, lê bytes, extrai pacotes numa pasta temporária, copia e mede: nunca abre (nem roda) o que construiu.
@@ -36,6 +36,11 @@ const release = join(root, 'src-tauri', 'target', 'release')
 const bundleDir = join(release, 'bundle')
 const outDir = join(root, 'dist')
 const platform = process.platform
+// O .deb só com GRAO_DIST_DEB=1. O empacotador do .deb do Tauri fixado aqui põe nele um plugin do GStreamer
+// (`usr/lib/grao/gstreamer-1.0/libgsttauriasset.so`) que ele baixa pronto, construído no CI do próprio tauri-apps: o
+// arquivo traz caminhos da pasta do usuário de lá, que a conferência dos bytes acusa (com razão) e que o remapeamento
+// do `with-cargo.mjs` não alcança. Até isso ser resolvido, as versões saem para Linux só como AppImage.
+const withDeb = platform === 'linux' && process.env.GRAO_DIST_DEB === '1'
 const skipExtract = process.env.GRAO_DIST_SEM_EXTRAIR === '1' || (platform === 'win32' && process.env.GRAO_DIST_SEM_7ZIP === '1')
 
 function fail(message) {
@@ -47,7 +52,7 @@ function fail(message) {
 /** O que cada sistema constrói: os pacotes do `tauri build` e o executável de release. */
 const PLATFORMS = {
   win32: { bundles: 'nsis', exe: 'grao.exe' },
-  linux: { bundles: 'appimage,deb', exe: 'grao' },
+  linux: { bundles: withDeb ? 'appimage,deb' : 'appimage', exe: 'grao' },
   darwin: { bundles: 'dmg', exe: 'grao' }
 }
 const target = PLATFORMS[platform]
@@ -204,22 +209,23 @@ if (platform === 'win32') {
   payloads = [payloadLeaks(installer, zip, (out) => run(zip, ['x', installer, `-o${out}`, '-y', '-bso0', '-bsp0']), 'grao.exe')]
 } else if (platform === 'linux') {
   const appImage = onePackage('appimage', '.AppImage')
-  const deb = onePackage('deb', '.deb')
-  copies = [
-    [appImage, `Grao-${version}-linux-${arch.appimage}.AppImage`],
-    [deb, `Grao-${version}-linux-${arch.deb}.deb`]
-  ]
+  copies = [[appImage, `Grao-${version}-linux-${arch.appimage}.AppImage`]]
+  payloads = []
+  if (withDeb) {
+    const deb = onePackage('deb', '.deb')
+    copies.push([deb, `Grao-${version}-linux-${arch.deb}.deb`])
+    payloads.push(payloadLeaks(deb, onPath('dpkg-deb', ['--version']), (out) => run('dpkg-deb', ['-x', deb, out]), join('usr', 'bin', 'grao')))
+  }
   const offset = appImageOffset(appImage)
   const unsquashfs = onPath('unsquashfs', ['-help'])
-  payloads = [
-    payloadLeaks(deb, onPath('dpkg-deb', ['--version']), (out) => run('dpkg-deb', ['-x', deb, out]), join('usr', 'bin', 'grao')),
+  payloads.push(
     payloadLeaks(
       appImage,
       unsquashfs,
       (out) => (offset === null ? 'o AppImage não tem um squashfs depois do ELF' : run('unsquashfs', ['-no-progress', '-o', String(offset), '-d', out, appImage])),
       join('usr', 'bin', 'grao')
     )
-  ]
+  )
 } else {
   const dmg = onePackage('dmg', '.dmg')
   copies = [[dmg, `Grao-${version}-macos-${arch.mac}.dmg`]]
