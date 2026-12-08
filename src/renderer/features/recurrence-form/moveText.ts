@@ -52,8 +52,8 @@ export interface MoveWords {
   late: { how: LateHow; why: string | null } | null
   /** Mudanças de valor que passam para a nova; `already`: já valia antes de hoje (a nova segue com esse valor). */
   steps: { fromDate: ISODate; amountCents: number; already: boolean }[]
-  /** Data final que a nova herda. */
-  endDate: ISODate | null
+  /** Conta com fim: as cobranças que faltam (a nova faz esse número, no dia novo) e a data da última delas. */
+  term: { left: number; last: ISODate } | null
   /** Meses ('AAAA-MM') que ficam sem cobrança pela data escolhida à mão. */
   skippedMonths: string[]
   /** Mês que a data escolhida à mão cobraria duas vezes. */
@@ -63,7 +63,11 @@ export interface MoveWords {
 /** O que salvar faz, em frases curtas. */
 export function moveSentences(w: MoveWords): string[] {
   const d = (x: ISODate) => dateWords(x, w.today)
-  if (!w.charged) return [`Ainda não houve cobrança: “${w.name}” só muda, e a primeira passa a ser em ${d(w.start)}.`]
+  if (!w.charged) {
+    const first = `Ainda não houve cobrança: “${w.name}” só muda, e a primeira passa a ser em ${d(w.start)}.`
+    if (!w.term) return [first]
+    return [first, w.term.left === 1 ? `Continua com uma cobrança só.` : `Continua com ${w.term.left} cobranças, até ${d(w.term.last)}.`]
+  }
   const out: string[] = []
   const kept = 'o que já foi lançado continua'
   if (w.keepUntil && w.shortMonth) {
@@ -94,7 +98,13 @@ export function moveSentences(w: MoveWords): string[] {
   if (already.length) parts.push(`segue já com o valor de ${formatBRL(already[already.length - 1].amountCents)}`)
   if (ahead.length === 1) parts.push(`mantém a mudança de valor marcada para ${d(ahead[0].fromDate)} (${formatBRL(ahead[0].amountCents)})`)
   if (ahead.length > 1) parts.push(`mantém as mudanças de valor marcadas para ${listed(ahead.map((s) => `${d(s.fromDate)} (${formatBRL(s.amountCents)})`))}`)
-  if (w.endDate) parts.push(`termina, como a antiga, depois de ${d(w.endDate)}`)
+  if (w.term) {
+    parts.push(
+      w.term.left === 1
+        ? `faz a última cobrança que falta e termina depois dela`
+        : `faz as ${w.term.left} cobranças que faltam, até ${d(w.term.last)}`
+    )
+  }
   if (parts.length === 2 && ahead.length <= 1) out.push(`${capital(parts[0])} e ${parts[1]}.`)
   else for (const p of parts) out.push(`${capital(p)}.`)
 

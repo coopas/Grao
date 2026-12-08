@@ -4,6 +4,7 @@ import { formatBRL } from '@shared/money'
 import type { Account, InvoiceView, MonthKey } from '@shared/types'
 import { dueText, relativeDay } from '../../dueText'
 import { modeWords } from '../recurrence-form/billInfo'
+import { termWords, type TermLookup } from '../recurrence-form/term'
 import { dayMonth } from '../../dateWords'
 
 // O que cada item do calendário quer dizer, em palavras: a marca curta da grade, a linha do painel do dia e a
@@ -53,6 +54,14 @@ export interface ItemContext {
   cards: ReadonlyMap<number, Pick<CardSummary, 'name' | 'position'>>
   /** Faturas por id (as dos cartões ativos), para saber qual é a aberta e qual é futura. */
   invoices: ReadonlyMap<number, InvoiceView>
+  /** Conta fixa com fim: qual cobrança é ("2 de 3"). Sem ela, nada. */
+  term?: TermLookup
+}
+
+/** "2 de 3" de uma cobrança de conta fixa com fim; `null` nas outras. */
+export function termMark(recurrenceId: number, date: ISODate, ctx: Pick<ItemContext, 'term'>): string | null {
+  const t = ctx.term?.(recurrenceId, date)
+  return t ? termWords(t) : null
 }
 
 const join = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ')
@@ -92,7 +101,7 @@ export function describeItem(item: CalendarItem, ctx: ItemContext): ItemText {
     const { tx } = item
     const title = txName(tx.description, tx.kind)
     const where = tx.cardId !== null ? ctx.cards.get(tx.cardId)?.name : tx.accountId !== null ? ctx.accounts.get(tx.accountId)?.name : null
-    const fixed = tx.recurrence ? 'conta fixa' : null
+    const fixed = tx.recurrence ? join(['conta fixa', termMark(tx.recurrence.id, tx.recurrence.date, ctx)]) : null
     const income = tx.kind === 'receita'
     let status: string
     let tone: Tone
@@ -112,7 +121,7 @@ export function describeItem(item: CalendarItem, ctx: ItemContext): ItemText {
   if (item.type === 'previsto') {
     const title = txName(item.description, item.kind)
     const where = item.cardId !== null ? ctx.cards.get(item.cardId)?.name : item.accountId !== null ? ctx.accounts.get(item.accountId)?.name : null
-    const status = join(['previsto', where, modeWords(item)])
+    const status = join(['previsto', where, modeWords(item), termMark(item.recurrenceId, item.date, ctx)])
     return {
       key: `r${item.recurrenceId}-${item.date}`, short: title, title, status, cents, income: item.kind === 'receita', tone: 'previsto',
       sentence: withCents(title, status, cents)

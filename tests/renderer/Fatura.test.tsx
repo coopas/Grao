@@ -12,7 +12,9 @@ const api = vi.hoisted(() => ({
   cards: { list: vi.fn(), invoices: vi.fn(), pay: vi.fn(), previewPayment: vi.fn() },
   transactions: {
     list: vi.fn(), remove: vi.fn(), restore: vi.fn(), removeGroup: vi.fn(), restoreMany: vi.fn(), move: vi.fn()
-  }
+  },
+  // As linhas leem as contas fixas (o "2 de 3" de uma cobrança de conta com fim).
+  recurrences: { list: vi.fn(async (): Promise<unknown[]> => []) }
 }))
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
@@ -32,6 +34,7 @@ grao.accounts = api.accounts as unknown as GraoApi['accounts']
 grao.categories = api.categories as unknown as GraoApi['categories']
 grao.cards = api.cards as unknown as GraoApi['cards']
 grao.transactions = api.transactions as unknown as GraoApi['transactions']
+grao.recurrences = api.recurrences as unknown as GraoApi['recurrences']
 
 const nubank = { id: 1, name: 'Nubank', type: 'corrente', initialBalanceCents: 100_000, archived: false, balanceCents: 100_000 }
 

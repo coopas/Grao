@@ -13,8 +13,9 @@ import { Drawer } from '../../ui/Drawer'
 import { cardArt } from '../card-form/cardArt'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
 import { TransactionRow, type RowActions } from '../transaction-list/TransactionRow'
+import type { TermLookup } from '../recurrence-form/term'
 import { markPaidLabel, type DayActions } from '../agenda/useDayActions'
-import { describeItem, inDayTotal, itemCents, type ItemContext } from './items'
+import { describeItem, inDayTotal, itemCents, termMark, type ItemContext } from './items'
 import styles from './DayPanel.module.css'
 
 const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
@@ -83,6 +84,7 @@ export function DayPanel({ date, items, dayTotal, context, cards, accounts, cate
               invoices={invoices}
               onOpen={actions.openTransaction}
               alone={open.length === 0}
+              term={context.term}
             />
           )}
           {!past && open.length === 0 && <p className={styles.quiet}>Nada marcado para este dia.</p>}
@@ -102,10 +104,11 @@ interface HappenedProps {
   onOpen(tx: Transaction): void
   /** Sem nenhum item no dia: o vazio diz "Nada foi lançado neste dia." */
   alone: boolean
+  term?: TermLookup
 }
 
 /** O que aconteceu no dia: os lançamentos pagos (a linha de sempre; abre o editor) com o total da API no título. */
-function Happened({ date, total, accounts, categories, cards, invoices, onOpen, alone }: HappenedProps) {
+function Happened({ date, total, accounts, categories, cards, invoices, onOpen, alone, term }: HappenedProps) {
   const list = useTransactions({ from: date, to: date, status: 'pago' })
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts])
   const cardMap = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards])
@@ -134,6 +137,7 @@ function Happened({ date, total, accounts, categories, cards, invoices, onOpen, 
           cards={cardMap}
           invoices={invoiceMap}
           note={tx.recurrence ? 'conta fixa' : undefined}
+          terms={term}
         />
       ))}
     </ul>
@@ -231,7 +235,7 @@ function DayItemRow({ item, context, cards, categories, actions }: DayItemProps)
 function forecastStatus(item: Extract<CalendarItem, { type: 'previsto' }>, context: ItemContext): string {
   const where = item.cardId !== null ? context.cards.get(item.cardId)?.name : item.accountId !== null ? context.accounts.get(item.accountId)?.name : null
   const how = item.cardId !== null ? 'entra na fatura sozinha no dia' : item.auto ? 'lançada automaticamente no dia' : 'você confirma'
-  return [where, how].filter(Boolean).join(' · ')
+  return [where, how, termMark(item.recurrenceId, item.date, context)].filter(Boolean).join(' · ')
 }
 
 /** Uma ação direta onde faz sentido, e o caminho para ver mais. */

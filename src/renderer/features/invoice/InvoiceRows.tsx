@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button'
 import { dayLabel, groupByDay } from '../transaction-list/days'
 import { TransactionRow, type RowActions } from '../transaction-list/TransactionRow'
 import { dayMonth } from '../../dateWords'
+import { useTerms } from '../recurrence-form/useTerms'
 import styles from './InvoiceView.module.css'
 
 /** Pagamentos de uma fatura, todos (são poucos), à parte da paginação das compras. */
@@ -31,6 +32,7 @@ export function InvoicePurchases({ invoiceId, future, actions }: { invoiceId: nu
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
   const purchases = useMemo(() => list.rows.filter((t) => t.destCardId === null), [list.rows])
   const groups = useMemo(() => groupByDay(purchases), [purchases])
+  const terms = useTerms()
   if (groups.length === 0) return null
 
   return (
@@ -53,6 +55,7 @@ export function InvoicePurchases({ invoiceId, future, actions }: { invoiceId: nu
                 cardName={null}
                 onInvoice
                 note={tx.kind === 'receita' && tx.date > today ? 'ainda não abate' : undefined}
+                terms={terms}
               />
             ))}
           </ul>

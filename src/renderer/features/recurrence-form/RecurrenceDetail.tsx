@@ -17,6 +17,7 @@ import { ATTENTION_TEXT, billArt, isEnded, whereInfo } from './billInfo'
 import type { BillAction } from './RecurrenceDialogs'
 import { relativeDay } from '../../dueText'
 import { chargesThrough, dateWords, frequencyText, whenWords } from './recurrenceText'
+import { termEndedText, termInfo, termLeftText, termWords } from './term'
 import styles from './RecurrenceDetail.module.css'
 
 interface Props {
@@ -49,16 +50,18 @@ export function RecurrenceDetail({ bill, overdue = null, accounts, cards, catego
   const how = repeatText(onCard, onCard || bill.auto, bill.startDate, whenWords(bill)).replace(/^Daqui em diante, /, '')
 
   let when: string
+  // Com fim, a próxima diz qual é ("2 de 3"); a que já não cobra diz quando terminou ("Terminou em 10 de março (3 de 3)").
+  const term = bill.nextDate ? termInfo(bill, bill.nextDate) : null
+  const left = ended ? null : termLeftText(bill, today)
   if (ended)
     when = !bill.endDate
       ? 'Encerrada'
-      : bill.endDate >= today
-        ? 'Nenhuma: a de hoje foi a última'
-        : `Encerrada: sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}`
+      : (termEndedText(bill, today) ??
+        (bill.endDate >= today ? 'Nenhuma: a de hoje foi a última' : `Encerrada: sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}`))
   else if (bill.attention) when = 'Em espera até a data voltar ao normal'
   else if (blocked || userPaused) when = 'Pausada: nada é cobrado'
   else if (bill.startDate > today) when = `Começa em ${dateWords(bill.startDate, today)}`
-  else if (bill.nextDate) when = capital(`${relativeDay(bill.nextDate, today)} · ${dateWords(bill.nextDate, today)}`)
+  else if (bill.nextDate) when = capital(`${relativeDay(bill.nextDate, today)} · ${dateWords(bill.nextDate, today)}${term ? ` · ${termWords(term)}` : ''}`)
   else when = 'Sem cobranças pela frente'
 
   return (
@@ -92,6 +95,12 @@ export function RecurrenceDetail({ bill, overdue = null, accounts, cards, catego
           <dt>Próxima</dt>
           <dd>{when}</dd>
         </div>
+        {left && (
+          <div>
+            <dt>Prazo</dt>
+            <dd>{left}</dd>
+          </div>
+        )}
         {overdue && (
           <div data-tone="vencido">
             <dt>Pendente</dt>

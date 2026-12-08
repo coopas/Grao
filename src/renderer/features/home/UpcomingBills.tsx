@@ -13,6 +13,8 @@ import { isToPay } from '../calendar/items'
 import { cardArt } from '../card-form/cardArt'
 import { dayMonth } from '../../dateWords'
 import { modeWords } from '../recurrence-form/billInfo'
+import { termWords, type TermLookup } from '../recurrence-form/term'
+import { useTerms } from '../recurrence-form/useTerms'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
 import { HomeBlock, MoreLink, type BlockState } from './HomeBlock'
 import styles from './Home.module.css'
@@ -37,6 +39,7 @@ export function UpcomingBills({ agenda, state, cards, accounts, categories, clas
   const today = useToday()
   const invoices = useCardInvoices(cards)
   const { actions, dialogs } = useDayActions({ cards, accounts, invoices, closePanel: () => {} })
+  const term = useTerms()
   const items = agenda ?? []
   const names = { accounts: new Map(accounts.map((a) => [a.id, a.name])), cards: new Map(cards.map((c) => [c.id, c.name])) }
 
@@ -52,7 +55,7 @@ export function UpcomingBills({ agenda, state, cards, accounts, categories, clas
         {items.length > 0 ? (
           <ul className={styles.bills}>
             {items.map((item) => {
-              const text = describe(item, today, names)
+              const text = describe(item, today, names, term)
               return (
                 <li key={text.key} className={styles.bill} aria-label={text.sentence} data-overdue={text.overdue || undefined}>
                   <ItemArt art={itemArt(item, cards, categories)} />
@@ -137,7 +140,12 @@ export function nextBill(
   return { text: `Próxima: ${[text.title, text.due, text.money].join(' · ')}`, overdue: text.overdue }
 }
 
-export function describe(item: AgendaItem, today: string, names: Names): BillText {
+/** `term`: conta fixa com fim, "2 de 3" nos detalhes. */
+export function describe(item: AgendaItem, today: string, names: Names, term?: TermLookup): BillText {
+  const mark = (id: number, date: string) => {
+    const t = term?.(id, date)
+    return t ? termWords(t) : null
+  }
   const income = isIncome(item)
   const due = when(item, income, today)
   const cents = item.amountCents
@@ -150,12 +158,14 @@ export function describe(item: AgendaItem, today: string, names: Names): BillTex
     key = `t${tx.id}`
     title = txName(tx.description, tx.kind)
     const where = tx.cardId !== null ? names.cards.get(tx.cardId) : tx.accountId !== null ? names.accounts.get(tx.accountId) : undefined
-    details = [where, tx.recurrence ? 'conta fixa' : null].filter((d): d is string => !!d)
+    details = [where, tx.recurrence ? 'conta fixa' : null, tx.recurrence ? mark(tx.recurrence.id, tx.recurrence.date) : null].filter(
+      (d): d is string => !!d
+    )
   } else if (item.type === 'previsto') {
     key = `r${item.recurrenceId}-${item.date}`
     title = txName(item.description, item.kind)
     const where = item.cardId !== null ? names.cards.get(item.cardId) : item.accountId !== null ? names.accounts.get(item.accountId) : undefined
-    details = where ? [where] : []
+    details = [where, mark(item.recurrenceId, item.date)].filter((d): d is string => !!d)
     seal = modeWords(item)
   } else {
     key = `f${item.invoiceId}`

@@ -13,6 +13,7 @@ import { BillArt, RecurrenceDetail } from '../features/recurrence-form/Recurrenc
 import { BillDialog, type BillAction } from '../features/recurrence-form/RecurrenceDialogs'
 import { RecurrenceForm, type RecurrenceFormMode } from '../features/recurrence-form/RecurrenceForm'
 import { dateWords, frequencyText, nextChargeText } from '../features/recurrence-form/recurrenceText'
+import { termEndedText, termInfo, termWords } from '../features/recurrence-form/term'
 import { relativeDay } from '../dueText'
 import { clearBillFocus, useBillFocus } from '../nav'
 import { useAccounts, useCards, useCategories, useRecurrences } from '../queries'
@@ -281,14 +282,19 @@ function BillRow({ bill, overdue, accounts, cards, categories, today, onOpen }: 
   const blocked = bill.state === 'pausada' && !bill.attention && bill.pausedReason !== null
 
   const seal = stateSeal(bill, today)
+  // Conta com fim: a próxima cobrança é a "2 de 3".
+  const term = bill.nextDate ? termInfo(bill, bill.nextDate) : null
   let status: React.ReactNode
   if (bill.attention) status = 'O relógio voltou no tempo: as cobranças ficam em espera.'
   else if (blocked) status = `${bill.pausedReason} Nada é cobrado enquanto isso.`
   else if (bill.state === 'pausada') status = 'Pausada por você: nada é cobrado até retomar.'
   else if (isEnded(bill, today))
-    status = bill.endDate ? (bill.endDate >= today ? 'Nada mais é cobrado depois de hoje' : `Sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}`) : 'Encerrada'
-  else if (bill.startDate > today) status = `começa em ${dateWords(bill.startDate, today)}`
-  else if (bill.nextDate) status = nextChargeText(bill.nextDate, today) + (bill.endDate ? ` · até ${dateWords(bill.endDate, today)}` : '')
+    status =
+      termEndedText(bill, today) ??
+      (bill.endDate ? (bill.endDate >= today ? 'Nada mais é cobrado depois de hoje' : `Sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}`) : 'Encerrada')
+  else if (bill.startDate > today) status = `começa em ${dateWords(bill.startDate, today)}` + (term ? ` · ${term.total} ${term.total === 1 ? 'vez' : 'vezes'}` : '')
+  // Com fim: qual cobrança é a próxima ("2 de 3"); o selo já diz quando termina.
+  else if (bill.nextDate) status = nextChargeText(bill.nextDate, today) + (term ? ` · ${termWords(term)}` : bill.endDate ? ` · até ${dateWords(bill.endDate, today)}` : '')
   else status = 'Sem cobranças pela frente'
   // O que ela cobra neste mês (da api), para o total de cima conferir de olho.
   const inToday = bill.state === 'ativa' && chargedToday(bill, today)

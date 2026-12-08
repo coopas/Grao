@@ -19,7 +19,9 @@ const api = vi.hoisted(() => ({
   },
   cards: { list: vi.fn(), invoices: vi.fn(), choices: vi.fn() },
   tags: { list: vi.fn() },
-  settings: { get: vi.fn(), set: vi.fn() }
+  settings: { get: vi.fn(), set: vi.fn() },
+  // As linhas leem as contas fixas (o "2 de 3" de uma cobrança de conta com fim).
+  recurrences: { list: vi.fn(async (): Promise<unknown[]> => []) }
 }))
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = api
@@ -309,6 +311,22 @@ test('dois "Excluir" seguidos: só o último "Desfazer" fica valendo', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Desfazer' }))
   await waitFor(() => expect(api.transactions.restore).toHaveBeenCalledWith(b))
   expect(api.transactions.restore).toHaveBeenCalledTimes(1)
+})
+
+test('cobrança de conta fixa com fim: o selo "2 de 3" ao lado, como o da parcela; sem fim, nenhum', async () => {
+  // A data da cobrança não precisa ser a de hoje: a lista mostra o que a api manda.
+  const d = '2026-12-10'
+  const prestacao = tx({ id: 50, description: 'Empréstimo', date: d, recurrence: { id: 5, date: d } })
+  const internet = tx({ id: 51, description: 'Internet', date: d, recurrence: { id: 6, date: d } })
+  listWith([prestacao, internet])
+  const schedule = (id: number, startDate: string, endDate: string | null) => ({ id, unit: 'mes', every: 1, startDate, endDate })
+  // O empréstimo vai de 10/11 a 10/01: a de 10/12 é a 2 de 3.
+  api.recurrences.list.mockResolvedValueOnce([schedule(5, '2026-11-10', '2027-01-10'), schedule(6, '2026-11-10', null)])
+  wrap(<Lancamentos />)
+  const row = (name: string) => screen.getByText(name).closest('li') as HTMLElement
+  await screen.findByText('Empréstimo')
+  expect(await within(row('Empréstimo')).findByTitle('Cobrança 2 de 3 da conta fixa')).toHaveTextContent('2 de 3')
+  expect(row('Internet')).not.toHaveTextContent(' de ')
 })
 
 test('linha de cartão: cartão, fatura curta, "2/6" e "movida"; estorno positivo; pagamento sem editar', async () => {

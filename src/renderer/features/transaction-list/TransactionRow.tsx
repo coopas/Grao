@@ -5,6 +5,7 @@ import { Art } from '../../ui/Art'
 import { cardArt } from '../card-form/cardArt'
 import { dueMonthAbbr } from '../invoice/invoiceText'
 import { CATEGORY_ICON, categoryArt, isPayment } from '../transaction-form/options'
+import { termWords, type TermLookup } from '../recurrence-form/term'
 import { amountText } from './amount'
 import { markPaidLabel, markPaidShort } from './paidWords'
 import styles from './TransactionRow.module.css'
@@ -35,6 +36,8 @@ interface TransactionRowProps {
   note?: string
   /** Na lista de uma fatura: compra sem sinal (o que a fatura soma), estorno com "+". */
   onInvoice?: boolean
+  /** Cobrança de conta fixa com fim: o selo "2 de 3" ao lado (como o da parcela). */
+  terms?: TermLookup
 }
 
 /** Nome do cartão com a arte dele, pequena, onde estaria o nome da conta. */
@@ -51,7 +54,7 @@ function CardName({ card, prefix }: { card: Card | undefined; prefix?: string })
 const MAX_TAGS = 3
 
 /** Uma linha da lista. Leve de propósito: sem animação por linha, só CSS. */
-export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices, note, onInvoice = false }: TransactionRowProps) {
+export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices, note, onInvoice = false, terms }: TransactionRowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const parent = category?.parentId == null ? undefined : categories.find((c) => c.id === category.parentId)
   const account = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
@@ -67,6 +70,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
   const title = tx.description || (isTransfer ? 'Transferência' : (category?.name ?? 'Lançamento'))
   const pending = tx.status === 'pendente'
   const art = categoryArt(category, categories)
+  const term = tx.recurrence && terms ? terms(tx.recurrence.id, tx.recurrence.date) : null
   // Pagamento de fatura não se edita nem se duplica: exclui e paga de novo.
   const editable = !isPayment(tx)
   const Main = editable ? 'button' : 'div'
@@ -98,6 +102,11 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
             </span>
           )}
           {note && <span className={`${styles.badge} ${styles.note}`}>{note}</span>}
+          {term && (
+            <span className={styles.badge} title={`Cobrança ${termWords(term)} da conta fixa`}>
+              {termWords(term)}
+            </span>
+          )}
           {tx.invoiceMoved && (
             <span className={styles.badge} title="Movida à mão para outra fatura">
               movida

@@ -9,6 +9,7 @@ import { DayCell, useShortWindow } from '../features/calendar/DayCell'
 import { DayPanel } from '../features/calendar/DayPanel'
 import { firstOfMonth, monthOf, shiftMonth, shownDays } from '../features/calendar/grid'
 import { inMonth, paidEarly, type ItemContext } from '../features/calendar/items'
+import { useTerms } from '../features/recurrence-form/useTerms'
 import { monthWords } from '../features/agenda/monthWords'
 import { useCardInvoices, useDayActions } from '../features/agenda/useDayActions'
 import { useMonthSummary, type SummaryFigure } from '../features/calendar/useMonthSummary'
@@ -71,13 +72,14 @@ export function Calendario() {
   const { data: cards = [] } = useCards()
   const { data: categories = [] } = useCategories()
   const invoices = useCardInvoices(cards)
+  const term = useTerms()
 
   const cardsById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards])
   const context = useMemo<ItemContext>(() => {
     const all = new Map<number, InvoiceView>()
     for (const list of invoices.byCard.values()) for (const v of list) all.set(v.id, v)
-    return { today, accounts: new Map(accounts.map((a) => [a.id, a])), cards: cardsById, invoices: all }
-  }, [today, accounts, cardsById, invoices])
+    return { today, accounts: new Map(accounts.map((a) => [a.id, a])), cards: cardsById, invoices: all, term }
+  }, [today, accounts, cardsById, invoices, term])
 
   const { byDay, totals } = useMemo(() => {
     const byDay = new Map<ISODate, CalendarItem[]>()

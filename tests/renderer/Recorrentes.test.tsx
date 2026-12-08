@@ -726,18 +726,21 @@ const withStep = bill({
   amounts: [{ fromDate: '2026-10-13', amountCents: 9_990 }, { fromDate: '2027-02-16', amountCents: 10_990 }], endDate: '2027-06-30'
 })
 
-test('mudar o dia mantém a mudança de valor marcada e a data final, no mesmo pedido', async () => {
+test('mudar o dia mantém a mudança de valor marcada e as cobranças que faltam, no mesmo pedido', async () => {
   api.recurrences.list.mockResolvedValue([withStep])
   renderScreen()
   const form = await moveTo('20')
+  // A antiga ainda faria 7 (13/12 a 13/06); a nova faz as mesmas 7 no dia 20, e a data final dela (30/06, herdada)
+  // já dá esse número: nada além do pedido de mudar o dia.
   expect(form).toHaveTextContent(
-    'A nova, com estes dados, começa a cobrar em 20 de dezembro. Mantém a mudança de valor marcada para 16 de fevereiro de 2027 (R$ 109,90) e termina, como a antiga, depois de 30 de junho de 2027.'
+    'A nova, com estes dados, começa a cobrar em 20 de dezembro. Mantém a mudança de valor marcada para 16 de fevereiro de 2027 (R$ 109,90) e faz as 7 cobranças que faltam, até 20 de junho de 2027.'
   )
   await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
   await waitFor(() => expect(api.recurrences.move).toHaveBeenCalledTimes(1))
   expect(movedWith()).toMatchObject({
     lastDate: '2026-12-07', input: { amountCents: 9_990, startDate: '2026-12-20' }, steps: [{ fromDate: '2027-02-16', amountCents: 10_990 }]
   })
+  expect(api.recurrences.end).not.toHaveBeenCalled()
 })
 
 // ---- revisão 2 ----
@@ -816,16 +819,20 @@ test('dia 20 → 31 em 05/11: a frase diz que a antiga ainda faz novembro, e sal
   expect(movedWith()).toMatchObject({ lastDate: '2026-11-20', input: { startDate: '2026-12-31' } })
 })
 
-test('data final antes da primeira cobrança no dia novo: diz antes de salvar e não deixa salvar', async () => {
+test('data final antes da primeira cobrança no dia novo: a antiga recebe antes o fim das que faltam, e a nova o herda', async () => {
   api.recurrences.list.mockResolvedValue([bill({ endDate: '2027-01-15' })])
   renderScreen()
   const form = await moveTo('20')
   fireEvent.change(within(form).getByLabelText('Primeira cobrança'), { target: { value: '2027-02-20' } })
-  expect(form).toHaveTextContent(
-    'Esta conta termina em 15 de janeiro de 2027, antes da primeira cobrança no novo dia. Se quer parar de cobrar, use Encerrar.'
-  )
-  expect(within(form).getByRole('button', { name: 'Salvar' })).toBeDisabled()
-  expect(api.recurrences.move).not.toHaveBeenCalled()
+  // Faltam 2 (13/12 e 13/01); no dia 20 a partir de fevereiro, a última é 20/03. Com o fim antigo (15/01) a api
+  // recusaria a nova: a antiga passa a terminar em 20/03 antes do pedido, e a nova herda essa data.
+  expect(form).toHaveTextContent('A nova, com estes dados, começa a cobrar em 20 de fevereiro de 2027. Faz as 2 cobranças que faltam, até 20 de março de 2027.')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(api.recurrences.move).toHaveBeenCalledTimes(1))
+  expect(api.recurrences.end).toHaveBeenCalledWith(1, '2027-03-20')
+  expect(api.recurrences.end.mock.invocationCallOrder[0]).toBeLessThan(api.recurrences.move.mock.invocationCallOrder[0])
+  expect(movedWith()).toMatchObject({ lastDate: '2026-12-07', input: { startDate: '2027-02-20' } })
+  expect(api.recurrences.end).toHaveBeenCalledTimes(1)
 })
 
 test('cobrar o mês agora com um valor novo marcado entre a data atrasada e hoje: cada mês cobra o que a antiga cobraria', async () => {

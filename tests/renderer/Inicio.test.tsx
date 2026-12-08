@@ -312,6 +312,23 @@ test('próximas contas: vencidas primeiro e em vermelho, cada uma com a sua aç�
   expect(within(rows[4]).getByText('automática')).toBeInTheDocument()
 })
 
+test('próximas contas: a cobrança de uma conta fixa com fim diz qual é ("2 de 3"), a pendente e a prevista', async () => {
+  api.recurrences.list.mockResolvedValue([
+    bill({ id: 7, startDate: '2026-10-06', endDate: '2027-01-06' }),
+    bill({ id: 9, description: 'Celular', startDate: '2026-11-20', endDate: '2027-01-20' })
+  ])
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [lanc(internetNov), celular] }))
+  renderInicio()
+  const list = within(await block('Próximas contas')).getByRole('list')
+  await waitFor(() =>
+    expect(within(list).getAllByRole('listitem').map((r) => r.getAttribute('aria-label'))).toEqual([
+      brl('Internet · venceu há 39 dias · Nubank · conta fixa · 2 de 4 · R$ 99,90'),
+      brl('Celular · vence em 5 dias · Nubank · 2 de 3 · automática · R$ 49,90')
+    ])
+  )
+  expect(within(list).getByText('Nubank · 2 de 3')).toBeInTheDocument()
+})
+
 test('próximas contas: "Ver conta fixa" abre a conta fixa e "ver no calendário" abre o calendário', async () => {
   api.dashboard.get.mockResolvedValue(dashboard({ agenda: [celular] }))
   renderInicio()

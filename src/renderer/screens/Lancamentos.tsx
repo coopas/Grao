@@ -18,6 +18,7 @@ import { dayLabel, groupByDay, monthLabel, rangeLabel } from '../features/transa
 import { clearListPreset, listPreset, onListPreset } from '../features/transaction-list/preset'
 import { MarkPaid, type Payment } from '../features/transaction-list/MarkPaid'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
+import { useTerms } from '../features/recurrence-form/useTerms'
 import { invalidateAll, keys, useAccounts, useCards, useCategories, useDaySums, useTransactions, useTransactionsRefreshing } from '../queries'
 import { EmptyState } from '../ui/EmptyState'
 import { Modal } from '../ui/Modal'
@@ -148,6 +149,8 @@ export function Lancamentos() {
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
   const cardMap = useMemo(() => new Map((cards ?? []).map((c) => [c.id, c])), [cards])
+  // Cobrança de conta fixa com fim: "2 de 3" na linha.
+  const terms = useTerms()
   const invoiceMap = useMemo(() => {
     const map = new Map<number, InvoiceView>()
     for (const list of invoiceLists) for (const v of list ?? []) map.set(v.id, v)
@@ -576,6 +579,7 @@ export function Lancamentos() {
                           actions={actions}
                           cards={cardMap}
                           invoices={invoiceMap}
+                          terms={terms}
                         />
                       ))}
                     </ul>

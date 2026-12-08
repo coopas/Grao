@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { calendarMonthTotals } from '../../src/core/summary'
-import type { AgendaItem, CalendarEntry, CalendarItem, CardSummary, Dashboard, GraoApi } from '../../src/shared/api'
+import type { AgendaItem, CalendarEntry, CalendarItem, CardSummary, Dashboard, GraoApi, RecurrenceSummary } from '../../src/shared/api'
 import type { InvoiceView, Transaction } from '../../src/shared/types'
 
 const api = vi.hoisted(() => ({
@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   calendar: { get: vi.fn() },
   dashboard: { get: vi.fn() },
   transactions: { list: vi.fn(), update: vi.fn(), remove: vi.fn() },
-  recurrences: { settle: vi.fn() }
+  recurrences: { settle: vi.fn(), list: vi.fn(async (): Promise<unknown[]> => []) }
 }))
 const entry = vi.hoisted(() => ({ openQuickEntry: vi.fn(), openTransactionEditor: vi.fn() }))
 vi.hoisted(() => {
@@ -423,6 +423,32 @@ test('dia que passou: "O que aconteceu neste dia" com o total da API e as linhas
   expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-12-15', to: '2026-12-15', status: 'pago' }))
   await userEvent.click(within(happened).getByText('Academia'))
   expect(entry.openTransactionEditor).toHaveBeenCalledWith(academia)
+})
+
+test('conta fixa com fim: a prevista e a cobrança feita dizem qual é ("2 de 3"); sem fim, nada', async () => {
+  const term = (id: number, description: string, startDate: string, endDate: string | null) =>
+    ({
+      id, kind: 'despesa', accountId: 1, cardId: null, destAccountId: null, categoryId: null, description, notes: '', unit: 'mes', every: 1,
+      startDate, endDate, auto: false, paused: false, generatedThrough: '2026-12-15', amounts: [{ fromDate: startDate, amountCents: 100 }],
+      state: 'ativa', pausedReason: null, currentAmountCents: 100, nextDate: null, monthCents: 0, attention: false
+    }) as RecurrenceSummary
+  api.recurrences.list.mockResolvedValue([
+    term(11, 'Seguro', '2026-11-20', '2027-01-20'), term(4, 'Academia', '2026-10-15', '2027-03-15'), term(9, 'Celular', '2026-10-20', null)
+  ])
+  renderScreen()
+  await userEvent.click(await day('20 de dezembro'))
+  const panel = await screen.findByRole('dialog', { name: 'Domingo, 20 de dezembro' })
+  const seguro = await within(panel).findByRole('listitem', { name: brl('Seguro · previsto · Nubank · você confirma · 2 de 3 · R$ 64,30') })
+  expect(seguro).toHaveTextContent('Nubank · você confirma · 2 de 3')
+  expect(within(panel).getByRole('listitem', { name: brl('Celular · previsto · Nubank · automática · R$ 49,90') })).not.toHaveTextContent(' de ')
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Domingo, 20 de dezembro' })).toBeNull())
+
+  await userEvent.click(await day('15 de dezembro'))
+  const today = await screen.findByRole('dialog', { name: 'Terça, 15 de dezembro' })
+  const happened = await within(today).findByRole('region', { name: 'O que aconteceu neste dia' })
+  await within(happened).findByText('Academia')
+  expect(await within(happened).findByTitle('Cobrança 3 de 6 da conta fixa')).toHaveTextContent('3 de 6')
 })
 
 test('dia que passou com transferência e pagamento de fatura: à parte, sob um título que diz que não entram nos gastos', async () => {
