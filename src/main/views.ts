@@ -2,10 +2,10 @@ import { addDays, periodRange, type ISODate, type PeriodKind } from '@shared/dat
 import type { CalendarItem, CardSummary, Dashboard, InvoiceChoice, RecurrenceSummary } from '@shared/api'
 import type { Card, InvoiceView, MonthKey, Transaction } from '@shared/types'
 import { totalBalance } from '@core/balances'
-import { cardPosition, cardsOwed, invoiceViews } from '@core/cards'
+import { cardPosition, cardsOwed, invoiceViews, isDue } from '@core/cards'
 import { closingDate, dueDate, invoiceChoices, invoiceMonthFor } from '@core/cycle'
 import {
-  agenda, byAgendaOrder, forecast, monthToPay, netWorthSeries, periodSummary, spendingByCategory, upcoming
+  agenda, byAgendaOrder, forecast, monthToPay, netWorthSeries, pendingShown, periodSummary, spendingByCategory, upcoming
 } from '@core/summary'
 import type { Db } from './db/connection'
 import { listAccounts } from './repo/accounts'
@@ -19,30 +19,42 @@ import { allTransactions, listTransactions } from './repo/transactions'
 
 /**
  * Faturas do cartão, com saldo anterior, restante e estado de hoje. Cartão ativo garante a linha da fatura
- * aberta (a que recebe as compras de hoje), para ela mostrar o saldo que veio da anterior.
+ * aberta (a que recebe as compras de hoje), para ela mostrar o saldo que veio da anterior. Se essa gravação
+ * falhar, a leitura segue sem ela (a falha vai para o log).
  */
 export function cardInvoices(db: Db, card: Card, today: ISODate): InvoiceView[] {
   let invoices = listInvoices(db, card.id)
   if (!card.archived) {
     const open = invoiceMonthFor(today, card.closingDay, invoices)
     if (!invoices.some((i) => i.closeMonth === open)) {
-      ensureInvoice(db, card.id, open)
-      invoices = listInvoices(db, card.id)
+      try {
+        ensureInvoice(db, card.id, open)
+        invoices = listInvoices(db, card.id)
+      } catch (e) {
+        console.error('faturas: não deu para gravar a fatura aberta; a leitura segue sem ela', e)
+      }
     }
   }
   return invoiceViews(invoices, invoiceSums(db, card.id), today)
 }
 
-/** Cartões (arquivados inclusive) com posição, fatura aberta e a fechada mais antiga com saldo. */
+/**
+ * Cartões (arquivados inclusive) com posição, fatura aberta e a fatura a pagar (a fechada mais recente com
+ * saldo, que já traz o resto das anteriores). Arquivado: posição zerada e sem fatura aberta nem a pagar.
+ */
 export function cardSummaries(db: Db, today: ISODate): CardSummary[] {
   const flows = cardFlows(db, today)
   return listCards(db).map((card) => {
+    if (card.archived) {
+      const openMonth = invoiceMonthFor(today, card.closingDay, listInvoices(db, card.id))
+      return { ...card, position: { owedCents: 0, committedCents: 0, availableCents: 0, openMonth }, current: null, due: null }
+    }
     const views = cardInvoices(db, card, today)
     const position = cardPosition(card, views, flows, today)
     return {
       ...card, position,
       current: views.find((v) => v.closeMonth === position.openMonth) ?? null,
-      due: views.find((v) => (v.state === 'fechada' || v.state === 'vencida') && v.remainingCents > 0) ?? null
+      due: views.find(isDue) ?? null
     }
   })
 }
@@ -77,6 +89,9 @@ export function dashboard(db: Db, kind: PeriodKind, ref: ISODate, today: ISODate
   const cardsNow = owedAt(today)
   const accountsCents = totalBalance(accounts, txs, today)
   const recurrences = listRecurrences(db, today)
+  // Pendentes de contas arquivadas não contam como "a pagar" (nem no contador, nem na agenda).
+  const hiddenAccounts = new Set(accounts.filter((a) => a.archived).map((a) => a.id))
+  const shown = txs.filter((t) => t.status !== 'pendente' || pendingShown(t, hiddenAccounts))
   return {
     totalCents: accountsCents - cardsNow.owedCents,
     accountsCents,
@@ -86,10 +101,10 @@ export function dashboard(db: Db, kind: PeriodKind, ref: ISODate, today: ISODate
     byCategory: spendingByCategory(txs, listCategories(db), range),
     netWorth: netWorthSeries(accounts, txs, 6, today, (d) => owedAt(d).owedCents),
     recent: txs.filter((t) => t.status === 'pago' && t.date <= today).slice(0, 6),
-    upcoming: upcoming(txs, today, 5),
-    pendingCount: txs.filter((t) => t.status === 'pendente').length,
-    agenda: agenda({ txs, recurrences, invoices, today, days: 30, limit: 6 }),
-    monthToPayCents: monthToPay({ txs, recurrences, invoices, today })
+    upcoming: upcoming(shown, today, 5),
+    pendingCount: shown.filter((t) => t.status === 'pendente').length,
+    agenda: agenda({ txs, recurrences, invoices, today, days: 30, limit: 6, hiddenAccounts }),
+    monthToPayCents: monthToPay({ txs, recurrences, invoices, today, hiddenAccounts })
   }
 }
 
@@ -137,7 +152,8 @@ export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate): Ca
     if (!hasActivity(v)) continue
     const card = { cardId: v.cardId, cardName: v.cardName, invoiceId: v.id }
     if (v.closingDate >= from && v.closingDate <= to) items.push({ type: 'fechamento', date: v.closingDate, ...card })
-    if (v.dueDate >= from && v.dueDate <= to) {
+    // A que passou o resto para a seguinte não marca vencimento: o que falta vence com a seguinte.
+    if (v.dueDate >= from && v.dueDate <= to && !v.rolledOver) {
       items.push({ type: 'fatura', date: v.dueDate, ...card, remainingCents: v.remainingCents, state: v.state })
     }
   }

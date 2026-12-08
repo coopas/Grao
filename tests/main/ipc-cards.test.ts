@@ -95,7 +95,7 @@ describe('painel com cartões', () => {
       totalCents: before.totalCents, incomeCents: before.incomeCents, expenseCents: before.expenseCents,
       byCategory: before.byCategory, pendingCount: before.pendingCount, accountsCents: 70_000, cardsOwedCents: 3_334
     })
-    expect(after.expenseCents).toBe(10_000 / 1 * 0 + 3_334) // só a 1ª parcela é de dezembro
+    expect(after.expenseCents).toBe(3_334) // a compra de 20/11 conta em novembro; em dezembro, só a 1ª parcela
     expect(after.agenda.some((i: AgendaItem) => i.type === 'fatura')).toBe(false)
     const [card] = await call('grao:cards.list')
     expect(card.position).toMatchObject({ owedCents: 3_334, committedCents: 6_666, availableCents: 500_000 - 10_000 })
@@ -480,6 +480,8 @@ describe('arquivar e desarquivar com recorrências', () => {
     expect(await h17['grao:cards.update'](cardId, { archived: false })).toMatchObject({ ok: true })
     expect(await h17['grao:categories.update'](env.mercado.id, { archived: false })).toMatchObject({ ok: true })
     expect([...dates(noCartao.id), ...dates(mercado.id)]).toEqual([])
+    await at(new Date(2027, 0, 17, 9))['grao:transactions.list']({}) // e a cobrança volta no mês seguinte
+    expect([dates(noCartao.id), dates(mercado.id)]).toEqual([['2027-01-16'], ['2027-01-16']])
   })
 
   test('valor novo antes da última cobrança e frequência com cobrança paga antes têm códigos e frases próprias', async () => {
@@ -510,5 +512,134 @@ describe('arquivar e desarquivar com recorrências', () => {
   test('chaves internas de configuração não passam pela ponte', async () => {
     await expect(call('grao:settings.get', 'interno.proximoGrupoParcelas')).rejects.toThrow(/Dados inválidos/)
     await expect(call('grao:settings.set', 'interno.proximoGrupoParcelas', '1')).rejects.toThrow(/Dados inválidos/)
+  })
+})
+
+describe('fatura que passou o resto para a seguinte', () => {
+  const at = (d: Date) => buildHandlers(() => env.db, () => d)
+  const jan20 = new Date(2027, 0, 20, 12) // jan fechada em 10/01, vencendo hoje
+  const fev15 = new Date(2027, 1, 15, 12) // depois do vencimento de jan e do fechamento de fev
+
+  /** Dez: 30.000 com 10.000 pagos (sobram 20.000); jan: 5.000 de compras novas. */
+  async function twoCycles() {
+    await ok('grao:transactions.create', { ...compra, date: '2026-11-20', amountCents: 30_000 })
+    await ok('grao:cards.pay', { cardId, invoiceId: invoiceId('2026-12'), accountId: contaId, amountCents: 10_000, date: '2026-12-15' })
+    await ok('grao:transactions.create', { ...compra, date: '2026-12-20', amountCents: 5_000 })
+  }
+
+  test('dez pago em parte e jan pago inteiro: nada a pagar, nenhuma vencida', async () => {
+    await twoCycles()
+    const h20 = at(jan20)
+    expect(await h20['grao:cards.pay']({ cardId, invoiceId: invoiceId('2027-01'), accountId: contaId, amountCents: 25_000, date: '2027-01-20' }))
+      .toMatchObject({ ok: true })
+    const h = at(fev15)
+    const d = (await h['grao:dashboard.get']('mes', '2027-02-15')) as any
+    expect(d.agenda).toEqual([])
+    expect(d.monthToPayCents).toBe(0)
+    const [card] = (await h['grao:cards.list']()) as any[]
+    expect(card.due).toBeNull()
+    const invoices = ((await h['grao:cards.invoices'](cardId)) as any).value
+    expect(invoices.map((v: any) => [v.closeMonth, v.state, v.rolledOver])).toEqual([
+      ['2026-12', 'fechada', true], ['2027-01', 'paga', false], ['2027-03', 'aberta', false] // fev sem nada: a aberta é a de março
+    ])
+    expect(invoices.some((v: any) => v.state === 'vencida')).toBe(false)
+    expect(((await h['grao:calendar.get']('2027-01-01', '2027-01-31')) as CalendarItem[]).filter((i) => i.type === 'fatura')
+      .map((i) => [i.date, (i as any).remainingCents])).toEqual([['2027-01-20', 0]])
+  })
+
+  test('dez pago em parte e jan sem pagar: um item só, o de jan, com o resto de dez', async () => {
+    await twoCycles()
+    const h = at(jan20)
+    const d = (await h['grao:dashboard.get']('mes', '2027-01-20')) as any
+    const faturas = d.agenda.filter((i: AgendaItem) => i.type === 'fatura')
+    expect(faturas).toEqual([expect.objectContaining({ date: '2027-01-20', remainingCents: 25_000, state: 'fechada', invoiceId: invoiceId('2027-01') })])
+    expect(d.monthToPayCents).toBe(25_000)
+    expect(d.cardsOwedCents).toBe(25_000) // o devido não muda com a marca
+    const [card] = (await h['grao:cards.list']()) as any[]
+    expect(card.due).toMatchObject({ closeMonth: '2027-01', previousCents: 20_000, remainingCents: 25_000 })
+    const dez = ((await h['grao:cards.invoices'](cardId)) as any).value.find((v: any) => v.closeMonth === '2026-12')
+    expect(dez).toMatchObject({ rolledOver: true, rolledToMonth: '2027-01', state: 'fechada', remainingCents: 20_000 })
+    const cal = ((await h['grao:calendar.get']('2026-12-01', '2027-01-31')) as CalendarItem[]).filter((i) => i.type === 'fatura')
+    expect(cal.map((i) => i.date)).toEqual(['2027-01-20'])
+  })
+})
+
+describe('contas e cartões arquivados', () => {
+  test('cartão arquivado: posição zerada, sem fatura aberta nem a pagar', async () => {
+    await seed()
+    await ok('grao:cards.update', cardId, { archived: true })
+    const [card] = await call('grao:cards.list')
+    expect(card).toMatchObject({ archived: true, current: null, due: null, position: { owedCents: 0, committedCents: 0, availableCents: 0 } })
+  })
+
+  test('pendente de conta arquivada não entra na agenda, no "a pagar" nem no contador', async () => {
+    await ok('grao:transactions.create', { ...env.despesa, status: 'pendente', date: '2026-12-10', amountCents: 5_000 })
+    const before = await call('grao:dashboard.get', 'mes', '2026-12-15')
+    expect(before).toMatchObject({ pendingCount: 1, monthToPayCents: 5_000 })
+    await ok('grao:accounts.update', contaId, { archived: true })
+    const after = await call('grao:dashboard.get', 'mes', '2026-12-15')
+    expect(after).toMatchObject({ pendingCount: 0, monthToPayCents: 0, agenda: [] })
+  })
+
+  test('"a pagar" inclui despesas pendentes vencidas de meses anteriores, nunca receitas', async () => {
+    await ok('grao:transactions.create', { ...env.despesa, status: 'pendente', date: '2026-10-05', amountCents: 1_200 })
+    await ok('grao:transactions.create', { ...env.despesa, status: 'pendente', date: '2026-12-31', amountCents: 300 })
+    await ok('grao:transactions.create', {
+      ...env.despesa, kind: 'receita', categoryId: env.salarioId, status: 'pendente', date: '2026-11-05', amountCents: 9_000
+    })
+    expect((await call('grao:dashboard.get', 'mes', '2026-12-15')).monthToPayCents).toBe(1_500)
+  })
+
+  test('falha ao gravar a fatura aberta não derruba a leitura', async () => {
+    await seed()
+    const run = env.db.run.bind(env.db)
+    vi.spyOn(env.db, 'run').mockImplementation((sql: string, ...p: unknown[]) => {
+      if (sql.includes('INSERT INTO invoices')) throw new Error('disco cheio')
+      return run(sql, ...p)
+    })
+    const later = buildHandlers(() => env.db, () => new Date(2027, 3, 15, 12)) // abril, depois do fechamento: a aberta (maio) ainda não existe
+    const d = (await later['grao:dashboard.get']('mes', '2027-04-15')) as any
+    expect(d.accountsCents).toBe(100_000)
+    expect(((await later['grao:cards.list']()) as any[])[0].current).toBeNull()
+    expect(await later['grao:calendar.get']('2027-04-01', '2027-04-30')).toEqual(expect.any(Array))
+    expect(console.error).toHaveBeenCalled()
+  })
+})
+
+describe('mensagens próprias e desfazer de recorrência', () => {
+  test('repetir pagamento ou parcela, e pagar antes no cartão', async () => {
+    const { dezId, parcela1 } = await seed()
+    const p = await ok('grao:cards.pay', { cardId, invoiceId: dezId, accountId: contaId, amountCents: 1_000, date: '2026-12-15' })
+    const pay = await call('grao:recurrences.fromTransaction', p.id, true)
+    expect(pay).toMatchObject({ ok: false, codes: ['destino'] })
+    expect(pay.error).toMatch(/Pagamento de fatura não se repete/)
+    const inst = await call('grao:recurrences.fromTransaction', parcela1.id, true)
+    expect(inst).toMatchObject({ ok: false, codes: ['cartao'] })
+    expect(inst.error).toMatch(/Compra parcelada não se repete/)
+    const r = await ok('grao:recurrences.create', { ...conta, accountId: null, cardId })
+    const settle = await call('grao:recurrences.settle', r.id, '2027-01-05', { date: '2026-12-15', accountId: contaId })
+    expect(settle).toMatchObject({ ok: false, codes: ['cartao'] })
+    expect(settle.error).toMatch(/entra sozinha na fatura/)
+  })
+
+  test('desfazer grande demais tem frase própria', async () => {
+    const r = await ok('grao:recurrences.create', conta)
+    const removal = await ok('grao:recurrences.remove', r.id, false)
+    const res = await call('grao:recurrences.restore', { ...removal, unlinked: Array.from({ length: 5_001 }, (_, i) => i + 1) })
+    expect(res).toMatchObject({ ok: false, codes: ['desfazer-grande'] })
+    expect(res.error).toMatch(/não dá para desfazer de uma vez/)
+  })
+
+  test('lista "desligadas" forjada não prende lançamentos que não eram da recorrência', async () => {
+    const r = await ok('grao:recurrences.create', { ...conta, startDate: '2026-11-05' })
+    const removal = await ok('grao:recurrences.remove', r.id, false)
+    const own = allTransactions(env.db).filter((t) => removal.unlinked.includes(t.id))
+    expect(own.map((t) => t.date).sort()).toEqual(['2026-11-05', '2026-12-05'])
+    const stranger = await ok('grao:transactions.create', { ...env.despesa, date: '2026-12-07' })
+    env.db.run("UPDATE transactions SET recurrence_date = '2026-12-07' WHERE id = ?", stranger.id) // solta, mas de outra data
+    const plain = await ok('grao:transactions.create', { ...env.despesa, date: '2026-12-08' }) // nunca foi de recorrência
+    await ok('grao:recurrences.restore', { ...removal, unlinked: [...removal.unlinked, stranger.id, plain.id] })
+    const linked = allTransactions(env.db).filter((t) => t.recurrence?.id === r.id).map((t) => t.id).sort()
+    expect(linked).toEqual([...removal.unlinked].sort())
   })
 })

@@ -20,6 +20,13 @@ export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId'> {
   previousCents: number      // saldo anterior (negativo = crédito)
   totalCents: number         // previous + purchases − credits
   remainingCents: number     // total − payments
+  /**
+   * Fechada, sem pagar tudo, e a seguinte (guardada) já fechou: o resto agora vive no saldo anterior da
+   * seguinte. Nunca é `vencida` (fica `fechada`) e nunca conta como "a pagar".
+   */
+  rolledOver: boolean
+  /** Mês da fatura que carrega o saldo desta, quando `rolledOver`; senão null. */
+  rolledToMonth: MonthKey | null
   state: InvoiceState
 }
 /**

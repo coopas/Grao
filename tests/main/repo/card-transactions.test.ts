@@ -637,19 +637,21 @@ describe('pagamento', () => {
     const p = payInvoice(db, { cardId: cartao.id, invoiceId: dez.id, accountId: conta.id, amountCents: 1, date: '2026-11-30' }, '2026-12-15')
     expect(p.date).toBe('2026-11-30')
   })
-  test('fatura padrão: a fechada mais antiga com saldo; senão a aberta', () => {
+  test('fatura padrão: a fechada mais recente com saldo; senão a aberta', () => {
     const { dez } = setup()
     expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').id).toBe(dez.id)
     payInvoice(db, { cardId: cartao.id, invoiceId: dez.id, accountId: conta.id, amountCents: 30_000, date: '2026-12-15' }, '2026-12-15')
     expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').closeMonth).toBe('2027-01')
     expect(paymentInvoiceFor(db, cartao.id, '2026-12-05').id).toBe(dez.id) // antes do fechamento, a de dezembro é a aberta
   })
-  test('fatura padrão: de duas fechadas sem pagamento, a mais antiga', () => {
+  test('fatura padrão: de duas fechadas sem pagamento, a mais recente (o total dela já traz o resto da outra)', () => {
     const { dez } = setup()
     const nov = createTransaction(db, { ...compra, date: '2026-11-05' })
-    expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').id).toBe(nov.invoiceId)
-    payInvoice(db, { cardId: cartao.id, invoiceId: nov.invoiceId!, accountId: conta.id, amountCents: 30_000, date: '2026-12-15' }, '2026-12-15')
     expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').id).toBe(dez.id)
+    expect(viewOf('2026-12', '2026-12-15')).toMatchObject({ previousCents: 30_000, remainingCents: 60_000, rolledOver: false })
+    expect(viewOf('2026-11', '2026-12-15')).toMatchObject({ rolledOver: true, rolledToMonth: '2026-12', state: 'fechada' })
+    payInvoice(db, { cardId: cartao.id, invoiceId: dez.id, accountId: conta.id, amountCents: 60_000, date: '2026-12-15' }, '2026-12-15')
+    expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').closeMonth).toBe('2027-01')
   })
   test('fatura padrão: fechada com crédito é pulada', () => {
     const nov = createTransaction(db, { ...compra, date: '2026-11-05' })

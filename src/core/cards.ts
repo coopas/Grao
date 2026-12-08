@@ -2,27 +2,40 @@ import type { ISODate } from '@shared/dates'
 import type { Card, CardFlow, CardPosition, Invoice, InvoiceSums, InvoiceState, InvoiceView } from '@shared/types'
 import { invoiceMonthFor } from './cycle'
 
+/** A fatura que pede pagamento agora: fechada ou vencida, com saldo e sem ter passado o resto adiante. */
+export function isDue(v: InvoiceView): boolean {
+  return (v.state === 'fechada' || v.state === 'vencida') && v.remainingCents > 0 && !v.rolledOver
+}
+
 export function invoiceState(inv: Invoice, remainingCents: number, today: ISODate): InvoiceState {
   if (today < inv.closingDate) return 'aberta'
   if (remainingCents <= 0) return 'paga'
   return today <= inv.dueDate ? 'fechada' : 'vencida'
 }
 
-/** Faturas de um cartão em ordem de fechamento; o que sobra (ou o crédito) de uma passa para a seguinte. */
+/**
+ * Faturas de um cartão em ordem de fechamento; o que sobra (ou o crédito) de uma passa para a seguinte.
+ * Uma fechada sem pagar tudo cuja seguinte já fechou fica `rolledOver` (o resto está no saldo anterior da
+ * seguinte): continua `fechada`, nunca `vencida`. Só a fechada mais recente de cada cartão pode vencer.
+ */
 export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: ISODate): InvoiceView[] {
   const byId = new Map(sums.map((s) => [s.invoiceId, s]))
   const ordered = [...invoices].sort((a, b) => (a.closeMonth < b.closeMonth ? -1 : a.closeMonth > b.closeMonth ? 1 : 0))
   let previousCents = 0
-  return ordered.map((inv) => {
+  return ordered.map((inv, k) => {
     const s = byId.get(inv.id)
     const purchasesCents = s?.purchasesCents ?? 0
     const creditsCents = s?.creditsCents ?? 0
     const paymentsCents = s?.paymentsCents ?? 0
     const totalCents = previousCents + purchasesCents - creditsCents
     const remainingCents = totalCents - paymentsCents
+    const next = ordered[k + 1]
+    const rolledOver = remainingCents > 0 && today >= inv.closingDate && next !== undefined && today >= next.closingDate
+    const state = invoiceState(inv, remainingCents, today)
     const view: InvoiceView = {
       ...inv, purchasesCents, creditsCents, paymentsCents, previousCents, totalCents, remainingCents,
-      state: invoiceState(inv, remainingCents, today)
+      rolledOver, rolledToMonth: rolledOver ? next.closeMonth : null,
+      state: rolledOver && state === 'vencida' ? 'fechada' : state
     }
     previousCents = remainingCents
     return view

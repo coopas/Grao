@@ -603,8 +603,8 @@ function restoreErrors(db: Db, r: Recurrence): string[] {
  * - não existe: volta com o mesmo id, passos de valor, cursor e marcas (o contador fica depois dele);
  * - já existe (um desfazer repetido): é ela mesma; nada é criado.
  * Nos dois casos as linhas apagadas que faltam voltam por `restoreMany` (mesmos ids quando livres; a que
- * já tem a sua ocorrência de volta é pulada) e as desligadas ainda soltas são religadas, se a data não
- * tiver sido ocupada.
+ * já tem a sua ocorrência de volta é pulada) e as desligadas ainda soltas são religadas, se a data guardada
+ * for uma ocorrência da agenda dela e não tiver sido ocupada.
  */
 export function restoreRecurrence(db: Db, removal: RecurrenceRemoval): Recurrence {
   return db.transaction(() => {
@@ -620,7 +620,12 @@ export function restoreRecurrence(db: Db, removal: RecurrenceRemoval): Recurrenc
     }
     const missing = removal.removed.filter((t) => !(t.recurrence?.id === id && hasRow(db, id, t.recurrence.date)))
     if (missing.length) restoreMany(db, missing)
+    // Só religa linha solta cuja data guardada é uma ocorrência desta agenda: uma lista forjada não prende
+    // lançamentos que nunca foram dela.
+    const schedule = scheduleOf(getRecurrence(db, id))
     for (const txId of removal.unlinked) {
+      const d = db.get<{ d: string | null }>('SELECT recurrence_date AS d FROM transactions WHERE id = ? AND recurrence_id IS NULL', txId)?.d
+      if (typeof d !== 'string' || !occurrences(schedule, d, d).includes(d)) continue
       db.run(
         `UPDATE transactions SET recurrence_id = ? WHERE id = ? AND recurrence_id IS NULL AND recurrence_date IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM transactions o WHERE o.recurrence_id = ? AND o.recurrence_date = transactions.recurrence_date)`,

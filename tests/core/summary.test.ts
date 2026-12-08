@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
+import { agenda, monthToPay, netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
+import type { InvoiceView } from '@shared/types'
 import { A, B, C, cats, dez, pend, tx, txs, txs2 } from './fixtures'
 
 test('transferência não é receita nem despesa', () => expect(periodSummary(txs, dez)).toEqual({ incomeCents: 620_000, expenseCents: 8_640 }))
@@ -113,4 +114,33 @@ test('sem cartões, patrimônio e saldo total são os de antes', () => {
   expect(netWorthSeries([A, B, C], txs2, 4, '2026-12-15', () => 0)).toEqual(sem)
   expect(sem.at(-1)!.cents).toBe(totalBalance([A, B, C], txs2, '2026-12-15'))
   expect(sem.map(p => p.cents)).toEqual([100_000, 100_000, 100_000, 100_000 + 620_000 - 8_640 - 150_000 - 30_000])
+})
+
+// Agenda e "a pagar": a fatura que passou o resto adiante nunca conta; pendentes de conta arquivada também não.
+const fatura = (over: Partial<InvoiceView>): InvoiceView & { cardName: string } => ({
+  id: 1, cardId: 1, cardName: 'Nubank', closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20',
+  purchasesCents: 20_000, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 20_000, remainingCents: 20_000,
+  rolledOver: false, rolledToMonth: null, state: 'vencida', ...over
+})
+test('agenda e "a pagar" ignoram a fatura passada adiante e contam só a mais recente', () => {
+  const invoices = [
+    fatura({ rolledOver: true, rolledToMonth: '2026-12', state: 'fechada' }),
+    fatura({ id: 2, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20', previousCents: 20_000, totalCents: 25_000, remainingCents: 25_000, state: 'fechada' })
+  ]
+  const items = agenda({ txs: [], recurrences: [], invoices, today: '2026-12-15', days: 30, limit: 6 })
+  expect(items.map((i) => [i.type, i.date])).toEqual([['fatura', '2026-12-20']])
+  expect(monthToPay({ txs: [], recurrences: [], invoices, today: '2026-12-15' })).toBe(25_000)
+})
+test('"a pagar": pendentes vencidas de antes entram; de conta arquivada e receitas não', () => {
+  const lista = [
+    tx({ kind: 'despesa', status: 'pendente', date: '2026-10-05', amountCents: 1_000, accountId: A.id }),
+    tx({ kind: 'despesa', status: 'pendente', date: '2026-12-30', amountCents: 200, accountId: A.id }),
+    tx({ kind: 'despesa', status: 'pendente', date: '2027-01-02', amountCents: 50, accountId: A.id }),
+    tx({ kind: 'despesa', status: 'pendente', date: '2026-12-05', amountCents: 7_000, accountId: B.id }),
+    tx({ kind: 'receita', status: 'pendente', date: '2026-12-05', amountCents: 9_000, accountId: A.id })
+  ]
+  const hidden = new Set([B.id])
+  expect(monthToPay({ txs: lista, recurrences: [], invoices: [], today: '2026-12-15', hiddenAccounts: hidden })).toBe(1_200)
+  expect(agenda({ txs: lista, recurrences: [], invoices: [], today: '2026-12-15', days: 30, limit: 6, hiddenAccounts: hidden })
+    .map((i) => i.date)).toEqual(['2026-10-05', '2026-12-05', '2026-12-30', '2027-01-02'])
 })

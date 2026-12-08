@@ -6,6 +6,7 @@ import type {
 } from '@shared/types'
 import { CALENDAR_SPAN_MAX, INSTALLMENTS_MAX, NOTES_MAX, RESTORE_ROWS_MAX, SEARCH_MAX, TAG_MAX, TAGS_PER_TX_MAX } from '@shared/limits'
 import { ACCOUNT_TYPES, CATEGORY_KINDS, RECURRENCE_UNITS, ValidationError, isMonthKey } from '@shared/validate'
+import { ExpectedError } from './repo/errors'
 import { TITLE_BAR_STATES, type TitleBarState } from './title-bar'
 
 // O renderizador não é confiável: tudo o que chega por IPC passa por aqui antes de tocar o banco.
@@ -277,9 +278,17 @@ function recurrence(v: unknown): Recurrence {
   }
 }
 
-/** O pacote devolvido por `recurrences.remove`, para desfazer. */
+/** O pacote devolvido por `recurrences.remove`, para desfazer. Grande demais → erro com frase própria. */
 export function recurrenceRemoval(v: unknown): RecurrenceRemoval {
   const o = obj(v)
+  for (const key of ['removed', 'unlinked']) {
+    if (Array.isArray(o[key]) && (o[key] as unknown[]).length > RESTORE_ROWS_MAX) {
+      throw new ExpectedError(
+        `Esta exclusão mexeu em mais de ${RESTORE_ROWS_MAX.toLocaleString('pt-BR')} lançamentos e não dá para desfazer de uma vez. A recorrência pode ser criada de novo; os lançamentos que ficaram continuam na lista.`,
+        ['desfazer-grande']
+      )
+    }
+  }
   return {
     recurrence: recurrence(o.recurrence),
     removed: list(o.removed, 'lançamentos', RESTORE_ROWS_MAX).map(transaction),

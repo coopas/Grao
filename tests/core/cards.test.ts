@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { cardPosition, cardsOwed, invoiceState, invoiceViews } from '@core/cards'
+import { cardPosition, cardsOwed, invoiceState, invoiceViews, isDue } from '@core/cards'
 import type { Card, CardFlow, Invoice, InvoiceSums } from '@shared/types'
 
 // Cartão: fechamento 10, vencimento 20, limite 500.000; faturas dez/26 a mar/27 (ids 1 a 4)
@@ -114,4 +114,37 @@ describe('devido e comprometido', () => {
   test('cartão arquivado com devido não entra', () =>
     expect(cardsOwed([{ ...C, archived: true }], invs, full, '2026-12-05')).toEqual({ owedCents: 0, committedCents: 0 }))
   test('sem cartões, nada', () => expect(cardsOwed([], invs, full, '2026-12-05')).toEqual({ owedCents: 0, committedCents: 0 }))
+})
+
+describe('fatura que passou o resto para a seguinte (rolledOver)', () => {
+  const brief = (sums: InvoiceSums[], today: string, n = 3) =>
+    invoiceViews(invs.slice(0, n), sums, today).map(v => [v.closeMonth, v.remainingCents, v.state, v.rolledOver, v.rolledToMonth])
+
+  test('três faturas seguidas sem pagar: só a fechada mais recente vence; as outras passaram o resto adiante', () => {
+    const sums = [sum(1, 30_000), sum(2, 10_000), sum(3, 5_000)]
+    expect(brief(sums, '2027-02-15')).toEqual([
+      ['2026-12', 30_000, 'fechada', true, '2027-01'], ['2027-01', 40_000, 'fechada', true, '2027-02'], ['2027-02', 45_000, 'fechada', false, null]
+    ])
+    expect(brief(sums, '2027-02-21').map(r => r[2])).toEqual(['fechada', 'fechada', 'vencida'])
+    expect(invoiceViews(invs.slice(0, 3), sums, '2027-02-21').filter(isDue).map(v => v.closeMonth)).toEqual(['2027-02'])
+  })
+
+  test('crédito no meio: a seguinte fica paga e a de antes continua passada adiante', () => {
+    const sums = [sum(1, 30_000, 0, 20_000), sum(2, 0, 15_000), sum(3, 2_000)]
+    expect(brief(sums, '2027-02-15')).toEqual([
+      ['2026-12', 10_000, 'fechada', true, '2027-01'], ['2027-01', -5_000, 'paga', false, null], ['2027-02', -3_000, 'paga', false, null]
+    ])
+  })
+
+  test('a marca vira exatamente quando a seguinte fecha', () => {
+    const sums = [sum(1, 30_000, 0, 10_000), sum(2, 4_000)]
+    expect(brief(sums, '2027-01-09', 2)).toEqual([['2026-12', 20_000, 'vencida', false, null], ['2027-01', 24_000, 'aberta', false, null]])
+    expect(brief(sums, '2027-01-10', 2)).toEqual([['2026-12', 20_000, 'fechada', true, '2027-01'], ['2027-01', 24_000, 'fechada', false, null]])
+  })
+
+  test('o devido de cardPosition não depende disso', () => {
+    const sums = [sum(1, 30_000), sum(2, 15_000)]
+    const views = invoiceViews(invs, sums, '2027-01-15')
+    expect(cardPosition(C, views, flows, '2027-01-15')).toEqual(cardPosition(C, invs, flows, '2027-01-15'))
+  })
 })

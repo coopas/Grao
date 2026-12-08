@@ -432,15 +432,16 @@ export function payInvoice(db: Db, p: PaymentInput, today: ISODate): Transaction
 }
 
 /**
- * Fatura que o pagamento usa por padrão: a fechada (ou vencida) mais antiga com saldo; senão a aberta em
- * `today`. Pode gravar a linha da fatura aberta (`ensureInvoice`), se ela ainda não existir.
+ * Fatura que o pagamento usa por padrão: a fechada mais recente, se ainda tem saldo (o total dela já traz o
+ * resto das anteriores); senão a aberta em `today`. Pode gravar a linha da fatura aberta (`ensureInvoice`),
+ * se ela ainda não existir.
  */
 export function paymentInvoiceFor(db: Db, cardId: number, today: ISODate): Invoice {
   const card = getCard(db, cardId)
   const invoices = listInvoices(db, cardId)
-  const due = invoiceViews(invoices, invoiceSums(db, cardId), today)
-    .find((v) => (v.state === 'fechada' || v.state === 'vencida') && v.remainingCents > 0)
-  if (due) return invoices.find((x) => x.id === due.id)!
+  const closed = invoiceViews(invoices, invoiceSums(db, cardId), today).filter((v) => today >= v.closingDate)
+  const latest = closed[closed.length - 1]
+  if (latest && latest.remainingCents > 0) return invoices.find((x) => x.id === latest.id)!
   return ensureInvoice(db, cardId, invoiceMonthFor(today, card.closingDay, invoices))
 }
 

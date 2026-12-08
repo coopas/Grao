@@ -6,13 +6,16 @@ import type {
 import type { spendingByCategory } from '../core/summary'
 import type { AutoBackup, PickResult, RecoveryStatus } from './backup'
 
-/** Cartão com a posição de hoje, a fatura aberta e a fechada mais antiga ainda com saldo. */
+/** Cartão com a posição de hoje, a fatura aberta e a fatura a pagar. */
 export interface CardSummary extends Card {
-  /** Arquivado: tudo zero (não entra no saldo total). */
+  /** Arquivado: devido, comprometido e disponível zerados (não entra no saldo total). */
   position: CardPosition
-  /** A fatura aberta hoje (a do mês de `position.openMonth`); `null` só em cartão arquivado sem ela. */
+  /** A fatura aberta hoje (a do mês de `position.openMonth`); `null` em cartão arquivado. */
   current: InvoiceView | null
-  /** A fechada (ou vencida) mais antiga com saldo > 0. */
+  /**
+   * A fechada mais recente, se ainda tem saldo (o total dela já traz o resto das anteriores, que ficam
+   * `rolledOver`); `null` se está paga ou em cartão arquivado.
+   */
   due: InvoiceView | null
 }
 /** Uma fatura possível para uma compra (anterior, a da regra ou a seguinte), com as datas. */
@@ -43,9 +46,14 @@ export interface Dashboard {
   cardsOwedCents: number
   /** Parcelas de faturas futuras; abaixo de zero (estorno futuro) vem como está, a tela mostra zero. */
   cardsCommittedCents: number
-  /** Até 6: vencidos primeiro, depois por data; pendentes até hoje + 30, previstas e faturas. */
+  /** Até 6: vencidos primeiro, depois por data; pendentes até hoje + 30 (não os de contas arquivadas), previstas e faturas a pagar. */
   agenda: AgendaItem[]
-  /** Ainda a pagar no mês de hoje: despesas pendentes do mês, despesas previstas em conta de amanhã ao fim do mês e o saldo das faturas que vencem no mês. */
+  /**
+   * Ainda a pagar até o fim do mês de hoje: despesas pendentes até o fim do mês (vencidas de meses anteriores
+   * inclusive; não as de contas arquivadas), despesas previstas em conta de amanhã ao fim do mês e o saldo
+   * das faturas que vencem no mês (não pagas, sem as que passaram o resto adiante). Sem receitas,
+   * transferências e cobranças futuras no cartão.
+   */
   monthToPayCents: number
   byCategory: ReturnType<typeof spendingByCategory>
   netWorth: { month: string; cents: number }[]      // 6 meses
