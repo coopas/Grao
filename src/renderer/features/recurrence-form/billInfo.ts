@@ -39,3 +39,19 @@ export function modeWords(r: Pick<RecurrenceSummary, 'cardId' | 'auto'>): string
 /** Texto do estado "precisa de atenção", sem termos técnicos. */
 export const ATTENTION_TEXT =
   'O relógio do computador voltou para antes das últimas cobranças, ou o registro do que já foi cobrado se perdeu. Por segurança, nada é cobrado até você mandar voltar a cobrar.'
+
+/**
+ * Já não cobra mais: encerrada, ou com a última cobrança hoje e nada pela frente (a api só a chama de
+ * "encerrada" amanhã). Fica com as encerradas, com "Reativar".
+ */
+export function isEnded(r: Pick<RecurrenceSummary, 'state' | 'endDate' | 'nextDate'>, today: string): boolean {
+  return r.state === 'encerrada' || (r.endDate !== null && r.endDate <= today && r.nextDate === null)
+}
+
+/** Selo do estado: "Encerra hoje" no dia da última cobrança; senão o do estado ("Pausada", "Encerrada"). */
+export function stateSeal(r: Pick<RecurrenceSummary, 'state' | 'endDate' | 'nextDate'>, today: string): string | null {
+  if (r.state !== 'encerrada' && r.endDate === today && r.nextDate === null) return 'Encerra hoje'
+  if (r.state === 'pausada') return 'Pausada'
+  if (r.state === 'encerrada') return 'Encerrada'
+  return null
+}

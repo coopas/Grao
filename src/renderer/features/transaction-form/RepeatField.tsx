@@ -1,4 +1,5 @@
 import type { ISODate } from '@shared/dates'
+import { Switch } from '../../ui/Switch'
 import styles from './TransactionForm.module.css'
 
 interface RepeatFieldProps {
@@ -11,17 +12,6 @@ interface RepeatFieldProps {
   date: ISODate
 }
 
-function Switch({ checked, onChange, children }: { checked: boolean; onChange(v: boolean): void; children: string }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} className={styles.switch} onClick={() => onChange(!checked)}>
-      <span className={styles.track} aria-hidden>
-        <span className={styles.thumb} />
-      </span>
-      {children}
-    </button>
-  )
-}
-
 /** Dia do mês em que a repetição cai, dito com o cuidado dos meses curtos. */
 function dayText(date: ISODate): string {
   const day = Number(date.slice(8, 10))
@@ -29,11 +19,19 @@ function dayText(date: ISODate): string {
 }
 
 /**
- * A linha que diz como cada cobrança mensal entra: no cartão, sozinha na fatura; na conta, paga (automática)
- * ou pendente para confirmar. A mesma frase no "Repetir todo mês" e no formulário de conta fixa.
+ * A linha que diz como cada cobrança entra: no cartão, sozinha na fatura; na conta, paga (automática) ou
+ * pendente para confirmar. A mesma frase no "Repetir todo mês" e nas contas fixas. Todo mês (o padrão), diz o
+ * dia; noutra frequência, `when` diz quando ("toda semana, terça", "a cada 2 semanas").
  */
-export function repeatText(onCard: boolean, auto: boolean, date: ISODate): string {
+export function repeatText(onCard: boolean, auto: boolean, date: ISODate, when?: string): string {
   const day = dayText(date)
+  if (when) {
+    return onCard
+      ? `Daqui em diante, entra sozinha na fatura ${when}.`
+      : auto
+        ? `Daqui em diante, lança como paga ${when}, sem pedir confirmação.`
+        : `Daqui em diante, lança como pendente ${when}, para você confirmar.`
+  }
   return onCard
     ? `Daqui em diante, entra sozinha na fatura todo mês, ${day}.`
     : auto

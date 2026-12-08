@@ -113,109 +113,47 @@
   flex-basis: 100%;
 }
 
-/* Data: o campo do sistema, como no formulário de lançamento. */
-.dateBox {
+/* Mudar o dia com o dia novo já passado no mês que a antiga ia cobrar: as duas saídas, a escolhida marcada. */
+.choices {
   display: flex;
-  align-items: center;
-  height: var(--field-h);
-  padding: 0 var(--s-3) 0 var(--s-4);
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--field);
-  border: 1px solid var(--line);
-  box-shadow: var(--inset-field);
+  text-align: left;
+  cursor: pointer;
   transition:
     background 0.2s,
-    border-color 0.2s,
-    box-shadow 0.2s;
+    border-color 0.2s;
 }
 
-.dateBox:focus-within {
+.choice:hover {
   background: var(--field-focus);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.dateBox[data-invalid] {
-  border-color: var(--negative);
-}
-
-.dateInput {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: transparent;
-  font-size: var(--fs-lead);
-  font-variant-numeric: tabular-nums;
-}
-
-.dateInput:focus-visible {
-  box-shadow: none;
-}
-
-.dateInput::-webkit-datetime-edit-day-field:focus,
-.dateInput::-webkit-datetime-edit-month-field:focus,
-.dateInput::-webkit-datetime-edit-year-field:focus {
+.choice[aria-checked='true'] {
   background: var(--accent-soft);
-  color: var(--ink);
-  border-radius: var(--r-xs);
+  border-color: var(--accent);
 }
 
-.dateInput::-webkit-calendar-picker-indicator {
-  padding: var(--s-1);
-  border-radius: var(--r-xs);
-  opacity: 0.55;
-  cursor: pointer;
-}
-
-.dateInput::-webkit-calendar-picker-indicator:hover {
-  background: var(--chip);
-  opacity: 0.9;
-}
-
-/* Interruptor (mesmo desenho do "Repetir todo mês"). */
-.switch {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: var(--s-3);
-  padding: var(--s-1) 0;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: transparent;
+.choiceTitle {
   font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.choiceText {
+  font-size: var(--fs-label);
+  line-height: 1.5;
   color: var(--ink-soft);
-  cursor: pointer;
-}
-
-.track {
-  position: relative;
-  width: var(--s-8);
-  height: var(--s-6);
-  border-radius: var(--r-full);
-  background: var(--chip);
-  box-shadow: var(--inset-field);
-  transition: background 0.2s;
-}
-
-.thumb {
-  position: absolute;
-  top: var(--s-1);
-  left: var(--s-1);
-  width: var(--s-4);
-  height: var(--s-4);
-  border-radius: var(--r-full);
-  background: var(--grey-0);
-  box-shadow: var(--shadow-pill);
-  transition: transform 0.2s;
-}
-
-.switch[aria-checked='true'] .track {
-  background: var(--accent);
-}
-
-.switch[aria-checked='true'] .thumb {
-  transform: translateX(var(--s-4));
 }
 
 /* O que salvar faz, antes de salvar (mudar o dia: encerra a antiga e cria a nova). */

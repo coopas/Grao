@@ -23,7 +23,7 @@ import { dueText, relativeDay } from '../../src/renderer/dueText'
 import {
   amountFloor, firstChargeOn, frequencyText, nextChargeText, STATE_LABEL
 } from '../../src/renderer/features/recurrence-form/recurrenceText'
-import { movePlan } from '../../src/renderer/features/recurrence-form/RecurrenceForm'
+import { movePlan, moveStart } from '../../src/renderer/features/recurrence-form/movePlan'
 import { repeatText } from '../../src/renderer/features/transaction-form/RepeatField'
 import { queryClient } from '../../src/renderer/queries'
 import { Recorrentes } from '../../src/renderer/screens/Recorrentes'
@@ -156,7 +156,7 @@ test('contas fixas com o total do mês da api, onde cobra e a próxima cobrança
   const summary = await screen.findByRole('region', { name: 'Neste mês' })
   expect(summary).toHaveTextContent('R$ 155,80')
   expect(summary).toHaveTextContent('em contas fixas')
-  const fixed = screen.getByRole('region', { name: 'Contas fixas' })
+  const fixed = screen.getByRole('region', { name: 'Despesas' })
   const row = within(fixed).getByRole('button', { name: 'Internet' }).closest('li') as HTMLElement
   expect(row).toHaveTextContent('Todo mês, dia 13')
   expect(row).toHaveTextContent('Nubank')
@@ -189,7 +189,7 @@ test('precisa de atenção: explica sem termos técnicos e volta a cobrar de hoj
   expect(drawer.textContent).not.toMatch(/controle|cursor|geração|recorrência/i)
   await userEvent.click(within(drawer).getByRole('button', { name: /Voltar a cobrar/ }))
   const confirm = await screen.findByRole('dialog', { name: 'Voltar a cobrar?' })
-  expect(confirm).toHaveTextContent(/não são cobradas/)
+  expect(confirm).toHaveTextContent('Os dias em que ela ficou parada não são cobrados.')
   await userEvent.click(within(confirm).getByRole('button', { name: 'Voltar a cobrar' }))
   expect(api.recurrences.repair).toHaveBeenCalledWith(1)
 })
@@ -316,7 +316,7 @@ test('mudar o valor a partir de uma data, com a primeira data possível explicad
   expect(within(modal).getByLabelText('A partir de')).toHaveAttribute('min', '2026-12-09')
   fireEvent.change(within(modal).getByLabelText('A partir de'), { target: { value: '2027-03-01' } })
   await userEvent.type(within(modal).getByLabelText('Novo valor'), '109,90')
-  expect(modal).toHaveTextContent('A partir de 1 de março de 2027: R$ 109,90 (até lá, R$ 99,90)')
+  expect(modal).toHaveTextContent('A partir de 1 de março de 2027: R$ 109,90 (até lá, nada muda)')
   await userEvent.click(within(modal).getByRole('button', { name: 'Mudar o valor' }))
   expect(api.recurrences.changeAmount).toHaveBeenCalledWith(1, '2027-03-01', 10_990)
 })
@@ -327,7 +327,7 @@ test('pausar diz o que acontece com as cobranças, e o aviso desfaz', async () =
   await userEvent.click(within(drawer).getByRole('button', { name: /^Pausar/ }))
   const modal = await screen.findByRole('dialog', { name: 'Pausar “Internet”?' })
   expect(modal).toHaveTextContent('nenhuma cobrança é criada')
-  expect(modal).toHaveTextContent('não são cobradas depois')
+  expect(modal).toHaveTextContent('Ao retomar, volta a cobrar das próximas datas. As datas do período pausado ficam sem cobrança. O que já foi lançado não muda.')
   await userEvent.click(within(modal).getByRole('button', { name: 'Pausar' }))
   expect(api.recurrences.setPaused).toHaveBeenCalledWith(1, true)
   await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
@@ -340,8 +340,8 @@ test('retomar diz de quando volta a cobrar e que o período pausado não é cobr
   const drawer = await openBill('Internet')
   await userEvent.click(within(drawer).getByRole('button', { name: /^Retomar/ }))
   const modal = await screen.findByRole('dialog', { name: 'Retomar “Internet”?' })
-  expect(modal).toHaveTextContent('Volta a cobrar em 13 de dezembro')
-  expect(modal).toHaveTextContent('não são cobradas')
+  expect(modal).toHaveTextContent('Volta a cobrar em 13 de dezembro.')
+  expect(modal).toHaveTextContent('As datas em que esteve pausada ficam sem cobrança')
   await userEvent.click(within(modal).getByRole('button', { name: 'Retomar' }))
   expect(api.recurrences.setPaused).toHaveBeenCalledWith(1, false)
 })
@@ -387,7 +387,7 @@ test('mudar o dia encerra a antiga e cria a nova num passo só, dizendo de quand
   await userEvent.clear(day)
   await userEvent.type(day, '20')
   expect(form).toHaveTextContent(
-    'Ao salvar, “Internet” é encerrada: a última cobrança dela foi a de 13 de novembro, e o que já foi lançado continua. Uma nova, com estes dados, começa a cobrar em 20 de dezembro.'
+    'Ao salvar, “Internet” é encerrada: nada mais é cobrado por ela depois de 7 de dezembro, e o que já foi lançado continua. Uma nova, com estes dados, começa a cobrar em 20 de dezembro.'
   )
   await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
   expect(api.recurrences.end).toHaveBeenCalledWith(1, '2026-12-07')
@@ -410,7 +410,7 @@ test('mudar o dia: se a nova falha depois de encerrar a antiga, diz como ficou e
   await userEvent.type(within(form).getByLabelText('Dia da cobrança'), '20')
   await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
   const alert = await within(form).findByRole('alert')
-  expect(alert).toHaveTextContent('“Internet” já foi encerrada (a última cobrança foi a de 13 de novembro), mas a nova ainda não foi criada: Não foi possível salvar. Até criar a nova, nada é cobrado.')
+  expect(alert).toHaveTextContent('“Internet” já foi encerrada (nada mais é cobrado por ela depois de 7 de dezembro), mas a nova ainda não foi criada: Não foi possível salvar. Até criar a nova, nada é cobrado.')
   await userEvent.click(within(alert).getByRole('button', { name: 'Criar a nova agora' }))
   await waitFor(() => expect(api.recurrences.create).toHaveBeenCalledTimes(2))
   expect(api.recurrences.end).toHaveBeenCalledTimes(1)
@@ -450,10 +450,10 @@ test('encerrar uma que ainda não começou: a primeira data possível é depois 
 
 test('mudar o dia: a antiga para ontem, a não ser que a de hoje já tenha entrado', () => {
   // Dia 13, hoje 08/12: hoje não é dia de cobrança, a antiga para ontem e a nova pode começar hoje.
-  expect(movePlan(internet, '2026-12-08')).toEqual({ charged: true, lastDate: '2026-12-07', lastCharge: '2026-11-13', floor: '2026-12-08' })
+  expect(movePlan(internet, '2026-12-08')).toEqual({ charged: true, chargedToday: false, lastDate: '2026-12-07', floor: '2026-12-08' })
   // Dia 8 e a de hoje já entrou: a antiga fica com a de hoje e a nova só começa amanhã.
   const today = bill({ startDate: '2026-10-08', amounts: [{ fromDate: '2026-10-08', amountCents: 9_990 }] })
-  expect(movePlan(today, '2026-12-08')).toEqual({ charged: true, lastDate: '2026-12-08', lastCharge: '2026-12-08', floor: '2026-12-09' })
+  expect(movePlan(today, '2026-12-08')).toEqual({ charged: true, chargedToday: true, lastDate: '2026-12-08', floor: '2026-12-09' })
   // Ainda sem cobrança: não encerra (a mesma conta fixa só muda).
   expect(movePlan(bill({ startDate: '2026-12-20', generatedThrough: null }), '2026-12-08').charged).toBe(false)
 })
@@ -461,8 +461,259 @@ test('mudar o dia: a antiga para ontem, a não ser que a de hoje já tenha entra
 test('encerrada hoje, sem nada pela frente, já vai para as encerradas', async () => {
   api.recurrences.list.mockResolvedValue([streaming, bill({ endDate: '2026-12-08', nextDate: null })])
   renderScreen()
-  const fixed = await screen.findByRole('region', { name: 'Contas fixas' })
+  const fixed = await screen.findByRole('region', { name: 'Despesas' })
   expect(within(fixed).queryByRole('button', { name: 'Internet' })).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: /Encerradas \(1\)/ }))
   expect(await screen.findByRole('button', { name: 'Internet' })).toBeInTheDocument()
+})
+
+// ---- revisão 1 ----
+
+test('retomar num dia de cobrança diz que a de hoje entra agora (se ainda não entrou) e qual é a seguinte', async () => {
+  api.recurrences.list.mockResolvedValue([
+    bill({ startDate: '2026-10-08', amounts: [{ fromDate: '2026-10-08', amountCents: 9_990 }], paused: true, state: 'pausada', nextDate: '2027-01-08' })
+  ])
+  renderScreen()
+  const drawer = await openBill('Internet')
+  await userEvent.click(within(drawer).getByRole('button', { name: /^Retomar/ }))
+  const modal = await screen.findByRole('dialog', { name: 'Retomar “Internet”?' })
+  expect(modal).toHaveTextContent(
+    'Volta a cobrar a partir de hoje. Hoje é dia de cobrança: se ela ainda não entrou, entra agora; a seguinte é em 8 de janeiro de 2027.'
+  )
+})
+
+test('encerrar num dia de cobrança com a de hoje lançada: o mais cedo é amanhã, e a de hoje fica', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ startDate: '2026-10-08', amounts: [{ fromDate: '2026-10-08', amountCents: 9_990 }], nextDate: '2027-01-08' })])
+  renderScreen()
+  const drawer = await openBill('Internet')
+  await userEvent.click(within(drawer).getByRole('button', { name: /^Encerrar/ }))
+  const modal = await screen.findByRole('dialog', { name: 'Encerrar “Internet”?' })
+  const field = within(modal).getByLabelText('Sem cobranças a partir de')
+  expect(field).toHaveAttribute('min', '2026-12-09')
+  expect(field).toHaveValue('2026-12-09')
+  expect(modal).toHaveTextContent('Nada mais é cobrado depois de hoje. A de hoje já entrou e fica.')
+})
+
+test('encerrar uma pausada não dá data de "última cobrança" (as passadas podem ter sido puladas)', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ paused: true, state: 'pausada' })])
+  renderScreen()
+  const drawer = await openBill('Internet')
+  await userEvent.click(within(drawer).getByRole('button', { name: /^Encerrar/ }))
+  const modal = await screen.findByRole('dialog', { name: 'Encerrar “Internet”?' })
+  fireEvent.change(within(modal).getByLabelText('Sem cobranças a partir de'), { target: { value: '2027-02-01' } })
+  expect(modal).toHaveTextContent('Nada mais é cobrado depois de 31 de janeiro de 2027.')
+  expect(modal).not.toHaveTextContent('A última cobrança')
+})
+
+test('encerrar e desfazer volta a data final de antes', async () => {
+  renderScreen()
+  const drawer = await openBill('Internet')
+  await userEvent.click(within(drawer).getByRole('button', { name: /^Encerrar/ }))
+  const modal = await screen.findByRole('dialog', { name: 'Encerrar “Internet”?' })
+  await userEvent.click(within(modal).getByRole('button', { name: 'Encerrar' }))
+  expect(api.recurrences.end).toHaveBeenCalledWith(1, '2026-12-08')
+  await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(api.recurrences.end).toHaveBeenLastCalledWith(1, null))
+})
+
+test('o Desfazer aparece antes de a lista terminar de reler, e a lista é relida', async () => {
+  renderScreen()
+  const drawer = await openBill('Internet')
+  const before = api.recurrences.list.mock.calls.length
+  // A releitura nunca termina: o aviso tem de aparecer assim mesmo.
+  api.recurrences.list.mockImplementation(() => new Promise(() => {}))
+  await userEvent.click(within(drawer).getByRole('button', { name: /^Pausar/ }))
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Pausar “Internet”?' })).getByRole('button', { name: 'Pausar' }))
+  expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
+  expect(api.recurrences.list.mock.calls.length).toBeGreaterThan(before)
+})
+
+test('valor novo com data que ficou para trás: a mensagem da api vai para o campo da data', async () => {
+  api.recurrences.changeAmount.mockResolvedValueOnce({
+    ok: false, codes: ['valor-data'], error: 'O novo valor só pode valer para cobranças que ainda não foram feitas: a partir de 14/12/2026.'
+  })
+  renderScreen()
+  const drawer = await openBill('Internet')
+  await userEvent.click(within(drawer).getByRole('button', { name: /Mudar o valor/ }))
+  const modal = await screen.findByRole('dialog', { name: 'Mudar o valor' })
+  await userEvent.type(within(modal).getByLabelText('Novo valor'), '109,90')
+  await userEvent.click(within(modal).getByRole('button', { name: 'Mudar o valor' }))
+  const error = await within(modal).findByRole('alert')
+  expect(error).toHaveTextContent('a partir de 14/12/2026')
+  expect(within(modal).getByLabelText('A partir de')).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('dialog', { name: 'Mudar o valor' })).toBeInTheDocument()
+})
+
+test('reativar avisa quando outra com o mesmo nome já está cobrando', async () => {
+  const old = bill({ state: 'encerrada', endDate: '2026-11-30', nextDate: null, monthCents: 0 })
+  const twin = bill({ id: 8, startDate: '2026-12-20', generatedThrough: '2026-12-08', nextDate: '2026-12-20' })
+  api.recurrences.list.mockResolvedValue([old, twin])
+  renderScreen()
+  await userEvent.click(await screen.findByRole('button', { name: /Encerradas \(1\)/ }))
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Internet' })).toHaveLength(2))
+  await userEvent.click(screen.getAllByRole('button', { name: 'Internet' })[1])
+  const drawer = await screen.findByRole('dialog', { name: 'Internet' })
+  expect(within(drawer).queryByRole('button', { name: /^Encerrar/ })).toBeNull()
+  await userEvent.click(within(drawer).getByRole('button', { name: /^Reativar/ }))
+  const modal = await screen.findByRole('dialog', { name: 'Reativar “Internet”?' })
+  expect(modal).toHaveTextContent('Atenção: outra “Internet” (todo mês, dia 20) já está cobrando. Reativar esta faz as duas cobrarem.')
+  await userEvent.click(within(modal).getByRole('button', { name: 'Reativar' }))
+  expect(api.recurrences.end).toHaveBeenCalledWith(1, null)
+})
+
+test('encerra hoje: selo "Encerra hoje", fica nas encerradas e o detalhe oferece Reativar (não Encerrar nem Mudar o valor)', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ endDate: '2026-12-08', nextDate: null })])
+  renderScreen()
+  await userEvent.click(await screen.findByRole('button', { name: /Encerradas \(1\)/ }))
+  const row = (await screen.findByRole('button', { name: 'Internet' })).closest('li') as HTMLElement
+  expect(row).toHaveTextContent('Encerra hoje')
+  expect(row).toHaveTextContent('Nada mais é cobrado depois de hoje')
+  await userEvent.click(within(row).getByRole('button', { name: 'Internet' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Internet' })
+  expect(within(drawer).getByRole('button', { name: /^Reativar/ })).toBeInTheDocument()
+  expect(within(drawer).queryByRole('button', { name: /^Encerrar/ })).toBeNull()
+  expect(within(drawer).queryByRole('button', { name: /Mudar o valor/ })).toBeNull()
+})
+
+test('o total conta o que uma encerrada já cobrou neste mês; atenção não conta como pausada; cada linha diz o seu "neste mês"', async () => {
+  api.recurrences.list.mockResolvedValue([
+    internet,
+    bill({ id: 5, description: 'Curso', state: 'encerrada', endDate: '2026-12-05', nextDate: null, monthCents: 8_900, currentAmountCents: 8_900 }),
+    bill({ id: 6, description: 'Água', state: 'pausada', attention: true, pausedReason: 'x', monthCents: 0 })
+  ])
+  renderScreen()
+  const summary = await screen.findByRole('region', { name: 'Neste mês' })
+  expect(summary).toHaveTextContent('R$ 188,90')
+  expect(summary).toHaveTextContent('1 cobrando')
+  expect(summary).toHaveTextContent('1 precisa de atenção · 1 encerrada')
+  expect(summary).not.toHaveTextContent('pausada')
+  const row = screen.getByRole('button', { name: 'Internet' }).closest('li') as HTMLElement
+  expect(row).toHaveTextContent('neste mês R$ 99,90')
+})
+
+test('uma que ainda não começou diz quando começa', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ startDate: '2027-01-05', generatedThrough: null, nextDate: '2027-01-05', monthCents: 0 })])
+  renderScreen()
+  const row = (await screen.findByRole('button', { name: 'Internet' })).closest('li') as HTMLElement
+  expect(row).toHaveTextContent('começa em 5 de janeiro de 2027')
+})
+
+test('semanal: a primeira cobrança padrão é depois de hoje, e a frase vem do mesmo texto do "Repetir todo mês"', async () => {
+  renderScreen()
+  const drawer = await openNew()
+  await userEvent.click(within(drawer).getByRole('radio', { name: 'Semanal' }))
+  expect(within(drawer).getByLabelText('Primeira cobrança')).toHaveValue('2026-12-09')
+  expect(drawer).toHaveTextContent(repeatText(false, false, '2026-12-09', 'toda semana, quarta'))
+})
+
+// ---- mudar o dia: o mês que a antiga ainda ia cobrar ----
+
+test('mudar o dia nunca cobra um mês duas vezes nem pula um mês calado', () => {
+  // Dia 10 → dia 25, no dia 12/12, com a de 10/12 já cobrada: a nova começa em 25/01.
+  const ten = { startDate: '2026-10-10', nextDate: '2027-01-10' }
+  expect(moveStart(ten, 25, movePlan({ ...ten, unit: 'mes', every: 1, endDate: null, generatedThrough: '2026-12-12' }, '2026-12-12').floor))
+    .toEqual({ start: '2027-01-25', earlier: null })
+  // Dia 25 → dia 5, no dia 12/12, com 25/11 cobrada e 25/12 por vir: dezembro pode entrar agora (05/12) ou ficar sem.
+  const twentyFive = { startDate: '2026-10-25', nextDate: '2026-12-25' }
+  expect(moveStart(twentyFive, 5, '2026-12-12')).toEqual({ start: '2027-01-05', earlier: '2026-12-05' })
+})
+
+const day25 = bill({ startDate: '2026-10-25', amounts: [{ fromDate: '2026-10-25', amountCents: 9_990 }], nextDate: '2026-12-25' })
+
+async function moveTo(dayText: string) {
+  const drawer = await openBill('Internet')
+  await userEvent.click(within(drawer).getByRole('button', { name: /Mudar o dia ou onde cobra/ }))
+  const form = await screen.findByRole('dialog', { name: 'Mudar o dia ou onde cobra' })
+  await userEvent.clear(within(form).getByLabelText('Dia da cobrança'))
+  await userEvent.type(within(form).getByLabelText('Dia da cobrança'), dayText)
+  return form
+}
+
+test('dia 25 → dia 5: escolhe cobrar dezembro também (padrão), com o dinheiro dito', async () => {
+  api.recurrences.list.mockResolvedValue([day25])
+  renderScreen()
+  const form = await moveTo('5')
+  const now = within(form).getByRole('radio', { name: /^Cobrar dezembro também/ })
+  expect(now).toHaveAttribute('aria-checked', 'true')
+  expect(now).toHaveTextContent('Entra agora, com data de 5 de dezembro: R$ 99,90, pendente para você confirmar.')
+  expect(within(form).getByRole('radio', { name: /^Começar em 5 de janeiro de 2027/ })).toHaveTextContent('Dezembro fica sem cobrança.')
+  expect(form).toHaveTextContent('Uma nova, com estes dados, começa com a cobrança de 5 de dezembro, que entra agora.')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  expect(api.recurrences.create).toHaveBeenCalledWith(expect.objectContaining({ startDate: '2026-12-05', amountCents: 9_990 }))
+})
+
+test('dia 25 → dia 5: escolhe começar em janeiro, e dezembro fica sem cobrança', async () => {
+  api.recurrences.list.mockResolvedValue([day25])
+  renderScreen()
+  const form = await moveTo('5')
+  await userEvent.click(within(form).getByRole('radio', { name: /^Começar em 5 de janeiro de 2027/ }))
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  expect(api.recurrences.create).toHaveBeenCalledWith(expect.objectContaining({ startDate: '2027-01-05' }))
+})
+
+test('dia 13 → dia 25: o mês da próxima já recebe a nova, sem pergunta', async () => {
+  renderScreen()
+  const form = await moveTo('25')
+  expect(within(form).queryByRole('radio', { name: /também/ })).toBeNull()
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  expect(api.recurrences.create).toHaveBeenCalledWith(expect.objectContaining({ startDate: '2026-12-25' }))
+})
+
+const withStep = bill({
+  amounts: [{ fromDate: '2026-10-13', amountCents: 9_990 }, { fromDate: '2027-02-16', amountCents: 10_990 }], endDate: '2027-06-30'
+})
+
+test('mudar o dia mantém a mudança de valor marcada e a data final', async () => {
+  api.recurrences.list.mockResolvedValue([withStep])
+  api.recurrences.create.mockResolvedValue(ok(asRecurrence(bill({ id: 9 }))))
+  renderScreen()
+  const form = await moveTo('20')
+  expect(form).toHaveTextContent(
+    'começa a cobrar em 20 de dezembro e mantém a mudança de valor marcada para 16 de fevereiro de 2027 (R$ 109,90) e termina, como a antiga, depois de 30 de junho de 2027.'
+  )
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(api.recurrences.changeAmount).toHaveBeenCalledWith(9, '2027-02-16', 10_990))
+  expect(api.recurrences.create).toHaveBeenCalledWith(expect.objectContaining({ endDate: '2027-06-30', amountCents: 9_990, startDate: '2026-12-20' }))
+})
+
+test('mudar o dia: a mudança de valor falha depois de criar a nova; tentar de novo só passa a mudança', async () => {
+  api.recurrences.list.mockResolvedValue([withStep])
+  api.recurrences.create.mockResolvedValue(ok(asRecurrence(bill({ id: 9 }))))
+  api.recurrences.changeAmount.mockResolvedValueOnce({ ok: false, error: 'Falhou.' })
+  renderScreen()
+  const form = await moveTo('20')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  const alert = await within(form).findByRole('alert')
+  expect(alert).toHaveTextContent(
+    'A nova “Internet” já cobra a partir de 20 de dezembro, mas a mudança de valor marcada para 16 de fevereiro de 2027 (R$ 109,90) ainda não passou para ela: Falhou.'
+  )
+  await userEvent.click(within(alert).getByRole('button', { name: 'Passar a mudança de valor agora' }))
+  await waitFor(() => expect(api.recurrences.changeAmount).toHaveBeenCalledTimes(2))
+  expect(api.recurrences.end).toHaveBeenCalledTimes(1)
+  expect(api.recurrences.create).toHaveBeenCalledTimes(1)
+  expect(await screen.findByText('“Internet” agora cobra a partir de 20 de dezembro')).toBeInTheDocument()
+})
+
+test('mudar o dia: se encerrar a antiga falha, nada muda e a nova não é criada', async () => {
+  api.recurrences.end.mockResolvedValueOnce({ ok: false, error: 'Não deu para encerrar.' })
+  renderScreen()
+  const form = await moveTo('20')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  expect(await screen.findByText('Não deu para encerrar.')).toBeInTheDocument()
+  expect(api.recurrences.create).not.toHaveBeenCalled()
+  expect(within(form).queryByRole('alert')).toBeNull()
+})
+
+test('mudar o dia: fechar a gaveta com a nova por criar deixa um aviso que completa (uma vez só)', async () => {
+  api.recurrences.create.mockResolvedValueOnce({ ok: false, error: 'Não foi possível salvar.' })
+  renderScreen()
+  const form = await moveTo('20')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  await within(form).findByRole('alert')
+  await userEvent.click(within(form).getByRole('button', { name: 'Cancelar' }))
+  expect(await screen.findByText('“Internet” foi encerrada e a nova não foi criada')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Criar a nova' }))
+  expect(await screen.findByText('“Internet” agora cobra a partir de 20 de dezembro')).toBeInTheDocument()
+  expect(api.recurrences.create).toHaveBeenCalledTimes(2)
+  expect(api.recurrences.end).toHaveBeenCalledTimes(1)
 })

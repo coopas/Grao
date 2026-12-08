@@ -80,3 +80,13 @@ export function datesSpan(dates: ISODate[], today: ISODate): string {
   const last = dateWords(dates[dates.length - 1], today)
   return dates.length === 2 ? `${first} e ${last}` : `de ${first} a ${last}`
 }
+
+/**
+ * Quando cobra, para a frase de `repeatText`: nada no "todo mês" (a frase já diz o dia); nas outras
+ * frequências, "toda semana, terça", "a cada 2 semanas", "todo ano, 29/02".
+ */
+export function whenWords(r: Pick<Recurrence, 'unit' | 'every' | 'startDate'>): string | undefined {
+  if (r.unit === 'mes' && r.every === 1) return undefined
+  const text = frequencyText(r)
+  return text.charAt(0).toLowerCase() + text.slice(1)
+}

@@ -13,10 +13,10 @@ import { Button } from '../../ui/Button'
 import { DialogFooter } from '../../ui/DialogFooter'
 import { RollingNumber } from '../../ui/RollingNumber'
 import { repeatText } from '../transaction-form/RepeatField'
-import { ATTENTION_TEXT, billArt, whereInfo } from './billInfo'
+import { ATTENTION_TEXT, billArt, isEnded, whereInfo } from './billInfo'
 import type { BillAction } from './RecurrenceDialogs'
 import { relativeDay } from '../../dueText'
-import { dateWords, frequencyText } from './recurrenceText'
+import { dateWords, frequencyText, whenWords } from './recurrenceText'
 import styles from './RecurrenceDetail.module.css'
 
 interface Props {
@@ -36,24 +36,24 @@ export function RecurrenceDetail({ bill, accounts, cards, categories, onAction, 
   const where = whereInfo(bill, accounts, cards)
   const art = billArt(bill, categories)
   const onCard = bill.cardId != null
-  const ended = bill.state === 'encerrada'
+  // Encerrada, ou com a última cobrança hoje e nada pela frente: as ações são as das encerradas.
+  const ended = isEnded(bill, today)
   const blocked = bill.state === 'pausada' && !bill.attention && bill.pausedReason !== null
   const userPaused = bill.paused && !ended
   const steps = bill.amounts.filter((s) => s.fromDate > today && s.fromDate !== bill.startDate)
 
-  const how =
-    bill.unit === 'mes' && bill.every === 1
-      ? repeatText(onCard, onCard || bill.auto, bill.startDate).replace(/^Daqui em diante, /, '')
-      : onCard
-        ? 'entra sozinha na fatura.'
-        : bill.auto
-          ? 'entra como paga no dia, sem pedir confirmação.'
-          : 'aparece como pendente no dia para você confirmar.'
+  const how = repeatText(onCard, onCard || bill.auto, bill.startDate, whenWords(bill)).replace(/^Daqui em diante, /, '')
 
   let when: string
-  if (ended) when = bill.endDate ? `Encerrada: sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}` : 'Encerrada'
+  if (ended)
+    when = !bill.endDate
+      ? 'Encerrada'
+      : bill.endDate >= today
+        ? 'Nenhuma: a de hoje foi a última'
+        : `Encerrada: sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}`
   else if (bill.attention) when = 'Parada até você conferir'
   else if (blocked || userPaused) when = 'Pausada: nada é cobrado'
+  else if (bill.startDate > today) when = `Começa em ${dateWords(bill.startDate, today)}`
   else if (bill.nextDate) when = capital(`${relativeDay(bill.nextDate, today)} · ${dateWords(bill.nextDate, today)}`)
   else when = 'Sem cobranças pela frente'
 

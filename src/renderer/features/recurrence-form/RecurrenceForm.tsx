@@ -1,26 +1,31 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Info } from 'lucide-react'
-import { addDays, isTxDate, type ISODate } from '@shared/dates'
+import { addDays, isTxDate, localDate, type ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { RecurrenceSummary, Result } from '@shared/api'
 import type { Recurrence, RecurrenceInput, RecurrencePatch, RecurrenceUnit, TxKind } from '@shared/types'
+import { amountOn } from '@core/recurrence'
 import { RECURRENCE_BACKFILL_DAYS } from '@shared/limits'
 import { validateRecurrence, type RecurrenceError } from '@shared/validate'
 import { callApi, grao } from '../../api'
 import { invalidateAll, useAccounts, useCards, useCategories } from '../../queries'
 import { useToday } from '../../today'
 import { Button } from '../../ui/Button'
+import { DateInput } from '../../ui/DateInput'
+import { DayStepper } from '../../ui/DayStepper'
 import { DialogFooter } from '../../ui/DialogFooter'
 import { useFocusFirstError } from '../../ui/focusFirstError'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { Picker } from '../../ui/Picker'
 import { Segmented } from '../../ui/Segmented'
+import { Switch } from '../../ui/Switch'
 import { useToast } from '../../ui/Toast'
-import { DayStepper } from '../card-form/CardForm'
 import { categoryOptions, parseWhere, whereOptions, whereValue } from '../transaction-form/options'
 import { repeatText } from '../transaction-form/RepeatField'
-import { WhereField } from '../transaction-form/WhereField'
-import { chargesThrough, dateWords, datesSpan, firstChargeOn, parseDay } from './recurrenceText'
+import { useInvoiceChoices, WhereField } from '../transaction-form/WhereField'
+import { movePlan, moveStart } from './movePlan'
+import { moveDoneText, moveFinished, moveJob, moveRetryLabel, moveStateText, offerMoveRetry, runMove, type MoveJob } from './moveSequence'
+import { chargesThrough, dateWords, datesSpan, firstChargeOn, parseDay, whenWords } from './recurrenceText'
 import styles from './RecurrenceForm.module.css'
 
 /** O que o formulário faz: cria; edita nome, categoria e o lançar sozinho; ou muda o dia (ou onde cobra). */
@@ -68,24 +73,8 @@ const CUSTOM_UNITS = [
   { value: 'mes', label: 'meses' }
 ]
 
-const firstOfMonth = (d: ISODate): ISODate => `${d.slice(0, 7)}-01`
-const maxDate = (a: ISODate, b: ISODate): ISODate => (a > b ? a : b)
-
-/**
- * "Mudar o dia ou onde cobra": a antiga para de cobrar em `lastDate` (o que já foi feito, ou ontem) e a nova
- * começa depois dela. Sem nenhuma cobrança feita ainda, a mesma conta fixa só muda (sem encerrar).
- */
-export function movePlan(r: RecurrenceSummary, today: ISODate) {
-  const yesterday = addDays(today, -1)
-  const charged = r.generatedThrough !== null && r.generatedThrough >= r.startDate
-  const cursor = r.generatedThrough === null ? yesterday : r.generatedThrough > today ? today : r.generatedThrough
-  // Ontem, a não ser que hoje seja dia de cobrança e ela já tenha entrado (aí a de hoje fica com a antiga).
-  const chargedToday = charged && cursor >= today && chargesThrough(r, today, today).length > 0
-  const lastDate = chargedToday ? today : yesterday
-  const done = charged ? chargesThrough(r, r.startDate, lastDate) : []
-  const floor = charged ? addDays(lastDate, 1) : today
-  return { charged, lastDate, lastCharge: done.length > 0 ? done[done.length - 1] : null, floor }
-}
+const MONTH = new Intl.DateTimeFormat('pt-BR', { month: 'long' })
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 
 interface Props {
   mode: RecurrenceFormMode
@@ -125,8 +114,13 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
   const [saving, setSaving] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  /** "Mudar o dia": a antiga já foi encerrada e a nova ainda não existe (o que fazer ao tentar de novo). */
-  const [halfDone, setHalfDone] = useState<{ input: RecurrenceInput; error: string } | null>(null)
+  /** "Mudar o dia": o pedido em passos (encerrar, criar, passar as mudanças de valor) e o que lembrar dele. */
+  const jobRef = useRef<MoveJob | null>(null)
+  /** Um passo falhou depois de a antiga ser encerrada: a mensagem (a faixa diz como ficou e oferece completar). */
+  const [failure, setFailure] = useState<string | null>(null)
+  /** O mês que a antiga ainda ia cobrar, com o dia novo já passado: cobrar agora (padrão) ou começar no seguinte. */
+  const [catchUp, setCatchUp] = useState(true)
+  const unmounted = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
   useFocusFirstError(formRef, attempt)
 
@@ -146,21 +140,33 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   const monthly = unit === 'mes'
   const day = parseDay(dayText)
 
-  // A primeira cobrança: escolhida à mão, ou a próxima no dia escolhido (todo mês), ou hoje.
-  const anchor = plan ? maxDate(plan.floor, firstOfMonth(stored?.nextDate ?? plan.floor)) : today
+  // A primeira cobrança: escolhida à mão; ou, todo mês, a próxima no dia escolhido (ao mudar o dia, no mês que a
+  // antiga ainda ia cobrar); nas outras frequências, a primeira depois de hoje (salvar não cobra nada sem querer).
+  const choice =
+    plan?.charged && stored && monthly && everyN === 1 && !Number.isNaN(day) ? moveStart(stored, day, plan.floor) : null
   const derived: ISODate | null = monthly
     ? Number.isNaN(day)
       ? null
-      : firstChargeOn(day, anchor)
+      : choice
+        ? choice.earlier && catchUp
+          ? choice.earlier
+          : choice.start
+        : firstChargeOn(day, plan ? plan.floor : today)
     : plan
       ? stored?.nextDate && stored.nextDate >= plan.floor
         ? stored.nextDate
         : plan.floor
-      : today
+      : addDays(today, 1)
   const start = editing ? (stored?.startDate ?? null) : (picked ?? derived)
   const startValid = start !== null && isTxDate(start)
+  const askMonth = !!choice?.earlier && picked === null
+  const catchingUp = askMonth && start === choice?.earlier
   const tooOld = startValid && start < addDays(today, -RECURRENCE_BACKFILL_DAYS)
-  const beforeFloor = !!plan && startValid && start < plan.floor
+  const beforeFloor = !!plan && startValid && start < plan.floor && !catchingUp
+  // Ao mudar o dia, o valor de cada data vem da antiga: o da primeira cobrança e as mudanças marcadas depois dela.
+  const moveAmount = moving && stored && startValid ? amountOn(stored.amounts, start) : null
+  const carriedSteps = moving && stored && startValid ? stored.amounts.filter((a) => a.fromDate > start) : []
+  const invoiceFor = useInvoiceChoices(askMonth && parsed?.cardId != null ? parsed.cardId : null, choice?.earlier ?? today)
 
   const whereChoices = useMemo(
     () =>
@@ -222,10 +228,11 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       unit: editing && stored ? stored.unit : unit,
       every: editing && stored ? stored.every : everyN,
       startDate: start ?? '',
-      endDate: editing && stored ? stored.endDate : null,
+      // Editar e mudar o dia guardam a data final que já havia.
+      endDate: stored && mode.kind !== 'new' ? stored.endDate : null,
       // No cartão a cobrança entra sempre sozinha na fatura.
       auto: onCard || auto,
-      amountCents: cents ?? 0
+      amountCents: moveAmount ?? cents ?? 0
     }
   }
 
@@ -243,21 +250,27 @@ export function RecurrenceForm({ mode, onClose }: Props) {
     return codes
   }
 
-  /** Cria a nova (depois de encerrar a antiga, em "mudar o dia"); falhou: diz como ficou e deixa tentar de novo. */
-  async function createNew(input: RecurrenceInput, afterEnd: boolean): Promise<void> {
-    const result = await callApi(() => grao.recurrences.create(input))
+  /** Roda (ou continua) "mudar o dia"; o que falhar depois de encerrar a antiga fica dito na faixa (ou no aviso). */
+  async function finishMove(job: MoveJob): Promise<void> {
+    const result = await runMove(job)
     if (result.ok) {
-      setHalfDone(null)
-      toast.show(afterEnd && stored ? `“${stored.description}” agora cobra a partir de ${dateWords(input.startDate, today)}` : 'Conta fixa criada')
+      jobRef.current = null
+      toast.show(moveDoneText(job, today))
       await invalidateAll()
-      onClose()
+      if (!unmounted.current) onClose()
       return
     }
-    if (afterEnd) {
-      setHalfDone({ input, error: result.error })
-      await invalidateAll()
+    if (result.stage === 'busy') return
+    if (result.stage === 'end') {
+      // Nada mudou: a antiga continua como estava.
+      jobRef.current = null
+      if (unmounted.current || !showErrors(result.codes ?? [])) toast.show(result.error)
+      return
     }
-    if (!showErrors(result.codes ?? []) && !afterEnd) toast.show(result.error)
+    await invalidateAll()
+    if (unmounted.current) return offerMoveRetry(job, toast, today)
+    setFailure(result.error)
+    if (result.stage === 'create') showErrors(result.codes ?? [])
   }
 
   async function submit(event: FormEvent): Promise<void> {
@@ -267,11 +280,18 @@ export function RecurrenceForm({ mode, onClose }: Props) {
     if (showErrors(localErrors(input))) return
     setSaving(true)
     try {
-      if (halfDone) return await createNew(input, true)
-      if (mode.kind === 'new') return await createNew(input, false)
+      if (mode.kind === 'new') {
+        const result = await callApi(() => grao.recurrences.create(input))
+        if (result.ok) {
+          toast.show('Conta fixa criada')
+          await invalidateAll()
+          onClose()
+        } else if (!showErrors(result.codes ?? [])) toast.show(result.error)
+        return
+      }
       if (!stored) return
       if (editing || (moving && plan && !plan.charged)) {
-        // Edição, ou mudança de dia antes de qualquer cobrança: a mesma conta fixa, sem encerrar.
+        // Edição, ou mudança de dia antes de qualquer cobrança: a mesma conta fixa (com os valores marcados), sem encerrar.
         const { amountCents: _amount, ...patch } = input
         const result: Result<Recurrence> = await callApi(() => grao.recurrences.update(stored.id, patch as RecurrencePatch))
         if (result.ok) {
@@ -282,49 +302,41 @@ export function RecurrenceForm({ mode, onClose }: Props) {
         return
       }
       if (!plan) return
-      const ended = await callApi(() => grao.recurrences.end(stored.id, plan.lastDate))
-      if (!ended.ok) {
-        // Nada mudou: a antiga continua como estava.
-        if (!showErrors(ended.codes ?? [])) toast.show(ended.error)
-        return
+      let job = jobRef.current
+      if (!job) job = jobRef.current = moveJob(stored.id, stored.description, plan.lastDate, input, carriedSteps)
+      else if (job.createdId === null) {
+        // Ainda por criar: vale o que está no formulário agora.
+        job.input = input
+        job.steps = carriedSteps
       }
-      await createNew(input, true)
+      await finishMove(job)
     } finally {
-      setSaving(false)
+      if (!unmounted.current) setSaving(false)
     }
   }
 
   async function retry(): Promise<void> {
-    if (!halfDone || saving) return
+    const job = jobRef.current
+    if (!job || saving) return
     setSaving(true)
     try {
-      await createNew(halfDone.input, true)
+      await finishMove(job)
     } finally {
-      setSaving(false)
+      if (!unmounted.current) setSaving(false)
     }
   }
 
-  // Fechou a gaveta com a antiga encerrada e a nova por criar: o aviso diz como ficou e oferece completar.
-  const pending = useRef<typeof halfDone>(null)
-  pending.current = halfDone
-  useEffect(
-    () => () => {
-      const left = pending.current
-      if (!left || !stored) return
-      toast.show(`“${stored.description}” foi encerrada e a nova não foi criada`, {
-        label: 'Criar a nova',
-        run() {
-          void (async () => {
-            const again = await callApi(() => grao.recurrences.create(left.input))
-            toast.show(again.ok ? `“${stored.description}” agora cobra a partir de ${dateWords(left.input.startDate, today)}` : again.error)
-            await invalidateAll()
-          })()
-        }
-      })
-    },
-    // Só ao desmontar.
-    []
-  )
+  // Fechou a gaveta no meio de "mudar o dia": o aviso diz como ficou e oferece completar (do passo que falta).
+  // Com um passo ainda em andamento, quem avisa é ele mesmo ao terminar (nunca dois caminhos criando a nova).
+  useEffect(() => {
+    unmounted.current = false
+    return () => {
+      unmounted.current = true
+      const job = jobRef.current
+      if (job && job.ended && !moveFinished(job) && !job.running) offerMoveRetry(job, toast, today)
+    }
+    // Só ao montar e desmontar.
+  }, [])
 
   const error = (field: FieldKey) =>
     errors[field] ? (
@@ -337,29 +349,56 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   // O que a data da primeira cobrança faz ao salvar (antes de salvar, nunca um erro depois).
   const past = !editing && startValid && !tooOld ? chargesThrough({ unit, every: everyN, startDate: start, endDate: null }, start, addDays(today, -1)) : []
   const chargesToday = !editing && startValid && chargesThrough({ unit, every: everyN, startDate: start, endDate: null }, today, today).length > 0
-  const how = onCard ? ', cada um na fatura da sua data' : auto ? ', já pagos' : ', pendentes para você confirmar'
+  const how = (n: number) =>
+    onCard ? (n === 1 ? ', na fatura da sua data' : ', cada um na fatura da sua data') : auto ? (n === 1 ? ', já pago' : ', já pagos') : n === 1 ? ', pendente para você confirmar' : ', pendentes para você confirmar'
   let startNote: ReactNode = null
   if (!editing) {
     if (!startValid) startNote = monthly ? 'Escolha o dia para ver quando é a primeira cobrança.' : null
     else if (tooOld) startNote = null
     else if (past.length > 0) {
       const n = past.length
-      startNote = `Começa antes de hoje: ao salvar, ${n === 1 ? 'entra 1 lançamento de data passada' : `entram ${n} lançamentos de datas passadas`} (${datesSpan(past, today)})${how}.${chargesToday ? ' A de hoje também entra.' : ''}`
+      startNote = `Começa antes de hoje: ao salvar, ${n === 1 ? 'entra 1 lançamento de data passada' : `entram ${n} lançamentos de datas passadas`} (${datesSpan(past, today)})${how(n)}.${chargesToday ? ' A de hoje também entra.' : ''}`
     } else if (chargesToday) startNote = 'Primeira cobrança hoje: entra ao salvar.'
     else startNote = `Primeira cobrança em ${dateWords(start, today)}.`
   }
 
   const kindLocked = mode.kind !== 'new'
-  const amountText = stored ? formatBRL(stored.currentAmountCents) : ''
+  const amountText = stored ? formatBRL(moveAmount ?? stored.currentAmountCents) : ''
   const modeLine = !startValid
     ? null
-    : monthly && everyN === 1
-      ? repeatText(onCard, onCard || auto, start)
-      : onCard
-        ? 'Cada cobrança entra sozinha na fatura.'
-        : auto
-          ? 'Cada cobrança entra como paga no dia, sem pedir confirmação.'
-          : 'Cada cobrança aparece como pendente no dia para você confirmar.'
+    : repeatText(onCard, onCard || auto, start, whenWords({ unit: editing && stored ? stored.unit : unit, every: editing && stored ? stored.every : everyN, startDate: start }))
+
+  // O mês que a antiga ainda ia cobrar, com o dia novo já passado nele: as duas saídas, com o dinheiro dito.
+  const earlier = choice?.earlier ?? null
+  const earlierDue = invoiceFor.data?.options.find((o) => o.closeMonth === invoiceFor.data?.rule)?.dueDate
+  const earlierHow = onCard
+    ? earlierDue
+      ? `na fatura que vence em ${dateWords(earlierDue, today)}`
+      : 'na fatura do cartão'
+    : auto
+      ? 'já paga'
+      : 'pendente para você confirmar'
+  const monthChoice =
+    askMonth && earlier && stored && choice ? (
+      <div className={styles.choices} role="radiogroup" aria-label={`Cobrança de ${MONTH.format(localDate(earlier))}`}>
+        <button type="button" role="radio" aria-checked={catchUp} className={styles.choice} onClick={() => setCatchUp(true)}>
+          <span className={styles.choiceTitle}>Cobrar {MONTH.format(localDate(earlier))} também</span>
+          <span className={styles.choiceText}>
+            Entra agora, com data de {dateWords(earlier, today)}: {formatBRL(amountOn(stored.amounts, earlier))}, {earlierHow}.
+          </span>
+        </button>
+        <button type="button" role="radio" aria-checked={!catchUp} className={styles.choice} onClick={() => setCatchUp(false)}>
+          <span className={styles.choiceTitle}>Começar em {dateWords(choice.start, today)}</span>
+          <span className={styles.choiceText}>{capital(MONTH.format(localDate(earlier)))} fica sem cobrança.</span>
+        </button>
+      </div>
+    ) : null
+
+  const carried = [
+    ...carriedSteps.map((a) => `mantém a mudança de valor marcada para ${dateWords(a.fromDate, today)} (${formatBRL(a.amountCents)})`),
+    ...(stored?.endDate ? [`termina, como a antiga, depois de ${dateWords(stored.endDate, today)}`] : [])
+  ]
+  const lastWords = plan ? (plan.lastDate === today ? 'hoje' : dateWords(plan.lastDate, today)) : ''
 
   const categoryField = kind === 'transferencia' ? null : (
     <div className={styles.field} data-field>
@@ -386,15 +425,11 @@ export function RecurrenceForm({ mode, onClose }: Props) {
 
   return (
     <form ref={formRef} id={ids.form} className={styles.form} onSubmit={submit} noValidate>
-      {halfDone && stored && plan && (
+      {failure && jobRef.current && (
         <div className={styles.halfDone} role="alert">
-          <p>
-            “{stored.description}” já foi encerrada
-            {plan.lastCharge ? ` (a última cobrança foi a de ${dateWords(plan.lastCharge, today)})` : ''}, mas a nova ainda não foi
-            criada: {halfDone.error} Até criar a nova, nada é cobrado.
-          </p>
+          <p>{moveStateText(jobRef.current, failure, today)}</p>
           <Button variant="secondary" onClick={() => void retry()} disabled={saving}>
-            Criar a nova agora
+            {moveRetryLabel(jobRef.current)}
           </Button>
         </div>
       )}
@@ -548,6 +583,8 @@ export function RecurrenceForm({ mode, onClose }: Props) {
             </div>
           )}
 
+          {monthChoice}
+
           <div className={styles.field}>
             <label className={styles.label} htmlFor={ids.start}>
               Primeira cobrança
@@ -592,9 +629,11 @@ export function RecurrenceForm({ mode, onClose }: Props) {
           <Info size={16} strokeWidth={1.75} aria-hidden />
           <span>
             {plan.charged
-              ? `Ao salvar, “${stored.description}” é encerrada: ${
-                  plan.lastCharge ? `a última cobrança dela foi a de ${dateWords(plan.lastCharge, today)}` : 'ela ainda não tinha cobrado nada'
-                }, e o que já foi lançado continua. Uma nova, com estes dados, começa a cobrar em ${dateWords(start, today)}.`
+              ? `Ao salvar, “${stored.description}” é encerrada: nada mais é cobrado por ela depois de ${lastWords}${
+                  plan.chargedToday ? ' (a de hoje já entrou e fica)' : ''
+                }, e o que já foi lançado continua. Uma nova, com estes dados, ${
+                  start < today ? `começa com a cobrança de ${dateWords(start, today)}, que entra agora` : `começa a cobrar em ${dateWords(start, today)}`
+                }${carried.length > 0 ? ` e ${carried.join(' e ')}` : ''}.`
               : `Ainda não houve cobrança: “${stored.description}” só muda, e a primeira passa a ser em ${dateWords(start, today)}.`}
           </span>
         </p>
@@ -611,45 +650,5 @@ export function RecurrenceForm({ mode, onClose }: Props) {
         </div>
       </DialogFooter>
     </form>
-  )
-}
-
-/** Interruptor de ligar e desligar (o mesmo jeito do "Repetir todo mês"). */
-export function Switch({ checked, onChange, children }: { checked: boolean; onChange(v: boolean): void; children: string }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} className={styles.switch} onClick={() => onChange(!checked)}>
-      <span className={styles.track} aria-hidden>
-        <span className={styles.thumb} />
-      </span>
-      {children}
-    </button>
-  )
-}
-
-interface DateInputProps {
-  id: string
-  value: ISODate
-  onChange(value: ISODate): void
-  min?: ISODate
-  invalid?: boolean
-  describedBy?: string
-}
-
-/** Campo de data do sistema (dd/mm/aaaa), sem atalhos: as datas daqui quase sempre estão no futuro. */
-export function DateInput({ id, value, onChange, min, invalid, describedBy }: DateInputProps) {
-  return (
-    <div className={styles.dateBox} data-invalid={invalid || undefined}>
-      <input
-        id={id}
-        type="date"
-        className={styles.dateInput}
-        value={value}
-        min={min}
-        max="2999-12-31"
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
   )
 }

@@ -294,3 +294,18 @@
 .endedBody > .panel {
   margin-top: var(--s-2);
 }
+
+/* O valor e, embaixo, quieto, o que ela cobra neste mês (o total de cima confere de olho). */
+.end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.month {
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}

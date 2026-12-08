@@ -1,0 +1,58 @@
+.dateBox {
+  display: flex;
+  align-items: center;
+  height: var(--field-h);
+  padding: 0 var(--s-3) 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--field);
+  border: 1px solid var(--line);
+  box-shadow: var(--inset-field);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.dateBox:focus-within {
+  background: var(--field-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.dateBox[data-invalid] {
+  border-color: var(--negative);
+}
+
+.dateInput {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-lead);
+  font-variant-numeric: tabular-nums;
+}
+
+.dateInput:focus-visible {
+  box-shadow: none;
+}
+
+.dateInput::-webkit-datetime-edit-day-field:focus,
+.dateInput::-webkit-datetime-edit-month-field:focus,
+.dateInput::-webkit-datetime-edit-year-field:focus {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border-radius: var(--r-xs);
+}
+
+.dateInput::-webkit-calendar-picker-indicator {
+  padding: var(--s-1);
+  border-radius: var(--r-xs);
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.dateInput::-webkit-calendar-picker-indicator:hover {
+  background: var(--chip);
+  opacity: 0.9;
+}

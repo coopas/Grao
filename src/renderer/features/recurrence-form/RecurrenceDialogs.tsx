@@ -11,8 +11,10 @@ import { DialogFooter } from '../../ui/DialogFooter'
 import { Modal } from '../../ui/Modal'
 import { MoneyInput } from '../../ui/MoneyInput'
 import { useToast } from '../../ui/Toast'
-import { DateInput } from './RecurrenceForm'
-import { amountFloor, chargesThrough, dateWords } from './recurrenceText'
+import { DateInput } from '../../ui/DateInput'
+import { isEnded } from './billInfo'
+import { chargedToday } from './movePlan'
+import { amountFloor, chargesThrough, dateWords, frequencyText } from './recurrenceText'
 import styles from './RecurrenceDialogs.module.css'
 
 /** As ações que pedem confirmação, cada uma dizendo antes o que acontece. */
@@ -24,6 +26,8 @@ interface Props {
   onClose(): void
   /** Excluída: a gaveta do detalhe fecha também. */
   onRemoved(): void
+  /** Todas as contas fixas (reativar avisa se outra igual já está cobrando). */
+  all?: RecurrenceSummary[]
 }
 
 const TITLES: Record<BillAction, (name: string) => string> = {
@@ -36,15 +40,15 @@ const TITLES: Record<BillAction, (name: string) => string> = {
   reparar: () => 'Voltar a cobrar?'
 }
 
-export function BillDialog({ action, bill, onClose, onRemoved }: Props) {
+export function BillDialog({ action, bill, onClose, onRemoved, all = [] }: Props) {
   return (
     <Modal open={action !== null && bill !== null} onClose={onClose} title={action && bill ? TITLES[action](bill.description) : ''}>
-      {action && bill && <Body key={`${action}-${bill.id}`} action={action} bill={bill} onClose={onClose} onRemoved={onRemoved} />}
+      {action && bill && <Body key={`${action}-${bill.id}`} action={action} bill={bill} all={all} onClose={onClose} onRemoved={onRemoved} />}
     </Modal>
   )
 }
 
-function Body({ action, bill, onClose, onRemoved }: { action: BillAction; bill: RecurrenceSummary; onClose(): void; onRemoved(): void }) {
+function Body({ action, bill, all, onClose, onRemoved }: { action: BillAction; bill: RecurrenceSummary; all: RecurrenceSummary[]; onClose(): void; onRemoved(): void }) {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const name = `“${bill.description}”`
@@ -52,13 +56,16 @@ function Body({ action, bill, onClose, onRemoved }: { action: BillAction; bill: 
   /** Grava; com "Desfazer", o aviso sai antes da releitura (uma gravação feita enquanto relê nunca fica atrás dele). */
   async function run<T>(
     call: () => Promise<Result<T>>,
-    done: (value: T) => { message: string; undo?: { call: () => Promise<Result<unknown>>; done: string } }
+    done: (value: T) => { message: string; undo?: { call: () => Promise<Result<unknown>>; done: string } },
+    /** Recusa que o diálogo mostra junto do campo (fica aberto); `false` vira aviso. */
+    refused?: (result: { error: string; codes?: string[] }) => boolean
   ): Promise<boolean> {
     if (busy) return false
     setBusy(true)
     try {
       const result = await callApi(call)
       if (!result.ok) {
+        if (refused?.(result)) return false
         toast.show(result.error)
         await invalidateAll()
         return false
@@ -109,10 +116,7 @@ function Body({ action, bill, onClose, onRemoved }: { action: BillAction; bill: 
         ),
       <>
         <p>Enquanto estiver pausada, nenhuma cobrança é criada.</p>
-        <p>
-          Ao retomar, ela volta a cobrar da próxima data em diante: as datas do período pausado não são cobradas depois. O que já
-          foi lançado continua como está.
-        </p>
+        <p>Ao retomar, volta a cobrar das próximas datas. As datas do período pausado ficam sem cobrança. O que já foi lançado não muda.</p>
       </>
     )
   }
@@ -121,7 +125,7 @@ function Body({ action, bill, onClose, onRemoved }: { action: BillAction; bill: 
     return confirm(
       'Retomar',
       () => void run(() => grao.recurrences.setPaused(bill.id, false), () => ({ message: `${name} voltou a cobrar` })),
-      <ResumeText next={bill.nextDate} verb="pausada" />
+      <ResumeText bill={bill} verb="pausada" />
     )
   }
 
@@ -129,7 +133,7 @@ function Body({ action, bill, onClose, onRemoved }: { action: BillAction; bill: 
     return confirm(
       'Reativar',
       () => void run(() => grao.recurrences.end(bill.id, null), () => ({ message: `${name} voltou a cobrar` })),
-      <ReactivateText bill={bill} />
+      <ReactivateText bill={bill} all={all} />
     )
   }
 
@@ -139,16 +143,15 @@ function Body({ action, bill, onClose, onRemoved }: { action: BillAction; bill: 
     () => void run(() => grao.recurrences.repair(bill.id), () => ({ message: `${name} voltou a cobrar` })),
     <>
       <p>A partir de hoje, {name} volta a cobrar normalmente; se hoje é dia de cobrança, ela entra agora.</p>
-      <p>
-        As datas entre a última cobrança conferida e hoje não são cobradas. Se faltou alguma, confira em Lançamentos e lance à mão.
-      </p>
+      <p>Os dias em que ela ficou parada não são cobrados. Se faltou alguma conta, lance à mão em Lançamentos.</p>
     </>
   )
 }
 
 type Run = <T>(
   call: () => Promise<Result<T>>,
-  done: (value: T) => { message: string; undo?: { call: () => Promise<Result<unknown>>; done: string } }
+  done: (value: T) => { message: string; undo?: { call: () => Promise<Result<unknown>>; done: string } },
+  refused?: (result: { error: string; codes?: string[] }) => boolean
 ) => Promise<boolean>
 
 function Footer({ onClose, busy, label, onConfirm, form }: { onClose(): void; busy: boolean; label: string; onConfirm?(): void; form?: string }) {
@@ -166,26 +169,47 @@ function Footer({ onClose, busy, label, onConfirm, form }: { onClose(): void; bu
   )
 }
 
-function ResumeText({ next, verb }: { next: ISODate | null; verb: string }) {
+/**
+ * Retomar e reativar: o cursor volta para ontem e a geração roda, então hoje entra se for dia de cobrança e
+ * ainda não tiver lançamento. A tela não sabe se a de hoje já existe: diz isso com cuidado.
+ */
+function ResumeText({ bill, verb }: { bill: RecurrenceSummary; verb: string }) {
   const today = useToday()
+  const schedule = { unit: bill.unit, every: bill.every, startDate: bill.startDate, endDate: verb === 'encerrada' ? null : bill.endDate }
+  const next = nextOccurrence(schedule, addDays(today, -1))
+  const after = next === today ? nextOccurrence(schedule, today) : null
   return (
     <>
       <p>
         {next === null
           ? 'Não há mais cobranças pela frente.'
           : next === today
-            ? 'Volta a cobrar hoje: a cobrança de hoje entra agora.'
+            ? `Volta a cobrar a partir de hoje. Hoje é dia de cobrança: se ela ainda não entrou, entra agora${
+                after ? `; a seguinte é em ${dateWords(after, today)}` : ''
+              }.`
             : `Volta a cobrar em ${dateWords(next, today)}.`}
       </p>
-      <p>As datas em que esteve {verb} não são cobradas depois: nada é lançado de uma vez ao voltar.</p>
+      <p>As datas em que esteve {verb} ficam sem cobrança: nada é lançado de uma vez ao voltar.</p>
     </>
   )
 }
 
-function ReactivateText({ bill }: { bill: RecurrenceSummary }) {
+function ReactivateText({ bill, all }: { bill: RecurrenceSummary; all: RecurrenceSummary[] }) {
   const today = useToday()
-  const next = nextOccurrence({ unit: bill.unit, every: bill.every, startDate: bill.startDate, endDate: null }, addDays(today, -1))
-  return <ResumeText next={next} verb="encerrada" />
+  const name = bill.description.trim().toLocaleLowerCase('pt-BR')
+  // Típico depois de "mudar o dia": a nova, com o mesmo nome, já está cobrando.
+  const twin = all.find((r) => r.id !== bill.id && !isEnded(r, today) && r.description.trim().toLocaleLowerCase('pt-BR') === name)
+  return (
+    <>
+      <ResumeText bill={bill} verb="encerrada" />
+      {twin && (
+        <p className={styles.warn}>
+          Atenção: outra “{twin.description}” ({frequencyText(twin).toLocaleLowerCase('pt-BR')}) já está cobrando. Reativar esta faz as duas
+          cobrarem.
+        </p>
+      )}
+    </>
+  )
 }
 
 function AmountBody({ bill, busy, run, onClose }: { bill: RecurrenceSummary; busy: boolean; run: Run; onClose(): void }) {
@@ -204,7 +228,13 @@ function AmountBody({ bill, busy, run, onClose }: { bill: RecurrenceSummary; bus
     const value = cents
     await run(
       () => grao.recurrences.changeAmount(bill.id, from, value),
-      () => ({ message: `A partir de ${dateWords(from, today)}, “${bill.description}” cobra ${formatBRL(value)}` })
+      () => ({ message: `A partir de ${dateWords(from, today)}, “${bill.description}” cobra ${formatBRL(value)}` }),
+      // A data ficou para trás (uma cobrança entrou enquanto o diálogo estava aberto): a mensagem vai para o campo.
+      (refusal) => {
+        if (!refusal.codes?.includes('valor-data')) return false
+        setError({ field: 'data', text: refusal.error })
+        return true
+      }
     )
   }
 
@@ -257,7 +287,7 @@ function AmountBody({ bill, busy, run, onClose }: { bill: RecurrenceSummary; bus
       </div>
       <p className={styles.preview} aria-live="polite">
         {cents && isTxDate(from) && from >= floor
-          ? `A partir de ${dateWords(from, today)}: ${formatBRL(cents)} (até lá, ${formatBRL(bill.currentAmountCents)})`
+          ? `A partir de ${dateWords(from, today)}: ${formatBRL(cents)} (até lá, nada muda)`
           : `Hoje: ${formatBRL(bill.currentAmountCents)}`}
       </p>
       <Footer onClose={onClose} busy={busy} label="Mudar o valor" form={`${id}-form`} />
@@ -268,17 +298,20 @@ function AmountBody({ bill, busy, run, onClose }: { bill: RecurrenceSummary; bus
 function EndBody({ bill, busy, run, onClose }: { bill: RecurrenceSummary; busy: boolean; run: Run; onClose(): void }) {
   const today = useToday()
   const id = useId()
-  // A última cobrança não pode ficar antes do início: uma conta fixa que ainda não começou cobra ao menos a primeira.
+  // A última cobrança não pode ficar antes do início: uma conta fixa que ainda não começou cobra ao menos a
+  // primeira. Num dia de cobrança com a de hoje já lançada, o mais cedo é amanhã (a de hoje fica).
+  const todayIn = chargedToday(bill, today)
   const afterStart = addDays(bill.startDate, 1)
-  const earliest = afterStart > today ? afterStart : today
+  const base = todayIn ? addDays(today, 1) : today
+  const earliest = afterStart > base ? afterStart : base
   const notStarted = bill.startDate >= today
   const [from, setFrom] = useState<ISODate>(addDays(today, 1) > earliest ? addDays(today, 1) : earliest)
   const [error, setError] = useState<string | null>(null)
   const valid = isTxDate(from) && from >= earliest
   const lastDate = valid ? addDays(from, -1) : null
-  const done = lastDate ? chargesThrough(bill, bill.startDate, lastDate) : []
-  const last = done.length > 0 ? done[done.length - 1] : null
-  const past = last !== null && bill.generatedThrough !== null && last <= bill.generatedThrough
+  // Só uma cobrança que ainda vai acontecer é dita pela data: as passadas podem ter sido puladas numa pausa.
+  const ahead = lastDate && bill.state === 'ativa' ? chargesThrough(bill, addDays(today, 1), lastDate) : []
+  const last = ahead.length > 0 ? ahead[ahead.length - 1] : null
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault()
@@ -319,9 +352,10 @@ function EndBody({ bill, busy, run, onClose }: { bill: RecurrenceSummary; busy: 
       <div className={styles.text}>
         {lastDate && (
           <p>
-            {last === null
-              ? 'Nenhuma cobrança chega a ser feita.'
-              : `A última cobrança ${past ? 'foi' : 'é'} a de ${dateWords(last, today)}.`}
+            {last !== null
+              ? `A última cobrança é a de ${dateWords(last, today)}.`
+              : `Nada mais é cobrado depois de ${lastDate === today ? 'hoje' : dateWords(lastDate, today)}.`}
+            {todayIn ? ' A de hoje já entrou e fica.' : ''}
           </p>
         )}
         <p>O que já foi lançado continua em Lançamentos, inclusive o que ainda está pendente. Dá para reativar depois.</p>

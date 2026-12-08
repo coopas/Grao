@@ -5,11 +5,12 @@ import type { CardSummary, RecurrenceSummary } from '@shared/api'
 import type { Account, Category } from '@shared/types'
 import { addDays, localDate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
-import { billArt, modeWords, whereInfo } from '../features/recurrence-form/billInfo'
+import { billArt, isEnded, modeWords, stateSeal, whereInfo } from '../features/recurrence-form/billInfo'
+import { chargedToday } from '../features/recurrence-form/movePlan'
 import { BillArt, RecurrenceDetail } from '../features/recurrence-form/RecurrenceDetail'
 import { BillDialog, type BillAction } from '../features/recurrence-form/RecurrenceDialogs'
 import { RecurrenceForm, type RecurrenceFormMode } from '../features/recurrence-form/RecurrenceForm'
-import { dateWords, frequencyText, nextChargeText, STATE_LABEL } from '../features/recurrence-form/recurrenceText'
+import { dateWords, frequencyText, nextChargeText } from '../features/recurrence-form/recurrenceText'
 import { relativeDay } from '../dueText'
 import { useAccounts, useCards, useCategories, useRecurrences } from '../queries'
 import { useToday } from '../today'
@@ -49,16 +50,17 @@ export function Recorrentes() {
   const [showEnded, setShowEnded] = useState(false)
 
   // Encerrada hoje (a última cobrança foi a de hoje) já não cobra mais: vai para as encerradas também.
-  const isEnded = (r: RecurrenceSummary) => r.state === 'encerrada' || (r.endDate !== null && r.endDate <= today && r.nextDate === null)
-  const live = (list ?? []).filter((r) => !isEnded(r))
+  const live = (list ?? []).filter((r) => !isEnded(r, today))
   const fixed = live.filter((r) => r.kind === 'despesa').sort(byNext)
   const others = live.filter((r) => r.kind !== 'despesa').sort(byNext)
-  const ended = (list ?? []).filter(isEnded)
+  const ended = (list ?? []).filter((r) => isEnded(r, today))
   // O que as contas fixas cobram no mês de hoje, como a api conta (o já cobrado mais o que ainda cai nele).
   const monthTotal = (list ?? []).filter((r) => r.kind === 'despesa').reduce((sum, r) => sum + r.monthCents, 0)
   const next = fixed.find((r) => r.state === 'ativa' && r.nextDate !== null)
-  const activeCount = fixed.filter((r) => r.state === 'ativa').length
-  const pausedCount = fixed.length - activeCount
+  // Cobrando: ativas que cobram neste mês ou têm a próxima pela frente. As que pedem atenção contam à parte.
+  const activeCount = fixed.filter((r) => r.state === 'ativa' && (r.monthCents > 0 || r.nextDate !== null)).length
+  const pausedCount = fixed.filter((r) => r.state === 'pausada' && !r.attention).length
+  const attentionCount = fixed.filter((r) => r.attention).length
 
   const find = (id: number | undefined) => list?.find((r) => r.id === id) ?? null
   const shown = drawer?.view === 'detalhe' ? find(drawer.id) : null
@@ -131,21 +133,26 @@ export function Recorrentes() {
                 </dd>
               </div>
               <div>
-                <dt>Contas fixas</dt>
+                <dt>Situação</dt>
                 <dd>
                   <span className={styles.factMain}>
                     {activeCount} cobrando
                   </span>
                   <span className={styles.factSub}>
-                    {pausedCount > 0 ? `${pausedCount} ${pausedCount === 1 ? 'pausada' : 'pausadas'}` : 'nenhuma pausada'}
-                    {ended.length > 0 ? ` · ${ended.length} ${ended.length === 1 ? 'encerrada' : 'encerradas'}` : ''}
+                    {[
+                      attentionCount > 0 ? `${attentionCount} ${attentionCount === 1 ? 'precisa' : 'precisam'} de atenção` : null,
+                      pausedCount > 0 ? `${pausedCount} ${pausedCount === 1 ? 'pausada' : 'pausadas'}` : null,
+                      ended.length > 0 ? `${ended.length} ${ended.length === 1 ? 'encerrada' : 'encerradas'}` : null
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'nenhuma parada'}
                   </span>
                 </dd>
               </div>
             </dl>
           </Card>
 
-          <BillSection title="Contas fixas" bills={fixed} empty="Nenhuma conta fixa cobrando agora." {...rowProps} />
+          <BillSection title="Despesas" bills={fixed} empty="Nenhuma despesa fixa cobrando agora." {...rowProps} />
           {others.length > 0 && <BillSection title="Entradas e transferências" bills={others} {...rowProps} />}
 
           {ended.length > 0 && (
@@ -206,6 +213,7 @@ export function Recorrentes() {
       </Drawer>
 
       <BillDialog
+        all={list ?? []}
         action={dialog?.action ?? null}
         bill={find(dialog?.id)}
         onClose={() => setDialog(null)}
@@ -246,13 +254,18 @@ function BillRow({ bill, accounts, cards, categories, today, onOpen }: RowContex
   const art = billArt(bill, categories)
   const blocked = bill.state === 'pausada' && !bill.attention && bill.pausedReason !== null
 
+  const seal = stateSeal(bill, today)
   let status: React.ReactNode
   if (bill.attention) status = 'Nada é cobrado até você conferir. Abra para ver o que houve.'
   else if (blocked) status = `${bill.pausedReason} Nada é cobrado enquanto isso.`
   else if (bill.state === 'pausada') status = 'Pausada por você: nada é cobrado até retomar.'
-  else if (bill.state === 'encerrada') status = bill.endDate ? `Sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}` : 'Encerrada'
+  else if (isEnded(bill, today))
+    status = bill.endDate ? (bill.endDate >= today ? 'Nada mais é cobrado depois de hoje' : `Sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}`) : 'Encerrada'
+  else if (bill.startDate > today) status = `começa em ${dateWords(bill.startDate, today)}`
   else if (bill.nextDate) status = nextChargeText(bill.nextDate, today) + (bill.endDate ? ` · até ${dateWords(bill.endDate, today)}` : '')
   else status = 'Sem cobranças pela frente'
+  // O que ela cobra neste mês (da api), para o total de cima conferir de olho.
+  const inToday = bill.state === 'ativa' && chargedToday(bill, today)
 
   return (
     <li className={styles.row} data-state={bill.attention ? 'atencao' : bill.state} data-kind={bill.kind}>
@@ -268,7 +281,7 @@ function BillRow({ bill, accounts, cards, categories, today, onOpen }: RowContex
               Precisa de atenção
             </span>
           ) : (
-            bill.state !== 'ativa' && <span className={styles.seal}>{STATE_LABEL[bill.state]}</span>
+            seal && <span className={styles.seal}>{seal}</span>
           )}
         </span>
         <span className={styles.meta}>
@@ -281,9 +294,17 @@ function BillRow({ bill, accounts, cards, categories, today, onOpen }: RowContex
         </span>
         <span className={styles.status}>{status}</span>
       </div>
-      <span className={styles.amount} data-kind={bill.kind}>
-        {bill.kind === 'receita' ? '+ ' : ''}
-        {formatBRL(bill.currentAmountCents)}
+      <span className={styles.end}>
+        <span className={styles.amount} data-kind={bill.kind}>
+          {bill.kind === 'receita' ? '+ ' : ''}
+          {formatBRL(bill.currentAmountCents)}
+        </span>
+        {(bill.monthCents > 0 || inToday) && (
+          <span className={styles.month}>
+            neste mês {formatBRL(bill.monthCents)}
+            {inToday ? ' · já entrou hoje' : ''}
+          </span>
+        )}
       </span>
     </li>
   )

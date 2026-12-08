@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { CreditCard, Info, Minus, Plus } from 'lucide-react'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { CreditCard, Info } from 'lucide-react'
 import type { CardSummary } from '@shared/api'
 import type { CardInput } from '@shared/types'
 import type { ArtKey } from '@shared/art-manifest'
@@ -9,6 +9,7 @@ import { invalidateAll, useAccounts } from '../../queries'
 import { useToday } from '../../today'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
+import { DayStepper, dayValue, validDay } from '../../ui/DayStepper'
 import { DialogFooter } from '../../ui/DialogFooter'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { Picker, type PickerOption } from '../../ui/Picker'
@@ -40,9 +41,6 @@ const ART_LABELS: Record<string, string> = {
 const NO_ACCOUNT = 0
 
 const isCardError = (code: string): code is CardError => code in FIELD_MESSAGES
-/** Texto do campo de dia → número; qualquer coisa que não seja só algarismos vira NaN (o validador recusa). */
-const dayValue = (text: string): number => (/^\d{1,2}$/.test(text.trim()) ? Number(text.trim()) : Number.NaN)
-const validDay = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 31
 
 interface CardFormProps {
   /** Sem cartão: cria; com cartão: edita. */
@@ -290,62 +288,5 @@ export function CardForm({ card, onClose }: CardFormProps) {
         </div>
       </DialogFooter>
     </form>
-  )
-}
-
-interface DayStepperProps {
-  id: string
-  label: string
-  value: string
-  invalid: boolean
-  describedBy: string
-  onChange(text: string): void
-  children?: React.ReactNode
-}
-
-/** Dia de 1 a 31: digita, usa as setas do teclado ou os botões − e + (que dão a volta de 31 para 1). */
-export function DayStepper({ id, label, value, invalid, describedBy, onChange, children }: DayStepperProps) {
-  function step(delta: number): void {
-    const n = dayValue(value)
-    if (!validDay(n)) onChange(String(delta > 0 ? 1 : 31))
-    else onChange(String(((n - 1 + delta + 31) % 31) + 1))
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      event.preventDefault()
-      step(event.key === 'ArrowUp' ? 1 : -1)
-    }
-  }
-
-  return (
-    <div className={styles.dayField}>
-      <label className={styles.label} htmlFor={id}>
-        {label}
-      </label>
-      <div className={styles.stepper} data-invalid={invalid || undefined}>
-        <button type="button" tabIndex={-1} className={styles.stepButton} aria-label={`${label}: menos um`} onClick={() => step(-1)}>
-          <Minus size={16} strokeWidth={1.75} aria-hidden />
-        </button>
-        <input
-          id={id}
-          className={styles.dayInput}
-          type="text"
-          inputMode="numeric"
-          autoComplete="off"
-          maxLength={2}
-          placeholder="–"
-          value={value}
-          aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
-          onKeyDown={onKeyDown}
-          onChange={(event) => onChange(event.target.value.replace(/\D/g, ''))}
-        />
-        <button type="button" tabIndex={-1} className={styles.stepButton} aria-label={`${label}: mais um`} onClick={() => step(1)}>
-          <Plus size={16} strokeWidth={1.75} aria-hidden />
-        </button>
-      </div>
-      {children}
-    </div>
   )
 }

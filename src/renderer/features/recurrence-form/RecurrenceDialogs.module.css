@@ -58,3 +58,11 @@
   justify-content: flex-end;
   gap: var(--s-2);
 }
+
+.warn {
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent);
+  background: var(--well);
+  color: var(--ink);
+}

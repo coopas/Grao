@@ -1,0 +1,44 @@
+.switch {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-1) 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+/* 38 × 22 com o polegar de 16: as medidas do interruptor do "Repetir todo mês". */
+.track {
+  position: relative;
+  width: calc(var(--s-8) - 2px);
+  height: calc(var(--s-5) + 2px);
+  border-radius: var(--r-full);
+  background: var(--chip);
+  box-shadow: var(--inset-field);
+  transition: background 0.2s;
+}
+
+.thumb {
+  position: absolute;
+  top: calc(var(--s-1) - 1px);
+  left: calc(var(--s-1) - 1px);
+  width: var(--s-4);
+  height: var(--s-4);
+  border-radius: var(--r-full);
+  background: var(--grey-0);
+  box-shadow: var(--shadow-pill);
+  transition: transform 0.2s;
+}
+
+.switch[aria-checked='true'] .track {
+  background: var(--accent);
+}
+
+.switch[aria-checked='true'] .thumb {
+  transform: translateX(var(--s-4));
+}
