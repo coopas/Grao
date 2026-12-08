@@ -1,7 +1,8 @@
 # Grão
 
-Finanças pessoais no seu computador: contas, lançamentos, resumo do mês e backup. Tudo fica
-salvo localmente; o app não usa a internet.
+Finanças pessoais no seu computador: contas, lançamentos, cartões de crédito com faturas e
+parcelas, contas fixas, calendário do mês, resumo do mês e backup. Tudo fica salvo localmente; o
+app não usa a internet.
 
 ## Rodar em desenvolvimento
 
@@ -36,7 +37,7 @@ npm run dist
 
 Os arquivos saem em `dist/`:
 
-- `Grao-<versão>-instalador.exe`: instala o Grão no Windows, com atalho na área de trabalho
+- `Grao-<versão>-instalador.exe` (por exemplo `Grao-0.2.0-instalador.exe`): instala o Grão no Windows, com atalho na área de trabalho
   e no menu Iniciar.
 - `Grao-<versão>-portatil.exe`: abre sem instalar (bom para um computador onde você não quer
   ou não pode instalar). O que vai com ele é só o programa: os dados continuam gravados em cada
@@ -72,7 +73,7 @@ pelo app: **Configurações › Backup › Abrir a pasta**. Desinstalar o Grão 
 - **Importar:** Configurações › Backup › Importar backup. Antes de substituir, o Grão guarda uma
   cópia dos dados atuais (`backups/pre-importacao-*.db`; ficam as 7 mais recentes). Um backup da
   versão anterior do Grão é atualizado ao importar; um backup feito numa versão mais nova é recusado
-  (atualize o app para abri-lo).
+  (atualize o app para abri-lo): um backup de uma versão anterior abre nesta, o contrário não.
 - **Cópias automáticas:** uma por dia, ao abrir o app, na pasta `backups` ao lado do `grao.db`.
   O Grão mantém as 7 mais recentes.
 - **Planilha:** Configurações › Backup › Exportar CSV gera os lançamentos para abrir no Excel
@@ -99,12 +100,13 @@ O que você leva é um arquivo de backup:
    **Importar backup** e escolha o arquivo. Os dados que estavam ali são guardados numa cópia
    antes de serem substituídos.
 
-## Pasta de dados alternativa (testes)
+## Pasta de dados alternativa (desenvolvimento)
 
-Para testar sem mexer nos seus dados, aponte o Grão para outra pasta com a variável de ambiente
-`GRAO_USER_DATA`. No PowerShell:
+Para testar sem mexer nos seus dados, rode o `npm run dev` com a variável de ambiente
+`GRAO_USER_DATA` apontando para outra pasta. Ela só vale fora do pacote: o app instalado e o
+portátil sempre usam a pasta de dados de verdade. No PowerShell:
 
 ```powershell
 $env:GRAO_USER_DATA = "C:\temp\grao-teste"
-.\dist\Grao-0.1.0-portatil.exe
+npm run dev
 ```
