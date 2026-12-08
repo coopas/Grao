@@ -644,3 +644,52 @@ fn gravacao_a_mais_sem_retrato_e_divergencia() {
     assert!(r.divergences.is_empty(), "{:?}", r.divergences);
     assert_eq!((r.dumps, r.verified), (1, 0));
 }
+
+/// O teste diferencial (`tools/diferencial`, `npm run diferencial`): refaz pelo `call_data` todos os roteiros da pasta
+/// `GRAO_FUZZ_DIR`, gravados do TypeScript antigo (commit `f2fb951`) com sequências aleatórias, e lista as
+/// divergências. Sem a variável não faz nada (e diz isso). Nunca lê nem grava em `conformance/`.
+#[test]
+fn diferencial_da_pasta_grao_fuzz_dir() {
+    let Some(dir) = std::env::var_os("GRAO_FUZZ_DIR") else {
+        eprintln!(
+            "diferencial: GRAO_FUZZ_DIR não definida; nada a refazer (use `npm run diferencial`)"
+        );
+        return;
+    };
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("GRAO_FUZZ_DIR: {e}"))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    paths.sort();
+    assert!(!paths.is_empty(), "GRAO_FUZZ_DIR sem roteiros");
+    let mut total = ReplayReport::default();
+    for p in &paths {
+        let r = Replay::run(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        total.add(&stem(p), r);
+    }
+    eprintln!(
+        "diferencial: {} roteiros, {} chamadas, {} conferidas, {} retratos, {} conferências sem retrato, {} puladas, {} divergências",
+        paths.len(),
+        total.calls,
+        total.checked,
+        total.dumps,
+        total.verified,
+        total.skipped.len(),
+        total.divergences.len()
+    );
+    for (channel, t) in &total.by_channel {
+        eprintln!(
+            "diferencial: {channel}: {} chamadas, {} ok, {} recusadas, {} rejeitadas",
+            t.calls, t.ok, t.refused, t.threw
+        );
+    }
+    for d in total.divergences.iter().take(30) {
+        eprintln!("diferencial: DIVERGÊNCIA {d}");
+    }
+    assert!(
+        total.divergences.is_empty(),
+        "{} divergências",
+        total.divergences.len()
+    );
+}

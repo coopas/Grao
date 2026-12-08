@@ -16,6 +16,7 @@
     "cargo": "node scripts/with-cargo.mjs cargo",
     "tauri": "node scripts/with-cargo.mjs tauri",
     "smoke": "node scripts/smoke.mjs",
+    "diferencial": "node tools/diferencial/run.mjs",
     "icons": "node scripts/make-icons.mjs",
     "dist": "npm run icons && node scripts/with-cargo.mjs tauri build --bundles nsis && node scripts/dist.mjs"
   },
