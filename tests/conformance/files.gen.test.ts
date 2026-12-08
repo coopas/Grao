@@ -12,7 +12,8 @@ import { openDb, type Db } from '../../src/main/db/connection'
 import { APP_ID, migrate } from '../../src/main/db/migrate'
 import { migration001 } from '../../src/main/db/migrations/001-init'
 import { exportBackup } from '../../src/main/backup/export'
-import { inspectBackup } from '../../src/main/backup/import'
+import { importBackup, inspectBackup } from '../../src/main/backup/import'
+import { COLUMN_SPEC, type ColumnType } from '../../src/main/backup/columns'
 import { runAutoBackup } from '../../src/main/backup/auto'
 import { startup } from '../../src/main/startup'
 import { createAccount } from '../../src/main/repo/accounts'
@@ -51,6 +52,48 @@ function exported(path: string, build: (db: Db) => void, migrations = undefined 
   exportBackup(db, path)
   db.close()
   return path
+}
+
+/** O texto de um CREATE sem comentários e sem nenhuma cláusula CHECK (de coluna ou de tabela). */
+function withoutChecks(sql: string): string {
+  let text = sql.replace(/--[^\n]*/g, '')
+  for (;;) {
+    const m = /\bCHECK\s*\(/i.exec(text)
+    if (!m) break
+    let depth = 0
+    let end = m.index + m[0].length - 1
+    let quote: string | null = null
+    for (; end < text.length; end++) {
+      const ch = text[end]
+      if (quote) { if (ch === quote) quote = null; continue }
+      if (ch === "'" || ch === '"') quote = ch
+      else if (ch === '(') depth++
+      else if (ch === ')' && --depth === 0) break
+    }
+    let start = m.index
+    const before = text.slice(0, start).trimEnd()
+    // De tabela: a vírgula antes sai junto.
+    if (before.endsWith(',')) start = before.length - 1
+    text = text.slice(0, start) + text.slice(end + 1)
+  }
+  return text
+}
+
+/**
+ * E sem o que a conferência de forma da importação não olha (chaves estrangeiras, UNIQUE fora da chave primária,
+ * COLLATE e DEFAULT): o texto do esquema fica menor e o arquivo, de páginas de 512 bytes, cabe em 16 KB.
+ */
+function bareSchema(sql: string): string {
+  const action = String.raw`(\s+ON\s+(DELETE|UPDATE)\s+(SET\s+NULL|CASCADE|RESTRICT|NO\s+ACTION))*`
+  if (!/^\s*CREATE\s+TABLE/i.test(sql)) return withoutChecks(sql).replace(/\s+/g, ' ')
+  return withoutChecks(sql)
+    .replace(new RegExp(String.raw`,\s*FOREIGN\s+KEY\s*\([^)]*\)\s*REFERENCES\s+\w+\s*\([^)]*\)` + action, 'gi'), '')
+    .replace(new RegExp(String.raw`\s+REFERENCES\s+\w+\s*\([^)]*\)` + action, 'gi'), '')
+    .replace(/,\s*UNIQUE\s*\([^)]*\)/gi, '')
+    .replace(/\s+UNIQUE\b/gi, '')
+    .replace(/\s+COLLATE\s+NOCASE/gi, '')
+    .replace(/\s+DEFAULT\s+('[^']*'|[-\w.]+)/gi, '')
+    .replace(/\s+/g, ' ')
 }
 
 const named = (name: string) => {
@@ -193,6 +236,79 @@ describe('arquivos nomeados', () => {
     variant('centavos-saldo-max-mais-1.grao', `UPDATE accounts SET initial_balance_cents = ${MAX + 1} WHERE id = 2`)
     variant('centavos-saldo-menos-max-menos-1.grao', `UPDATE accounts SET initial_balance_cents = -${MAX + 1} WHERE id = 2`)
     variant('centavos-valor-max-mais-1.grao', `UPDATE transactions SET amount_cents = ${MAX + 1} WHERE id = (SELECT MIN(id) FROM transactions)`)
+  })
+
+  test('sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo', () => {
+    // O esquema do app sem nenhum CHECK (comentários fora, cada `CHECK (...)` tirado; e sem chaves estrangeiras,
+    // UNIQUE fora da chave primária, COLLATE e DEFAULT, que a conferência de forma não olha), num banco novo de
+    // páginas de 512 bytes (os arquivos ficam pequenos). Cada arquivo tem uma linha só, na tabela da coluna, com um valor fora
+    // do tipo nela e valores bons nas outras: a importação chega à conferência de tipo daquela coluna.
+    const fresh = openDb(':memory:')
+    migrate(fresh)
+    const objects = fresh.all<{ type: string; name: string; sql: string | null }>(
+      "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type DESC, rowid")
+    fresh.close()
+    const schema = objects.map((o) => `${bareSchema(o.sql!)};`).join('\n')
+    expect(schema).not.toMatch(/CHECK|REFERENCES|DEFAULT/i)
+    const VALID: Record<string, Record<string, unknown>> = {
+      accounts: { id: 1, name: 'Conta', type: 'corrente', initial_balance_cents: 0, archived: 0 },
+      categories: { id: 1, name: 'Categoria', kind: 'despesa', parent_id: null, art_key: null, archived: 0 },
+      tags: { id: 1, name: 'etiqueta' },
+      transaction_tags: { transaction_id: 1, tag_id: 1 },
+      settings: { key: 'chave', value: 'valor' },
+      cards: { id: 1, name: 'Cartão', limit_cents: 0, closing_day: 10, due_day: 20, pay_account_id: null, art_key: null, archived: 0 },
+      invoices: { id: 1, card_id: 1, close_month: '2026-12', closing_date: '2026-12-10', due_date: '2026-12-20' },
+      recurrences: {
+        id: 1, kind: 'despesa', account_id: 1, card_id: null, dest_account_id: null, category_id: 1, description: 'Fixa', notes: '', unit: 'mes',
+        every: 1, start_date: '2026-12-01', end_date: null, auto: 0, paused: 0, generated_through: null, created_at: '2026-12-01 00:00:00'
+      },
+      recurrence_amounts: { recurrence_id: 1, from_date: '2026-12-01', amount_cents: 100 },
+      transactions: {
+        id: 1, kind: 'despesa', status: 'pago', date: '2026-12-01', amount_cents: 100, account_id: 1, dest_account_id: null, category_id: 1,
+        description: '', notes: '', created_at: '2026-12-01 00:00:00', updated_at: '2026-12-01 00:00:00', card_id: null, dest_card_id: null,
+        invoice_id: null, invoice_moved: 0, installment_group: null, installment_number: null, installment_count: null, recurrence_id: null,
+        recurrence_date: null
+      }
+    }
+    expect(Object.keys(VALID).sort()).toEqual(Object.keys(COLUMN_SPEC).sort())
+    const INTEGER_KEY = new Set(['accounts', 'categories', 'tags', 'cards', 'invoices', 'recurrences', 'transactions'])
+    /** Um valor fora do tipo para cada tipo de coluna (o texto em INTEGER e os bytes em TEXT não são convertidos). */
+    const wrong = (type: ColumnType): string => {
+      if (typeof type !== 'string') return "'nada'"
+      if (type.startsWith('text')) return "X'00'"
+      if (type.startsWith('date')) return "'2026-02-30'"
+      if (type === 'month') return "'2026-13'"
+      return "'x'"
+    }
+    const literal = (v: unknown) => (v === null ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`)
+    const insert = (table: string, column: string | null) => {
+      const row = VALID[table]
+      const cols = Object.keys(row)
+      const values = cols.map((c) => (c === column ? wrong(COLUMN_SPEC[table][c]) : literal(row[c])))
+      return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${values.join(', ')});`
+    }
+    const build = (path: string, inserts: string) =>
+      raw(path, `PRAGMA page_size = 512; PRAGMA foreign_keys = OFF; ${schema}
+        PRAGMA user_version = 2; PRAGMA application_id = ${APP_ID}; ${inserts}`)
+    // Controle (não vira fixture): com as linhas boas de todas as tabelas, o arquivo importa.
+    const box = mkdtempSync(join(dir, 'controle-'))
+    build(join(box, 'ok.grao'), Object.keys(VALID).map((t) => insert(t, null)).join(' '))
+    const live = join(box, 'grao.db')
+    const db = openDb(live)
+    migrate(db)
+    db.close()
+    importBackup({ livePath: live, backupPath: join(box, 'ok.grao'), backupsDir: join(box, 'backups'), now: new Date(2026, 11, 8) })
+    let n = 0
+    for (const [table, spec] of Object.entries(COLUMN_SPEC)) {
+      for (const column of Object.keys(spec)) {
+        if (column === 'id' && INTEGER_KEY.has(table)) continue
+        const name = `sem-check-${table}-${column}.grao`
+        build(join(dir, name), insert(table, column))
+        expect(named(name).import, name).toMatchObject({ ok: false, codes: ['dados-ilegiveis'] })
+        n++
+      }
+    }
+    expect(n).toBe(63)
   })
 
   test('v2-dev-cf61eab: banco criado com o texto antigo da migração 2', () => {

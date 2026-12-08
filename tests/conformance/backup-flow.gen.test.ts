@@ -471,6 +471,20 @@ describe('fluxos de backup', () => {
     f.finish()
   })
 
+  test('backup-caminho-longo', async () => {
+    const f = new Flow('backup-caminho-longo')
+    await f.start()
+    await seed(f)
+    // Planilha num destino com mais de 260 caracteres (três pastas de 100 caracteres dentro de {{OUT}}).
+    const long = `{{OUT}}/${['a', 'b', 'c'].map((c) => c.repeat(100)).join('/')}`
+    f.copy('{{FILES}}/csv/textos.csv', `${long}/marcador.csv`)
+    f.at('2026-12-08T12:10:00')
+    f.dialogs(`${long}/grao-planilha.csv`)
+    await f.call('backup.exportCsv')
+    f.list(long)
+    f.finish()
+  })
+
   test('backup-comecar-do-zero', async () => {
     const f = new Flow('backup-comecar-do-zero')
     await f.start() // primeira abertura: banco novo, sem cópia (vazio)

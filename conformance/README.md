@@ -5,8 +5,15 @@ Tudo aqui foi gravado do TypeScript (`src/main`, `src/core` e `src/shared`) pelo
 mudou e refaz cada roteiro em TypeScript (`replay.gen.test.ts`). O código Rust tem de reproduzir estas fixtures
 exatamente: quando o Rust e uma fixture discordam, quem está errado é o Rust.
 
-Os únicos arquivos escritos à mão são este `README.md` e `schema.snapshot.txt`. Todo o resto sai do gerador e não
-deve ser editado.
+Os únicos arquivos escritos à mão são este `README.md` e `schema.snapshot.txt`. Fora eles, só `files/rust/` não sai
+do gerador (veja abaixo). Todo o resto sai do gerador e não deve ser editado.
+
+**`files/rust/`:** `rust-export-v2.grao` é um backup exportado pelo código Rust: o estado final do roteiro
+`rico-v2`, gravado por `cargo test -p grao-data --test files exporta_para_o_ts -- --ignored` com
+`GRAO_WRITE_RUST_EXPORT=1`. Ele é versionado, e o `scripts/fixtures.mjs` o mantém intacto, byte a byte, ao regravar
+(é a única pasta de `files/` que ele não apaga). Quem o lê é `tests/conformance/rust-export.test.ts`: ele importa o
+arquivo no TypeScript e confere que as linhas são as do último retrato de `rico-v2`. É a conformidade no sentido
+contrário: o que o Rust grava, o TypeScript lê igual.
 
 ## Pastas
 
@@ -91,7 +98,9 @@ texto. O replay pode rodar em qualquer fuso: um replay independente deu os mesmo
   sem `load`.
 - `"tests/main/<suíte>.test.ts > <describe> > <teste>"`: gravado das suítes `ipc` e `ipc-cards`, um por teste. Os
   `csv-<sha12>` vêm de `tests/main/backup/*` e só têm `load` + `csv`.
-- `"fluxo de backup"`: os `backup-*.json` (Tarefa 12).
+- `"fluxo de backup"`: os `backup-*.json` (Tarefa 12). `backup-caminho-longo` exporta a planilha para um destino
+  com mais de 260 caracteres (três pastas de 100 caracteres dentro de `{{OUT}}`, criadas pelo `fs copy` de um
+  marcador; o `copy` cria as pastas que faltam).
 - `"casca"`: `casca-titlebar.json` (o canal `grao:window.titleBar`). Não é refeito pelo crate de dados: quem refaz
   é a casca (Tarefa 13). Cada passo `call` tem `args: [state]`; o replay passa `state` pela guarda
   `titleBarState` e, se ela aceitar, aplica numa janela falsa: `result: null`. Se a guarda recusar, `threw` é a
@@ -145,6 +154,12 @@ linhas fora dos CHECKs existem só em `geracao-e-relogio`, e entram por passos `
 (várias instruções, por exemplo `execute_batch`). Os `dump` seguintes (57 em diante) mostram esses valores; eles são
 comparados, nunca carregados. Quem quiser partir de um desses retratos (fora do algoritmo acima) tem de inserir com
 `PRAGMA ignore_check_constraints = ON`.
+
+**Outros passos `sql` que mexem no esquema:** `lacunas-recorrencias` cria dois gatilhos (`CREATE TRIGGER … RAISE(ABORT,
+…)`) que fazem a geração falhar no cursor de uma conta fixa e numa linha do meio de outra, e depois os apaga
+(`DROP TRIGGER`). O retrato só tem tabelas, então os gatilhos não aparecem nele; o replay só executa o texto.
+`lacunas-saldo-real` põe um REAL (`1000.5`) em `accounts.initial_balance_cents`, que não tem CHECK; depois disso o
+roteiro só chama `transactions.list` e escritas.
 
 Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra no lugar de `{{OUT}}` e de
 `conformance/files` no lugar de `{{FILES}}` (com o separador do sistema). Os passos a mais:
@@ -233,6 +248,14 @@ Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra n
     `named/centavos-valor-max-mais-1` (`amount_cents` = `MAX_CENTS` + 1, lançamentos).
   - O leitor confere o intervalo em toda coluna, inclusive na chave inteira e no `rowid` escondido das tabelas sem
     ela; os centavos são simétricos onde aceitam negativo (`cents±`: `|v| ≤ MAX_CENTS`).
+- **Valor fora do tipo em cada coluna** (`named/sem-check-<tabela>-<coluna>`, 63 arquivos, um por coluna de
+  `COLUMN_SPEC` em `src/main/backup/columns.ts`, menos as 7 chaves inteiras `id`, que não guardam outro tipo): o
+  esquema do app sem nenhum CHECK (e sem chave estrangeira, UNIQUE fora da chave primária, COLLATE e DEFAULT, que a
+  conferência de forma não olha), páginas de 512 bytes, `user_version` 2, o carimbo, e uma linha só, na tabela da
+  coluna, com valores bons nas outras colunas e um valor fora do tipo nela: `'x'` nas colunas de inteiro, centavos,
+  dia e 0/1; `X'00'` (bytes) nas de texto; `'2026-02-30'` nas de data; `'2026-13'` em `close_month`; `'nada'` nas
+  de lista. Todos são recusados como `dados-ilegiveis` com a tabela na frase: a conferência de tipo de cada coluna
+  é feita de ponta a ponta, não só pelo CHECK do esquema.
 - **Texto que não é UTF-8:** entra com perda. Cada sequência inválida vira U+FFFD, sem recusar
   (`named/texto-nao-utf8`).
 - **`.gitattributes`:** `files/**` não passa por conversão de fim de linha (`-text`). O CRLF das planilhas é parte
