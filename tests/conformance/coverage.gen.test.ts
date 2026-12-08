@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { formatLines, OUT, PARTS, readJson, writeJson, writeText } from './canon'
+import { formatLines, OUT, PARTS, readJson, ROOT, writeJson, writeText } from './canon'
 import { buildBackupHandlers, buildHandlers, type BackupUi } from '../../src/main/ipc'
 import type { DataHost } from '../../src/main/data-host'
 import { openDb } from '../../src/main/db/connection'
@@ -141,6 +141,96 @@ describe('cobertura das fixtures', () => {
     for (const r of reasons.filter((x) => x !== 'banco-atual')) {
       expect(manifest.some((e) => !e.import.ok && e.import.codes?.includes(r)), r).toBe(true)
     }
+  })
+
+  test('todo texto que o back-end envia (DETAIL, recusas, frases dos canais) aparece em alguma fixture', () => {
+    // Todo texto gravado: resultados, rejeições e o manifesto (strings já decodificadas do JSON).
+    const seen: string[] = []
+    const collect = (x: unknown): void => {
+      if (typeof x === 'string') seen.push(x)
+      else if (Array.isArray(x)) x.forEach(collect)
+      else if (x && typeof x === 'object') Object.values(x).forEach(collect)
+    }
+    for (const name of sorted(join(OUT, 'transcripts'))) {
+      for (const s of readJson<{ steps: Record<string, unknown>[] }>(join(OUT, 'transcripts', name)).steps) {
+        if (s.op === 'call') collect([s.result, s.threw])
+      }
+    }
+    collect(manifest.map((e) => e.import))
+    const corpus = seen.join('\n')
+    const messages = readJson<Record<string, unknown>>(join(OUT, 'golden', 'messages.json'))
+    const texts = new Map<string, string>()
+    for (const [group, value] of Object.entries(messages)) {
+      if (group === 'COPY_KIND_TEXT') continue // rótulos da tela (o renderizador escreve), nunca vêm de um canal
+      if (typeof value === 'string') texts.set(group, value)
+      else for (const [k, v] of Object.entries(value as Record<string, string>)) texts.set(`${group}.${k}`, v)
+    }
+    // As frases que não são exportadas (ipc.ts, import.ts, recover.ts, rebuild.ts, recurrences.ts, ipc-guards.ts,
+    // errors.ts): o pedaço fixo de cada uma (as de molde, até a parte que varia).
+    const ipcSource = readFileSync(join(ROOT, 'src', 'main', 'ipc.ts'), 'utf8')
+    for (const m of ipcSource.matchAll(/^const ([A-Z_]+) =\s*'([^']+)'/gm)) texts.set(`ipc.${m[1]}`, m[2])
+    for (const group of ['REPEAT_TEXT', 'SETTLE_TEXT']) {
+      const block = new RegExp(`const ${group}: Record<string, string> = (\\{[\\s\\S]*?\\n\\})`).exec(ipcSource)![1]
+      for (const [k, v] of Object.entries(new Function(`return ${block}`)() as Record<string, string>)) texts.set(`ipc.${group}.${k}`, v)
+    }
+    const FRAGMENTS: Record<string, string> = {
+      'ipc.failure.valor-data': 'O novo valor só vale para cobranças ainda não feitas: ele pode valer a partir de ',
+      'ipc.failure.valor-data+valor': ' E o valor precisa ser maior que zero.',
+      'ipc.failure.validacao': 'Confira os dados: ',
+      'ipc.failure.categoria-em-uso': 'Esta categoria tem ',
+      'ipc.failure.etiqueta-existe': 'Já existe a etiqueta “',
+      'ipc.failure.nao-encontrado': 'Esse item já não existe.',
+      'ipc.failure.destino': 'Escolha outra categoria de destino: ',
+      'ipc.inRecovery': 'Os dados já estão abertos. Para voltar uma cópia, use Configurações › Backup.',
+      'ipc.startFresh': 'Começar do zero só vale quando o arquivo de dados está danificado ou sumiu e não há cópia que dê para usar.',
+      'ipc.notWhileLocked': 'O arquivo de dados está em uso agora; ',
+      'ipc.importOpen.complemento': ' Os dados que estão em uso continuam abrindo.',
+      'ipc.atRiskDetail.importacao': 'A troca dos dados não terminou e o arquivo de dados ficou estragado.',
+      'ipc.atRiskDetail.recuperacao': 'A troca não terminou e o arquivo de dados não voltou para o lugar.',
+      'ipc.registerIpc.origem': 'Origem não autorizada.',
+      'guardas.bad': 'Dados inválidos: ',
+      'guardas.desfazer-grande': 'Esta exclusão mexeu em mais de 5.000 lançamentos',
+      'recurrences.encerrada': 'Esta conta fixa já foi encerrada nessa data',
+      'import.copia-de-seguranca': 'Não foi possível guardar uma cópia de segurança dos dados atuais antes de importar',
+      'import.migracao': 'Não foi possível atualizar este backup para esta versão do Grão.',
+      'import.preparo': 'Não foi possível preparar este backup para entrar no lugar dos dados',
+      'import.desfeito': 'A troca dos dados não terminou e o Grão voltou os seus dados ao estado anterior.',
+      'import.dados-em-risco': 'A troca dos dados não terminou e o Grão não conseguiu voltar sozinho ao estado anterior.',
+      'rebuild.dados-ilegiveis': 'Este backup tem dados que o Grão não consegue ler (',
+      'recover.desfeito': 'A cópia não pôde ser colocada no lugar. O arquivo de dados ficou como estava.'
+    }
+    for (const [k, v] of Object.entries(FRAGMENTS)) texts.set(k, v)
+    // Só com falha injetada (disco cheio, sem permissão, arquivo travado por outro programa, troca que quebra no
+    // meio) ou fora dos canais de dados: as Tarefas 12 e 13 cobrem com os próprios pontos de falha.
+    const INJECTION_ONLY: Record<string, string> = {
+      'import.copia-de-seguranca': 'copia-de-seguranca: a cópia de segurança falha (disco cheio)',
+      'import.desfeito': 'desfeito: a troca falha depois de começar',
+      'recover.desfeito': 'desfeito: a recuperação falha ao pôr a cópia no lugar',
+      'import.dados-em-risco': 'dados-em-risco: nem a volta da cópia dá certo',
+      'ipc.atRiskDetail.importacao': 'dados-em-risco: a frase da recuperação depois de uma troca que estragou o arquivo',
+      'ipc.atRiskDetail.recuperacao': 'dados-em-risco: idem, na recuperação',
+      'DETAIL.inaccessible': 'inacessivel: arquivo travado por outro programa',
+      'ipc.notWhileLocked': 'inacessivel: as trocas recusadas com o arquivo travado',
+      'DETAIL.readOnly': 'pasta sem permissão de gravação',
+      'DETAIL.diskFull': 'disco cheio',
+      'DETAIL.noSafetyCopy': 'a cópia de antes de migrar falha (disco cheio)',
+      UNEXPECTED_DETAIL: 'erro: falha que ninguém previu na abertura',
+      GENERIC_ERROR: 'erro inesperado num canal (falha de disco simulada nas suítes; essas chamadas não viram passo)',
+      'ipc.STILL_FAILING': 'a cópia entra no lugar e mesmo assim o banco não abre: só com falha injetada depois da troca',
+      'ipc.registerIpc.origem': 'origem da chamada: é da casca (Tarefa 13), não de um canal',
+      'ipc.REPLACE_UNKNOWN': 'erro sem diagnóstico durante uma troca (as causas conhecidas têm frase própria)',
+      'import.preparo': 'o backup passa na inspeção e falha ao ser copiado (disco cheio, leitura interrompida)'
+    }
+    // Textos que nenhum caminho dos canais alcança (motivo de cada um); valem os vetores e messages.json.
+    const UNREACHABLE: Record<string, string> = {
+      'CODE_TEXT.tipo': 'a guarda (oneOf) recusa tipo de conta ou de categoria fora da lista antes da validação',
+      'CODE_TEXT.arquivado': 'a guarda de cardPatch (bool) recusa antes de updateCard',
+      'CODE_TEXT.valor-data': 'valor-data sempre chega como AmountDateError, que tem frase própria (ipc.failure.valor-data)'
+    }
+    const unseen = [...texts].filter(([k, v]) => !INJECTION_ONLY[k] && !UNREACHABLE[k] && !corpus.includes(v)).map(([k]) => k)
+    expect(unseen).toEqual([])
+    expect([...Object.keys(INJECTION_ONLY), ...Object.keys(UNREACHABLE)].filter((k) => !texts.has(k))).toEqual([])
+    expect(texts.size).toBeGreaterThan(75)
   })
 
   test('as fixtures cabem no limite combinado (24 MB no disco; ~1 MB no pacote do Git)', () => {

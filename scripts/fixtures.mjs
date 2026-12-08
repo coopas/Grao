@@ -9,10 +9,12 @@ const root = join(import.meta.dirname, '..')
 const out = join(root, 'conformance')
 const parts = join(root, 'node_modules', '.grao-fixtures')
 
-// Tudo o que foi gerado sai antes (um roteiro renomeado não pode ficar para trás); o retrato do esquema é versionado à mão.
+// Tudo o que foi gerado sai antes (um roteiro renomeado não pode ficar para trás); o retrato do esquema e o README
+// são escritos à mão.
+const KEPT = ['schema.snapshot.txt', 'README.md']
 rmSync(parts, { recursive: true, force: true })
 if (existsSync(out)) {
-  for (const name of readdirSync(out)) if (name !== 'schema.snapshot.txt') rmSync(join(out, name), { recursive: true, force: true })
+  for (const name of readdirSync(out)) if (!KEPT.includes(name)) rmSync(join(out, name), { recursive: true, force: true })
 }
 
 const vitest = join(root, 'node_modules', 'vitest', 'vitest.mjs')

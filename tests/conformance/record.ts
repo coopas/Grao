@@ -10,6 +10,7 @@ import {
   writeText, type Dump
 } from './canon'
 import type { Db } from '../../src/main/db/connection'
+import { setSqlClock, sqlClockOf } from './clock'
 
 // ---------------------------------------------------------------------------------------------------------
 // Conexões: os métodos originais de cada `Db`, guardados ao abrir. O retrato usa estes, nunca os da conexão:
@@ -27,9 +28,15 @@ const allOf = (db: Db) => {
   const all = originals.get(db)?.all ?? db.all.bind(db)
   return (sql: string) => all<Record<string, unknown>>(sql)
 }
-export const dumpDb = (db: Db, mask: boolean): Dump => dumpWith(allOf(db), mask)
+/** Retrato canônico de um `Db`, sem máscara: `created_at`/`updated_at` saem como gravados. */
+export const dumpDb = (db: Db): Dump => dumpWith(allOf(db), false)
 
-/** Um método da conexão foi trocado por uma implementação falsa (falha de disco simulada): o replay não teria como repetir. */
+/**
+ * Um método da conexão foi trocado por uma implementação falsa (falha de disco simulada): o replay não teria como
+ * repetir. `getMockImplementation()` do Vitest devolve a próxima a rodar: a de `mockImplementation`/`mockReturnValue`
+ * ou a primeira ainda não usada de `mockImplementationOnce`/`mockReturnValueOnce`; numa espia simples, `undefined`
+ * (ela chama o original, e a chamada é gravada normalmente). A chamada falsa não vira passo e força um `load`.
+ */
 function tampered(db: Db): boolean {
   const orig = originals.get(db)
   if (!orig) return false
@@ -37,6 +44,22 @@ function tampered(db: Db): boolean {
     const current = db[k] as unknown as { getMockImplementation?: () => unknown }
     return current !== orig[k] && typeof current.getMockImplementation === 'function' && current.getMockImplementation() !== undefined
   })
+}
+
+const isMock = (f: unknown): f is { getMockImplementation: () => unknown } =>
+  typeof f === 'function' && (f as { _isMockFunction?: unknown })._isMockFunction === true
+
+/** Módulos que os canais usam; uma espia numa função deles mudaria o que o canal faz sem o replay saber. */
+let watched: Record<string, Record<string, unknown>> = {}
+export function watchModules(modules: Record<string, Record<string, unknown>>): void { watched = modules }
+
+/** Falha em voz alta (em vez de gravar) se algum teste espionou uma função de módulo que os canais usam. */
+function assertNoModuleSpies(channel: string): void {
+  for (const [module, exports] of Object.entries(watched)) {
+    for (const [name, f] of Object.entries(exports)) {
+      if (isMock(f)) throw new Error(`gravação: ${channel} com ${module}.${name} espionado; o replay não reproduziria esta chamada`)
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -55,9 +78,8 @@ interface Transcript {
   name: string
   source: string
   steps: Step[]
-  /** Retrato (sem máscara) depois do último passo: o que o replay tem agora. */
+  /** Retrato depois do último passo (JSON): o que o replay tem agora; o `dump` final sai dele. */
   last: string
-  lastMasked: Dump | null
   forceLoad: boolean
   /** Motivo para não gravar este roteiro (o replay não teria como reproduzir). */
   invalid: string | null
@@ -71,14 +93,14 @@ interface Transcript {
 /** Um roteiro de suíte gravada para de crescer aqui (o resto do teste roda sem gravar). */
 const TRANSCRIPT_MAX = 100_000
 
-let fresh: { json: string; masked: Dump } | null = null
+let fresh: { json: string } | null = null
 let freshFactory: (() => Db) | null = null
 /** Banco novo e migrado (de onde todo replay parte). */
 export function setFreshFactory(f: () => Db): void { freshFactory = f }
 function freshDump() {
   if (!fresh) {
     const db = freshFactory!()
-    fresh = { json: JSON.stringify(dumpDb(db, false)), masked: dumpDb(db, true) }
+    fresh = { json: JSON.stringify(dumpDb(db)) }
     db.close()
   }
   return fresh
@@ -92,7 +114,7 @@ export function startTranscript(name: string, source: string, strict = false): v
   for (let n = 2; usedNames.has(unique); n++) unique = `${name}-${n}`
   usedNames.add(unique)
   const f = freshDump()
-  current = { name: unique, source, steps: [], last: f.json, lastMasked: f.masked, forceLoad: false, invalid: null, strict, size: 0, full: false }
+  current = { name: unique, source, steps: [], last: f.json, forceLoad: false, invalid: null, strict, size: 0, full: false }
 }
 
 /** Grava o roteiro (com o retrato final) e devolve o nome; nada se não teve chamada ou não dá para reproduzir. */
@@ -105,7 +127,7 @@ export function endTranscript(): string | null {
     return null
   }
   if (!t.steps.some((s) => s.op === 'call')) return null
-  if (t.steps[t.steps.length - 1].op !== 'dump') t.steps.push({ op: 'dump', tables: t.lastMasked })
+  if (t.steps[t.steps.length - 1].op !== 'dump') t.steps.push({ op: 'dump', tables: JSON.parse(t.last) })
   writeText(join(OUT, 'transcripts', `${t.name}.json`), formatTranscript({ name: t.name, source: t.source, steps: t.steps }))
   return t.name
 }
@@ -118,10 +140,9 @@ export function pushStep(step: Step): void {
 export function noteChange(db: Db): void {
   const t = current
   if (!t) return
-  const json = JSON.stringify(dumpDb(db, false))
+  const json = JSON.stringify(dumpDb(db))
   if (json !== t.last) {
-    t.lastMasked = dumpDb(db, true)
-    t.steps.push({ op: 'dump', tables: t.lastMasked })
+    t.steps.push({ op: 'dump', tables: JSON.parse(json) })
     t.last = json
   }
 }
@@ -154,30 +175,35 @@ function recordCall(channel: string, fn: Handler, args: unknown[], getDb: () => 
     t.forceLoad = true
     return fn(...args)
   }
-  const before = JSON.stringify(dumpDb(db, false))
+  const before = JSON.stringify(dumpDb(db))
   if (t.forceLoad || before !== t.last) {
     if (t.strict) t.invalid = `${channel}: o banco mudou por fora dos canais`
     t.steps.push({ op: 'load', tables: JSON.parse(before) })
+    t.last = before
     t.forceLoad = false
   }
-  const step: Step = { op: 'call', channel, args: sent, now: stampOf(now()) }
+  const at = now()
+  const step: Step = { op: 'call', channel, args: sent, now: stampOf(at) }
   let result: unknown
   let error: unknown = null
   let failed = false
+  assertNoModuleSpies(channel)
+  setSqlClock(sqlClockOf(at))
   try {
     result = fn(...args)
   } catch (e) {
     failed = true
     error = e
+  } finally {
+    setSqlClock(null)
   }
   if (failed) step.threw = error instanceof Error ? error.message : String(error)
   else step.result = viaJson(result)
   t.steps.push(step)
-  const after = JSON.stringify(dumpDb(db, false))
+  const after = JSON.stringify(dumpDb(db))
   t.size += JSON.stringify(step).length
   if (after !== before) {
-    t.lastMasked = dumpDb(db, true)
-    t.steps.push({ op: 'dump', tables: t.lastMasked })
+    t.steps.push({ op: 'dump', tables: JSON.parse(after) })
     t.size += after.length
   }
   t.last = after
@@ -361,7 +387,7 @@ function importOutcome(target: string, file: string): ManifestEntry['import'] {
       return tools!.failure(e)
     }
     const dump = file.replace(/\.(grao|db)$/, '') + '.dump.json'
-    writeText(join(OUT, 'files', dump), `${formatDump(dumpFile(livePath, true))}\n`)
+    writeText(join(OUT, 'files', dump), `${formatDump(dumpFile(livePath))}\n`)
     return { ok: true, dump }
   } finally {
     console.error = quiet
@@ -372,7 +398,7 @@ function importOutcome(target: string, file: string): ManifestEntry['import'] {
 /** `transactionsCsv(db)` numa suíte gravada: roteiro `load` + `csv`, e a planilha em files/csv/. */
 export function captureCsv(db: Db, csv: string, source: string): void {
   if (Buffer.byteLength(csv) > MAX_FIXTURE_BYTES) return
-  const tables = dumpDb(db, false)
+  const tables = dumpDb(db)
   const name = `csv-${sha12(Buffer.from(JSON.stringify(tables)), Buffer.from(csv))}`
   if (seenCsv.has(name)) return
   seenCsv.add(name)

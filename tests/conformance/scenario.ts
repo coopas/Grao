@@ -4,6 +4,7 @@ import { expect } from 'vitest'
 import { join } from 'node:path'
 import { OUT, parseLocal, START, writeText } from './canon'
 import { noteChange, pushStep } from './record'
+import { setSqlClock, sqlClockOfStamp } from './clock'
 import { openDb, type Db } from '../../src/main/db/connection'
 import { migrate } from '../../src/main/db/migrate'
 import { buildHandlers } from '../../src/main/ipc'
@@ -75,8 +76,13 @@ export class Scenario {
 
   /** Muda o banco por fora dos canais (cursor estragado, linha gravada por uma versão antiga). */
   sql(sql: string): void {
-    pushStep({ op: 'sql', sql })
-    this.db.exec(sql)
+    pushStep({ op: 'sql', sql, now: this.clock })
+    setSqlClock(sqlClockOfStamp(this.clock))
+    try {
+      this.db.exec(sql)
+    } finally {
+      setSqlClock(null)
+    }
     noteChange(this.db)
   }
 

@@ -3,7 +3,8 @@
 // Retrato (`Dump`): todas as tabelas de `sqlite_master` que não começam com `sqlite_`, em ordem alfabética;
 // colunas na ordem de `PRAGMA table_xinfo` (sem as escondidas), precedidas de `rowid` nas tabelas sem
 // `INTEGER PRIMARY KEY`; linhas em `ORDER BY rowid`; inteiro e real → número JSON, texto → string, NULL → null,
-// blob → { "blob": "<hex>" }. Com `mask`, as colunas voláteis (`VOLATILE`) saem como "<ts>".
+// blob → { "blob": "<hex>" }. As fixtures saem sem máscara (`mask` = false): `created_at`/`updated_at` vêm do relógio
+// dos passos (clock.ts). Com `mask`, as colunas voláteis (`VOLATILE`) sairiam como "<ts>" (nenhuma fixture usa).
 // Resultado gravado: o que a ponte do Tauri entregaria, `JSON.parse(JSON.stringify(x))`; `undefined` no topo vira null.
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -17,11 +18,6 @@ export const OUT = join(ROOT, 'conformance')
 export const PARTS = join(ROOT, 'node_modules', '.grao-fixtures')
 /** Relógio de todos os roteiros escritos à mão, salvo indicação. */
 export const START = '2026-12-08T12:00:00'
-/**
- * O `CURRENT_TIMESTAMP` do SQLite durante a gravação: sem isso, `created_at`/`updated_at` levariam a hora real
- * para os retratos `load` e para os bytes dos arquivos `.grao` (e cada geração sairia diferente).
- */
-export const FIXED_TIMESTAMP = '2026-12-08 15:00:00'
 
 export interface Table { columns: string[]; rows: unknown[][] }
 export interface Dump { userVersion: number; applicationId: number; tables: Record<string, Table> }
@@ -69,7 +65,7 @@ export function dumpWith(all: All, mask: boolean): Dump {
 }
 
 /** Retrato de um arquivo, aberto só para leitura e sem trava (não cria -wal nem muda bytes). */
-export function dumpFile(path: string, mask: boolean): Dump {
+export function dumpFile(path: string, mask = false): Dump {
   const db = new DatabaseSync(path, { readOnly: true })
   try {
     return dumpWith((sql) => db.prepare(sql).all() as Record<string, unknown>[], mask)

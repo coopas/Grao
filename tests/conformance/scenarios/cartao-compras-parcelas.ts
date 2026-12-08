@@ -137,4 +137,17 @@ export default function run(s: Scenario): void {
   s.ok('transactions.create', buy(c10.id, roupas, { date: '2026-12-20', amountCents: 600, installments: 2, description: 'Grupo novo depois de apagar o de 24' }))
   s.ok('transactions.restoreMany', whole)
   s.ok('transactions.create', buy(c10.id, roupas, { date: '2026-12-20', amountCents: 600, installments: 2, description: 'Grupo novo depois de desfazer' }))
+
+  // Desfazer um grupo depois que o contador de grupos ficou para trás, e depois que a chave sumiu: o contador
+  // volta para depois do grupo restaurado (e a compra seguinte nunca reaproveita o número).
+  const low = s.ok('transactions.create', buy(c10.id, roupas, { date: '2026-12-21', amountCents: 900, installments: 3, description: 'Desfeito com o contador atrás' }))
+  const lowRows = s.ok('transactions.removeGroup', low.id)
+  s.sql("UPDATE settings SET value = '2' WHERE key = 'interno.proximoGrupoParcelas'")
+  s.ok('transactions.restoreMany', lowRows)
+  s.ok('transactions.create', buy(c10.id, roupas, { date: '2026-12-21', amountCents: 900, installments: 2, description: 'Depois do contador atrás' }))
+  const gone = s.ok('transactions.create', buy(c10.id, roupas, { date: '2026-12-21', amountCents: 900, installments: 3, description: 'Desfeito sem a chave' }))
+  const goneRows = s.ok('transactions.removeGroup', gone.id)
+  s.sql("DELETE FROM settings WHERE key = 'interno.proximoGrupoParcelas'")
+  s.ok('transactions.restoreMany', goneRows)
+  s.ok('transactions.create', buy(c10.id, roupas, { date: '2026-12-21', amountCents: 900, installments: 2, description: 'Depois da chave sumida' }))
 }

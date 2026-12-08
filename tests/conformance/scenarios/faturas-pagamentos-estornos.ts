@@ -118,4 +118,32 @@ export default function run(s: Scenario): void {
   s.ok('cards.update', card.id, { archived: false })
   look()
   s.read('accounts.list')
+
+  // Estorno e pagamento no MESMO dia e na MESMA fatura, nas duas ordens de lançamento (um cartão para cada
+  // ordem), com uma fatura mais antiga ainda devendo: o estorno vem antes do pagamento, depois a posição da
+  // fatura e a ordem de chegada. E a prévia de um pagamento no mesmo dia de outro já lançado nela.
+  for (const [name, refundFirst] of [['Mesmo dia: estorno primeiro', true], ['Mesmo dia: pagamento primeiro', false]] as const) {
+    const c = s.ok('cards.create', { name, limitCents: 100_000, closingDay: 10, dueDay: 20, payAccountId: conta.id, artKey: null })
+    s.ok('transactions.create', buy(c.id, mercado, { date: '2027-03-05', amountCents: 4_000, description: 'Março, ainda devendo' }))
+    s.ok('transactions.create', buy(c.id, mercado, { date: '2027-03-12', amountCents: 10_000, description: 'Abril 1' }))
+    s.ok('transactions.create', buy(c.id, mercado, { date: '2027-03-13', amountCents: 5_000, description: 'Abril 2' }))
+    const views = s.ok('cards.invoices', c.id) as { id: number; closeMonth: string }[]
+    const april = views.find((v) => v.closeMonth === '2027-04')!.id
+    const refund = () => s.ok('transactions.create', buy(c.id, mercado, { kind: 'receita', date: '2027-03-20', amountCents: 2_000, description: 'Estorno do dia 20' }))
+    const payment = (cents: number) => {
+      s.ok('cards.previewPayment', c.id, cents, '2027-03-20')
+      s.ok('cards.pay', { cardId: c.id, invoiceId: april, accountId: conta.id, amountCents: cents, date: '2027-03-20' })
+    }
+    if (refundFirst) {
+      refund()
+      payment(3_000)
+    } else {
+      payment(3_000)
+      refund()
+    }
+    s.read('cards.list')
+    s.ok('cards.invoices', c.id)
+    payment(1_000) // a prévia já encontra um pagamento do mesmo dia na mesma fatura
+    s.ok('cards.invoices', c.id)
+  }
 }

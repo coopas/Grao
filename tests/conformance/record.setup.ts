@@ -1,29 +1,23 @@
 // Preparação do projeto `record` (só com GRAO_FIXTURES=1): troca, nos módulos de src, o que é gravado.
 // Nada aqui muda o que as suítes conferem: os embrulhos chamam o original e devolvem o mesmo valor; o único
-// efeito no banco é o `CURRENT_TIMESTAMP` fixo (nenhuma regra nem teste lê `created_at`/`updated_at`).
+// efeito no banco é o `CURRENT_TIMESTAMP` do relógio dos passos (clock.ts, ligado por sqlite-clock.setup.ts;
+// nenhuma regra nem teste lê `created_at`/`updated_at`).
 import { afterAll, afterEach, beforeEach, vi } from 'vitest'
-import { FIXED_TIMESTAMP, slug } from './canon'
+import { slug } from './canon'
 import {
-  endTranscript, flushParts, setFilesOn, setFreshFactory, setGoldenOn, sourceOf, startTranscript, testFile
+  endTranscript, flushParts, setFilesOn, setFreshFactory, setGoldenOn, sourceOf, startTranscript, testFile, watchModules
 } from './record'
+import * as accountsRepo from '../../src/main/repo/accounts'
+import * as cardsRepo from '../../src/main/repo/cards'
+import * as categoriesRepo from '../../src/main/repo/categories'
+import * as recurrencesRepo from '../../src/main/repo/recurrences'
+import * as settingsRepo from '../../src/main/repo/settings'
+import * as tagsRepo from '../../src/main/repo/tags'
+import * as transactionsRepo from '../../src/main/repo/transactions'
+import * as views from '../../src/main/views'
+import * as guards from '../../src/main/ipc-guards'
 import { openDb } from '../../src/main/db/connection'
 import { migrate } from '../../src/main/db/migrate'
-
-vi.mock('node:sqlite', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:sqlite')>()
-  const FIXED = '2026-12-08 15:00:00' // = FIXED_TIMESTAMP de canon.ts (conferido abaixo)
-  class DatabaseSync extends actual.DatabaseSync {
-    constructor(...args: ConstructorParameters<typeof actual.DatabaseSync>) {
-      super(...args)
-      try {
-        this.function('current_timestamp', () => FIXED)
-      } catch {
-        // aberto com { open: false }: não há conexão ainda
-      }
-    }
-  }
-  return { ...actual, DatabaseSync }
-})
 
 vi.mock('../../src/main/db/connection', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/db/connection')>()
@@ -110,7 +104,8 @@ vi.mock('../../src/main/backup/csv', async (importOriginal) => {
   return { ...actual, transactionsCsv }
 })
 
-if (FIXED_TIMESTAMP !== '2026-12-08 15:00:00') throw new Error('FIXED_TIMESTAMP mudou: atualize o vi.mock de node:sqlite')
+// Um teste que espione uma função destes módulos (o que os canais chamam) faz a gravação falhar em voz alta.
+watchModules({ accountsRepo, cardsRepo, categoriesRepo, recurrencesRepo, settingsRepo, tagsRepo, transactionsRepo, views, guards })
 
 setFreshFactory(() => {
   const db = openDb(':memory:')

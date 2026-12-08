@@ -7,7 +7,8 @@ process.env.TZ = 'America/Sao_Paulo'
 
 // Gravação das fixtures de conformidade (`npm run fixtures`): só com GRAO_FIXTURES=1, nunca no `npm test`.
 // `record` roda as suítes gravadas e os geradores (com GRAO_FIXTURES_STAGE=flows, só os fluxos de backup, que
-// usam os arquivos nomeados já gerados); `record-coverage` junta tudo e confere a cobertura, por último.
+// usam os arquivos nomeados já gerados); `record-coverage` junta tudo, confere a cobertura e refaz todo roteiro
+// em TypeScript (replay.gen.test.ts), por último.
 const RECORD = process.env.GRAO_FIXTURES === '1'
 const FLOWS = 'tests/conformance/backup-flow.gen.test.ts'
 const recordProjects = RECORD
@@ -22,13 +23,18 @@ const recordProjects = RECORD
             'tests/main/backup/backup.test.ts', 'tests/main/backup/backup-v1.test.ts', 'tests/main/backup/csv.test.ts',
             'tests/conformance/golden.gen.test.ts', 'tests/conformance/transcripts.gen.test.ts', 'tests/conformance/files.gen.test.ts'
           ],
-          setupFiles: ['tests/conformance/record.setup.ts'],
+          setupFiles: ['tests/conformance/sqlite-clock.setup.ts', 'tests/conformance/record.setup.ts'],
           testTimeout: 120_000
         }
       },
       {
         extends: true,
-        test: { name: 'record-coverage', environment: 'node', include: ['tests/conformance/coverage.gen.test.ts'], testTimeout: 120_000 }
+        // Junta, confere a cobertura e refaz cada roteiro gravado em TypeScript (o mesmo relógio do SQLite).
+        test: {
+          name: 'record-coverage', environment: 'node',
+          include: ['tests/conformance/coverage.gen.test.ts', 'tests/conformance/replay.gen.test.ts'],
+          setupFiles: ['tests/conformance/sqlite-clock.setup.ts'], testTimeout: 300_000
+        }
       }
     ]
   : []

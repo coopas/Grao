@@ -12,6 +12,7 @@ import geracaoERelogio from './scenarios/geracao-e-relogio'
 import painelCalendarioAgenda from './scenarios/painel-calendario-agenda'
 import guardas from './scenarios/guardas'
 import ricoV2 from './scenarios/rico-v2'
+import textosEPlanilha from './scenarios/textos-e-planilha'
 
 const SCENARIOS: [string, ScenarioRun][] = [
   ['contas-categorias-etiquetas', contasCategoriasEtiquetas],
@@ -22,7 +23,8 @@ const SCENARIOS: [string, ScenarioRun][] = [
   ['geracao-e-relogio', geracaoERelogio],
   ['painel-calendario-agenda', painelCalendarioAgenda],
   ['guardas', guardas],
-  ['rico-v2', ricoV2]
+  ['rico-v2', ricoV2],
+  ['textos-e-planilha', textosEPlanilha]
 ]
 
 test.each(SCENARIOS)('%s', (name, run) => {

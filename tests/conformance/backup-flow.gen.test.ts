@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { formatTranscript, OUT, parseLocal, viaJson, writeText, type Dump } from './canon'
 import { dumpDb } from './record'
+import { setSqlClock, sqlClockOfStamp } from './clock'
 import { buildBackupHandlers, buildHandlers, type BackupUi } from '../../src/main/ipc'
 import { createDataHost, type DataHost } from '../../src/main/data-host'
 import { applyTitleBar } from '../../src/main/title-bar'
@@ -113,7 +114,13 @@ class Flow {
   /** Roda `work` e grava: hora dos arquivos novos e o retrato do banco aberto, se mudou. */
   private async around<T>(work: () => Promise<T> | T): Promise<T> {
     const before = this.files()
-    const result = await work()
+    setSqlClock(sqlClockOfStamp(this.clock))
+    let result: T
+    try {
+      result = await work()
+    } finally {
+      setSqlClock(null)
+    }
     const fresh = [...this.files()].filter((p) => !before.has(p) && !p.includes('.grao-temp-')).sort()
     if (fresh.length) {
       const at = this.now()
@@ -127,10 +134,10 @@ class Flow {
   private noteDump(): void {
     if (!this.host || this.host.status() !== null) return
     const db = this.host.db()
-    const json = JSON.stringify(dumpDb(db, false))
+    const json = JSON.stringify(dumpDb(db))
     if (json === this.last) return
     this.last = json
-    this.steps.push({ op: 'dump', tables: dumpDb(db, true) as Dump })
+    this.steps.push({ op: 'dump', tables: JSON.parse(json) as Dump })
   }
 
   private build(): void {
@@ -316,6 +323,8 @@ describe('fluxos de backup', () => {
     f.dialogs('{{OUT}}/grao-backup-2026-12-08.grao')
     expect((await f.call('backup.export')).ok).toBe(true)
     f.exists('{{OUT}}/grao-backup-2026-12-08.grao')
+    f.dialogs('{{OUT}}/pasta-que-nao-existe/grao-backup-2026-12-08.grao') // não dá para gravar: a frase de salvar
+    expect((await f.call('backup.export')).ok).toBe(false)
     f.dialogs('{{OUT}}/grao-backup-2026-12-08.grao') // por cima de um exportado: o diálogo já perguntou
     expect((await f.call('backup.export')).ok).toBe(true)
     f.dialogs(null)
@@ -486,6 +495,29 @@ describe('fluxos de backup', () => {
     expect((await f.call('recovery.status')).reason).toBe('ausente')
     expect((await f.call('recovery.startFresh')).ok).toBe(true)
     await f.call('backup.otherCopies')
+    f.list('{{DATA}}')
+    f.finish()
+  })
+
+  test('backup-arquivo-alheio-e-forma-errada', async () => {
+    const f = new Flow('backup-arquivo-alheio-e-forma-errada')
+    // Um SQLite de outro programa no lugar do banco: recuperação, sem mexer nele.
+    f.copy('{{FILES}}/named/outro-sqlite.grao', '{{DATA}}/grao.db')
+    await f.start()
+    const foreign = await f.call('recovery.status')
+    expect(foreign.detail).toBe('O arquivo de dados não é um banco do Grão.')
+    await f.call('recovery.retry')
+    f.list('{{DATA}}')
+    // Com o carimbo do Grão e outra forma (uma tabela a mais).
+    f.stop()
+    f.copy('{{FILES}}/named/forma-errada.grao', '{{DATA}}/grao.db')
+    await f.start()
+    const shape = await f.call('recovery.status')
+    expect(shape.reason).toBe('corrompido')
+    expect(shape.detail).toMatch(/não a forma dos dados/)
+    // Sem cópia que dê para usar: começar do zero guarda o arquivo de lado e abre um banco novo.
+    expect((await f.call('recovery.startFresh')).ok).toBe(true)
+    await f.call('recovery.status')
     f.list('{{DATA}}')
     f.finish()
   })

@@ -89,7 +89,7 @@ describe('arquivos nomeados', () => {
     copyFileSync(path, copy)
     const db = openDb(copy)
     migrate(db)
-    writeText(join(OUT, 'files', 'named', 'v1-com-etiquetas.migrated.dump.json'), `${formatDump(dumpDb(db, true))}\n`)
+    writeText(join(OUT, 'files', 'named', 'v1-com-etiquetas.migrated.dump.json'), `${formatDump(dumpDb(db))}\n`)
     db.close()
   })
 
@@ -139,6 +139,11 @@ describe('arquivos nomeados', () => {
     copyFileSync(rico, join(dir, 'valor-em-texto.grao'))
     raw(join(dir, 'valor-em-texto.grao'), "PRAGMA ignore_check_constraints = ON; UPDATE transactions SET amount_cents = 'abc' WHERE id = (SELECT MIN(id) FROM transactions);")
     expect(named('valor-em-texto.grao').import).toMatchObject({ ok: false, codes: ['dados-ilegiveis'] })
+
+    // Carimbo e versão do Grão, mas uma tabela a mais: outra forma (importar recusa; como arquivo de dados, recuperação).
+    copyFileSync(rico, join(dir, 'forma-errada.grao'))
+    raw(join(dir, 'forma-errada.grao'), 'CREATE TABLE extra (x)')
+    expect(named('forma-errada.grao').import).toMatchObject({ ok: false, codes: ['nao-e-grao'] })
   })
 
   test('v2-dev-cf61eab: banco criado com o texto antigo da migração 2', () => {
@@ -194,8 +199,8 @@ describe('pasta de dados do 0.2', () => {
     const opened = startup(again, new Date(2026, 11, 8, 12, 0, 0))
     if (!opened.ok) throw new Error(opened.detail)
     expect(existsSync(join(again, 'backups', 'auto-2026-12-08.db'))).toBe(true)
-    writeText(join(OUT, 'files', 'datadir-0.2.dump.json'), `${formatDump(dumpDb(opened.db, true))}\n`)
+    writeText(join(OUT, 'files', 'datadir-0.2.dump.json'), `${formatDump(dumpDb(opened.db))}\n`)
     opened.db.close()
-    expect(dumpFile(join(again, 'backups', 'auto-2026-12-07.db'), true).tables.accounts.rows).toHaveLength(1)
+    expect(dumpFile(join(again, 'backups', 'auto-2026-12-07.db')).tables.accounts.rows).toHaveLength(1)
   })
 })

@@ -49,7 +49,7 @@ describe('mensagens fixas', () => {
 describe('texto (como o JavaScript vê)', () => {
   test('lower, trim e length', () => {
     const emojis = Array.from({ length: 60 }, (_, i) => String.fromCodePoint(0x1f600 + i))
-    const samples = ['ÁGUA', 'İ', 'ΣΑΣ', 'ẞ', ' ﻿x ', '\u0085x', '😀', 'Ímã', 'Mês', 'ÇÃO', '\t x \n', ' a　', '', ...emojis,
+    const samples = ['ÁGUA', 'İ', 'ΣΑΣ', 'ẞ', ' \ufeffx\u00a0', '\u0085x', '😀', 'Ímã', 'Mês', 'ÇÃO', '\t x \n', '\u2028a\u3000', '', ...emojis,
       emojis.join(''), `${emojis[0]}${emojis[1]} Açaí`,
       // Cada espaço do `trim()` do JS (WhiteSpace e LineTerminator) e os que ele NÃO tira (U+0085, U+180E, U+200B, U+001C a U+001F).
       '\u00a0x\u00a0', '\u1680x\u2000', '\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200ax', '\u2028x\u2029', '\u202fx\u205f',
@@ -120,6 +120,21 @@ describe('datas', () => {
   })
 })
 
+describe('datas com ano de cinco dígitos', () => {
+  test("'10000-01-01' e vizinhos", () => {
+    for (const d of ['10000-01-01', '9999-12-31', '10000-02-29', '99999-12-31']) {
+      dates.isISODate(d)
+      dates.isTxDate(d)
+      dates.monthKey(d)
+    }
+    for (const n of [-1, 0, 1, 12]) {
+      dates.addDays('9999-12-31', n)
+      dates.addMonths('9999-12-31', n)
+    }
+    for (const k of ['dia', 'semana', 'mes'] as const) dates.periodRange(k, '9999-12-31')
+  })
+})
+
 describe('ciclo da fatura', () => {
   const DUE = [1, 5, 10, 15, 20, 28, 29, 30, 31]
   test('closingDate, dueDate, invoiceMonthByRule, addMonthsToKey e dayInMonth', () => {
@@ -162,6 +177,8 @@ describe('parcelas', () => {
   test('splitInstallments e planInstallments', () => {
     for (const total of [1, 2, 99, 100, 1_000, 9_999, 100_001, MAX_CENTS]) for (let n = 1; n <= 24; n++) installments.splitInstallments(total, n)
     for (const n of [0, 25, 1.5, -1]) installments.splitInstallments(100, n)
+    // Totais zero e negativos (a validação barra antes; a regra pura diz o que faria).
+    for (const total of [0, -1, -100, -10_001]) for (const n of [1, 2, 3, 24]) installments.splitInstallments(total, n)
     for (const date of ['2027-01-31', '2028-02-29', '2026-11-30', '2026-12-31']) {
       for (const count of [2, 3, 7, 24]) {
         installments.planInstallments({ date, totalCents: 10_000, count, firstMonth: date.slice(0, 7) })
@@ -371,6 +388,40 @@ describe('resumo', () => {
       { type: 'dia', date: '2026-12-05', spentCents: 0, receivedCents: 600_000, count: 1, amountCents: 0 }
     ], '2026-12')
   })
+  test('takenOccurrences e calendarMonthTotals: mais casos', () => {
+    // takenOccurrences: sem recorrência, pagas antes do dia, pendentes, de conta arquivada, transferências e no cartão.
+    const link = (id: number, date: string) => ({ recurrence: { id, date } })
+    const sets: Transaction[][] = [
+      [], [t({})], [t(link(1, '2026-12-10'))], [t(link(1, '2026-12-10')), t(link(1, '2026-12-10'))],
+      [t({ ...link(2, '2027-01-05'), status: 'pendente' })], [t({ ...link(3, '2026-12-01'), accountId: 3 })],
+      [t({ ...link(4, '2026-12-06'), kind: 'transferencia', categoryId: null, destAccountId: 2 })],
+      [t({ ...link(5, '2026-12-07'), accountId: null, cardId: 1, invoiceId: 1 })],
+      [t(link(6, '2026-12-08')), t(link(6, '2027-01-08')), t(link(7, '2026-12-08'))],
+      [t({ ...link(8, '2026-12-31'), date: '2026-12-01' }), t({ ...link(8, '2027-01-31'), date: '2026-12-01' })],
+      txs
+    ]
+    for (const list of sets) summary.takenOccurrences(list)
+    // calendarMonthTotals: pendentes de conta arquivada (o calendário já os tira), previstas em cartão x conta, faturas
+    // pagas e não, transferências, outro mês, total do dia.
+    const pend = (over: Partial<Transaction>) => ({ type: 'lancamento' as const, date: over.date ?? '2026-12-20', tx: t({ status: 'pendente', ...over }), amountCents: over.amountCents ?? 1_000 })
+    const prev = (over: Record<string, unknown>) => ({
+      type: 'previsto' as const, date: '2026-12-22', recurrenceId: 1, kind: 'despesa' as const, description: 'Fixa', amountCents: 2_000,
+      accountId: 1, cardId: null, destAccountId: null, categoryId: 3, auto: false, ...over
+    })
+    const fat = (state: 'aberta' | 'fechada' | 'paga' | 'vencida', amountCents: number, date = '2026-12-20') =>
+      ({ type: 'fatura' as const, date, cardId: 1, cardName: 'Nubank', invoiceId: 2, amountCents, state })
+    const cases: Parameters<typeof summary.calendarMonthTotals>[0][] = [
+      [], [pend({})], [pend({ kind: 'receita', categoryId: 5 })], [pend({ accountId: 3 })],
+      [pend({ kind: 'transferencia', categoryId: null, destAccountId: 2 })], [pend({ status: 'pago' })],
+      [prev({})], [prev({ cardId: 1, accountId: null, auto: true })], [prev({ kind: 'receita', categoryId: 5 })],
+      [prev({ kind: 'transferencia', categoryId: null, destAccountId: 2 })], [fat('paga', 0)], [fat('fechada', 13_000)],
+      [fat('vencida', 5_000, '2026-11-20')], [fat('aberta', 3_000)], [pend({ date: '2027-01-02' }), prev({ date: '2026-11-30' })],
+      [pend({}), pend({ kind: 'receita', categoryId: 5, amountCents: 700 }), prev({}), prev({ cardId: 1, accountId: null }), fat('fechada', 100),
+        fat('paga', 0), { type: 'dia', date: '2026-12-05', spentCents: 10, receivedCents: 20, count: 2, amountCents: 10 }]
+    ]
+    for (const items of cases) summary.calendarMonthTotals(items, '2026-12')
+  })
+
   test('netWorthSeries (owedAt como tabela) e byAgendaOrder (como lista ordenada)', () => {
     summary.netWorthSeries(accounts, txs, 6, '2026-12-08')
     summary.netWorthSeries(accounts, txs, 1, '2026-12-31')
