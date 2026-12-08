@@ -22,6 +22,12 @@ export function assertMigrationList(list: Migration[]): void {
   for (let v = 1; v <= list.length; v++) if (!seen.has(v)) fail(`falta a versão ${v}`)
 }
 
+// As migrações em ./migrations/ — leia antes de mexer:
+// - O texto de uma migração publicada fica congelado: nunca edite 001, 002…; mudança de esquema é sempre uma
+//   migração nova, com o próximo número (os bancos já migrados nunca rodam a antiga de novo).
+// - Apertar uma restrição (um CHECK, um NOT NULL, um tipo) exige consertar as linhas que não passam nela na
+//   MESMA migração, antes de criar a restrição: um banco antigo com uma linha fora da regra não pode deixar de abrir.
+// - Coluna nova também entra em `COLUMN_SPEC` (backup/columns.ts), o tipo que a importação confere.
 export const MIGRATIONS: Migration[] = [migration001, migration002]
 assertMigrationList(MIGRATIONS)
 export const SCHEMA_VERSION: number = Math.max(...MIGRATIONS.map(m => m.version))

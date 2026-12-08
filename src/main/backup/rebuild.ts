@@ -2,6 +2,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type { Db } from '../db/connection'
 import { MIGRATIONS, migrate } from '../db/migrate'
 import { ExpectedError } from '../repo/errors'
+import { badColumn } from './columns'
 import { openReadOnly } from './files'
 
 // Importar os DADOS, não o esquema. O banco que entra no lugar do vivo é sempre criado pelas migrações do
@@ -14,6 +15,10 @@ import { openReadOnly } from './files'
 // (tabelas e colunas iguais às do app); as linhas saem por SELECTs simples, numa conexão só de leitura e
 // imutável, com o modo defensivo do node:sqlite (padrão) e `trusted_schema` desligado (nenhuma função de
 // esquema com efeito). Os SELECTs leem só colunas comuns (nenhuma gerada) em ordem de rowid.
+//
+// Cada valor de cada linha passa pelo tipo declarado da coluna (`COLUMN_SPEC`, em columns.ts) antes de entrar:
+// o esquema do arquivo pode ter deixado texto numa coluna de inteiro, um número quebrado, bytes num texto ou
+// uma data que não existe. Qualquer valor fora do tipo recusa o backup inteiro, antes da troca.
 
 /** Nome de cada tabela para a mensagem (a pessoa não vê nomes em inglês). */
 const TABLE_WORDS: Record<string, string> = {
@@ -113,12 +118,21 @@ export function rebuildFromRows(stagedPath: string, freshPath: string): void {
           const cols = [...(t.withRowid ? ['rowid'] : []), ...t.columns.map(ident)]
           const read = source.prepare(`SELECT ${cols.join(', ')} FROM ${ident(t.name)} ORDER BY rowid`)
           const write = fresh.prepare(`INSERT INTO ${ident(t.name)} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
-          try {
-            for (const row of read.iterate()) write.run(...(Object.values(row as object) as SQLInputValue[]))
-          } catch (e) {
-            throw unreadableData(t.name, e)
+          // Texto com bytes que não são UTF-8 válido chega aqui já trocado pelo caractere de substituição (U+FFFD):
+          // a linha entra legível, sem os bytes estragados, e não é recusada por isso.
+          for (const row of read.iterate() as Iterable<Record<string, unknown>>) {
+            const bad = badColumn(t.name, row)
+            if (bad !== null) throw unreadableData(t.name, new Error(`coluna ${bad} fora do tipo declarado`))
+            try {
+              write.run(...(Object.values(row) as SQLInputValue[]))
+            } catch (e) {
+              throw unreadableData(t.name, e)
+            }
           }
         }
+        // Categorias: dois níveis, como o app deixa (a mãe é uma categoria principal); isso também recusa ciclos.
+        const deep = fresh.prepare('SELECT c.id FROM categories c JOIN categories p ON p.id = c.parent_id WHERE p.parent_id IS NOT NULL LIMIT 1').get()
+        if (deep) throw unreadableData('categories', new Error('categoria com mais de dois níveis (ou em ciclo)'))
         const broken = fresh.prepare('PRAGMA foreign_key_check').all() as { table: string }[]
         if (broken.length) throw unreadableData(broken[0].table, new Error(`chave estrangeira quebrada (${broken.length})`))
         fresh.exec('COMMIT')

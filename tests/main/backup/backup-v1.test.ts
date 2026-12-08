@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openDb, type Db } from '../../../src/main/db/connection'
 import { APP_ID, migrate, SCHEMA_VERSION } from '../../../src/main/db/migrate'
 import { migration001 } from '../../../src/main/db/migrations/001-init'
+import { COLUMN_SPEC } from '../../../src/main/backup/columns'
 import { exportBackup } from '../../../src/main/backup/export'
 import { BackupRefusedError, importBackup, inspectBackup, NOT_GRAO_SHAPE } from '../../../src/main/backup/import'
 import { referenceSchema, schemaOf, schemaProblem, structureProblem } from '../../../src/main/db/schema'
@@ -564,6 +565,37 @@ describe('importar os dados, não o esquema: o arquivo mexido sai com as regras 
   ])('arquivo estragado com %s (o esquema dele não recusa mais): recusado com a mensagem', (what, sql) => {
     const path = tampered(`estragado-${what.length}.grao`, `PRAGMA ignore_check_constraints = ON; ${sql};`)
     refusedData(path, sql.includes('recurrences') ? 'contas fixas' : 'lançamentos')
+  })
+
+  // Revisão final: cada coluna de cada tabela tem um tipo declarado (texto, inteiro, data real, mês, conjunto de
+  // valores, centavos); o que não bate recusa o backup inteiro antes da troca, mesmo que o esquema do arquivo
+  // (afinidade de coluna, CHECK frouxo) o tenha aceitado.
+  test.each([
+    ['valor em texto', "UPDATE transactions SET amount_cents = 'abc' WHERE id = (SELECT MIN(id) FROM transactions)", 'lançamentos'],
+    ['valor quebrado', 'UPDATE transactions SET amount_cents = 10.5 WHERE id = (SELECT MIN(id) FROM transactions)', 'lançamentos'],
+    ['data que não é data', "UPDATE transactions SET date = 'zzz' WHERE id = (SELECT MIN(id) FROM transactions)", 'lançamentos'],
+    ['data que não existe no calendário', "UPDATE transactions SET date = '2026-02-30' WHERE id = (SELECT MIN(id) FROM transactions)", 'lançamentos'],
+    ['bytes na descrição', "UPDATE transactions SET description = X'00FF' WHERE id = (SELECT MIN(id) FROM transactions)", 'lançamentos'],
+    ['bytes no nome da conta fixa', "UPDATE recurrences SET description = X'41' WHERE id = (SELECT MIN(id) FROM recurrences)", 'contas fixas'],
+    ['saldo inicial em texto', "UPDATE accounts SET initial_balance_cents = 'xyz' WHERE id = 1", 'contas'],
+    ['arquivada = 7', 'UPDATE accounts SET archived = 7 WHERE id = 1', 'contas'],
+    ['categoria arquivada = 2', 'UPDATE categories SET archived = 2 WHERE id = 1', 'categorias'],
+    ['fatura movida = 3', 'UPDATE transactions SET invoice_moved = 3 WHERE id = (SELECT MIN(id) FROM transactions WHERE invoice_id IS NOT NULL)', 'lançamentos'],
+    ['valor de preferência em bytes', "UPDATE settings SET value = X'00' WHERE key = (SELECT MIN(key) FROM settings)", 'preferências'],
+    ['categoria mãe de si mesma', 'UPDATE categories SET parent_id = id WHERE id = 1', 'categorias'],
+    ['duas categorias mães uma da outra', 'UPDATE categories SET parent_id = 2 WHERE id = 1; UPDATE categories SET parent_id = 1 WHERE id = 2', 'categorias'],
+    ['três níveis de categoria', 'UPDATE categories SET parent_id = NULL WHERE id = 1; UPDATE categories SET parent_id = 1 WHERE id = 2; UPDATE categories SET parent_id = 2 WHERE id = 3', 'categorias']
+  ])('coluna fora do tipo declarado (%s): recusado com a mensagem, nada muda', (what, sql, words) => {
+    refusedData(tampered(`tipo-${what.replace(/\W+/g, '-')}.grao`, `PRAGMA ignore_check_constraints = ON; ${sql};`), words)
+  })
+
+  test('toda coluna de toda tabela do app tem o tipo declarado (e nada declarado sobra)', () => {
+    const db = box.open(join(box.dir, 'referencia.db'))
+    migrate(db)
+    const tables = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' ORDER BY name")
+    const actual = Object.fromEntries(tables.map((t) => [t.name, db.all<{ name: string }>(`PRAGMA table_xinfo("${t.name}")`).map((c) => c.name).sort()]))
+    const declared = Object.fromEntries(Object.entries(COLUMN_SPEC).map(([t, cols]) => [t, Object.keys(cols).sort()]))
+    expect(declared).toEqual(actual)
   })
 
   test('limite negativo num cartão: recusado com a mensagem', () => {
