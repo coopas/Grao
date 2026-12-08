@@ -1,0 +1,151 @@
+# Pacotes de uma versão: o instalador e o portátil do Windows, o AppImage e o .deb do Linux, e um rascunho de release
+# no GitHub com os quatro arquivos, o SHA256SUMS.txt e as notas de docs/notas/<tag>.md. Os binários não são
+# assinados. O rascunho só fica público quando alguém o publica à mão.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag da versão (por exemplo v0.3.0); ela já precisa existir no repositório'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  versao:
+    name: confere a versão
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - id: check
+        name: A tag é a versão do package.json e do tauri.conf.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tauri="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::A tag $TAG não é a versão do package.json (v$version)."
+            exit 1
+          fi
+          if [ "$tauri" != "$version" ]; then
+            echo "::error::O tauri.conf.json tem a versão $tauri; o package.json, $version."
+            exit 1
+          fi
+          if [ ! -f "docs/notas/$TAG.md" ]; then
+            echo "::error::Faltam as notas da versão em docs/notas/$TAG.md."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows (instalador e portátil)
+    needs: versao
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: release
+      - run: npm ci
+      # Constrói, confere os bytes (o 7-Zip do executor extrai o instalador) e copia para dist/.
+      - run: npm run dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: |
+            dist/Grao-${{ needs.versao.outputs.version }}-instalador.exe
+            dist/Grao-${{ needs.versao.outputs.version }}-portatil.exe
+          if-no-files-found: error
+
+  linux:
+    name: Linux (AppImage e .deb)
+    needs: versao
+    # A LTS mais antiga com suporte: o AppImage e o .deb rodam em mais distribuições.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      # Os pacotes do Tauri 2 e o squashfs-tools (o unsquashfs abre o AppImage para a conferência dos bytes).
+      - name: Pacotes do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev squashfs-tools
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: release
+      - run: npm ci
+      # O linuxdeploy (que monta o AppImage) é ele mesmo um AppImage: assim ele roda sem FUSE.
+      - run: npm run dist
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: |
+            dist/Grao-${{ needs.versao.outputs.version }}-linux-x86_64.AppImage
+            dist/Grao-${{ needs.versao.outputs.version }}-linux-amd64.deb
+          if-no-files-found: error
+
+  release:
+    name: rascunho do release
+    needs: [versao, windows, linux]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: pacotes
+          merge-multiple: true
+      - name: SHA256SUMS.txt
+        working-directory: pacotes
+        run: |
+          sha256sum Grao-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 4
+      - name: Rascunho do release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.versao.outputs.version }}
+        run: |
+          gh release create "$TAG" pacotes/Grao-* pacotes/SHA256SUMS.txt \
+            --draft \
+            --verify-tag \
+            --title "Grão $VERSION" \
+            --notes-file "docs/notas/$TAG.md"
