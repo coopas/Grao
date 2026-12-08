@@ -66,3 +66,18 @@ export interface Recurrence {
   auto: boolean; paused: boolean; generatedThrough: ISODate | null
   amounts: AmountStep[]                              // crescente por fromDate; o primeiro é startDate
 }
+export interface RecurrenceInput {
+  kind: TxKind; accountId: number | null; cardId: number | null; destAccountId: number | null; categoryId: number | null
+  description: string; notes: string; unit: RecurrenceUnit; every: number; startDate: ISODate; endDate: ISODate | null
+  auto: boolean; amountCents: number                 // valor a partir de startDate (só na criação)
+}
+export type RecurrencePatch = Omit<RecurrenceInput, 'amountCents'>
+export type RecurrenceState = 'ativa' | 'pausada' | 'encerrada'
+export interface RecurrenceView extends Recurrence {
+  state: RecurrenceState
+  pausedReason: string | null                        // por que a geração está parada (conta, cartão ou categoria arquivados)
+  currentAmountCents: number
+  nextDate: ISODate | null
+}
+/** O que `removeRecurrence` tirou: a recorrência, as linhas apagadas e os ids das linhas que ficaram desligadas. */
+export interface RecurrenceRemoval { recurrence: Recurrence; removed: Transaction[]; unlinked: number[] }

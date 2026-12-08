@@ -7,6 +7,8 @@ import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabase
 import { runAutoBackup } from './backup/auto'
 import { cleanTemp, freePath, stamp } from './backup/files'
 import { copyLive } from './backup/import'
+import { generateDue } from './repo/recurrences'
+import { todayLocal } from '@shared/dates'
 
 export type StartupFailure = 'corrompido' | 'ausente' | 'inacessivel' | 'migracao'
 
@@ -214,6 +216,13 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
     runAutoBackup(db, backupsDir, now)
   } catch (e) {
     console.error('abertura: cópia automática falhou', e)
+  }
+  // As cobranças das recorrências que venceram com o app fechado (depois da cópia do dia, que guarda os
+  // dados de antes). Nunca impede a abertura: a falha vai para o log e a próxima geração tenta de novo.
+  try {
+    generateDue(db, todayLocal(now))
+  } catch (e) {
+    console.error('abertura: a geração das recorrências falhou', e)
   }
   return { ok: true, db }
 }

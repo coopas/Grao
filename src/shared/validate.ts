@@ -1,9 +1,10 @@
 import { MAX_CENTS } from './money'
-import { isTxDate, type ISODate } from './dates'
-import { INSTALLMENTS_MAX } from './limits'
+import { addDays, isTxDate, type ISODate } from './dates'
+import { INSTALLMENTS_MAX, RECURRENCE_BACKFILL_DAYS, RECURRENCE_EVERY_MAX } from './limits'
 import { ART_KEYS } from './art-manifest'
 import type {
-  Account, AccountType, Card, CardInput, Category, CategoryKind, Invoice, MonthKey, PaymentInput, Transaction, TransactionInput
+  Account, AccountType, Card, CardInput, Category, CategoryKind, Invoice, MonthKey, PaymentInput, Recurrence, RecurrenceInput,
+  RecurrenceUnit, Transaction, TransactionInput
 } from './types'
 
 export type TxError = 'valor' | 'data' | 'conta' | 'destino' | 'categoria' | 'descricao' | 'cartao' | 'fatura' | 'parcelas'
@@ -11,7 +12,9 @@ export type PaymentError = 'valor' | 'data' | 'conta' | 'cartao' | 'fatura'
 export type AccountError = 'nome' | 'tipo' | 'saldo'
 export type CategoryError = 'nome' | 'pai'
 export type CardError = 'nome' | 'limite' | 'fechamento' | 'vencimento' | 'conta' | 'arte'
+export type RecurrenceError = 'nome' | 'valor' | 'conta' | 'cartao' | 'destino' | 'categoria' | 'frequencia' | 'inicio' | 'fim'
 
+export const RECURRENCE_UNITS: readonly RecurrenceUnit[] = ['dia', 'semana', 'mes', 'ano']
 export const ACCOUNT_TYPES: readonly AccountType[] = ['corrente', 'poupanca', 'dinheiro', 'carteira', 'investimento']
 export const CATEGORY_KINDS: readonly CategoryKind[] = ['despesa', 'receita']
 export const NAME_MAX = 60
@@ -93,6 +96,57 @@ export function validatePayment(
   if (!ctx.accounts.some((a) => a.id === p.accountId && !a.archived)) errors.push('conta')
   if (!ctx.cards.some((c) => c.id === p.cardId)) errors.push('cartao')
   if (!ctx.invoices.some((i) => i.id === p.invoiceId && i.cardId === p.cardId)) errors.push('fatura')
+  return errors
+}
+
+/**
+ * Recorrência com a mesma forma do CHECK da tabela: transferência de uma conta para outra; despesa em conta
+ * ou em cartão; receita em conta. Na edição (e ao desfazer), referência arquivada vale se for a mesma
+ * gravada em `stored`, e o limite do passado só vale para um início diferente do gravado. Tipo
+ * desconhecido → 'categoria' (é a categoria que depende do tipo).
+ */
+export function validateRecurrence(
+  i: RecurrenceInput,
+  ctx: { accounts: Account[]; categories: Category[]; cards: Card[]; today: ISODate; stored?: Recurrence }
+): RecurrenceError[] {
+  const errors: RecurrenceError[] = []
+  const push = (e: RecurrenceError) => { if (!errors.includes(e)) errors.push(e) }
+  const { stored } = ctx
+  if (!isName(i.description)) push('nome')
+  if (!Number.isInteger(i.amountCents) || i.amountCents < 1 || i.amountCents > MAX_CENTS) push('valor')
+  if (!RECURRENCE_UNITS.includes(i.unit) || !Number.isInteger(i.every) || i.every < 1 || i.every > RECURRENCE_EVERY_MAX) push('frequencia')
+
+  const account = (id: unknown, kept: number | null | undefined) =>
+    id != null && ctx.accounts.some((a) => a.id === id && (!a.archived || (stored !== undefined && id === kept)))
+  const card = (id: unknown) =>
+    id != null && ctx.cards.some((c) => c.id === id && (!c.archived || (stored !== undefined && id === stored.cardId)))
+  const category = (kind: CategoryKind) => {
+    const c = i.categoryId == null ? undefined : ctx.categories.find((x) => x.id === i.categoryId)
+    return c !== undefined && c.kind === kind && (!c.archived || (stored !== undefined && c.id === stored.categoryId))
+  }
+
+  if (i.kind === 'transferencia') {
+    if (!account(i.accountId, stored?.accountId)) push('conta')
+    if (i.cardId != null) push('cartao')
+    if (!account(i.destAccountId, stored?.destAccountId) || i.destAccountId === i.accountId) push('destino')
+    if (i.categoryId != null) push('categoria')
+  } else if (i.kind === 'despesa') {
+    if ((i.accountId == null) === (i.cardId == null)) push('conta')
+    else if (i.accountId != null && !account(i.accountId, stored?.accountId)) push('conta')
+    else if (i.cardId != null && !card(i.cardId)) push('cartao')
+    if (i.destAccountId != null) push('destino')
+    if (!category('despesa')) push('categoria')
+  } else if (i.kind === 'receita') {
+    if (i.cardId != null) push('cartao')
+    if (!account(i.accountId, stored?.accountId)) push('conta')
+    if (i.destAccountId != null) push('destino')
+    if (!category('receita')) push('categoria')
+  } else push('categoria')
+
+  const startOk = typeof i.startDate === 'string' && isTxDate(i.startDate)
+  const keptStart = stored !== undefined && i.startDate === stored.startDate
+  if (!startOk || (!keptStart && i.startDate < addDays(ctx.today, -RECURRENCE_BACKFILL_DAYS))) push('inicio')
+  if (i.endDate != null && (typeof i.endDate !== 'string' || !isTxDate(i.endDate) || (startOk && i.endDate < i.startDate))) push('fim')
   return errors
 }
 

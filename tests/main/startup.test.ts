@@ -8,6 +8,23 @@ import { DETAIL, startup } from '../../src/main/startup'
 import { copyLive } from '../../src/main/backup/import'
 import { listAutoBackups } from '../../src/main/backup/auto'
 import { hash, makeSandbox, newerSql, rawSqlite, seedGraoFile } from './backup/helpers'
+import { migrate } from '../../src/main/db/migrate'
+import { createAccount } from '../../src/main/repo/accounts'
+import { listCategories } from '../../src/main/repo/categories'
+import { createRecurrence } from '../../src/main/repo/recurrences'
+
+// A geração das recorrências pode ser forçada a falhar (para provar que a abertura não depende dela).
+const generation = vi.hoisted(() => ({ fail: false }))
+vi.mock('../../src/main/repo/recurrences', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/repo/recurrences')>()
+  return {
+    ...real,
+    generateDue: (...args: Parameters<typeof real.generateDue>) => {
+      if (generation.fail) throw new Error('falha forçada na geração')
+      return real.generateDue(...args)
+    }
+  }
+})
 
 let box: ReturnType<typeof makeSandbox>
 let dir: string
@@ -44,6 +61,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
+  generation.fail = false
   for (const db of started.splice(0)) db.close()
   box.cleanup()
   vi.restoreAllMocks()
@@ -315,4 +333,36 @@ test('a pasta de dados é criada se faltar', () => {
   dir = join(box.dir, 'nova', 'pasta')
   expect(run().ok).toBe(true)
   expect(readdirSync(dir)).toContain('grao.db')
+})
+
+describe('recorrências na abertura', () => {
+  /** Banco com uma conta fixa mensal criada em 01/11 (a de 01/11 já lançada). */
+  function seedRecurrence(): void {
+    const db = openDb(live)
+    migrate(db)
+    const conta = createAccount(db, { name: 'Conta', type: 'corrente', initialBalanceCents: 0 })
+    const cat = listCategories(db).find((c) => c.name === 'Internet e telefone' && c.kind === 'despesa')!
+    createRecurrence(db, {
+      kind: 'despesa', accountId: conta.id, cardId: null, destAccountId: null, categoryId: cat.id, description: 'Internet',
+      notes: '', unit: 'mes', every: 1, startDate: '2026-11-01', endDate: null, auto: true, amountCents: 9_990
+    }, '2026-11-01')
+    db.close()
+  }
+  const dates = (db: Db) => db.all<{ date: string }>('SELECT date FROM transactions WHERE recurrence_id IS NOT NULL ORDER BY date').map((r) => r.date)
+
+  test('a abertura gera as cobranças devidas e uma falha nela não impede abrir', () => {
+    seedRecurrence()
+    const s = run()
+    expect(s.ok).toBe(true)
+    if (!s.ok) return
+    expect(dates(s.db)).toEqual(['2026-11-01', '2026-12-01'])
+    s.db.close()
+    started.splice(0)
+
+    generation.fail = true
+    const again = run(undefined, new Date(2027, 0, 2, 9, 0, 0))
+    expect(again.ok).toBe(true)
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('recorrências'), expect.any(Error))
+    if (again.ok) expect(dates(again.db)).toEqual(['2026-11-01', '2026-12-01'])
+  })
 })
