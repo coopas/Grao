@@ -60,8 +60,8 @@ fn o_esquema_das_migracoes_bate_com_o_retrato_versionado() {
     let snap = std::fs::read_to_string(conformance_dir().join("schema.snapshot.txt"))
         .unwrap()
         .replace("\r\n", "\n");
-    assert_eq!(reference_schema().join("\n"), snap.trim_end());
-    assert!(!reference_structure().is_empty());
+    assert_eq!(reference_schema().unwrap().join("\n"), snap.trim_end());
+    assert!(!reference_structure().unwrap().is_empty());
 }
 
 #[test]

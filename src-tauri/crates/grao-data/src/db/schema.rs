@@ -292,14 +292,16 @@ fn app_reference() -> Result<&'static Reference, MigrateError> {
     Ok(REFERENCE.get_or_init(|| built))
 }
 
-/// A forma pelo texto que as migrações do app dão a um banco novo. Vazia só se o SQLite falhar em memória.
-pub fn reference_schema() -> &'static [String] {
-    app_reference().map_or(&[], |r| &r.text)
+/// A forma pelo texto que as migrações do app dão a um banco novo (para os testes conferirem com o retrato
+/// versionado; a produção passa por `app_reference`). `Err` se o SQLite falhar em memória: nunca uma lista vazia que
+/// pareceria uma forma.
+pub fn reference_schema() -> Result<&'static [String], MigrateError> {
+    app_reference().map(|r| r.text.as_slice())
 }
 
-/// A forma pela estrutura que as migrações do app dão a um banco novo.
-pub fn reference_structure() -> &'static [String] {
-    app_reference().map_or(&[], |r| &r.structure)
+/// A forma pela estrutura que as migrações do app dão a um banco novo (idem).
+pub fn reference_structure() -> Result<&'static [String], MigrateError> {
+    app_reference().map(|r| r.structure.as_slice())
 }
 
 /// `[...new Set(list)]`: sem repetidos, na ordem da primeira vez.

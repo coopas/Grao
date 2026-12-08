@@ -488,7 +488,9 @@ fn os_rename(from: &Path, to: &Path) -> io::Result<()> {
         Ok(v)
     };
     let (from, to) = (wide(from)?, wide(to)?);
-    // SAFETY: dois textos UTF-16 terminados em zero, vivos durante a chamada; a função só os lê.
+    // SAFETY: dois textos UTF-16 terminados em zero, vivos durante a chamada; a função só os lê. É o único bloco
+    // `unsafe` do `grao-data` fora dos testes; a casca tem mais dois (`MessageBoxW` em `shell/dialogs.rs` e
+    // `DwmSetWindowAttribute` em `shell/title_bar.rs`).
     if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING) } != 0 {
         Ok(())
     } else {

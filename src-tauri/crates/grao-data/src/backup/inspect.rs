@@ -166,6 +166,10 @@ fn inspect_open(path: &Path) -> rusqlite::Result<InspectResult> {
 /// arquivo nem muda um byte dele. Nunca falha: sem cabeçalho do SQLite → `ilegivel`; `-wal` com bytes ao lado →
 /// `incompleto`; de outro programa → `nao-e-grao`; versão maior → `versao-mais-nova`; `integrity_check` com algo
 /// além de linhas de regra → `corrompido`; erro do SQLite `CORRUPT` → `corrompido`, qualquer outro → `ilegivel`.
+///
+/// Não tem guarda própria contra nomes que terminam em ponto ou espaço (o Windows leria outro arquivo, o sem o
+/// ponto): quem chama passa antes por `assert_importable` (`backup::import`) ou pelo `pick` dos canais
+/// (`ipc::backup_handlers`), que recusam esses nomes.
 pub fn inspect_backup(path: &Path) -> InspectResult {
     if !looks_like_sqlite(path) {
         return InspectResult::Refused(InspectReason::Ilegivel);
