@@ -734,3 +734,32 @@ describe('o que pagar no cartão soma o devido (pelos canais)', () => {
     expect(await facts('2026-12-20')).toMatchObject({ owed: 20_000, items: [['2026-12-20', 20_000]], due: ['2026-12', 20_000] })
   })
 })
+
+describe('para onde foi cada abatimento (pelos canais)', () => {
+  test('pagamento na aberta quita a fechada: movimentos nas duas pontas e "paga em" com a data dele', async () => {
+    await seed() // dez 30.000 (fechada); jan 3.334 da 1ª parcela
+    const janId = invoiceId('2027-01')
+    await ok('grao:cards.pay', { cardId, invoiceId: janId, accountId: contaId, amountCents: 31_000, date: '2026-12-14' })
+    const views = await ok('grao:cards.invoices', cardId)
+    const dez = views.find((v: any) => v.closeMonth === '2026-12')
+    const jan = views.find((v: any) => v.closeMonth === '2027-01')
+    const toDez = { kind: 'pagamento', fromMonth: '2027-01', toMonth: '2026-12', cents: 30_000 }
+    const toJan = { kind: 'pagamento', fromMonth: '2027-01', toMonth: '2027-01', cents: 1_000 }
+    expect(dez).toMatchObject({ state: 'paga', settledOn: '2026-12-14', countedPurchasesCents: 30_000, allocations: [toDez] })
+    expect(jan).toMatchObject({ ownRemainingCents: 2_334, settledOn: null, allocations: [toDez, toJan] })
+  })
+
+  test('estorno com data futura fica fora até o dia dele; cartão arquivado continua com a conta', async () => {
+    await seed()
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-20', amountCents: 10_000 })
+    const jan = (await ok('grao:cards.invoices', cardId)).find((v: any) => v.closeMonth === '2027-01')
+    expect(jan.allocations).toEqual([])
+    expect(jan).toMatchObject({ countedPurchasesCents: 3_334, laterPurchasesCents: 0 })
+    await ok('grao:cards.update', cardId, { archived: true })
+    const later = buildHandlers(() => env.db, () => new Date(2026, 11, 20, 12))
+    const views = ((await later['grao:cards.invoices'](cardId)) as any).value
+    expect(views.find((v: any) => v.closeMonth === '2027-01').allocations)
+      .toEqual([{ kind: 'estorno', fromMonth: '2027-01', toMonth: '2026-12', cents: 10_000 }])
+    expect(views.find((v: any) => v.closeMonth === '2026-12')).toMatchObject({ ownRemainingCents: 20_000, settledOn: null })
+  })
+})

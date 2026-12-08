@@ -23,7 +23,16 @@ export interface InvoiceSums {
   /** Parte de `purchasesCents` com data depois do dia da leitura (ainda não é devida: é comprometido). */
   laterPurchasesCents?: number
 }
-export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId'> {
+/** Abatimento lançado numa fatura (estorno ou pagamento), com a data, para a conta de para onde ele foi. */
+export type CreditKind = 'pagamento' | 'estorno'
+export interface InvoiceCredit { invoiceId: number; kind: CreditKind; date: ISODate; cents: number }
+/** Parte de um abatimento lançado na fatura `fromMonth` que a regra (dívida mais antiga primeiro) usou na fatura `toMonth`. */
+export interface CreditAllocation { kind: CreditKind; fromMonth: MonthKey; toMonth: MonthKey; cents: number }
+/**
+ * Fatura como as telas leem. As telas NÃO refazem a conta de para onde foi cada abatimento: usam
+ * `allocations`, `countedPurchasesCents`, `laterPurchasesCents`, `settledOn`, `ownRemainingCents` e `dueCents`.
+ */
+export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId' | 'laterPurchasesCents'> {
   previousCents: number      // saldo anterior (negativo = crédito)
   totalCents: number         // previous + purchases − credits
   remainingCents: number     // total − payments
@@ -34,6 +43,25 @@ export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId'> {
    * todas as fechadas; na aberta, só a parte dela; nas outras, 0). Nunca some `remainingCents` para isso.
    */
   dueCents: number
+  /**
+   * Tela: as compras que a regra conta hoje (nas fechadas e na aberta, sem as com data depois de hoje; nas
+   * futuras, todas). Sempre presente vindo da API (opcional no tipo só por ora).
+   */
+  countedPurchasesCents?: number
+  /** Tela: "Compras com data depois de hoje: R$ X" (parte de `purchasesCents` que ainda não conta). Sempre presente vindo da API. */
+  laterPurchasesCents?: number
+  /**
+   * Tela: de onde veio e para onde foi cada abatimento que toca esta fatura ("Estorno que abateu a fatura de
+   * dezembro", "Pagamento da fatura de janeiro"). Inclui o abatimento usado na própria fatura (from === to).
+   * O mesmo movimento aparece igual na fatura de origem e na de destino. Sempre presente vindo da API.
+   */
+  allocations?: CreditAllocation[]
+  /**
+   * Tela: "Paga em <data>" — data do último abatimento que entrou nesta fatura quando as compras dela
+   * ficaram quitadas (mesmo um pagamento lançado em outra fatura); null se ainda falta ou se não teve
+   * compras. Sempre presente vindo da API.
+   */
+  settledOn?: ISODate | null
   /** Tela: "saldo levado para a fatura de <rolledToMonth>" em vez de "falta pagar" (o resto já está na seguinte; nunca vencida). */
   rolledOver: boolean
   /** Mês da fatura que carrega o saldo desta, quando `rolledOver`; senão null. */

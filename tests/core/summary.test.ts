@@ -167,7 +167,10 @@ function card(events: Ev[], today: string) {
     }
   })
   const flows: CardFlow[] = events.map((e) => ({ cardId: 1, closeMonth: e.month, upToAsOf: e.date <= today, cents: e.kind === 'compra' ? e.cents : -e.cents }))
-  const views = invoiceViews(INVOICES, sums, today)
+  const credits = events.filter((e) => e.kind !== 'compra' && e.date <= today)
+    .map((e) => ({ invoiceId: id(e.month), kind: e.kind as 'pagamento' | 'estorno', date: e.date, cents: e.cents }))
+  const views = invoiceViews(INVOICES, sums, today, credits)
+  const plainViews = invoiceViews(INVOICES, sums, today)
   const owed = cardPosition(CARD, INVOICES, flows, today).owedCents
   const items = agenda({ txs: [], recurrences: [], invoices: views.map((v) => ({ ...v, cardName: 'Nubank' })), today, days: 30, limit: 99 })
     .filter((i) => i.type === 'fatura') as Extract<AgendaItem, { type: 'fatura' }>[]
@@ -175,7 +178,7 @@ function card(events: Ev[], today: string) {
   const closed = views.filter((v) => today >= v.closingDate)
   const latest = closed[closed.length - 1]
   const payDefault = latest && latest.dueCents > 0 ? latest.closeMonth : views.find((v) => today < v.closingDate)!.closeMonth
-  return { views, owed, items, toPay, payDefault }
+  return { views, plainViews, owed, items, toPay, payDefault, sums }
 }
 
 describe('passeio de um cartão mês a mês', () => {
@@ -279,6 +282,24 @@ test('sequências aleatórias: o que pagar soma o devido, nada negativo, no máx
         if (sum !== Math.max(0, c.owed) || c.items.some((i) => i.remainingCents <= 0) || c.views.filter(isDue).length > 1) {
           throw new Error(`run ${run}, ${today}: soma ${sum}, devido ${c.owed}, itens ${JSON.stringify(c.items.map((i) => [i.date, i.remainingCents]))}`)
         }
+        // Para onde foi cada abatimento: fecha com as compras, nunca passa do que foi lançado, aparece nas duas pontas.
+        const fail = (what: string) => { throw new Error(`run ${run}, ${today}: ${what}`) }
+        const key = (m: { kind: string; fromMonth: string; toMonth: string; cents: number }) => JSON.stringify(m)
+        c.views.forEach((v, k) => {
+          const into = v.allocations!.filter((m) => m.toMonth === v.closeMonth).reduce((n, m) => n + m.cents, 0)
+          const out = v.allocations!.filter((m) => m.fromMonth === v.closeMonth).reduce((n, m) => n + m.cents, 0)
+          if (v.countedPurchasesCents! - into !== v.ownRemainingCents) fail(`${v.closeMonth}: compras − entradas ≠ o que falta`)
+          if (out > c.sums[k].creditsCents + c.sums[k].paymentsCents) fail(`${v.closeMonth}: saiu mais que o lançado`)
+          if (v.allocations!.some((m) => m.cents <= 0)) fail(`${v.closeMonth}: movimento sem valor`)
+          for (const m of v.allocations!) {
+            const where = c.views.filter((w) => w.allocations!.some((x) => key(x) === key(m))).map((w) => w.closeMonth)
+            const expected = m.fromMonth === m.toMonth ? [m.fromMonth] : [m.fromMonth, m.toMonth].sort()
+            if (JSON.stringify(where.sort()) !== JSON.stringify(expected)) fail(`movimento ${key(m)} em ${where}`)
+          }
+          if (v.settledOn !== null && (v.ownRemainingCents !== 0 || v.countedPurchasesCents === 0)) fail(`${v.closeMonth}: paga em sem estar paga`)
+          const p = c.plainViews[k]
+          if (p.remainingCents !== v.remainingCents || p.dueCents !== v.dueCents || p.state !== v.state) fail(`${v.closeMonth}: totais mudaram`)
+        })
       }
     }
   }

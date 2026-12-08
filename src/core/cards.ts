@@ -1,6 +1,11 @@
 import type { ISODate } from '@shared/dates'
-import type { Card, CardFlow, CardPosition, Invoice, InvoiceSums, InvoiceState, InvoiceView } from '@shared/types'
+import type {
+  Card, CardFlow, CardPosition, CreditAllocation, CreditKind, Invoice, InvoiceCredit, InvoiceSums, InvoiceState, InvoiceView, MonthKey
+} from '@shared/types'
 import { invoiceMonthFor } from './cycle'
+
+/** Ordem dos abatimentos dentro de uma fatura: estornos antes de pagamentos. */
+const KIND_ORDER: Record<CreditKind, number> = { estorno: 0, pagamento: 1 }
 
 /** A fatura que pede pagamento agora: a fechada mais recente do cartão, com `dueCents` > 0. */
 export function isDue(v: InvoiceView): boolean {
@@ -27,11 +32,17 @@ export function invoiceState(inv: Invoice, remainingCents: number, today: ISODat
  * Assim `dueCents(L) + dueCents(O)` é o devido do cartão (quando ele é positivo), sem contar nada duas vezes.
  * L com `dueCents` 0 lê `paga` (um pagamento feito na aberta quita primeiro o saldo da fechada).
  *
+ * A mesma conta diz para onde foi cada abatimento (`allocations`): a fila de abatimentos segue a fatura em
+ * que foram lançados (a mais antiga primeiro) e, em cada fatura, estornos antes de pagamentos e depois a
+ * data; cada pedaço quita a fatura mais antiga que ainda deve. `settledOn` é a data do último abatimento
+ * que entrou numa fatura quitada (só com `credits`, a lista com datas). Lista vazia ou ausente → por fatura,
+ * um estorno e um pagamento somados, sem data.
+ *
  * Uma fechada que não é a mais recente e cuja seguinte (guardada) já fechou, com saldo no extrato, fica
  * `rolledOver`: o resto está no saldo anterior da seguinte; nunca `vencida`. Sem a seguinte guardada, não
  * é `rolledOver` (e ainda assim não é a pagar: `dueCents` 0 se não for a mais recente).
  */
-export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: ISODate): InvoiceView[] {
+export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: ISODate, credits?: InvoiceCredit[]): InvoiceView[] {
   const byId = new Map(sums.map((s) => [s.invoiceId, s]))
   const ordered = [...invoices].sort((a, b) => (a.closeMonth < b.closeMonth ? -1 : a.closeMonth > b.closeMonth ? 1 : 0))
   const openIdx = ordered.findIndex((i) => today < i.closingDate)
@@ -44,14 +55,43 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
     }
   }
 
-  // Abatimentos até hoje, aplicados da fatura mais antiga para a mais nova.
-  let pool = ordered.reduce((n, inv) => n + sumOf(inv).creditsCents + sumOf(inv).paymentsCents, 0)
-  const own = ordered.map((inv, k) => {
+  // Abatimentos até hoje numa fila: pela fatura em que foram lançados (a mais antiga primeiro) e, em cada
+  // fatura, estornos antes de pagamentos, depois por data. Sem a lista (`credits`), um estorno e um
+  // pagamento somados por fatura, sem data.
+  const queue: { kind: CreditKind; fromMonth: MonthKey; date: ISODate | null; left: number }[] = []
+  ordered.forEach((inv) => {
+    const own = credits
+      ? credits.filter((c) => c.invoiceId === inv.id && c.cents > 0)
+        .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+        .map((c) => ({ kind: c.kind, date: c.date, cents: c.cents }))
+      : [{ kind: 'estorno' as const, date: null, cents: sumOf(inv).creditsCents }, { kind: 'pagamento' as const, date: null, cents: sumOf(inv).paymentsCents }]
+    for (const c of own) if (c.cents > 0) queue.push({ kind: c.kind, fromMonth: inv.closeMonth, date: c.date, left: c.cents })
+  })
+
+  // Aplicados da fatura mais antiga para a mais nova (as fechadas e a aberta contam só as compras até hoje).
+  const movements: CreditAllocation[] = []
+  const settled: (ISODate | null)[] = []
+  let head = 0
+  const counted = ordered.map((inv, k) => {
     const s = sumOf(inv)
-    const charges = openIdx === -1 || k <= openIdx ? s.purchasesCents - s.laterPurchasesCents : s.purchasesCents
-    const applied = Math.max(0, Math.min(charges, pool))
-    pool -= applied
-    return charges - applied
+    return openIdx === -1 || k <= openIdx ? s.purchasesCents - s.laterPurchasesCents : s.purchasesCents
+  })
+  const own = ordered.map((inv, k) => {
+    let need = counted[k]
+    let last: ISODate | null = null
+    while (need > 0 && head < queue.length) {
+      const c = queue[head]
+      const take = Math.min(need, c.left)
+      need -= take
+      c.left -= take
+      if (c.date !== null && (last === null || c.date > last)) last = c.date
+      const same = movements.find((m) => m.kind === c.kind && m.fromMonth === c.fromMonth && m.toMonth === inv.closeMonth)
+      if (same) same.cents += take
+      else movements.push({ kind: c.kind, fromMonth: c.fromMonth, toMonth: inv.closeMonth, cents: take })
+      if (c.left === 0) head++
+    }
+    settled.push(counted[k] > 0 && need === 0 ? last : null)
+    return Math.max(0, need)
   })
   const closedDue = own.slice(0, lastClosed + 1).reduce((n, c) => n + c, 0)
 
@@ -69,6 +109,10 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
     const view: InvoiceView = {
       ...inv, purchasesCents, creditsCents, paymentsCents, previousCents, totalCents, remainingCents,
       ownRemainingCents: own[k], dueCents,
+      countedPurchasesCents: counted[k],
+      laterPurchasesCents: purchasesCents - counted[k],
+      allocations: movements.filter((m) => m.fromMonth === inv.closeMonth || m.toMonth === inv.closeMonth).map((m) => ({ ...m })),
+      settledOn: settled[k],
       rolledOver, rolledToMonth: rolledOver ? next.closeMonth : null,
       state
     }

@@ -9,7 +9,7 @@ import {
 } from '@core/summary'
 import type { Db } from './db/connection'
 import { listAccounts } from './repo/accounts'
-import { cardFlows, ensureInvoice, getCard, invoiceSums, listCards, listInvoices } from './repo/cards'
+import { cardFlows, ensureInvoice, getCard, invoiceCredits, invoiceSums, listCards, listInvoices } from './repo/cards'
 import { listCategories } from './repo/categories'
 import { ATTENTION_REASON, listRecurrences } from './repo/recurrences'
 import { allTransactions, listTransactions } from './repo/transactions'
@@ -40,7 +40,7 @@ export function cardInvoices(db: Db, card: Card, today: ISODate): InvoiceView[] 
       invoices = listInvoices(db, card.id)
     }
   }
-  return invoiceViews(invoices, invoiceSums(db, card.id, today), today)
+  return invoiceViews(invoices, invoiceSums(db, card.id, today), today, invoiceCredits(db, card.id, today))
 }
 
 /**

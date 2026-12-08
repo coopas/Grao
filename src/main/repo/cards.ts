@@ -1,6 +1,6 @@
 import type { Db } from '../db/connection'
 import type { ISODate } from '@shared/dates'
-import type { Card, CardFlow, CardInput, CardPatch, Invoice, InvoiceSums, MonthKey } from '@shared/types'
+import type { Card, CardFlow, CardInput, CardPatch, Invoice, InvoiceCredit, InvoiceSums, MonthKey } from '@shared/types'
 import { ValidationError, isMonthKey, validateCard } from '@shared/validate'
 import { closingDate, dueDate, invoiceMonthFor, type CardDays } from '@core/cycle'
 import { NotFoundError } from './errors'
@@ -165,6 +165,21 @@ export function invoiceSums(db: Db, cardId: number, asOf: ISODate = '9999-12-31'
      GROUP BY t.invoice_id
      ORDER BY i.close_month`,
     asOf, asOf, asOf, cardId
+  )
+}
+
+/**
+ * Estornos e pagamentos do cartão com data até `asOf`, um por linha, com a fatura em que foram lançados
+ * (para `invoiceViews` dizer para onde cada um foi). Uma consulta.
+ */
+export function invoiceCredits(db: Db, cardId: number, asOf: ISODate): InvoiceCredit[] {
+  return db.all<InvoiceCredit>(
+    `SELECT t.invoice_id AS invoiceId, CASE WHEN t.kind = 'receita' THEN 'estorno' ELSE 'pagamento' END AS kind,
+       t.date AS date, t.amount_cents AS cents
+     FROM transactions t JOIN invoices i ON i.id = t.invoice_id
+     WHERE i.card_id = ? AND t.kind IN ('receita', 'transferencia') AND t.date <= ?
+     ORDER BY i.close_month, t.date, t.id`,
+    cardId, asOf
   )
 }
 
