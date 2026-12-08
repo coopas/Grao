@@ -1,5 +1,6 @@
 use super::*;
 use grao_data::clock::FixedClock;
+use grao_data::ipc::handlers::DATA_CHANNELS;
 use grao_data::ipc::{SaveKind, BACKUP_CHANNELS};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -258,20 +259,10 @@ fn barra_de_titulo_e_da_casca() {
     api.close();
 }
 
-/// O que cada canal faz numa chamada que dá errado de propósito (banco fechado, argumento inválido, caminho dentro da
-/// pasta de dados): os com envelope resolvem `{ ok: false }`, os outros não. Confere a lista da casca contra o
-/// comportamento do `Api`.
+/// A barra de título é da casca e rejeita (sem envelope); a lista dos outros vem do `grao-data`
+/// (`ipc::has_envelope`, conferida lá contra o que cada canal responde).
 #[test]
-fn quem_tem_envelope_e_o_que_o_api_diz() {
-    let dir = Temp::new("envelope");
-    // Sem `start`: o banco fica fechado (manutenção) e os canais de dados recusam.
-    let api = api(&dir, false);
-    for channel in DATA_CHANNELS.iter().chain(BACKUP_CHANNELS.iter()) {
-        let answer = api.call(channel, &[json!("lixo")]);
-        let enveloped =
-            matches!(&answer, Ok(Value::Object(o)) if o.get("ok") == Some(&json!(false)));
-        assert_eq!(has_envelope(channel), enveloped, "{channel}: {answer:?}");
-    }
+fn barra_de_titulo_nao_tem_envelope() {
     assert!(!has_envelope(TITLE_BAR));
 }
 
@@ -292,9 +283,6 @@ fn canais_da_ponte_sao_os_do_backend() {
     backend.sort_unstable();
     assert_eq!(bridge.len(), 63);
     assert_eq!(bridge, backend);
-    for channel in BACKUP_ENVELOPE_CHANNELS {
-        assert!(BACKUP_CHANNELS.contains(&channel), "{channel}");
-    }
 }
 
 /// `backup.listAuto` com a pasta de cópias ilegível (um arquivo no lugar dela): o TS rejeitava com o texto do Node

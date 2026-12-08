@@ -663,3 +663,29 @@ fn ponto_no_fim_perto_do_banco_vivo_e_recusado() {
     );
     assert_eq!(a.count(), 2);
 }
+
+/// O que cada canal faz numa chamada que dá errado de propósito (banco fechado, argumento inválido, caminho de salvar
+/// dentro da pasta de dados): os com envelope resolvem `{ ok: false }`, os outros não. Confere
+/// [`crate::ipc::has_envelope`] (e [`BACKUP_ENVELOPE_CHANNELS`]) contra o comportamento de cada canal de verdade.
+#[test]
+fn quem_tem_envelope_e_o_que_os_canais_fazem() {
+    use crate::ipc::handlers::DATA_CHANNELS;
+    use crate::ipc::has_envelope;
+    let s = Scratch::new("envelope");
+    let ui = Arc::new(FakeUi::default());
+    *ui.save.lock().unwrap() = Some(s.join("dentro-da-pasta-de-dados.grao"));
+    let clock: Arc<dyn Clock> = Arc::new(FixedClock::at(NOW).unwrap());
+    // Sem `start`: o banco fica fechado (manutenção) e os canais de dados recusam.
+    let api = Api::new(s.path().to_path_buf(), clock, ui);
+    for channel in DATA_CHANNELS.iter().chain(BACKUP_CHANNELS.iter()) {
+        let answer = api.call(channel, &[json!("lixo")]);
+        let enveloped =
+            matches!(&answer, Ok(Value::Object(o)) if o.get("ok") == Some(&json!(false)));
+        assert_eq!(has_envelope(channel), enveloped, "{channel}: {answer:?}");
+    }
+    for channel in BACKUP_ENVELOPE_CHANNELS {
+        assert!(BACKUP_CHANNELS.contains(&channel), "{channel}");
+    }
+    assert!(!has_envelope("grao:window.titleBar"));
+    api.close();
+}

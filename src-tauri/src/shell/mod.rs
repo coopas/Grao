@@ -23,7 +23,7 @@ use std::sync::Arc;
 use grao_data::clock::{Clock, SystemClock};
 use grao_data::ipc::envelope::{plain_error, GENERIC};
 use grao_data::ipc::guards::title_bar_state;
-use grao_data::ipc::handlers::{DATA_CHANNELS, PLAIN_CHANNELS};
+use grao_data::ipc::has_envelope;
 use grao_data::ipc::{Api, BackupUi};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewWindow, WindowEvent};
@@ -35,29 +35,12 @@ use window::{is_app_url, Presentation, MAIN};
 pub const NOT_TRUSTED: &str = "Origem não autorizada.";
 /// O canal que é da casca, não do `Api`.
 const TITLE_BAR: &str = "grao:window.titleBar";
-/// Os canais de backup e recuperação que devolvem envelope (`Promise<Result<…>>` em `src/shared/api.ts`); os
-/// outros resolvem um valor ou rejeitam. Os de dados com envelope são os que não estão em `PLAIN_CHANNELS`.
-const BACKUP_ENVELOPE_CHANNELS: [&str; 7] = [
-    "grao:backup.export",
-    "grao:backup.exportCsv",
-    "grao:backup.import",
-    "grao:backup.restoreAuto",
-    "grao:recovery.restore",
-    "grao:recovery.import",
-    "grao:recovery.startFresh",
-];
 
 /// O estado da casca que o comando e a saída usam.
 struct Shell {
     api: Arc<Api>,
     watch: Arc<watch::Watch>,
     dev_url: Option<String>,
-}
-
-/// Se o canal responde com envelope (`{ ok, … }`) em vez de rejeitar.
-fn has_envelope(channel: &str) -> bool {
-    BACKUP_ENVELOPE_CHANNELS.contains(&channel)
-        || (DATA_CHANNELS.contains(&channel) && !PLAIN_CHANNELS.contains(&channel))
 }
 
 /// A resposta para o que não chegou a rodar por uma falha inesperada (argumentos que não dá para ler, um pânico

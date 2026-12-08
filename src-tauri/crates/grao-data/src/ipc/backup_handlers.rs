@@ -31,6 +31,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Os canais de backup e de recuperação, na ordem de `buildBackupHandlers`.
+/// Os canais de backup e recuperação que respondem com envelope (os `safe` do TS: `Promise<Result<…>>` em
+/// `src/shared/api.ts`); os outros resolvem um valor ou rejeitam. Cada braço de [`call`] usa `safe` exatamente
+/// nestes: o teste `quem_tem_envelope_e_o_que_os_canais_fazem` confere a lista contra o que os canais respondem.
+pub const BACKUP_ENVELOPE_CHANNELS: [&str; 7] = [
+    "grao:backup.export",
+    "grao:backup.exportCsv",
+    "grao:backup.import",
+    "grao:backup.restoreAuto",
+    "grao:recovery.restore",
+    "grao:recovery.import",
+    "grao:recovery.startFresh",
+];
+
 pub const BACKUP_CHANNELS: [&str; 16] = [
     "grao:backup.export",
     "grao:backup.exportCsv",

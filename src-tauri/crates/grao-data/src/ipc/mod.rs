@@ -7,17 +7,25 @@ pub mod envelope;
 pub mod guards;
 pub mod handlers;
 
-pub use backup_handlers::BACKUP_CHANNELS;
+pub use backup_handlers::{BACKUP_CHANNELS, BACKUP_ENVELOPE_CHANNELS};
 
 use crate::clock::Clock;
 use crate::data_host::DataHost;
 use crate::day_watch::DayWatch;
 use envelope::GENERIC;
-use handlers::{call_data, DATA_CHANNELS};
+use handlers::{call_data, DATA_CHANNELS, PLAIN_CHANNELS};
 use serde_json::Value;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Se o canal responde com envelope (`{ ok, … }`) em vez de rejeitar: os de backup de
+/// [`BACKUP_ENVELOPE_CHANNELS`] e os de dados que não estão em [`PLAIN_CHANNELS`]. A casca usa isto para responder
+/// no formato certo o que não chegou a rodar (argumentos ilegíveis, um pânico fora do `Api`).
+pub fn has_envelope(channel: &str) -> bool {
+    BACKUP_ENVELOPE_CHANNELS.contains(&channel)
+        || (DATA_CHANNELS.contains(&channel) && !PLAIN_CHANNELS.contains(&channel))
+}
 
 /// Qual diálogo de salvar (o filtro de extensão é da casca).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
