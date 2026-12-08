@@ -2,7 +2,7 @@ import type { GraoApi, Result } from '@shared/api'
 import { GENERIC_ERROR } from '@shared/limits'
 import { retireUndo } from './undoSlot'
 
-/** A ponte para o banco, exposta pelo preload. Toda tela fala com o app só por aqui. */
+/** A ponte para o banco, montada por src/bridge/tauri.ts. Toda tela fala com o app só por aqui. */
 export const grao: GraoApi = window.grao
 
 export { GENERIC_ERROR }

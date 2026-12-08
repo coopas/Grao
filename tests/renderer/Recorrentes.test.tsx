@@ -5,6 +5,10 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import type { CardSummary, GraoApi, RecurrenceSummary } from '../../src/shared/api'
 import type { Recurrence } from '../../src/shared/types'
 
+// Tela inteira com userEvent: sozinha cabe nos 5 s padrão, mas com a máquina carregada alguns testes passaram
+// deles; o limite deste arquivo é 30 s (o padrão global continua 5 s).
+vi.setConfig({ testTimeout: 30_000 })
+
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
   cards: { list: vi.fn(), choices: vi.fn(), invoices: vi.fn() },

@@ -155,10 +155,32 @@ test('cada método da ponte chama o canal de channels.json, e só o onDayChange 
 })
 
 /**
- * Os grupos e métodos da `GraoApi`, lidos do texto de `src/shared/api.ts` (o contrato do renderizador): cada grupo
- * é uma linha `  nome: {`; cada método, uma linha `    nome(` dentro dele ou um `{ nome(`/`; nome(` na mesma linha
- * (`dashboard`, `settings`). As duas assinaturas de `calendar.get` contam uma vez.
+ * Os grupos e membros da `GraoApi`, lidos do texto de `src/shared/api.ts` (o contrato do renderizador): cada grupo
+ * é uma linha `  nome: {`; cada membro, uma linha `    nome` dentro dele seguida de `(` (método), `<` (método
+ * genérico) ou `:`/`?:` (propriedade, como `nome: () => …`), ou um membro de topo de um grupo numa linha só
+ * (`dashboard`, `settings`: `{ get(...): ...; set(...): ... }`). As duas assinaturas de `calendar.get` contam uma vez.
  */
+const MEMBER = /^(\w+)\s*(?:[<(]|\??\s*:)/
+
+/** Os membros de topo de `{ a(...): X; b: Y }` (o que está depois do `{` do grupo): os `;` fora de parênteses,
+ * chaves e `<>` separam. */
+function inlineMembers(text: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let current = ''
+  for (const ch of text) {
+    if ('({[<'.includes(ch)) depth++
+    else if (')}]>'.includes(ch) && !(ch === '>' && current.endsWith('='))) depth--
+    if (depth < 0) break // o `}` que fecha o grupo
+    if (ch === ';' && depth === 0) {
+      parts.push(current)
+      current = ''
+    } else current += ch
+  }
+  parts.push(current)
+  return parts.map((p) => p.trim().match(MEMBER)?.[1]).filter((m): m is string => m !== undefined)
+}
+
 function graoApiMethods(source: string): { groups: string[]; methods: string[] } {
   const body = source.slice(source.indexOf('export interface GraoApi {'))
   const lines = body.slice(0, body.search(/\r?\n\}/)).split(/\r?\n/).slice(1)
@@ -170,13 +192,12 @@ function graoApiMethods(source: string): { groups: string[]; methods: string[] }
     if (open) {
       group = open[1]
       groups.push(group)
-      // Grupo numa linha só: `{ get(...): ... }` ou `{ get(...): ...; set(...): ... }`.
-      for (const m of open[2].matchAll(/(?:^\s*|;\s*)(\w+)\(/g)) methods.add(`${group}.${m[1]}`)
+      for (const m of inlineMembers(open[2])) methods.add(`${group}.${m}`)
       if (open[2].trimEnd().endsWith('}')) group = null
       continue
     }
-    const method = line.match(/^ {4}(\w+)\(/)
-    if (method && group) methods.add(`${group}.${method[1]}`)
+    const member = line.match(/^ {4}(\w.*)$/)?.[1].match(MEMBER)
+    if (member && group) methods.add(`${group}.${member[1]}`)
   }
   return { groups, methods: [...methods] }
 }

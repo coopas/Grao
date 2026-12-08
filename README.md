@@ -100,7 +100,8 @@ O 0.2 (Electron) e o 0.3 (Tauri) são, para o Windows, dois programas diferentes
 
 1. Feche o Grão 0.2.
 2. Desinstale o 0.2 pelo Windows (Configurações › Aplicativos › Grão › Desinstalar). A pasta de
-   dados fica: desinstalar não apaga os seus dados.
+   dados fica: desinstalar não apaga os seus dados (o desinstalador do 0.2 só apaga os dados do app
+   quando é chamado com `--delete-app-data`, e a entrada de desinstalar do Windows não passa isso).
 3. Instale o 0.3 e abra. Os seus dados aparecem como estavam, sem pergunta e sem passo de
    migração.
 
@@ -115,12 +116,18 @@ O mesmo vale para o portátil do 0.2.
 Backups `.grao` feitos no 0.1 ou no 0.2 importam no 0.3 (Configurações › Backup › Importar
 backup), e um backup feito no 0.3 importa no 0.2.
 
+**Voltar para o 0.2** depois de usar o 0.3 funciona com a mesma pasta de dados: o banco continua na
+mesma versão (`user_version` 2, o mesmo esquema), o 0.3 não cria preferência nova e, ao fechar, grava
+tudo no `grao.db` e apaga o `grao.db-wal`. **Feche o 0.3 antes** de abrir o 0.2.
+
 ### Diferenças que dá para notar
 
 - No Windows a barra de título agora é a do sistema, pintada com a cor do fundo do Grão no Windows
   11. No Windows 10 ela fica com a cor do sistema.
 - No macOS, fechar a última janela encerra o app.
 - O menu lateral abre aberto na primeira vez (a preferência de aberto/fechado do 0.2 não vem junto).
+- No macOS e no Linux, um erro ao abrir o app só vai para o log (a caixa de aviso com a frase em
+  português é só do Windows).
 - Ao importar, um arquivo escolhido cujo nome termina em ponto ou espaço é recusado como ilegível;
   ao exportar a planilha, uma pasta de destino cujo nome termina em ponto ou espaço é recusada. O
   diálogo do Windows não produz esses nomes.
@@ -161,8 +168,9 @@ computador). Não apague `grao.db`, `grao.db-wal`, `grao.db-shm`, `backups/` nem
   versão anterior do Grão é atualizado ao importar; um backup feito numa versão mais nova é recusado
   (atualize o app para abri-lo). Do backup só entram os dados: eles são copiados para um banco novo, com as regras desta versão; um
   backup com dados que essas regras não aceitam é recusado inteiro, sem mudar nada.
-- **Cópias automáticas:** uma por dia, ao abrir o app, na pasta `backups` ao lado do `grao.db`.
-  O Grão mantém as 7 mais recentes.
+- **Cópias automáticas:** uma por dia, na pasta `backups` ao lado do `grao.db`: feita ao abrir o
+  app, conferida de hora em hora com ele aberto e ao sair, se a do dia estiver faltando. O Grão mantém
+  as 7 mais recentes.
 - **Planilha:** Configurações › Backup › Exportar CSV gera os lançamentos para abrir no Excel
   (separador `;`, vírgula decimal, datas dd/mm/aaaa, despesas com sinal de menos). Colunas, nesta
   ordem: `data`, `tipo`, `situacao`, `descricao`, `categoria`, `conta`, `conta_destino`, `valor`,
@@ -187,6 +195,12 @@ O que você leva é um arquivo de backup:
    **Importar backup** e escolha o arquivo. Os dados que estavam ali são guardados numa cópia
    antes de serem substituídos.
 
+### Se toda tela responde "Algo deu errado. Nada foi alterado."
+
+Isso acontece quando o `grao.db` foi mexido fora do app e ficou com um valor que o Grão não consegue
+representar (por exemplo, um valor em centavos que não é inteiro): o app recusa em vez de adivinhar.
+Volte uma cópia automática (Configurações › Backup › Cópias automáticas) ou importe um backup.
+
 ## O que os testes garantem (e o que não)
 
 - **Conformidade com o 0.2.** Antes de o código TypeScript do 0.2 sair, as respostas dele foram
@@ -201,7 +215,11 @@ O que você leva é um arquivo de backup:
 - **Não é conferido por teste automático** (precisa de alguém olhando a tela): as cores da barra de
   título, os diálogos de salvar e abrir do sistema, o "Abrir a pasta", a segunda abertura do app
   trazendo a primeira janela para a frente, as caixas de erro da abertura (inclusive a de WebView2
-  faltando), a virada do dia com o app aberto e a cópia automática de hora em hora. Também não foram
+  faltando), a virada do dia com o app aberto e a cópia automática de hora em hora; arrastar um
+  arquivo para a janela, Ctrl+clique e clique do meio não fazem nada (nada abre no navegador); a
+  janela inicial aparece só depois de a página carregar (sem clarão branco), centralizada, com
+  1280×820 e no mínimo 1040×680; e fechar o app pelo desligamento ou pela saída do Windows (se a
+  cópia da saída é feita; os dados ficam seguros de um jeito ou de outro). Também não foram
   conferidos o instalador e o portátil abertos de verdade, nem nada no macOS e no Linux.
 
 ### Fixtures congeladas

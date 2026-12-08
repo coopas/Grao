@@ -6,6 +6,10 @@ import type { GraoApi } from '../../src/shared/api'
 import { addDays, addMonths, todayLocal } from '../../src/shared/dates'
 import { formatBRL } from '../../src/shared/money'
 
+// Tela inteira com userEvent: sozinha cabe nos 5 s padrão, mas com a máquina carregada alguns testes passaram
+// deles; o limite deste arquivo é 30 s (o padrão global continua 5 s).
+vi.setConfig({ testTimeout: 30_000 })
+
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },

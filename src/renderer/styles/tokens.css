@@ -42,7 +42,7 @@
   --nino-fallback: var(--grey-100);
 
   /* Papéis */
-  --bg-top: #bdbec2; /* igual a TITLE_BAR_COLOR em src/main/index.ts */
+  --bg-top: #bdbec2; /* igual à cor da barra de título em src-tauri/src/shell/title_bar.rs (caption_colors) */
   --bg-bottom: #a8a9ae;
   --bg-glow: rgba(255, 255, 255, 0.28);
   --ink: var(--grey-950);

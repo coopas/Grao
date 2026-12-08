@@ -359,7 +359,7 @@ test('sequências aleatórias: o que pagar soma o devido, nada negativo, no máx
       }
     }
   }
-})
+}, 30_000) // sozinho leva ~1,5 s; com a máquina carregada passou dos 5 s padrão
 
 test('mês de hoje: a pagar e a receber com a parte de antes do mês; outro mês somado dos itens do calendário', () => {
   const lista = [
