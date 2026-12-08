@@ -23,6 +23,8 @@ function title(s: RecoveryStatus): string {
       return 'O arquivo de dados não foi encontrado'
     case 'inacessivel':
       return 'O arquivo de dados está ocupado agora'
+    case 'dados-ilegiveis':
+      return 'Há dados que o Grão não consegue ler'
     case 'migracao':
       return 'A atualização dos dados não deu certo'
     default:
@@ -79,7 +81,8 @@ export function Recuperacao({ status: initial }: { status: RecoveryStatus }) {
   const locked = status.reason === 'inacessivel'
   // Com o arquivo sumido não há nada para guardar de lado.
   const kept = status.reason === 'ausente' ? '' : KEPT
-  const canStartFresh = FRESH_START_REASONS.includes(status.reason) && !best
+  // Com dados ilegíveis, as cópias feitas depois trazem os mesmos valores: começar do zero vale mesmo com elas.
+  const canStartFresh = status.reason === 'dados-ilegiveis' || (FRESH_START_REASONS.includes(status.reason) && !best)
 
   /** Depois de uma falha, a lista e o motivo podem ter mudado (a cópia foi para o lugar e ainda assim não abriu). */
   async function refresh(): Promise<void> {

@@ -494,7 +494,7 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
             }
             close(db);
             return Startup::Failed {
-                reason: RecoveryReason::Corrompido,
+                reason: RecoveryReason::DadosIlegiveis,
                 detail: Cow::Owned(unreadable_detail(&found)),
                 newer_version: false,
                 access: None,

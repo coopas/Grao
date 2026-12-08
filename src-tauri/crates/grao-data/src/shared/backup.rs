@@ -285,6 +285,10 @@ pub enum RecoveryReason {
     Inacessivel,
     Migracao,
     Erro,
+    /// O arquivo abre e tem a forma certa, mas guarda valores que o Grão não consegue ler (gravados por fora; ver
+    /// `db::audit`). Novo no 0.3: o 0.2 abria esses arquivos.
+    #[serde(rename = "dados-ilegiveis")]
+    DadosIlegiveis,
 }
 
 /// Com `inacessivel`: não é "outro programa usando", e sim a pasta que não aceita gravação ou o disco cheio.
@@ -317,6 +321,14 @@ pub struct RecoveryStatus {
 /// Motivos em que "Começar do zero" pode ser oferecido (se não houver cópia utilizável).
 pub const FRESH_START_REASONS: [RecoveryReason; 2] =
     [RecoveryReason::Corrompido, RecoveryReason::Ausente];
+
+/// Se "Começar do zero" vale: os motivos de [`FRESH_START_REASONS`] sem cópia utilizável, e sempre com
+/// `dados-ilegiveis` (as cópias feitas depois que os valores entraram trazem os mesmos valores; o arquivo atual fica
+/// guardado na pasta dos dados, nada é apagado). O mesmo que `canStartFresh` da tela de recuperação.
+pub fn fresh_start_allowed(reason: RecoveryReason, copies: &[KeptCopy]) -> bool {
+    reason == RecoveryReason::DadosIlegiveis
+        || (FRESH_START_REASONS.contains(&reason) && best_copy(copies).is_none())
+}
 
 #[cfg(test)]
 mod tests {

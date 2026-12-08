@@ -195,11 +195,15 @@ O que você leva é um arquivo de backup:
    **Importar backup** e escolha o arquivo. Os dados que estavam ali são guardados numa cópia
    antes de serem substituídos.
 
-### Se toda tela responde "Algo deu errado. Nada foi alterado."
+### "Há dados que o Grão não consegue ler"
 
-Isso acontece quando o `grao.db` foi mexido fora do app e ficou com um valor que o Grão não consegue
-representar (por exemplo, um valor em centavos que não é inteiro): o app recusa em vez de adivinhar.
-Volte uma cópia automática (Configurações › Backup › Cópias automáticas) ou importe um backup.
+Se o `grao.db` foi mexido fora do app e ficou com um valor que o Grão não consegue representar (por
+exemplo, um valor em centavos que não é inteiro, ou bytes soltos numa descrição), o Grão não abre os
+dados: mostra a tela de recuperação dizendo a tabela e as linhas. O arquivo não é apagado nem mudado.
+Dali dá para restaurar uma cópia mais antiga (as cópias feitas depois que o valor entrou têm o mesmo
+valor e são recusadas com uma frase que diz isso), importar um backup ou começar do zero (o arquivo
+atual fica guardado na pasta dos dados como `anterior-….db`). O 0.2 abria esses arquivos e mostrava o
+valor estranho; o 0.3 recusa em vez de adivinhar.
 
 ## O que os testes garantem (e o que não)
 

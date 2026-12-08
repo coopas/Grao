@@ -94,8 +94,11 @@ export const REFUSAL_TEXT: Record<RefusalReason, string> = {
  * - `inacessivel`: o arquivo não pôde ser aberto agora (em uso por outro programa, por exemplo).
  * - `migracao`: a atualização dos dados falhou, ou o arquivo é de uma versão mais nova (`newerVersion`).
  * - `erro`: falha inesperada, sem diagnóstico.
+ * - `dados-ilegiveis`: o arquivo abre e tem a forma certa, mas guarda valores gravados fora do app que o Grão não
+ *   consegue ler (a frase diz a tabela e as linhas). As cópias feitas depois deles têm os mesmos valores: "Começar
+ *   do zero" vale mesmo com cópias.
  */
-export type RecoveryReason = 'corrompido' | 'ausente' | 'inacessivel' | 'migracao' | 'erro'
+export type RecoveryReason = 'corrompido' | 'ausente' | 'inacessivel' | 'migracao' | 'erro' | 'dados-ilegiveis'
 export interface RecoveryStatus {
   reason: RecoveryReason
   /** O que aconteceu, numa frase. */

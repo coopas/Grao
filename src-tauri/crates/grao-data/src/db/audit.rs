@@ -1,7 +1,8 @@
 //! A conferência de tipos da abertura: valores gravados por fora (um arquivo mexido à mão) que nenhum CHECK do
-//! esquema prende ao tipo e que os leitores do Rust recusam (`AppError::Internal`), o que deixaria toda tela com
-//! "Algo deu errado". Com algum deles o banco não abre e vai para a recuperação (diferença declarada do 0.2, que
-//! abria e mostrava o valor estranho).
+//! esquema prende ao tipo e que algum caminho de leitura recusa, o que deixaria telas inteiras com "Algo deu
+//! errado". Com algum deles o banco não abre e vai para a recuperação com o motivo `dados-ilegiveis` (diferença
+//! declarada do 0.2, que abria e mostrava o valor estranho). A mesma conferência recusa um backup ou uma cópia com
+//! esses valores (`backup::import::stage_replacement`).
 //!
 //! As regras são as dos leitores (`repo/*.rs`), coluna por coluna, e nada além delas:
 //! - inteiro: INTEGER, ou REAL sem parte quebrada dentro dos inteiros seguros do JavaScript (o mesmo número JS);
@@ -13,10 +14,19 @@
 //!
 //! As colunas presas por CHECK (tipos em lista, datas, `typeof`, 0/1) não entram: um valor fora delas já reprova o
 //! `integrity_check`. As que os leitores toleram (`archived` e `invoice_moved`, lidos como "é o número 1"; os
-//! `id` das faturas, que só voltam por filtro de inteiro) também não. O teste `cada_sonda_reprova_no_leitor_e_na_
-//! conferencia_igual` confere, valor por valor, que a conferência marca exatamente o que um leitor recusa.
+//! `id` das faturas, que só voltam por filtro de inteiro; os contadores `interno.*`, lidos como o `Number(...)` do
+//! JS) também não.
 //!
-//! Custo: um comando por tabela, cada um com `LIMIT 5`.
+//! A prova é pelos canais, não leitor por leitor: o teste `a_conferencia_marca_exatamente_o_que_algum_canal_recusa`
+//! grava cada valor de sonda (NULL, INTEGER, REAL inteiro e quebrado, além de 2^53, TEXT numérico e não, TEXT que não
+//! é UTF-8, BLOB) em cada coluna de cada linha de um banco semeado e confere que a conferência marca o valor
+//! exatamente quando algum canal de leitura (listas, painel, calendário, cartões, contas fixas, preferências), a
+//! planilha ou a geração responde a frase genérica.
+//!
+//! Alcance: a conferência olha valor por valor. Ela não prevê falhas de conta sobre valores válidos (uma `SUM` de
+//! inteiros enormes, mas legítimos, que passe do `i64`).
+//!
+//! Custo: um comando por tabela conferida (9), cada um com `LIMIT 5`.
 
 use rusqlite::Connection;
 
@@ -44,15 +54,9 @@ fn bad(rule: Rule, col: &str) -> String {
     }
 }
 
-/// As chaves de `settings` que algum leitor lê como texto (`get_setting`): as da tela e o contador de grupos de
-/// parcelas. As outras `interno.*` são lidas pelo contador de sequência, que aceita qualquer valor.
-const READ_SETTINGS: [&str; 5] = [
-    "ultimaConta",
-    "ultimoOnde",
-    "periodoInicio",
-    "reduzirMovimento",
-    "interno.proximoGrupoParcelas",
-];
+/// As chaves de `settings` que um canal lê como texto (`settings.get`): as da tela. As `interno.*` são lidas pelos
+/// contadores (`repo::sequence::stored`), que aceitam qualquer valor como o `Number(...)` do JS.
+const READ_SETTINGS: [&str; 4] = crate::shared::api::SETTING_KEYS;
 
 /// (tabela, palavra da tela, filtro extra, colunas).
 type TableRules = (
@@ -211,7 +215,7 @@ pub fn unreadable_detail(found: &[Unreadable]) -> String {
         [rest @ .., last] => format!("{} e {last}", rest.join(", ")),
     };
     format!(
-        "O arquivo de dados tem valores que o Grão não consegue ler em {list}. Ele não foi apagado nem mudado: restaure uma cópia ou importe um backup."
+        "O arquivo de dados tem valores que o Grão não consegue ler em {list}, gravados fora do app. Ele não foi apagado nem mudado. As cópias feitas depois que esses valores entraram têm os mesmos valores: restaure uma cópia mais antiga, importe um backup ou comece do zero."
     )
 }
 

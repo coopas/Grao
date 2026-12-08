@@ -6,7 +6,7 @@ use super::*;
 use crate::backup::files::failpoint;
 use crate::clock::{Clock, FixedClock};
 use crate::ipc::BackupUi;
-use crate::shared::backup::{refusal_text, CopyKind};
+use crate::shared::backup::{best_copy, refusal_text, CopyKind};
 use crate::startup::tests::{at, names, seed, Scratch};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
@@ -724,7 +724,7 @@ fn valor_que_os_leitores_recusam_vai_para_a_recuperacao_e_a_copia_volta() {
         }
         a.api.start();
         let st = a.status().expect("não abre: vai para a recuperação");
-        assert_eq!(st.reason, RecoveryReason::Corrompido);
+        assert_eq!(st.reason, RecoveryReason::DadosIlegiveis);
         assert!(
             st.detail
                 .contains(&format!("não consegue ler em {word} (linha {row})")),
@@ -733,7 +733,7 @@ fn valor_que_os_leitores_recusam_vai_para_a_recuperacao_e_a_copia_volta() {
         );
         assert!(st
             .detail
-            .contains("restaure uma cópia ou importe um backup"));
+            .contains("restaure uma cópia mais antiga, importe um backup ou comece do zero"));
         // As ações da recuperação valem como estão: a cópia automática do dia volta os dados.
         let auto = st
             .copies
@@ -812,4 +812,69 @@ fn wal_assentado_ou_banco_estragado_seguem() {
     fs::write(&live, "isto não é um banco").unwrap();
     fs::write(s.join("grao.db-wal"), vec![1u8; 4096]).unwrap();
     assert!(wal_settled(&live), "não abre: o WAL vai de lado como antes");
+}
+
+/// Todas as cópias feitas depois do valor ilegível trazem o mesmo valor: cada uma é recusada ao restaurar, com a frase
+/// que manda tentar outra, sem mexer em nada; "Começar do zero" vale mesmo com cópias, e o arquivo antigo fica na
+/// pasta como `anterior-…`.
+#[test]
+fn com_todas_as_copias_ilegiveis_comecar_do_zero_guarda_o_arquivo() {
+    let a = app("tipos-todas");
+    a.api.close();
+    let live = a.s.join("grao.db");
+    {
+        let db = Db::open(&live).unwrap();
+        db.exec("UPDATE transactions SET amount_cents = 10.5 WHERE id = 2")
+            .unwrap();
+        db.close().unwrap();
+    }
+    // A cópia automática do dia foi feita depois da mudança (de hora em hora, ou ao sair).
+    fs::copy(&live, a.s.join("backups/auto-2026-12-07.db")).unwrap();
+    a.api.start();
+    let st = a.status().unwrap();
+    assert_eq!(st.reason, RecoveryReason::DadosIlegiveis);
+    assert!(!st.copies.is_empty());
+    let before = names(a.s.path());
+    for copy in &st.copies {
+        let r = a.call("grao:recovery.restore", &[json!(copy.backup.path)]);
+        assert_eq!(r["ok"], json!(false), "{r}");
+        assert_eq!(r["codes"], json!(["dados-ilegiveis"]), "{r}");
+        assert!(
+            r["error"].as_str().unwrap().starts_with(
+                "Esta cópia também tem valores que o Grão não consegue ler (lançamentos)"
+            ),
+            "{r}"
+        );
+        assert_eq!(names(a.s.path()), before, "nada foi mexido");
+        assert!(a.status().is_some());
+    }
+    // Começar do zero vale com cópias na lista.
+    assert_eq!(a.call("grao:recovery.startFresh", &[]), json!({"ok": true}));
+    assert!(a.status().is_none(), "abre vazio");
+    assert_eq!(a.count(), 0);
+    let kept = a.s.join("anterior-20261207-090000.db");
+    assert!(kept.exists(), "{:?}", names(a.s.path()));
+    let c = crate::backup::files::open_read_only(&kept).unwrap();
+    let n: i64 = c
+        .query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 2, "o arquivo antigo, guardado inteiro");
+}
+
+/// Importar um backup com valores que os leitores recusam também é recusado (antes de trocar).
+#[test]
+fn backup_com_valor_ilegivel_e_recusado_na_importacao() {
+    let a = app("tipos-backup");
+    let bad = a.s.join("ruim.grao");
+    fs::copy(&a.file, &bad).unwrap();
+    {
+        let c = rusqlite::Connection::open(&bad).unwrap();
+        c.execute_batch("UPDATE accounts SET name = X'00' WHERE id = 1")
+            .unwrap();
+    }
+    a.pick(&bad);
+    let r = a.call("grao:backup.import", &[arg(&bad)]);
+    assert_eq!(r["codes"], json!(["dados-ilegiveis"]), "{r}");
+    assert!(a.status().is_none());
+    assert_eq!(a.count(), 2);
 }

@@ -21,8 +21,7 @@ use crate::db::connection::Db;
 use crate::repo::errors::RiskStage;
 use crate::repo::{AppError, Res};
 use crate::shared::backup::{
-    best_copy, InspectResult, PickResult, RecoveryReason, RecoveryStatus, RefusalReason,
-    FRESH_START_REASONS,
+    fresh_start_allowed, InspectResult, PickResult, RecoveryReason, RecoveryStatus, RefusalReason,
 };
 use crate::startup::DB_FILE;
 use serde::Serialize;
@@ -257,6 +256,29 @@ fn take_chosen(api: &Api, arg: Option<&Value>) -> Res<PathBuf> {
 /// recuperação, que esta tela não tem.
 const WAL_HELD: &str = "Outro programa está com o arquivo de dados aberto, e o Grão não conseguiu gravar nele tudo o que estava pendente. A troca não foi feita e os seus dados continuam como estavam. Feche o outro programa e tente de novo.";
 
+/// Na recuperação por `dados-ilegiveis`, uma cópia recusada por `dados-ilegiveis` tem os mesmos valores do arquivo
+/// atual (foi feita depois que eles entraram): a frase diz isso, para a pessoa tentar uma cópia mais antiga. Nada foi
+/// mexido (a recusa vem da preparação, antes de o arquivo ser guardado de lado).
+fn same_unreadable_copy(e: AppError, unreadable: bool) -> AppError {
+    match e {
+        AppError::Expected { message, codes }
+            if unreadable && codes.iter().any(|c| c == "dados-ilegiveis") =>
+        {
+            let word = message
+                .split_once('(')
+                .and_then(|(_, rest)| rest.split_once(')'))
+                .map_or("", |(w, _)| w);
+            AppError::Expected {
+                message: format!(
+                    "Esta cópia também tem valores que o Grão não consegue ler ({word}): foi feita depois que eles entraram no arquivo. Nada foi mudado. Tente uma cópia mais antiga, importe um backup ou comece do zero."
+                ),
+                codes,
+            }
+        }
+        other => other,
+    }
+}
+
 fn in_use(action: &str) -> AppError {
     AppError::Guard(format!(
         "O arquivo de dados está em uso agora; {action} poderia estragá-lo. Use \"Tentar de novo\" depois de fechar o outro programa."
@@ -384,13 +406,15 @@ pub(super) fn call(api: &Api, channel: &str, args: &[Value]) -> Result<Value, St
             let mut host = lock(&api.host);
             let r = (|| -> Res<Value> {
                 let (status, prefix) = recovering(&host, &now, "trocar o arquivo")?;
+                let unreadable = status.reason == RecoveryReason::DadosIlegiveis;
                 let listed: Vec<String> =
                     status.copies.into_iter().map(|c| c.backup.path).collect();
                 let path = PathBuf::from(listed_path(arg, &listed)?);
                 let live = host.live_path();
                 replace_data(api, &mut host, &now, false, || {
                     recover_from_backup(&live, &path, &now, prefix).map(|_| ())
-                })?;
+                })
+                .map_err(|e| same_unreadable_copy(e, unreadable))?;
                 Ok(Value::Null)
             })();
             safe(r, REPLACE_UNKNOWN)
@@ -422,15 +446,22 @@ pub(super) fn call(api: &Api, channel: &str, args: &[Value]) -> Result<Value, St
             let now = api.clock.now();
             let mut host = lock(&api.host);
             let r = (|| -> Res<Value> {
-                let allowed = host.status(&now).is_some_and(|s| {
-                    FRESH_START_REASONS.contains(&s.reason) && best_copy(&s.copies).is_none()
-                });
-                if !allowed {
+                let reason = host
+                    .status(&now)
+                    .filter(|s| fresh_start_allowed(s.reason, &s.copies))
+                    .map(|s| s.reason);
+                let Some(reason) = reason else {
                     return Err(guard(NO_FRESH_START));
-                }
+                };
+                // O arquivo que abre mas tem valores ilegíveis não está estragado: fica como `anterior-…`.
+                let prefix = if reason == RecoveryReason::DadosIlegiveis {
+                    "anterior"
+                } else {
+                    "corrompido"
+                };
                 let live = host.live_path();
                 replace_data(api, &mut host, &now, true, || {
-                    start_fresh(&live, &now, "corrompido").map(|_| ())
+                    start_fresh(&live, &now, prefix).map(|_| ())
                 })?;
                 Ok(Value::Null)
             })();

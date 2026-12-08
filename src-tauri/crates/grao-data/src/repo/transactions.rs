@@ -15,14 +15,13 @@ use super::categories::categories_for_validation;
 use super::errors::{AppError, Res};
 use super::is_one;
 use super::sequence::{keep_sequence_above, next_in_sequence};
-use super::settings::get_setting;
 use crate::core::cycle::{add_months_to_key, invoice_choices, invoice_month_for, StoredCycle};
 use crate::core::installments::plan_installments;
 use crate::db::connection::Db;
 use crate::shared::api::DaySum;
 use crate::shared::dates::{add_months, is_iso_date, is_tx_date, TX_DATE_MAX};
 use crate::shared::limits::INSTALLMENTS_MAX;
-use crate::shared::text::{js_number, js_trim, lower};
+use crate::shared::text::{js_trim, lower};
 use crate::shared::types::{
     Card, Installment, Invoice, PaymentInput, RecurrenceLink, Transaction, TransactionInput,
     TxFilter, TxKind, TxStatus,
@@ -648,13 +647,9 @@ fn cycles(invoices: &[Invoice]) -> Vec<StoredCycle> {
 /// Piso do contador de grupos: com a chave guardada, o maior grupo + 1; sem ela (ou com um valor que não
 /// serve), depois de todo grupo e de todo id (grupos antigos tinham o id da parcela 1).
 fn group_floor(db: &Db) -> Res<i64> {
-    let with_ids = match get_setting(db, GROUP_COUNTER_KEY)? {
-        None => true,
-        Some(t) => {
-            let n = js_number(&t);
-            !(n.is_finite() && n.trunc() == n && n.abs() <= MAX_SAFE_INTEGER && n >= 1.0)
-        }
-    };
+    // O `Number(getSetting(...))` do TS, também com um blob guardado (`Number(Uint8Array)`), como o contador de
+    // sequência lê: um valor que não serve usa os ids, nunca falha.
+    let with_ids = crate::repo::sequence::stored(db, GROUP_COUNTER_KEY)?.is_none();
     let n = db.conn().query_row(
         &format!(
             "SELECT MAX(COALESCE(MAX(installment_group), 0), {}) + 1 AS n FROM transactions",

@@ -214,6 +214,20 @@ pub fn stage_replacement(
         let f = temp_beside(live, now);
         fresh = Some(f.clone());
         rebuild_from_rows(&temp, &f)?;
+        // A mesma conferência de tipos da abertura (`db::audit`): um backup ou uma cópia com valores que os leitores
+        // recusam não entra (senão a abertura seguinte iria direto para a recuperação). As regras de coluna da
+        // reconstrução já recusam esses valores; esta é a garantia de que as duas regras não se afastam.
+        {
+            let c = open_read_only(&f)?;
+            let found = crate::db::audit::type_audit(&c)?;
+            drop(c);
+            if let Some(u) = found.first() {
+                return Err(unreadable_data(
+                    u.table,
+                    Some("valores que os leitores recusam"),
+                ));
+            }
+        }
         sync_file(&f)?;
         remove_with_side_files(&temp)?;
         Ok(f)

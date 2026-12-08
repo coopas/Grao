@@ -14,7 +14,7 @@ const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 /// Valor guardado, se for um inteiro válido (>= 1): `Number(getSetting(...))` do JS, inteiro seguro. Senão `None`
 /// (a chave ausente também: `Number(null)` é 0). Um blob guardado entra como no JS: `Number(Uint8Array)` lê os
 /// bytes em decimal separados por vírgula (`X'35'` vale 53; dois bytes já dão NaN).
-fn stored(db: &Db, key: &str) -> Res<Option<i64>> {
+pub(crate) fn stored(db: &Db, key: &str) -> Res<Option<i64>> {
     let n = match setting_value(db, key)? {
         None | Some(JsValue::Null) => return Ok(None),
         Some(JsValue::Text(t)) => js_number(&t),

@@ -242,3 +242,13 @@ test('pasta que não aceita gravação e disco cheio: título e conselho própri
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('O disco está cheio')
   expect(document.body).toHaveTextContent('Libere espaço')
 })
+
+test('dados ilegíveis: título próprio, a frase da conferência, e começar do zero mesmo com cópias boas', () => {
+  const detail = 'O arquivo de dados tem valores que o Grão não consegue ler em lançamentos (linha 12), gravados fora do app.'
+  renderScreen(status({ reason: 'dados-ilegiveis', detail }))
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Há dados que o Grão não consegue ler')
+  expect(screen.getByText(detail)).toBeInTheDocument()
+  expect(screen.getByText(/Nada foi apagado/)).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })).toHaveLength(2)
+  expect(screen.getByRole('button', { name: 'Começar do zero' })).toBeInTheDocument()
+})
