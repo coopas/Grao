@@ -24,6 +24,10 @@ name = "grao"
 version = "0.3.0"
 description = "Grão: finanças pessoais, local e offline"
 edition = "2021"
+authors = ["coopas"]
+license = "MIT"
+repository = "https://github.com/coopas/grao"
+homepage = "https://github.com/coopas/grao"
 publish = false
 
 # O nome da biblioteca difere do executável `grao` (no Windows os dois gerariam o mesmo .pdb).

@@ -3,6 +3,10 @@ name = "grao-data"
 version = "0.3.0"
 description = "Camada de dados do Grão, sem Tauri"
 edition = "2021"
+authors = ["coopas"]
+license = "MIT"
+repository = "https://github.com/coopas/grao"
+homepage = "https://github.com/coopas/grao"
 publish = false
 
 [dependencies]

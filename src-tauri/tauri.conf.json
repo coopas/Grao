@@ -18,15 +18,26 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "dmg", "appimage"],
+    "targets": ["nsis", "deb", "appimage", "dmg"],
     "category": "Finance",
-    "copyright": "Grão",
+    "publisher": "coopas",
+    "copyright": "© 2026 coopas",
+    "homepage": "https://github.com/coopas/grao",
+    "license": "MIT",
+    "shortDescription": "Finanças pessoais no seu computador, sem internet",
+    "longDescription": "O Grão organiza as suas finanças pessoais no seu computador: contas, lançamentos, cartões de crédito com faturas e parcelas, contas fixas, calendário do mês e backup. Os dados ficam só no seu computador; o app não usa a internet.",
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "nsis": {
         "installMode": "currentUser",
         "languages": ["PortugueseBR"],
         "displayLanguageSelector": false
+      }
+    },
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "desktopTemplate": "linux/grao.desktop"
       }
     },
     "icon": [

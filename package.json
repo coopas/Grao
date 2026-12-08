@@ -2,7 +2,16 @@
   "name": "grao",
   "version": "0.3.0",
   "description": "Grão: finanças pessoais, local e offline",
-  "author": "Grão",
+  "author": "coopas",
+  "license": "MIT",
+  "homepage": "https://github.com/coopas/grao",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/coopas/grao.git"
+  },
+  "bugs": {
+    "url": "https://github.com/coopas/grao/issues"
+  },
   "private": true,
   "type": "module",
   "scripts": {

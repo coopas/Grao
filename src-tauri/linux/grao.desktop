@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Grão
+GenericName=Finanças pessoais
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Categories=Office;Finance;
+Keywords=finanças;dinheiro;contas;cartão;orçamento;
+Exec={{exec}}{{exec_arg}}
+StartupWMClass={{exec}}
+Icon={{icon}}
+Terminal=false
