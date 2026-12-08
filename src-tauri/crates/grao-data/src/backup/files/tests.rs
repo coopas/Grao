@@ -154,8 +154,14 @@ fn renomear_tenta_de_novo_ate_cinco_vezes() {
     let took = t.elapsed();
     assert_eq!(failpoint::calls("rename"), 5);
     assert!(retriable(&e));
-    assert!(took >= Duration::from_millis(400), "{took:?}");
-    assert!(took < Duration::from_millis(2000), "{took:?}");
+    // A espera é a do TS (100 ms), e o tempo gasto é o de 4 esperas: de 400 ms até 400 + 500 ms de folga para a
+    // máquina carregada (com 300 ms por espera seriam 1,2 s; com 50 ms, 200 ms).
+    assert_eq!(RENAME_DELAY, Duration::from_millis(100));
+    assert!(took >= RENAME_DELAY * 4, "{took:?}");
+    assert!(
+        took < RENAME_DELAY * 4 + Duration::from_millis(500),
+        "{took:?}"
+    );
     assert!(from.exists() && !to.exists());
 
     // Solto na quinta: renomeia.
@@ -260,6 +266,78 @@ fn renomear_por_cima_recusa_como_o_node() {
     assert_eq!(fs::read_to_string(p("vivo")).unwrap(), "novo");
 }
 
+/// O que o TS chama de "tentar de novo": `EPERM`, `EBUSY` e `EACCES` do libuv. Em arquivos de verdade, pelo
+/// `MoveFileExW`: destino somente leitura → 5 (acesso negado, o `EPERM`); destino aberto sem `FILE_SHARE_DELETE`
+/// → 5 também (o sistema não deixa substituir); origem aberta sem compartilhar → 32 (`EBUSY`). Nos três, cinco
+/// tentativas com as esperas entre elas, o erro da última (permissão negada ou arquivo em uso) e o destino intacto.
+/// Uma origem que não existe (2, `ENOENT`) não é tentada de novo.
+#[cfg(windows)]
+#[test]
+fn renomear_tenta_cinco_vezes_com_acesso_negado_e_arquivo_em_uso() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = Scratch::new("tentativas");
+    let p = |n: &str| dir.path().join(n);
+    let attempts = |from: &str, to: &str, code: i32, kind: Option<io::ErrorKind>| {
+        failpoint::fail("rename", usize::MAX); // só conta as tentativas
+        let t = Instant::now();
+        let e = rename_retrying(&p(from), &p(to)).unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(code), "{from} → {to}: {e}");
+        if let Some(kind) = kind {
+            assert_eq!(e.kind(), kind, "{from} → {to}");
+        }
+        assert!(retriable(&e));
+        assert_eq!(failpoint::calls("rename"), RENAME_ATTEMPTS, "{from} → {to}");
+        assert!(t.elapsed() >= RENAME_DELAY * 4, "{from} → {to}");
+    };
+    fs::write(p("novo"), "novo").unwrap();
+    fs::write(p("vivo"), "vivo").unwrap();
+
+    // Destino somente leitura.
+    let mut perm = fs::metadata(p("vivo")).unwrap().permissions();
+    perm.set_readonly(true);
+    fs::set_permissions(p("vivo"), perm.clone()).unwrap();
+    attempts("novo", "vivo", 5, Some(io::ErrorKind::PermissionDenied));
+    assert_eq!(fs::read_to_string(p("vivo")).unwrap(), "vivo");
+    #[allow(clippy::permissions_set_readonly_false)]
+    perm.set_readonly(false);
+    fs::set_permissions(p("vivo"), perm).unwrap();
+
+    // Destino aberto por outro programa que lê e escreve, mas não deixa apagar.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1 | 2)
+        .open(p("vivo"))
+        .unwrap();
+    attempts("novo", "vivo", 5, Some(io::ErrorKind::PermissionDenied));
+    drop(held);
+    assert_eq!(fs::read_to_string(p("vivo")).unwrap(), "vivo");
+
+    // Origem presa sem compartilhar nada.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(p("novo"))
+        .unwrap();
+    attempts("novo", "vivo", 32, None);
+    drop(held);
+    assert_eq!(fs::read_to_string(p("vivo")).unwrap(), "vivo");
+
+    // Origem que não existe: uma tentativa só.
+    failpoint::fail("rename", usize::MAX);
+    let e = rename_retrying(&p("nada"), &p("vivo")).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(2));
+    assert!(!retriable(&e));
+    assert_eq!(failpoint::calls("rename"), 1);
+
+    // Os códigos do sistema que contam como `EPERM`/`EBUSY`/`EACCES` (os três do TS); os outros, não.
+    for code in [5, 1314, 32, 170, 231, 998, 10013, 740, 1920] {
+        assert!(retriable(&io::Error::from_raw_os_error(code)), "{code}");
+    }
+    for code in [2, 3, 17, 80, 112, 183, 206] {
+        assert!(!retriable(&io::Error::from_raw_os_error(code)), "{code}");
+    }
+}
+
 #[test]
 fn copia_automatica_que_falha_nao_apaga_as_antigas() {
     let dir = Scratch::new("auto-falha");
@@ -329,8 +407,26 @@ fn apagar_com_anexos_e_temporarios() {
     .unwrap();
     fs::create_dir_all(dir.path().join(".grao-temp-pasta").join("dentro")).unwrap();
     fs::write(dir.path().join("grao-temp-sem-ponto.db"), "1").unwrap();
+    // Parecidos com o prefixo, mas não temporários: ficam (um prefixo encurtado para `.grao-temp` ou `.grao`
+    // apagaria um backup da pessoa).
+    let kept = [
+        ".grao-tempo.db",
+        ".grao-tempo.db-wal",
+        ".grao-tempo.db-shm",
+        ".grao.db",
+        ".grao.db-wal",
+        ".grao.db-journal",
+        ".grao-temp.db",
+        ".grao-tem-x.db",
+    ];
+    for f in kept {
+        fs::write(dir.path().join(f), "1").unwrap();
+    }
     clean_temp(dir.path()).unwrap();
-    assert_eq!(dir.names(), ["grao-temp-sem-ponto.db", "y.db"]);
+    let mut want: Vec<&str> = kept.to_vec();
+    want.extend(["grao-temp-sem-ponto.db", "y.db"]);
+    want.sort();
+    assert_eq!(dir.names(), want);
     clean_temp(&dir.path().join("nao-existe")).unwrap();
     assert!(
         clean_temp(&dir.path().join("y.db")).is_err(),
@@ -393,6 +489,19 @@ fn caminhos_do_node_resolvidos_e_relativos() {
         (r"C:\abc\..\..\x", r"C:\x"),
     ] {
         assert_eq!(r(input), want, "{input}");
+    }
+    // Diretório atual que não se lê (`current_dir` falhou: texto vazio). O Node, com `process.cwd()` vazio, segue
+    // sem raiz e devolve o caminho relativo normalizado (conferido no Node 24 com `process.cwd = () => ''`); aqui o
+    // mesmo, sem pânico.
+    for (input, want) in [
+        (r"relativo\a.grao", r"relativo\a.grao"),
+        (r"..\x", r"..\x"),
+        ("C:rel", "C:rel"),
+        ("", "."),
+        (".", "."),
+    ] {
+        let got = String::from_utf16(&win32_resolve(&units(input), &[], &none)).unwrap();
+        assert_eq!(got, want, "cwd vazio: {input:?}");
     }
     // Unidade com diretório próprio guardado (`=D:`).
     let drives = |d: &[u16]| (d == units("D:")).then(|| units(r"D:\trabalho"));

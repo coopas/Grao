@@ -184,7 +184,10 @@ pub fn win32_resolve(
         let mut root_end = 0usize;
         let mut device: Vec<u16> = Vec::new();
         let mut is_absolute = false;
-        let code = p[0];
+        // `charCodeAt(0)` de um texto vazio (o diretório atual não se lê) é NaN no JS: nem separador nem letra de
+        // unidade, e o Node segue sem raiz. Aqui 0, que também não é nenhum dos dois (e `p[1]` só é lido quando
+        // `code` é um deles).
+        let code = p.first().copied().unwrap_or(0);
 
         if len == 1 {
             if is_sep_win(code) {
