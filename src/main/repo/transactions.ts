@@ -1,5 +1,5 @@
 import type { Db } from '../db/connection'
-import { isISODate, TX_DATE_MAX, TX_DATE_MIN, type ISODate } from '@shared/dates'
+import { addMonths, isISODate, isTxDate, TX_DATE_MAX, type ISODate } from '@shared/dates'
 import type {
   Card, Installment, Invoice, MonthKey, PaymentInput, Transaction, TransactionInput, TxFilter, TxKind, TxStatus
 } from '@shared/types'
@@ -202,23 +202,11 @@ function invoiceOf(db: Db, cardId: number, invoiceId: number | null): Invoice | 
 }
 
 /**
- * Recusa pôr um lançamento movido numa fatura já quitada (com pagamento e nada a pagar): ela voltaria a
- * dever sem a pessoa ter mexido nela. Sem `today` o repositório não distingue fechada de aberta; por isso
- * vale para qualquer fatura quitada. A regra do fechamento (e editar a compra) não passa por aqui.
- */
-function assertNotSettled(db: Db, cardId: number, months: MonthKey[]): void {
-  if (!months.length) return
-  // O estado não é usado aqui, só o saldo de cada fatura (com o anterior).
-  const views = invoiceViews(listInvoices(db, cardId), invoiceSums(db, cardId), TX_DATE_MIN)
-  if (views.some((v) => months.includes(v.closeMonth) && v.paymentsCents > 0 && v.remainingCents <= 0)) {
-    throw new ValidationError<TxError>(['fatura'])
-  }
-}
-
-/**
  * Fatura de uma compra/estorno à vista ou da primeira parcela. `current` é onde a linha já está, no mesmo
  * cartão; com `keep` (mesma data), `chosen` ausente ou igual à atual → fica como está. `chosen` ausente →
  * a da regra. Senão só a anterior, a da regra ou a seguinte da data; fora da regra marca "movida".
+ * Fatura já paga também aceita: os totais são derivados das linhas, e ela volta a dever (ou fica quite,
+ * quando o pagamento já incluía a compra que o banco pôs nela).
  */
 function placeOnCard(
   db: Db, card: Card, date: ISODate, chosen: MonthKey | null | undefined,
@@ -228,8 +216,6 @@ function placeOnCard(
   const { previous, rule, next } = invoiceChoices(date, card.closingDay, listInvoices(db, card.id))
   if (chosen == null) return { invoice: ensureInvoice(db, card.id, rule), moved: false }
   if (chosen !== previous && chosen !== rule && chosen !== next) throw new ValidationError<TxError>(['fatura'])
-  // A fatura em que a linha já está não conta como "nova": ela já fazia parte do que foi pago.
-  if (chosen !== rule && chosen !== current?.invoice.closeMonth) assertNotSettled(db, card.id, [chosen])
   return { invoice: ensureInvoice(db, card.id, chosen), moved: chosen !== rule }
 }
 
@@ -250,6 +236,8 @@ export function createTransaction(db: Db, i: TransactionInput): Transaction {
     if (count === 1) return getTransaction(db, insertRow(db, columnsOf(i, { invoiceId: invoice.id, moved, installment: null }), tags))!
 
     // Contagem e valor mínimo já conferidos por validateTransaction (2..INSTALLMENTS_MAX, total ≥ count).
+    // A última parcela também tem de cair na faixa de datas dos lançamentos.
+    if (!isTxDate(addMonths(i.date, count - 1))) throw new ValidationError<TxError>(['data'])
     const plan = planInstallments({ date: i.date, totalCents: i.amountCents, count, firstMonth: invoice.closeMonth })
     let group = 0 // a parcela 1 nasce com 0 e recebe o próprio id logo depois
     for (const p of plan) {
@@ -339,10 +327,27 @@ export function removeGroup(db: Db, id: number): Transaction[] {
 }
 
 /**
+ * Fatura da regra da primeira linha de um grupo, tirada das faturas guardadas do grupo (a data de uma
+ * parcela pode ter sido editada em "só esta" e não manda). Não movido → a fatura em que está. Movido → a
+ * vizinha (anterior ou seguinte) que a maioria das parcelas aponta pela própria data, descontado o número;
+ * sem maioria, a fatura em que está.
+ */
+function groupRule(rows: Transaction[], monthOf: (r: Transaction) => MonthKey, closingDay: number, invoices: Invoice[]): MonthKey {
+  const current = monthOf(rows[0])
+  if (!rows[0].invoiceMoved) return current
+  const lead = rows[0].installment!.number
+  const sides = [addMonthsToKey(current, -1), addMonthsToKey(current, 1)]
+  const votes = sides.map((side) => rows.filter((r) =>
+    addMonthsToKey(invoiceMonthFor(r.date, closingDay, invoices), lead - r.installment!.number) === side).length)
+  return votes[0] === votes[1] ? current : sides[votes[0] > votes[1] ? 0 : 1]
+}
+
+/**
  * Uma fatura para trás (-1) ou para a frente (1); parcela move o grupo inteiro (todas as parcelas, que
- * continuam consecutivas). A primeira linha só vai para a anterior, a da regra ou a seguinte da sua data;
- * voltar para a da regra limpa invoiceMoved. Fatura nova já quitada é recusada (ver `assertNotSettled`).
- * Lançamento de conta, pagamento ou direção inválida → ValidationError(['fatura']). Devolve as linhas movidas.
+ * continuam consecutivas). A primeira linha só vai para a anterior, a da regra ou a seguinte; voltar para a
+ * da regra limpa invoiceMoved. À vista, a regra vem da data; no grupo, das faturas guardadas (`groupRule`).
+ * Fatura já paga aceita (ver `placeOnCard`). Lançamento de conta, pagamento ou direção inválida →
+ * ValidationError(['fatura']). Devolve as linhas movidas.
  */
 export function moveToInvoice(db: Db, id: number, direction: -1 | 1): Transaction[] {
   return db.transaction(() => {
@@ -354,10 +359,10 @@ export function moveToInvoice(db: Db, id: number, direction: -1 | 1): Transactio
     const rows = stored.installment ? groupRows(db, stored.installment.group, 1) : [stored]
     const monthOf = (r: Transaction): MonthKey => invoices.find((x) => x.id === r.invoiceId)!.closeMonth
     const targets = rows.map((r) => addMonthsToKey(monthOf(r), direction))
-    const { previous, rule, next } = invoiceChoices(rows[0].date, card.closingDay, invoices)
-    if (![previous, rule, next].includes(targets[0])) throw new ValidationError<TxError>(['fatura'])
-    const occupied = new Set(rows.map(monthOf))
-    assertNotSettled(db, card.id, targets.filter((m) => !occupied.has(m)))
+    const rule = stored.installment
+      ? groupRule(rows, monthOf, card.closingDay, invoices)
+      : invoiceMonthFor(stored.date, card.closingDay, invoices)
+    if (![addMonthsToKey(rule, -1), rule, addMonthsToKey(rule, 1)].includes(targets[0])) throw new ValidationError<TxError>(['fatura'])
     const moved = targets[0] !== rule ? 1 : 0
     rows.forEach((r, k) => {
       const inv = ensureInvoice(db, card.id, targets[k])
@@ -384,7 +389,10 @@ export function payInvoice(db: Db, p: PaymentInput, today: ISODate): Transaction
   })
 }
 
-/** Fatura que o pagamento usa por padrão: a fechada (ou vencida) mais antiga com saldo; senão a aberta em `today`. */
+/**
+ * Fatura que o pagamento usa por padrão: a fechada (ou vencida) mais antiga com saldo; senão a aberta em
+ * `today`. Pode gravar a linha da fatura aberta (`ensureInvoice`), se ela ainda não existir.
+ */
 export function paymentInvoiceFor(db: Db, cardId: number, today: ISODate): Invoice {
   const card = getCard(db, cardId)
   const invoices = listInvoices(db, cardId)
@@ -437,10 +445,30 @@ function usableRecurrence(db: Db, r: Transaction['recurrence']): Transaction['re
 }
 
 /**
- * Põe de volta linhas removidas ("Desfazer"), na ordem dada, numa transação: os mesmos ids quando livres,
- * a mesma fatura, "movida", parcela, grupo, etiquetas e referências arquivadas que tinham. Recorrência que
- * não existe mais volta como `null`. Se o grupo de parcelas passou a ser usado por outra compra (o id da
- * parcela 1 foi reaproveitado), as linhas voltam num grupo próprio, com o id da menor parcela devolvida.
+ * A mesma linha já está lá com o mesmo id (dinheiro, data, conta/cartão, fatura, parcela, categoria e textos
+ * iguais): um segundo "Desfazer" do mesmo pacote. O número do grupo não entra: um restauro pode tê-lo refeito.
+ */
+const alreadyBack = (live: Transaction, t: Transaction): boolean =>
+  live.kind === t.kind && live.status === t.status && live.date === t.date && live.amountCents === t.amountCents &&
+  live.categoryId === t.categoryId && live.description === t.description.trim() && live.notes === (t.notes ?? '') &&
+  live.accountId === t.accountId && live.cardId === t.cardId && live.destAccountId === t.destAccountId &&
+  live.destCardId === t.destCardId && live.invoiceId === t.invoiceId &&
+  live.installment?.number === t.installment?.number && live.installment?.count === t.installment?.count
+
+/**
+ * Põe de volta linhas removidas ("Desfazer"), numa transação, devolvendo-as na ordem dada: a mesma fatura,
+ * "movida", parcela, etiquetas e referências arquivadas que tinham. Recorrência que não existe mais volta
+ * como `null`. Linha que já voltou (mesmo id e mesmo conteúdo) não é gravada de novo.
+ * Compra à vista volta para a fatura em que estava, mesmo que a regra hoje aponte outra e sem marcar
+ * "movida": o desfazer devolve exatamente o que havia (uma mudança de fechamento depois pode realocá-la).
+ *
+ * Ids: quais estão livres é decidido antes de gravar qualquer linha, e as linhas com id livre entram
+ * primeiro (o SQLite dá às outras `max(id)+1`, que roubaria um id livre de quem vem depois). Grupo: as
+ * parcelas voltam para o grupo que tinham, junto das que ficaram. Se o id do grupo hoje é de uma linha que
+ * não é do grupo (reaproveitado por outra compra) ou se outro grupo passou a usar esse número, o grupo
+ * passa a ser o id da menor parcela presente — nunca aponta para uma linha estranha. Grupo cujo id não é de
+ * linha nenhuma (a parcela 1 apagada sozinha) continua com ele, para que desfazer essa exclusão depois
+ * junte as parcelas de novo.
  */
 export function restoreMany(db: Db, rows: Transaction[]): Transaction[] {
   return db.transaction(() => {
@@ -448,33 +476,54 @@ export function restoreMany(db: Db, rows: Transaction[]): Transaction[] {
       const errors = restoreErrors(db, t)
       if (errors.length) throw new ValidationError(errors)
     }
-    // Grupos das linhas: coerentes entre si e com o que ainda está no banco.
-    const groups = new Map<number, Transaction[]>()
-    for (const t of rows) if (t.installment) groups.set(t.installment.group, [...(groups.get(t.installment.group) ?? []), t])
-    const regroup = new Set<number>()
-    for (const [group, members] of groups) {
-      const { cardId } = members[0]
-      const { count } = members[0].installment!
-      const numbers = new Set(members.map((m) => m.installment!.number))
-      if (numbers.size !== members.length || members.some((m) => m.cardId !== cardId || m.installment!.count !== count)) {
+    const ids = rows.map((t) => {
+      const live = getTransaction(db, t.id)
+      return live && alreadyBack(live, t) ? live.id : 0
+    })
+    const pending = rows.map((t, k) => ({ t, k })).filter(({ k }) => ids[k] === 0)
+
+    // Grupos das linhas: coerentes entre si e com o que ainda está no banco (decidido antes de gravar).
+    interface LiveMember { id: number; card_id: number | null; installment_number: number; installment_count: number }
+    const groups = new Map<number, typeof pending>()
+    for (const p of pending) {
+      if (p.t.installment) groups.set(p.t.installment.group, [...(groups.get(p.t.installment.group) ?? []), p])
+    }
+    const plans = [...groups].map(([group, members]) => {
+      const { cardId } = members[0].t
+      const { count } = members[0].t.installment!
+      const numbers = new Set(members.map((m) => m.t.installment!.number))
+      if (numbers.size !== members.length || members.some((m) => m.t.cardId !== cardId || m.t.installment!.count !== count)) {
         throw new ValidationError<TxError>(['parcelas'])
       }
-      const live = db.all<{ card_id: number | null; installment_number: number; installment_count: number }>(
-        'SELECT card_id, installment_number, installment_count FROM transactions WHERE installment_group = ?', group
+      const live = db.all<LiveMember>(
+        'SELECT id, card_id, installment_number, installment_count FROM transactions WHERE installment_group = ?', group
       )
-      if (live.some((l) => l.card_id !== cardId || l.installment_count !== count || numbers.has(l.installment_number))) regroup.add(group)
-    }
+      const clash = live.some((l) => l.card_id !== cardId || l.installment_count !== count || numbers.has(l.installment_number))
+      return { group, members, live: clash ? [] : live, clash }
+    })
 
-    const ids = rows.map((t) => {
-      const free = !db.get('SELECT 1 AS x FROM transactions WHERE id = ?', t.id)
+    const taken = new Set<number>()
+    const free = new Set<number>()
+    for (const { k, t } of pending) {
+      if (!taken.has(t.id) && !db.get('SELECT 1 AS x FROM transactions WHERE id = ?', t.id)) free.add(k)
+      taken.add(t.id)
+    }
+    for (const { t, k } of [...pending.filter((p) => free.has(p.k)), ...pending.filter((p) => !free.has(p.k))]) {
       const columns: Columns = {
         ...t, description: t.description.trim(), notes: t.notes ?? '', recurrence: usableRecurrence(db, t.recurrence)
       }
-      return insertRow(db, columns, cleanTags(t.tags), free ? t.id : undefined)
-    })
-    for (const group of regroup) {
-      const members = rows.map((t, k) => ({ t, id: ids[k] })).filter((m) => m.t.installment?.group === group)
-      const lead = members.reduce((a, b) => (b.t.installment!.number < a.t.installment!.number ? b : a))
+      ids[k] = insertRow(db, columns, cleanTags(t.tags), free.has(k) ? t.id : undefined)
+    }
+
+    for (const plan of plans) {
+      const members = [
+        ...plan.members.map((m) => ({ id: ids[m.k], number: m.t.installment!.number })),
+        ...plan.live.map((l) => ({ id: l.id, number: l.installment_number }))
+      ]
+      const owner = db.get<{ id: number }>('SELECT id FROM transactions WHERE id = ?', plan.group)
+      const strayOwner = owner !== undefined && !members.some((m) => m.id === plan.group)
+      if (!plan.clash && !strayOwner) continue
+      const lead = members.reduce((a, b) => (b.number < a.number ? b : a))
       for (const m of members) db.run('UPDATE transactions SET installment_group = ? WHERE id = ?', lead.id, m.id)
     }
     return byIds(db, ids)

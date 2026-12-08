@@ -163,6 +163,11 @@ describe('compra parcelada', () => {
     expect(count('transactions')).toBe(0)
     expect(createTransaction(db, { ...compra, amountCents: 24, installments: 24 }).installment!.count).toBe(24)
   })
+  test('a última parcela tem de cair na faixa de datas: depois de 2999-12-31 é recusado com "data", sem gravar', () => {
+    const before = snapshot()
+    expect(codesOf(() => createTransaction(db, { ...compra, date: '2999-06-15', amountCents: 800, installments: 8 }))).toEqual(['data'])
+    expect(snapshot()).toEqual(before)
+  })
   test('um parcelamento é tudo ou nada: falha na parcela 3 não deixa linha, etiqueta nem fatura', () => {
     const before = snapshot()
     boom('BEFORE INSERT ON transactions WHEN NEW.installment_number = 3')
@@ -218,13 +223,35 @@ describe('mover de fatura', () => {
     const t = createTransaction(db, compra)
     expect(codesOf(() => moveToInvoice(db, t.id, 2 as 1))).toEqual(['fatura'])
   })
-  test('não move para uma fatura já quitada (com pagamento e nada a pagar)', () => {
+  test('acertar com o banco: compra que o banco cobrou em dezembro, já paga, vai para dezembro e ela fica quite', () => {
     const c = createTransaction(db, { ...compra, date: '2026-12-05' }) // dez
+    const t = createTransaction(db, { ...compra, date: '2026-12-12', amountCents: 1_000 }) // o app pôs em jan
+    const jan = t.invoiceId!
+    // o banco cobrou as duas em dezembro, e a pessoa pagou o total do banco
+    payInvoice(db, { cardId: cartao.id, invoiceId: c.invoiceId!, accountId: conta.id, amountCents: 31_000, date: '2026-12-15' }, '2026-12-15')
+    expect(viewOf('2026-12', '2026-12-15')).toMatchObject({ remainingCents: -1_000, state: 'paga' })
+    const [moved] = moveToInvoice(db, t.id, -1)
+    expect([moved.invoiceId, moved.invoiceMoved]).toEqual([c.invoiceId, true])
+    expect(viewOf('2026-12', '2026-12-15')).toMatchObject({ purchasesCents: 31_000, remainingCents: 0, state: 'paga' })
+    expect(listTransactions(db, { invoiceId: jan }).rows.map((r) => r.id)).not.toContain(t.id)
+    expect(viewOf('2027-01', '2026-12-15')).toMatchObject({ purchasesCents: 0, remainingCents: 0 })
+  })
+  test('criar já na fatura anterior paga é aceito: ela volta a dever', () => {
+    const c = createTransaction(db, { ...compra, date: '2026-12-05' })
     payInvoice(db, { cardId: cartao.id, invoiceId: c.invoiceId!, accountId: conta.id, amountCents: 30_000, date: '2026-12-15' }, '2026-12-15')
-    const t = createTransaction(db, { ...compra, date: '2026-12-12', amountCents: 1_000 }) // jan
-    expect(codesOf(() => moveToInvoice(db, t.id, -1))).toEqual(['fatura'])
-    expect(codesOf(() => createTransaction(db, { ...compra, date: '2026-12-12', invoiceMonth: '2026-12' }))).toEqual(['fatura'])
-    expect(viewOf('2026-12', '2026-12-15').remainingCents).toBe(0)
+    const t = createTransaction(db, { ...compra, date: '2026-12-12', amountCents: 1_000, invoiceMonth: '2026-12' })
+    expect([t.invoiceId, t.invoiceMoved]).toEqual([c.invoiceId, true])
+    expect(viewOf('2026-12', '2026-12-15')).toMatchObject({ remainingCents: 1_000, state: 'fechada' })
+  })
+  test('grupo: a janela vem das faturas guardadas, não da data editada em "só esta"', () => {
+    const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 }) // jan, fev, mar
+    const edited = updateTransaction(db, first.id, { ...asInput(first), date: '2026-12-05' }) // pela data seria dezembro
+    expect(invoiceOf(edited).closeMonth).toBe('2027-01')
+    expect(moveToInvoice(db, first.id, 1).map((r) => [invoiceOf(r).closeMonth, r.invoiceMoved])).toEqual([
+      ['2027-02', true], ['2027-03', true], ['2027-04', true]])
+    expect(codesOf(() => moveToInvoice(db, first.id, 1))).toEqual(['fatura'])
+    expect(moveToInvoice(db, first.id, -1).map((r) => [invoiceOf(r).closeMonth, r.invoiceMoved])).toEqual([
+      ['2027-01', false], ['2027-02', false], ['2027-03', false]])
   })
   test('compra movida que já está na fatura quitada pode mudar de data ficando nela', () => {
     const t = createTransaction(db, { ...compra, date: '2026-12-12', invoiceMonth: '2026-12' })
@@ -381,6 +408,49 @@ describe('excluir e desfazer', () => {
     expect(group(other).map((r) => r.amountCents)).toEqual([2_000, 2_000, 2_000])
     expect(back.map((r) => [r.amountCents, r.date, r.invoiceId])).toEqual(removed.map((r) => [r.amountCents, r.date, r.invoiceId]))
   })
+  test('id da parcela 1 tomado por uma compra à vista: as outras mantêm os ids e o grupo nunca aponta para a estranha', () => {
+    const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
+    const removed = removeGroup(db, first.id)
+    const [a, b, c] = removed.map((r) => r.id)
+    const avulsa = createTransaction(db, { ...compra, amountCents: 777 })
+    expect(avulsa.id).toBe(a)
+    const back = restoreMany(db, removed)
+    expect(back.map((r) => r.id)).toEqual([back[0].id, b, c])
+    expect(back[0].id).not.toBe(a)
+    expect(back.map((r) => r.installment)).toEqual([1, 2, 3].map((number) => ({ group: back[0].id, number, count: 3 })))
+    expect(back.map((r) => [r.amountCents, r.date, r.invoiceId])).toEqual(removed.map((r) => [r.amountCents, r.date, r.invoiceId]))
+    expect(allTransactions(db).find((r) => r.id === a)).toEqual(avulsa)
+  })
+  test('parcela 1 apagada sozinha e as outras depois: desfazer na ordem inversa junta o grupo de novo, com os mesmos ids', () => {
+    const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
+    const all = group(first)
+    const one = removeTransaction(db, first.id)
+    const rest = removeGroup(db, all[1].id)
+    expect(restoreMany(db, rest)).toEqual(rest) // grupo continua com o id da parcela 1, que não é de linha nenhuma
+    expect(restoreTransaction(db, one)).toEqual(all[0])
+    expect(group(first)).toEqual(all)
+  })
+  test('desfazer duas vezes o mesmo pacote não duplica: pagamento e parcelas', () => {
+    const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
+    const removed = removeGroup(db, first.id)
+    const back = restoreMany(db, removed)
+    expect(restoreMany(db, removed)).toEqual(back)
+    expect(restoreTransaction(db, removed[1])).toEqual(back[1])
+    const dez = ensureInvoice(db, cartao.id, '2026-12')
+    const gone = removeTransaction(db, payInvoice(db, { cardId: cartao.id, invoiceId: dez.id, accountId: conta.id, amountCents: 100, date: '2026-12-01' }, '2026-12-15').id)
+    const p = restoreTransaction(db, gone)
+    expect(restoreTransaction(db, gone)).toEqual(p)
+    expect(count('transactions')).toBe(4)
+    expect(viewOf('2026-12', '2026-12-15').paymentsCents).toBe(100)
+  })
+  test('id ocupado por outra linha diferente: volta com id novo, como antes', () => {
+    const t = createTransaction(db, { ...compra, date: '2026-12-12' })
+    const gone = removeTransaction(db, t.id)
+    const other = createTransaction(db, { ...compra, date: '2026-12-12', amountCents: 5 })
+    expect(other.id).toBe(t.id)
+    expect(restoreTransaction(db, gone).id).not.toBe(t.id)
+    expect(count('transactions')).toBe(2)
+  })
   test('fatura ou cartão que não existem mais são recusados com código, não com erro do banco', () => {
     const t = createTransaction(db, { ...compra, date: '2026-12-12' })
     const gone = removeTransaction(db, t.id)
@@ -482,6 +552,20 @@ describe('pagamento', () => {
     payInvoice(db, { cardId: cartao.id, invoiceId: dez.id, accountId: conta.id, amountCents: 30_000, date: '2026-12-15' }, '2026-12-15')
     expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').closeMonth).toBe('2027-01')
     expect(paymentInvoiceFor(db, cartao.id, '2026-12-05').id).toBe(dez.id) // antes do fechamento, a de dezembro é a aberta
+  })
+  test('fatura padrão: de duas fechadas sem pagamento, a mais antiga', () => {
+    const { dez } = setup()
+    const nov = createTransaction(db, { ...compra, date: '2026-11-05' })
+    expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').id).toBe(nov.invoiceId)
+    payInvoice(db, { cardId: cartao.id, invoiceId: nov.invoiceId!, accountId: conta.id, amountCents: 30_000, date: '2026-12-15' }, '2026-12-15')
+    expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').id).toBe(dez.id)
+  })
+  test('fatura padrão: fechada com crédito é pulada', () => {
+    const nov = createTransaction(db, { ...compra, date: '2026-11-05' })
+    payInvoice(db, { cardId: cartao.id, invoiceId: nov.invoiceId!, accountId: conta.id, amountCents: 40_000, date: '2026-12-01' }, '2026-12-15')
+    ensureInvoice(db, cartao.id, '2026-12') // fechada, sem compras: o crédito de 10.000 passa por ela
+    expect(viewOf('2026-12', '2026-12-15')).toMatchObject({ remainingCents: -10_000, state: 'paga' })
+    expect(paymentInvoiceFor(db, cartao.id, '2026-12-15').closeMonth).toBe('2027-01')
   })
 })
 
