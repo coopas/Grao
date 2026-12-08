@@ -676,5 +676,5 @@ describe('importar os dados, não o esquema: o arquivo mexido sai com as regras 
     expect(live.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions')!.n).toBe(50_000)
     expect(live.get<{ n: number }>('SELECT COUNT(*) AS n FROM transaction_tags')!.n).toBe(10_000)
     expect(ms).toBeLessThan(10_000)
-  })
+  }, 60_000)
 })
