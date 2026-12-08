@@ -1,0 +1,375 @@
+//! Testes de `files.rs` (e da cópia automática) que precisam dos pontos de falha: eles só existem no teste da
+//! própria biblioteca (`#[cfg(test)]`), por fio.
+
+use super::*;
+use crate::backup::auto::{list_auto_backups, run_auto_backup};
+use crate::backup::export::export_backup;
+use crate::db::connection::Db;
+use crate::db::migrate::{migrate, migrations};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+/// Pasta nova no temporário do sistema, apagada ao cair (e os pontos de falha do fio limpos).
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "grao-unit-{tag}-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        failpoint::clear();
+        Scratch(dir)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn names(&self) -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(&self.0)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        failpoint::clear();
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn at(s: &str) -> LocalNow {
+    LocalNow::parse(s).unwrap()
+}
+
+/// Banco em memória com uma conta: tem o que copiar.
+fn db_with_data() -> Db {
+    let db = Db::open_memory().unwrap();
+    migrate(&db, migrations()).unwrap();
+    db.exec("INSERT INTO accounts (name, type) VALUES ('Conta', 'corrente')")
+        .unwrap();
+    db
+}
+
+#[test]
+fn escreve_no_temporario_ao_lado_e_so_no_fim_ganha_o_nome() {
+    let dir = Scratch::new("via");
+    let dest = dir.path().join("saida.grao");
+    let mut seen = None;
+    write_via(&dest, &at("2026-12-07T14:30:05"), |temp| {
+        assert!(!dest.exists(), "o destino só aparece depois de escrito");
+        seen = Some(temp.to_path_buf());
+        fs::write(temp, "dados")?;
+        Ok(())
+    })
+    .unwrap();
+    let temp = seen.unwrap();
+    assert_eq!(temp.parent(), Some(dir.path()), "na mesma pasta do destino");
+    let name = temp.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(
+        name.starts_with(".grao-temp-20261207-143005-") && name.ends_with(".db"),
+        "{name}"
+    );
+    assert_eq!(name.len(), ".grao-temp-20261207-143005-".len() + 6 + 3);
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "dados");
+    assert_eq!(dir.names(), ["saida.grao"]);
+
+    // Falha de quem escreve: o erro volta como está, o temporário (e os anexos dele) sai, o destino não aparece.
+    let dest = dir.path().join("outra.grao");
+    let e = write_via(&dest, &at("2026-12-07T14:30:05"), |temp| {
+        fs::write(temp, "metade")?;
+        let mut wal = temp.as_os_str().to_owned();
+        wal.push("-wal");
+        fs::write(wal, "anexo")?;
+        Err(AppError::Expected {
+            message: "falhou".into(),
+            codes: vec![],
+        })
+    })
+    .unwrap_err();
+    assert_eq!(e.to_string(), "falhou");
+    assert_eq!(dir.names(), ["saida.grao"]);
+}
+
+#[test]
+fn o_temporario_vai_para_o_disco_antes_de_ganhar_o_nome_final() {
+    let dir = Scratch::new("sync");
+    let dest = dir.path().join("saida.grao");
+    failpoint::fail("sync", 0);
+    let e = write_via(&dest, &at("2026-12-07T14:30:05"), |temp| {
+        Ok(fs::write(temp, "dados")?)
+    })
+    .unwrap_err();
+    assert_eq!(e.to_string(), "falha simulada: sync");
+    assert_eq!(failpoint::calls("sync"), 1);
+    assert!(!dest.exists(), "sem fsync, sem nome final");
+    assert!(
+        dir.names().is_empty(),
+        "o temporário foi apagado: {:?}",
+        dir.names()
+    );
+}
+
+#[test]
+fn destino_que_aparece_antes_de_renomear_nao_e_sobrescrito() {
+    let dir = Scratch::new("check");
+    let dest = dir.path().join("saida.grao");
+    failpoint::fail("check", 0);
+    let e = write_via(&dest, &at("2026-12-07T14:30:05"), |temp| {
+        Ok(fs::write(temp, "dados")?)
+    })
+    .unwrap_err();
+    assert_eq!(e.to_string(), "O destino já existe: saida.grao");
+    assert!(!dest.exists());
+    assert!(dir.names().is_empty());
+    // De verdade: alguém cria o destino enquanto o temporário é escrito.
+    failpoint::clear();
+    let e = write_via(&dest, &at("2026-12-07T14:30:05"), |temp| {
+        fs::write(&dest, "de outro")?;
+        Ok(fs::write(temp, "dados")?)
+    })
+    .unwrap_err();
+    assert_eq!(e.to_string(), "O destino já existe: saida.grao");
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "de outro");
+    assert_eq!(dir.names(), ["saida.grao"]);
+}
+
+#[test]
+fn renomear_tenta_de_novo_ate_cinco_vezes() {
+    let dir = Scratch::new("rename");
+    let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+    fs::write(&from, "x").unwrap();
+
+    // Ocupado o tempo todo: 5 tentativas, 4 esperas de 100 ms, e o erro da última.
+    failpoint::fail("rename", 0);
+    let t = Instant::now();
+    let e = rename_retrying(&from, &to).unwrap_err();
+    let took = t.elapsed();
+    assert_eq!(failpoint::calls("rename"), 5);
+    assert!(retriable(&e));
+    assert!(took >= Duration::from_millis(400), "{took:?}");
+    assert!(took < Duration::from_millis(2000), "{took:?}");
+    assert!(from.exists() && !to.exists());
+
+    // Solto na quinta: renomeia.
+    failpoint::fail_times("rename", 0, 4);
+    rename_retrying(&from, &to).unwrap();
+    assert_eq!(failpoint::calls("rename"), 5);
+    assert!(!from.exists() && to.exists());
+
+    // Erro que não é de arquivo ocupado (a origem não existe): uma tentativa só, sem esperar.
+    failpoint::fail("rename", usize::MAX); // só conta
+    let t = Instant::now();
+    let e = rename_retrying(&from, &dir.path().join("c")).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::NotFound);
+    assert_eq!(failpoint::calls("rename"), 1);
+    assert!(t.elapsed() < Duration::from_millis(100));
+}
+
+/// No Windows, outro processo (antivírus, indexador) segurando o arquivo sem deixar apagar: o sistema diz
+/// "arquivo em uso" (32, o `EBUSY` do libuv) e a renomeação tenta de novo até ele soltar.
+#[cfg(windows)]
+#[test]
+fn renomear_espera_o_arquivo_ser_solto() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = Scratch::new("trava");
+    let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+    fs::write(&from, "x").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&from)
+        .unwrap();
+    let e = fs::rename(&from, &to).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(32), "{e}");
+    assert!(retriable(&e));
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
+        drop(held);
+    });
+    rename_retrying(&from, &to).unwrap();
+    release.join().unwrap();
+    assert!(to.exists() && !from.exists());
+
+    // Segurado por mais que as cinco tentativas: falha com o erro do sistema.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&to)
+        .unwrap();
+    let t = Instant::now();
+    let e = rename_retrying(&to, &from).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(32));
+    assert!(t.elapsed() >= Duration::from_millis(400));
+    drop(held);
+}
+
+#[test]
+fn copia_automatica_que_falha_nao_apaga_as_antigas() {
+    let dir = Scratch::new("auto-falha");
+    let backups = dir.path().join("backups");
+    fs::create_dir(&backups).unwrap();
+    let db = db_with_data();
+    // Oito cópias boas de dias anteriores: a rotação, se rodasse, tiraria a mais antiga.
+    for d in 1..=8 {
+        export_backup(
+            &db,
+            &backups.join(format!("auto-2026-11-{d:02}.db")),
+            &at("2026-12-07T10:00:00"),
+        )
+        .unwrap();
+    }
+    let before: Vec<String> = fs::read_dir(&backups)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    for op in ["sync", "rename", "check"] {
+        failpoint::clear();
+        failpoint::fail(op, 0);
+        assert!(
+            run_auto_backup(&db, &backups, &at("2026-12-07T10:00:00")).is_err(),
+            "{op}"
+        );
+        let now: Vec<String> = fs::read_dir(&backups)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            now, before,
+            "{op}: nenhuma cópia saiu, nenhum temporário ficou"
+        );
+    }
+    // Sem falha: a nova entra e só então a rotação deixa 7.
+    failpoint::clear();
+    let made = run_auto_backup(&db, &backups, &at("2026-12-07T10:00:00")).unwrap();
+    assert_eq!(made, Some(backups.join("auto-2026-12-07.db")));
+    let list = list_auto_backups(&backups, "2026-12-07").unwrap();
+    assert_eq!(list.len(), 7);
+    assert_eq!(list[0].date, "2026-12-07");
+    assert_eq!(list[6].date, "2026-11-03");
+}
+
+#[test]
+fn apagar_com_anexos_e_temporarios() {
+    let dir = Scratch::new("apagar");
+    let p = dir.path().join("x.db");
+    remove_with_side_files(&p).unwrap(); // nada existe: não é erro
+    for f in ["x.db", "x.db-wal", "x.db-shm", "x.db-journal", "y.db"] {
+        fs::write(dir.path().join(f), "1").unwrap();
+    }
+    // Somente leitura também sai, como no `rmSync` do Node.
+    let mut perm = fs::metadata(&p).unwrap().permissions();
+    perm.set_readonly(true);
+    fs::set_permissions(&p, perm).unwrap();
+    remove_with_side_files(&p).unwrap();
+    assert_eq!(dir.names(), ["y.db"]);
+
+    // Temporários de tentativas interrompidas: arquivos e pastas; o resto fica.
+    fs::write(dir.path().join(".grao-temp-20261207-143005-abcdef.db"), "1").unwrap();
+    fs::write(
+        dir.path().join(".grao-temp-20261207-143005-abcdef.db-wal"),
+        "1",
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join(".grao-temp-pasta").join("dentro")).unwrap();
+    fs::write(dir.path().join("grao-temp-sem-ponto.db"), "1").unwrap();
+    clean_temp(dir.path()).unwrap();
+    assert_eq!(dir.names(), ["grao-temp-sem-ponto.db", "y.db"]);
+    clean_temp(&dir.path().join("nao-existe")).unwrap();
+    assert!(
+        clean_temp(&dir.path().join("y.db")).is_err(),
+        "um arquivo no lugar da pasta"
+    );
+    sync_dir(&dir.path().join("nao-existe"));
+    sync_dir(dir.path());
+}
+
+#[test]
+fn os_lados_do_sqlite() {
+    let [wal, shm, journal] = side_files(Path::new("pasta/grao.db"));
+    assert_eq!(wal, Path::new("pasta/grao.db-wal"));
+    assert_eq!(shm, Path::new("pasta/grao.db-shm"));
+    assert_eq!(journal, Path::new("pasta/grao.db-journal"));
+    let t = temp_beside(Path::new("grao.db"), &at("2026-01-02T03:04:05"));
+    assert_eq!(t.parent(), Some(Path::new("")));
+    assert!(t
+        .to_string_lossy()
+        .starts_with(".grao-temp-20260102-030405-"));
+    // Dois temporários seguidos não repetem o nome.
+    let a = temp_beside(Path::new("x/grao.db"), &at("2026-01-02T03:04:05"));
+    let b = temp_beside(Path::new("x/grao.db"), &at("2026-01-02T03:04:05"));
+    assert_ne!(a, b);
+}
+
+#[test]
+fn caminhos_do_node_resolvidos_e_relativos() {
+    use js_path::{posix_resolve, units, win32_is_absolute, win32_relative, win32_resolve};
+    let cwd = units(r"C:\Users\x\AppData\Local\Temp\t11");
+    let none = |_: &[u16]| None;
+    let r = |p: &str| String::from_utf16(&win32_resolve(&units(p), &cwd, &none)).unwrap();
+    // Gravado do `path.win32.resolve` do Node 24 com esse cwd.
+    for (input, want) in [
+        (r"C:\a\b?c.grao", r"C:\a\b?c.grao"),
+        ("C:/a//b/./c/../d.grao", r"C:\a\b\d.grao"),
+        (r"C:\x\dir\ ", r"C:\x\dir\ "),
+        (r"C:\x\dir\.", r"C:\x\dir"),
+        (r"C:\x\dir\\", r"C:\x\dir"),
+        ("//servidor/pasta/b.grao", r"\\servidor\pasta\b.grao"),
+        (r"\\servidor\pasta\..\x.grao", r"\\servidor\pasta\x.grao"),
+        (r"\\servidor\pasta\x\..", r"\\servidor\pasta\"),
+        (r"\\servidor\..\..\x", r"\\servidor\..\x"),
+        (r"\\?\C:\x\y.grao", r"\\?\C:\x\y.grao"),
+        (r"\\.\C:\x\y.grao", r"\\.\C:\x\y.grao"),
+        (r"\\\servidor\pasta\y.grao", r"C:\servidor\pasta\y.grao"),
+        (
+            r"relativo\a.grao",
+            r"C:\Users\x\AppData\Local\Temp\t11\relativo\a.grao",
+        ),
+        (r"\sem-drive\a.grao", r"C:\sem-drive\a.grao"),
+        ("D:", r"D:\"),
+        (
+            r"C:rel\a.grao",
+            r"C:\Users\x\AppData\Local\Temp\t11\rel\a.grao",
+        ),
+        (r"\\?", r"C:\?"),
+        (r"\\.", r"C:\"),
+        (r"C:\abcdef\..\x", r"C:\x"),
+        (r"C:\abc\..\..\x", r"C:\x"),
+    ] {
+        assert_eq!(r(input), want, "{input}");
+    }
+    // Unidade com diretório próprio guardado (`=D:`).
+    let drives = |d: &[u16]| (d == units("D:")).then(|| units(r"D:\trabalho"));
+    assert_eq!(
+        String::from_utf16(&win32_resolve(&units("D:rel"), &cwd, &drives)).unwrap(),
+        r"D:\trabalho\rel"
+    );
+    let rel = |a: &str, b: &str| String::from_utf16(&win32_relative(&units(a), &units(b))).unwrap();
+    for (a, b, want) in [
+        (r"c:\x", r"c:\x\y", "y"),
+        (r"c:\x", r"c:\x", ""),
+        (r"c:\x", r"c:\x\..y", "..y"),
+        (r"c:\x", r"c:\xy", r"..\xy"),
+        (r"c:\x", r"d:\x\y", r"d:\x\y"),
+        (r"c:\", r"c:\x", "x"),
+        (r"c:\x", r"C:\X\y", "y"),
+        (r"c:\a\b", r"c:\a", ".."),
+        (r"c:\a\b\c", r"c:\a\d", r"..\..\d"),
+        (r"\\s\p\a", r"\\s\p\b", r"..\b"),
+    ] {
+        assert_eq!(rel(a, b), want, "relative({a}, {b})");
+    }
+    assert!(win32_is_absolute(&units(r"C:\x")) && win32_is_absolute(&units(r"\x")));
+    assert!(!win32_is_absolute(&units("C:x")) && !win32_is_absolute(&units("..x")));
+    let p = |s: &str, c: &str| String::from_utf16(&posix_resolve(&units(s), &units(c))).unwrap();
+    assert_eq!(p("a/../b/./c", "/home/x"), "/home/x/b/c");
+    assert_eq!(p("/a//b/", "/home"), "/a/b");
+    assert_eq!(p("", "/home"), "/home");
+}

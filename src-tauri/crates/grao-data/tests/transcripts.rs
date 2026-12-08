@@ -4,7 +4,8 @@
 //! repositório ou visão, envelope) e é comparado com o gravado: `result` pela regra de comparação do retrato
 //! (`json_eq`: chave ausente ≠ `null`), `threw` pela mensagem exata da rejeição. Nenhum `call` de dados é pulado.
 //! Os únicos passos não executados são os dos canais de backup e da casca (Tarefas 11 a 13), que não aparecem nos
-//! roteiros de dados ([`NOT_DATA_FILES`] são os arquivos que ficam de fora), e o passo `csv` (Tarefa 11).
+//! roteiros de dados ([`NOT_DATA_FILES`] são os arquivos que ficam de fora). O passo `csv` compara a planilha
+//! byte a byte com o arquivo gravado.
 //!
 //! Além do `dump` gravado depois de cada mudança, o banco é conferido com o último estado gravado no fim de cada
 //! roteiro e antes de um `call` não executado: uma gravação a mais de um `call` sem `dump` depois aparece aí.
@@ -13,6 +14,7 @@ mod common;
 
 use common::json_eq;
 use common::replay::{dump_difference, fresh_db, SqlClock, TempDir};
+use grao_data::backup::csv::transactions_csv;
 use grao_data::clock::FixedClock;
 use grao_data::db::connection::{error_message, Db};
 use grao_data::db::dump::{dump, load};
@@ -49,7 +51,7 @@ pub struct ReplayReport {
     pub verified: usize,
     /// Passos `sql`.
     pub sql: usize,
-    /// Passos `csv` (Tarefa 11).
+    /// Passos `csv` (planilha comparada byte a byte).
     pub csv: usize,
     /// Uma linha por divergência: passo, canal, argumentos, esperado e obtido (ou a tabela e a linha).
     pub divergences: Vec<String>,
@@ -253,7 +255,24 @@ impl Replay {
                         ));
                     }
                 }
-                "csv" => r.csv += 1,
+                "csv" => {
+                    // A planilha tem de dar os bytes de `files/csv/<file>` (BOM, `;`, CRLF).
+                    r.csv += 1;
+                    let file = text(s, "file", i)?;
+                    let path = common::conformance_dir().join("files/csv").join(file);
+                    let want =
+                        std::fs::read(&path).map_err(|e| format!("passo {i}: {file}: {e}"))?;
+                    match transactions_csv(&self.db) {
+                        Ok(got) if got.as_bytes() == want.as_slice() => {}
+                        Ok(got) => r.divergences.push(format!(
+                            "passo {i} (csv {file}): {}",
+                            first_difference(got.as_bytes(), &want)
+                        )),
+                        Err(e) => r
+                            .divergences
+                            .push(format!("passo {i} (csv {file}): falhou: {e}")),
+                    }
+                }
                 other => {
                     return Err(format!(
                         "passo {i}: op {other:?} fora dos roteiros de dados"
@@ -290,6 +309,25 @@ impl Replay {
 fn read(path: &Path) -> Result<Value, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Onde dois textos de planilha começam a diferir, com um trecho de cada lado.
+fn first_difference(got: &[u8], want: &[u8]) -> String {
+    let at = got
+        .iter()
+        .zip(want)
+        .position(|(a, b)| a != b)
+        .unwrap_or(got.len().min(want.len()));
+    let piece = |b: &[u8]| {
+        String::from_utf8_lossy(&b[at.saturating_sub(40)..(at + 40).min(b.len())]).into_owned()
+    };
+    format!(
+        "byte {at} ({} e {} bytes):\n    esperado {:?}\n    obtido   {:?}",
+        want.len(),
+        got.len(),
+        piece(want),
+        piece(got)
+    )
 }
 
 fn text<'a>(s: &'a Value, key: &str, i: usize) -> Result<&'a str, String> {
@@ -390,7 +428,7 @@ fn todo_canal_de_dados_foi_exercitado() {
     let (files, mut r) = replay_all(|_| true);
     r.by_channel.sort_by(|a, b| a.0.cmp(&b.0));
     eprintln!(
-        "roteiros: {files} arquivos, {} chamadas, 0 divergências; {} retratos conferidos, {} conferências do banco sem retrato, {} sql, {} csv (Tarefa 11)",
+        "roteiros: {files} arquivos, {} chamadas, 0 divergências; {} retratos conferidos, {} conferências do banco sem retrato, {} sql, {} csv",
         r.calls, r.dumps, r.verified, r.sql, r.csv
     );
     eprintln!("| canal | chamadas | ok | recusadas | rejeitadas |");
@@ -421,6 +459,24 @@ fn todo_canal_de_dados_foi_exercitado() {
         let path = common::conformance_dir().join(format!("transcripts/{name}.json"));
         assert!(Replay::run(&path).is_err(), "{name}");
     }
+}
+
+/// Cada passo `csv`: `transactions_csv(db)` dá os bytes de `conformance/files/csv/<file>` (BOM, `;`, vírgula
+/// decimal, CRLF também no fim, fórmulas neutralizadas). Os `csv-*` são achados listando a pasta.
+#[test]
+fn csv_byte_a_byte() {
+    let (files, r) = replay_all(|_| true);
+    eprintln!(
+        "planilhas: {} passos csv em {files} roteiros, 0 divergências",
+        r.csv
+    );
+    // Um passo por `csv-*` (gravados das suítes de backup) e os dos roteiros `rico-v2` e `textos-e-planilha`.
+    let listed = all_transcripts()
+        .iter()
+        .filter(|p| stem(p).starts_with("csv-"))
+        .count();
+    assert!(listed > 0);
+    assert_eq!(r.csv, listed + 2);
 }
 
 // --- O próprio executor -----------------------------------------------------------------------------------
