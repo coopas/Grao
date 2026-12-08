@@ -1,5 +1,38 @@
 [
   {
+    "file": "named/centavos-saldo-max-mais-1.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
+  },
+  {
+    "file": "named/centavos-saldo-menos-max-menos-1.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
+  },
+  {
+    "file": "named/centavos-valor-max-mais-1.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
+  },
+  {
     "file": "named/cortado.grao",
     "sidecars": [],
     "inspect": {"ok":false,"reason":"corrompido"},
@@ -16,6 +49,17 @@
       "codes": ["nao-e-grao"]
     },
     "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > v2-rico, cortado, v3-do-futuro e os mexidos a partir dele"
+  },
+  {
+    "file": "named/id-2a53.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
   },
   {
     "file": "named/inteiro-2a53-menos-1.grao",
@@ -58,6 +102,13 @@
     "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > v2-rico, cortado, v3-do-futuro e os mexidos a partir dele"
   },
   {
+    "file": "named/limites-aceitos.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"named/limites-aceitos.dump.json"},
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
+  },
+  {
     "file": "named/outro-sqlite.grao",
     "sidecars": [],
     "inspect": {"ok":false,"reason":"nao-e-grao"},
@@ -70,6 +121,39 @@
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {"ok":true,"dump":"named/real-inteiro.dump.json"},
     "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > v2-rico, cortado, v3-do-futuro e os mexidos a partir dele"
+  },
+  {
+    "file": "named/rowid-recurrence-amounts-2a53.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (valores das contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
+  },
+  {
+    "file": "named/rowid-settings-2a53.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (preferências). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
+  },
+  {
+    "file": "named/rowid-transaction-tags-2a53.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (etiquetas dos lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
   },
   {
     "file": "named/texto-nao-utf8.grao",
