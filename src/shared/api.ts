@@ -61,7 +61,9 @@ export interface ClosingItem {
   type: 'fechamento'; date: ISODate; cardId: number; cardName: string; invoiceId: number
   /**
    * Quanto a fatura tem até agora enquanto está aberta ou é futura (o mesmo valor do item de vencimento
-   * dela); null depois que fechou (o valor fica no vencimento). Sempre enviado pela API.
+   * dela): as compras dela ainda não quitadas, já descontados os abatimentos (estornos e pagamentos) — sem o
+   * saldo que veio da fechada e, na aberta, sem as compras com data depois de hoje. Null depois que fechou (o
+   * valor fica no vencimento). Sempre enviado pela API.
    */
   soFarCents?: number | null
   /** `soFarCents`, ou 0 depois de fechada. Sempre enviado pela API. */
@@ -72,6 +74,8 @@ export interface ClosingItem {
  * dia que não são transferência nem pagamento de fatura, de todas as contas e cartões, arquivados inclusive
  * (a mesma regra de Entradas e Saídas). Inclui os pagos que também vêm como item (cobranças de conta fixa):
  * é o total do dia, e a tela não soma os itens por cima. Um por dia com movimento.
+ * Num mês que já passou, a soma dos dias é exatamente Entradas e Saídas do mês; no mês de hoje, não (os
+ * lançamentos pagos com data depois de hoje ainda não aconteceram e não têm total de dia).
  */
 export interface DayItem {
   type: 'dia'; date: ISODate

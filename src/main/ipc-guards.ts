@@ -297,10 +297,11 @@ export function recurrenceRemoval(v: unknown): RecurrenceRemoval {
 }
 
 /** Faixa do calendário: datas reais, em ordem, de até CALENDAR_SPAN_MAX dias (contando as duas pontas). */
-/** Opções do calendário: `days` (sim/não) pede o total de cada dia até hoje. */
+/** Opções do calendário: só `days` (sim/não), que pede o total de cada dia até hoje. Ausente = sem os totais. */
 export function calendarOptions(v: unknown): { days: boolean } {
-  if (v === undefined || v === null) return { days: false }
+  if (v === undefined) return { days: false }
   const o = obj(v, 'opções do calendário')
+  if (Object.keys(o).some((k) => k !== 'days')) bad('opções do calendário')
   return { days: flag(o.days, 'dias') }
 }
 

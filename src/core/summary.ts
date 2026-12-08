@@ -204,7 +204,9 @@ export function monthFigures(input: {
  * Os mesmos números de um mês qualquer a partir dos itens do calendário desse mês (para os meses que não são o
  * de hoje, sem a tela somar à mão): a pagar = despesas pendentes + despesas previstas em conta + o que pagar
  * nas faturas (`amountCents`, menos as pagas); a receber = receitas pendentes + receitas previstas em conta.
- * Só itens com data no mês; os de antes dele não estão na grade (para o mês de hoje, use o painel).
+ * Só itens com data no mês; os de antes dele não estão na grade. No mês de hoje dá exatamente o do painel
+ * menos a parte de antes do mês (`monthToPayCents − overdueBeforeMonthCents`, e o mesmo para receber): o
+ * calendário, como o painel, deixa de fora os pendentes de contas arquivadas.
  */
 export function calendarMonthTotals(items: CalendarEntry[], month: string): { toPayCents: number; toReceiveCents: number } {
   let toPayCents = 0

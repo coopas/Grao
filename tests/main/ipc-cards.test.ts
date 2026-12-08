@@ -11,6 +11,7 @@ import { GENERIC_ERROR } from '../../src/shared/limits'
 import type { AgendaItem, CalendarItem } from '../../src/shared/api'
 import type { RecurrenceInput, Transaction, TransactionInput } from '../../src/shared/types'
 import { makeEnv } from './repo/fixtures'
+import { calendarMonthTotals } from '../../src/core/summary'
 
 type H = ReturnType<typeof buildHandlers>
 let env: ReturnType<typeof makeEnv>
@@ -860,5 +861,77 @@ describe('cartões: crédito e adiantado', () => {
     expect((await call('grao:cards.list'))[0]).toMatchObject({ advanceCents: 0, unallocatedCents: 0 })
     await ok('grao:cards.update', cardId, { archived: true })
     expect((await call('grao:cards.list'))[0]).toMatchObject({ advanceCents: 0, unallocatedCents: 0 })
+  })
+})
+
+describe('calendário e painel com a mesma definição (rodada 6)', () => {
+  test('mês de hoje: totais dos itens do calendário = painel menos a parte de antes do mês, com conta e cartão arquivados', async () => {
+    const internet = conta.categoryId
+    for (let run = 0; run < 12; run++) {
+      if (run > 0) {
+        env.db.close()
+        env = makeEnv(); contaId = env.conta.id; cardId = env.cartao.id; compra = env.compra
+        h = buildHandlers(() => env.db, NOW)
+        updateAccount(env.db, contaId, { initialBalanceCents: 100_000 })
+      }
+      let seed = 7919 * (run + 1)
+      const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+      const pick = <T,>(xs: T[]) => xs[Math.floor(rand() * xs.length)]
+      const day = () => pick(['2026-10', '2026-11', '2026-12', '2027-01']) + '-' + String(1 + Math.floor(rand() * 28)).padStart(2, '0')
+      const velha = (await ok('grao:accounts.create', { name: 'Velha', type: 'corrente', initialBalanceCents: 0 })).id
+      const outro = (await ok('grao:cards.create', { name: 'Inter', limitCents: 0, closingDay: 25, dueDay: 5, payAccountId: null, artKey: null })).id
+      for (let k = 0; k < 25; k++) {
+        const account = pick([contaId, env.destino.id, velha])
+        const income = rand() < 0.4
+        await ok('grao:transactions.create', {
+          ...env.despesa, accountId: account, status: rand() < 0.6 ? 'pendente' : 'pago', date: day(), amountCents: 100 + Math.floor(rand() * 9_000),
+          ...(income ? { kind: 'receita', categoryId: env.salarioId } : {})
+        })
+      }
+      for (let k = 0; k < 10; k++) {
+        await ok('grao:transactions.create', { ...compra, cardId: pick([cardId, outro]), date: day(), amountCents: 500 + Math.floor(rand() * 20_000) })
+      }
+      for (let k = 0; k < 3; k++) {
+        const income = rand() < 0.4
+        await ok('grao:recurrences.create', {
+          ...conta, accountId: pick([contaId, velha]), auto: rand() < 0.5, startDate: day() < '2026-12-15' ? '2026-12-' + String(1 + Math.floor(rand() * 28)).padStart(2, '0') : '2027-01-03',
+          unit: pick(['semana', 'mes'] as const), amountCents: 300 + Math.floor(rand() * 5_000),
+          ...(income ? { kind: 'receita', categoryId: env.salarioId } : { categoryId: internet })
+        })
+      }
+      const nov = listInvoices(env.db, cardId).find((i) => i.closeMonth === '2026-11')
+      if (nov && rand() < 0.5) await ok('grao:cards.pay', { cardId, invoiceId: nov.id, accountId: contaId, amountCents: 1_000, date: '2026-12-01' })
+      await ok('grao:accounts.update', velha, { archived: true })
+      if (rand() < 0.5) await ok('grao:cards.update', outro, { archived: true })
+
+      const d = await call('grao:dashboard.get', 'mes', '2026-12-15')
+      const items = await call('grao:calendar.get', '2026-12-01', '2026-12-31')
+      expect(calendarMonthTotals(items, '2026-12'), `rodada ${run}`).toEqual({
+        toPayCents: d.monthToPayCents - d.overdueBeforeMonthCents,
+        toReceiveCents: d.monthToReceiveCents - d.receiveOverdueBeforeMonthCents
+      })
+      expect(items.some((i: any) => i.type === 'lancamento' && i.tx.status === 'pendente' && i.tx.accountId === velha)).toBe(false)
+    }
+  })
+
+  test('mês que já passou: a soma dos totais de cada dia é Entradas e Saídas do mês', async () => {
+    await seed()
+    await ok('grao:transactions.create', { ...env.despesa, date: '2026-11-03', amountCents: 1_000 })
+    await ok('grao:transactions.create', { ...env.despesa, kind: 'receita', categoryId: env.salarioId, date: '2026-11-09', amountCents: 9_000 })
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-11-21', amountCents: 300 })
+    await ok('grao:transactions.create', { ...env.transf, date: '2026-11-10' })
+    const days = (await call('grao:calendar.get', '2026-11-01', '2026-11-30', { days: true })).filter((i: any) => i.type === 'dia')
+    const nov = await call('grao:dashboard.get', 'mes', '2026-11-15')
+    expect(days.reduce((n: number, i: any) => n + i.spentCents, 0)).toBe(nov.expenseCents)
+    expect(days.reduce((n: number, i: any) => n + i.receivedCents, 0)).toBe(nov.incomeCents)
+    expect(nov.expenseCents).toBe(31_000) // compra de 20/11 no cartão + 1.000
+  })
+
+  test('opções do calendário: só { days }; chave desconhecida, nulo ou não objeto são recusados', async () => {
+    for (const bad of [null, 'x', 1, [], { days: true, extra: 1 }, { dias: true }]) {
+      await expect(call('grao:calendar.get', '2026-12-01', '2026-12-31', bad)).rejects.toThrow(/Dados inválidos/)
+    }
+    await expect(call('grao:calendar.get', '2026-12-01', '2026-12-31', undefined)).resolves.toEqual(expect.any(Array))
+    await expect(call('grao:calendar.get', '2026-12-01', '2026-12-31', {})).resolves.toEqual(expect.any(Array))
   })
 })

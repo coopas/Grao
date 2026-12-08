@@ -143,14 +143,19 @@ const hasActivity = (v: InvoiceView): boolean =>
   v.previousCents !== 0 || v.purchasesCents !== 0 || v.creditsCents !== 0 || v.paymentsCents !== 0
 
 /**
- * Itens dos dias de `from` a `to`: pendentes e cobranças de recorrência já lançadas, ocorrências previstas
+ * Itens dos dias de `from` a `to`: pendentes (menos os de contas arquivadas) e cobranças de recorrência já lançadas, ocorrências previstas
  * (de amanhã em diante), o fechamento e o vencimento das faturas dos cartões ativos e, com `days`, o total
  * de cada dia até hoje (`DayItem`). Consultas limitadas à faixa (só as linhas que viram item; o resto do dia
  * vem somado no SQL), mais a agenda pura das recorrências.
  */
 export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate, options: { days?: boolean } = {}): CalendarEntry[] {
   const items: CalendarEntry[] = []
-  for (const tx of calendarRows(db, from, to)) items.push({ type: 'lancamento', date: tx.date, tx, amountCents: tx.amountCents })
+  // Pendente de conta arquivada não é algo a pagar ou receber (como na agenda e nos números do mês).
+  const hidden = new Set(listAccounts(db).filter((a) => a.archived).map((a) => a.id))
+  for (const tx of calendarRows(db, from, to)) {
+    if (tx.status === 'pendente' && !pendingShown(tx, hidden)) continue
+    items.push({ type: 'lancamento', date: tx.date, tx, amountCents: tx.amountCents })
+  }
   if (options.days && from <= today) {
     for (const d of daySums(db, from, to < today ? to : today)) items.push({ type: 'dia', ...d, amountCents: d.spentCents })
   }
