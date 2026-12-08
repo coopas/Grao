@@ -317,6 +317,11 @@ export function prunePreImportCopies(backupsDir: string, now: Date, keep: string
 /** Falha antes da troca: o banco vivo não foi tocado, e a mensagem diz isso. */
 const UNTOUCHED = 'Os seus dados atuais não foram alterados.'
 
+/** O backup não migra para esta versão (importar ou recuperar): nada foi trocado. */
+export function migrationRefused(): ExpectedError {
+  return new ExpectedError(`Não foi possível atualizar este backup para esta versão do Grão. ${UNTOUCHED}`, ['migracao'])
+}
+
 /**
  * Troca o banco vivo (`livePath`, já fechado pelo app) pelo conteúdo do backup. Recusa sem tocar em
  * nada se o arquivo não servir. Guarda antes `pre-importacao-AAAAMMDD-HHMMSS.db` em `backupsDir` e
@@ -380,9 +385,7 @@ function replaceWith(backupPath: string, livePath: string, safetyCopy: string, n
   } catch (e) {
     if (e instanceof BackupRefusedError || e instanceof ExpectedError) throw e
     console.error('importação: o backup não pôde ser preparado', e)
-    if (e instanceof MigrationError) {
-      throw new ExpectedError(`Não foi possível atualizar este backup para esta versão do Grão. ${UNTOUCHED}`, ['migracao'])
-    }
+    if (e instanceof MigrationError) throw migrationRefused()
     throw new ExpectedError(
       `Não foi possível preparar este backup para entrar no lugar dos dados (falta espaço no disco, ou o arquivo não pôde ser lido até o fim). ${UNTOUCHED}`,
       ['preparo']

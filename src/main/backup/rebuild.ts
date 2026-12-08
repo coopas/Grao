@@ -120,7 +120,18 @@ export function rebuildFromRows(stagedPath: string, freshPath: string): void {
           const write = fresh.prepare(`INSERT INTO ${ident(t.name)} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
           // Texto com bytes que não são UTF-8 válido chega aqui já trocado pelo caractere de substituição (U+FFFD):
           // a linha entra legível, sem os bytes estragados, e não é recusada por isso.
-          for (const row of read.iterate() as Iterable<Record<string, unknown>>) {
+          const rows = read.iterate() as Iterator<Record<string, unknown>>
+          for (;;) {
+            let next: IteratorResult<Record<string, unknown>>
+            try {
+              next = rows.next()
+            } catch (e) {
+              // Inteiro além de ±(2^53−1): o node:sqlite não lê como número; é um valor fora do tipo, não falha de disco.
+              if ((e as { code?: unknown }).code === 'ERR_OUT_OF_RANGE') throw unreadableData(t.name, e)
+              throw e
+            }
+            if (next.done) break
+            const row = next.value
             const bad = badColumn(t.name, row)
             if (bad !== null) throw unreadableData(t.name, new Error(`coluna ${bad} fora do tipo declarado`))
             try {

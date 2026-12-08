@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { freePath, removeWithSideFiles, renameRetrying, sideFiles, stamp } from './files'
-import { assertImportable, DataAtRiskError, ReplaceUndoneError, stageReplacement, swapIn } from './import'
+import { MigrationError } from '../db/migrate'
+import { assertImportable, DataAtRiskError, migrationRefused, ReplaceUndoneError, stageReplacement, swapIn } from './import'
 
 // Saídas da tela de recuperação. O banco que não abre nunca é apagado: é renomeado ao lado,
 // junto com os seus -wal/-shm, e continua na pasta dos dados.
@@ -38,7 +39,17 @@ function putBack(aside: string, livePath: string): void {
 export function recoverFromBackup(opts: { livePath: string; backupPath: string; now: Date; prefix: string }): { setAside: string | null } {
   const { livePath, backupPath, now, prefix } = opts
   assertImportable(backupPath, livePath)
-  const temp = stageReplacement(backupPath, livePath, now)
+  let temp: string
+  try {
+    temp = stageReplacement(backupPath, livePath, now)
+  } catch (e) {
+    // A cópia não migra para esta versão: nada foi mexido, e a frase diz isso (como na importação).
+    if (e instanceof MigrationError) {
+      console.error('recuperação: a cópia não pôde ser atualizada', e)
+      throw migrationRefused()
+    }
+    throw e
+  }
   let aside: string | null = null
   try {
     aside = setAside(livePath, now, prefix)

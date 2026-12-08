@@ -8,6 +8,8 @@ import { migration001 } from '../../../src/main/db/migrations/001-init'
 import { COLUMN_SPEC } from '../../../src/main/backup/columns'
 import { exportBackup } from '../../../src/main/backup/export'
 import { BackupRefusedError, importBackup, inspectBackup, NOT_GRAO_SHAPE } from '../../../src/main/backup/import'
+import { recoverFromBackup } from '../../../src/main/backup/recover'
+import { ExpectedError } from '../../../src/main/repo/errors'
 import { referenceSchema, schemaOf, schemaProblem, structureProblem } from '../../../src/main/db/schema'
 import { migration002AtCf61eab } from '../db/fixtures/migration-002-cf61eab'
 import { createAccount, listAccounts } from '../../../src/main/repo/accounts'
@@ -285,6 +287,29 @@ describe('arquivos que não podem entrar: recusados sem tocar nos dados atuais',
     expect(copies).toEqual(['pre-importacao-20261208-100000.db'])
     expect(allTransactions(box.open(join(box.backupsDir, copies[0])))).toEqual(liveBefore)
     expect(userVersion(broken)).toBe(1)
+  })
+
+  test('recuperar de uma cópia v1 cuja migração falha: a frase da migração, com código, e o arquivo de dados fica como estava', () => {
+    const broken = join(box.dir, 'quebrado-recuperacao.grao')
+    const db = openDb(broken)
+    migrate(db, [migration001])
+    db.exec('PRAGMA foreign_keys = OFF')
+    seedV1(db)
+    db.run("INSERT INTO transactions (kind, status, date, amount_cents, account_id, category_id) VALUES ('despesa', 'pago', '2026-12-01', 100, 99, 1)")
+    db.exec('PRAGMA journal_mode = DELETE')
+    db.close()
+    const before = hash(livePath)
+    let error: unknown = null
+    try {
+      recoverFromBackup({ livePath, backupPath: broken, now, prefix: 'corrompido' })
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(ExpectedError)
+    expect((error as ExpectedError).codes).toEqual(['migracao'])
+    expect((error as Error).message).toBe('Não foi possível atualizar este backup para esta versão do Grão. Os seus dados atuais não foram alterados.')
+    expect(hash(livePath)).toBe(before)
+    expect(readdirSync(box.dir).some((f) => f.startsWith('corrompido-'))).toBe(false)
   })
 })
 
@@ -587,6 +612,10 @@ describe('importar os dados, não o esquema: o arquivo mexido sai com as regras 
     ['três níveis de categoria', 'UPDATE categories SET parent_id = NULL WHERE id = 1; UPDATE categories SET parent_id = 1 WHERE id = 2; UPDATE categories SET parent_id = 2 WHERE id = 3', 'categorias']
   ])('coluna fora do tipo declarado (%s): recusado com a mensagem, nada muda', (what, sql, words) => {
     refusedData(tampered(`tipo-${what.replace(/\W+/g, '-')}.grao`, `PRAGMA ignore_check_constraints = ON; ${sql};`), words)
+  })
+
+  test('inteiro além de 2^53 (o JavaScript não lê como número): recusado como dado ilegível, não como falha de disco', () => {
+    refusedData(tampered('inteiro-gigante.grao', 'UPDATE transactions SET amount_cents = 1152921504606846976 WHERE id = (SELECT MIN(id) FROM transactions);'), 'lançamentos')
   })
 
   test('toda coluna de toda tabela do app tem o tipo declarado (e nada declarado sobra)', () => {
