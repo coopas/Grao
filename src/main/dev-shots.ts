@@ -87,8 +87,8 @@ export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
     const tag = `${w}x${h}`
     await load('t=' + Date.now())
     await shot(`${tag}-inicio`)
-    // Teclado: o 1º Tab é o botão do menu; mais três chegam a "Contas"; Enter navega.
-    for (let i = 0; i < 4; i++) await key('Tab')
+    // Teclado: o 1º Tab é o botão do menu; mais quatro (Início, Lançamentos, Calendário) chegam a "Contas"; Enter navega.
+    for (let i = 0; i < 5; i++) await key('Tab')
     await key('Return')
     await shot(`${tag}-teclado-contas`)
     for (const [label, name] of [

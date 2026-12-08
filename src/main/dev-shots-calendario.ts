@@ -10,7 +10,7 @@ import { tools } from './dev-shots-cartoes'
 // compras na aberta e uma compra em 6x; Laranjinha com a fatura que venceu dia 5, sem pagamento), contas fixas
 // (internet na conta, que espera confirmação; academia automática; streaming no cartão; seguro automático;
 // salário), pendentes e pagos. Captura nos dois tamanhos (`c-14-*.png`): o mês com um dia escolhido, um dia
-// cheio, o pagamento da fatura aberto pelo calendário, o mês seguinte (previstas, 6 semanas), um mês vazio e o
+// cheio, um dia que passou (o que aconteceu nele), o pagamento da fatura aberto pelo calendário, o mês seguinte (previstas, 6 semanas), um mês vazio e o
 // menu fechado; grava o que a api leu (`c-14-verificacao.json`) para conferir à mão.
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -131,6 +131,10 @@ export async function calendarioScreen(win: BrowserWindow, dir: string): Promise
     await closeAll()
     await cell(at(0, 5))
     await shot(`c-14-dia-vencida-${w}`, 700)
+    await closeAll()
+    // Um dia que passou: "O que aconteceu neste dia" (a feira paga no dia 2) com o total da API.
+    await cell(at(0, 2))
+    await shot(`c-14-dia-passado-${w}`, 900)
     await closeAll()
     // O mês seguinte (previstas; janeiro tem 6 semanas) e um mês sem nada.
     await month('Próximo mês')
