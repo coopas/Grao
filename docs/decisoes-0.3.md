@@ -23,7 +23,9 @@ dos lançamentos (o CHECK é só `> 0`), as datas dos lançamentos, as chaves es
 - texto que não é UTF-8 vira U+FFFD;
 - um REAL sem parte quebrada é o mesmo número;
 - `archived` é "é o número 1";
-- os contadores `interno.*` são lidos como o `Number(...)` do JS, inclusive um blob.
+- os contadores `interno.*` são lidos como o `Number(...)` do JS, inclusive um blob;
+- uma preferência da tela (`settings.get`) que não é texto vale "não gravada" (`null`), e a tela usa o padrão
+  dela. O 0.2 entregava o `Uint8Array` de um blob à tela, onde quebraria: é uma diferença declarada.
 
 Onde o tipo compartilhado não consegue guardar o valor (um blob num nome, um centavo quebrado, um texto numa
 chave), a leitura falha fechada. Isso vale **só** para a lista ou a linha que tem o valor. Nunca se espalha
@@ -38,16 +40,26 @@ tela de recuperação mostra o motivo `dados-ilegiveis`, com a tabela e até cin
 - Importar um backup com esses valores também é recusado.
 - "Começar do zero" vale mesmo com cópias na lista. O arquivo atual fica guardado como `anterior-….db`.
 
-A conferência marca exatamente o que algum canal de leitura, a planilha ou a geração recusaria. O teste
-`a_conferencia_marca_exatamente_o_que_algum_canal_recusa` prova isso com 2 639 valores de sonda gravados em cada
-coluna de cada linha de um banco semeado. Ela não prevê falhas de conta sobre valores válidos (uma `SUM` de
-inteiros enormes que passe do `i64`).
+A conferência marca o que algum canal de leitura, a planilha ou a geração recusaria. Além disso, ela põe dois
+tetos que marcam também o que sairia errado sem erro:
+- inteiros só dentro de ±(2^53−1), o limite da importação: acima disso a tela recebe o número arredondado;
+- centavos que entram em somas (saldo inicial, valor do lançamento, valor da conta fixa) só até `MAX_CENTS`, os
+  limites de `backup::columns::COLUMN_SPEC`. Perto de 2^53, a soma de dois valores já sai errada na tela, e cerca
+  de 1 024 valores de 2^53−1 passam do `i64` somados.
+
+O teste `a_conferencia_marca_exatamente_o_que_algum_canal_recusa` prova a regra (canal que falha, ou valor além
+dos tetos) com 4 834 valores de sonda gravados em cada coluna de cada linha de um banco semeado. As sondas
+incluem `i64::MAX`, `i64::MIN`, ±2^53, ±(2^53−1) e `MAX_CENTS` ±1. Com os centavos até `MAX_CENTS`, uma soma só
+passaria do `i64` com cerca de 92 milhões de linhas no teto. Se um dia passar, o build de release tem
+`overflow-checks` ligado: a conta entra em pânico, o `Api::call` o pega e a tela mostra "Algo deu errado", nunca
+um total errado.
 
 ## 2. Inteiros a partir de 2^53
 
 O `node:sqlite` lança `ERR_OUT_OF_RANGE` ao ler um inteiro fora de ±(2^53−1).
-- **Leituras do banco em uso:** o Rust não imita isso e lê o número exato. Isso só o deixa mais tolerante, e
-  nenhum caminho do app grava esses valores.
+- **Leituras do banco em uso:** o Rust não lança ao ler; quem barra esses valores é a conferência de tipos da
+  abertura (seção 1), com o mesmo limite da importação. Um arquivo com um inteiro desses vai para a
+  recuperação, e nenhum caminho do app grava esses valores.
 - **Importação de um backup:** aqui vale o limite do JS. Um valor fora dele em qualquer coluna é recusado como
   `dados-ilegiveis` (fixtures `named/inteiro-*`, `named/id-2a53`, `named/rowid-*`).
 
@@ -55,7 +67,7 @@ O `node:sqlite` lança `ERR_OUT_OF_RANGE` ao ler um inteiro fora de ±(2^53−1)
 
 - **Desfazer carimba a hora do desfazer.** Restaurar um lançamento ou uma conta fixa grava `created_at` e
   `updated_at` com a hora do desfazer, não os de antes da exclusão (o tipo `Transaction` não leva esses campos).
-  Fixtura `carimbos-de-hora`.
+  Fixture `carimbos-de-hora`.
 - **Desarquivar recusado ainda gera.** Um `accounts.update` que desarquiva e é recusado por outro campo já rodou
   o preparo do desarquivar: o cursor das contas fixas bloqueadas anda. O contrato "desarquivar recusado não
   cobra" continua valendo.
@@ -114,7 +126,23 @@ impede só uma segunda cópia de si mesmo e os dois gravariam no mesmo banco.
 - `trusted_schema` fica ligado como no Node (desligá-lo mudaria o resultado do `integrity_check` de arquivos com
   CHECKs que usam funções). Só a importação o desliga, onde o TS desligava.
 
-## 7. A janela e a página
+## 7. O diário de erros (`grao.log`)
+
+O app de release não tem console. As mensagens de diagnóstico (`grao_data::report!` e os pânicos) vão para
+`grao.log` na pasta dos dados, com data e hora (`shell/log.rs`).
+- **O que pode entrar:** o tipo do erro, a mensagem do SQLite ou do sistema, o canal, a tabela, ids, datas.
+- **O que nunca entra:** o conteúdo de uma linha (valores, centavos, descrições, nomes) e SQL com valores. Quem
+  escreve uma mensagem nova segue essa regra: `odd()`, por exemplo, diz só a coluna e o tipo guardado.
+- **Caminhos:** antes de gravar, cada caminho absoluto no texto é achado e reduzido. Isso vale para caminhos do
+  Windows, UNC, `\\?\`, POSIX e URIs `file:` decodificados. Dentro da pasta dos dados o caminho vira
+  `<dados>\…`; fora dela, só `…\<nome do arquivo>`. Assim nem a pasta do usuário nem as pastas escolhidas pela
+  pessoa aparecem.
+- **Tamanho:** passou de 256 KB, o arquivo vira `grao.log.1` (o anterior sai): dois arquivos no máximo. Se a
+  troca falhar (outro programa segura o arquivo), a gravação para em duas vezes o limite.
+- **Nunca atrapalha:** gravar nunca falha um comando nem espera o banco. O gancho de pânico só tenta a trava do
+  arquivo.
+
+## 8. A janela e a página
 
 - **CSP.** A política fica só na tag `<meta>` de `src/renderer/index.html`, e `app.security.csp` é `null` em
   `tauri.conf.json`. Com uma `csp` na configuração, o Tauri (2.13.0, `manager/mod.rs`; `tauri-utils`
@@ -137,7 +165,7 @@ impede só uma segunda cópia de si mesmo e os dois gravariam no mesmo banco.
   instalador difere dele em 3 bytes: o marcador de tipo de pacote do Tauri (`__TAURI_BUNDLE_TYPE_VAR_NSS` no
   instalador, `…_UNK` no portátil), que só o atualizador do Tauri lê. O app não usa atualizador.
 
-## 8. O que "igual ao 0.2" quer dizer
+## 9. O que "igual ao 0.2" quer dizer
 
 | Base | O que cobre |
 |---|---|
@@ -146,7 +174,7 @@ impede só uma segunda cópia de si mesmo e os dois gravariam no mesmo banco.
 | Guardas de volume (`grao-data/tests/perf.rs`) | os mesmos comandos SQL com 531 ou 20 331 lançamentos e com 3 ou 300 contas fixas; as contagens do TS conferidas onde ele contava |
 | Sem evidência | o desempenho antes dessas guardas, o macOS e o Linux (nunca construídos), concorrência sob carga |
 
-## 9. Casos sem fixture, cobertos por pontos de falha no Rust
+## 10. Casos sem fixture, cobertos por pontos de falha no Rust
 
 As fixtures não têm os casos que só aparecem com uma falha injetada:
 - os códigos `copia-de-seguranca`, `desfeito` e `dados-em-risco`;

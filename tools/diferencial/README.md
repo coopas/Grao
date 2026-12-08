@@ -10,7 +10,9 @@ npm run diferencial -- --seed 1 --n 200 [--steps 45] [--keep]
 ```
 
 - `--seed`: a semente (a mesma semente dá as mesmas sequências).
-- `--n`: quantas sequências.
+- `--n`: quantas sequências. Use **200 ou mais**: com poucas, os caminhos de sucesso dos canais mais raros
+  quase não aparecem (com 30, `updateGroup` e `removeGroup` não tiveram nenhum sucesso e `restoreMany` nem foi
+  chamado).
 - `--steps`: quantos passos cada sequência tem.
 - `--keep`: não apaga a pasta temporária no fim e mostra onde ela ficou (para olhar os roteiros).
 

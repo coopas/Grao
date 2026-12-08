@@ -1,8 +1,12 @@
 # Conferência à mão
 
 Estas conferências precisam de alguém olhando a tela: os testes automáticos e a fumaça (`npm run smoke`) rodam
-com a janela escondida e não alcançam nada disto. Use o app instalado ou o portátil, numa pasta de dados de
-teste ou com um backup recente feito antes.
+com a janela escondida e não alcançam nada disto.
+
+**Onde conferir.** O app instalado e o portátil sempre usam a pasta de dados do usuário do Windows
+(`%APPDATA%\grao`): o build de release ignora `GRAO_USER_DATA`. Para não mexer nos dados de verdade, confira
+numa **conta de usuário do Windows separada**, só para testes. Se for preciso usar a sua conta, exporte um
+backup antes (Configurações › Backup › Exportar backup).
 
 1. **Barra de título no Windows 11.**
    - Barra nativa em `#bdbec2`, com texto escuro `#232326` e título vazio.
@@ -40,3 +44,18 @@ teste ou com um backup recente feito antes.
 13. **Desligar ou sair do Windows com o app aberto.** Confira se a cópia da saída (`backups/auto-AAAA-MM-DD.db`
     do dia, se faltava) é feita. Os dados ficam seguros de um jeito ou de outro: cada mudança já está gravada no
     banco quando a tela confirma.
+14. **"Há dados que o Grão não consegue ler".** Só na conta de testes.
+    - Com o Grão fechado, edite o `grao.db` da conta de testes com um programa de SQLite. Por exemplo:
+      `UPDATE transactions SET amount_cents = 10.5 WHERE id = (SELECT MIN(id) FROM transactions)`.
+    - Ao abrir, o app mostra a tela de recuperação com o título "Há dados que o Grão não consegue ler", a tabela
+      (lançamentos) e a linha.
+    - **Restaurar** uma cópia feita depois da edição é recusado com "Esta cópia também tem valores…", e nada
+      muda. Uma cópia de antes volta os dados e o app abre.
+    - **Importar um backup** com o mesmo valor é recusado; um backup bom entra.
+    - **Começar do zero** aparece mesmo com cópias na lista. O app abre vazio, e o arquivo antigo fica na pasta
+      dos dados como `anterior-….db`.
+15. **`grao.log` depois de um erro provocado.** Na conta de testes, provoque o item 14 (ou um backup recusado).
+    - `grao.log` está na pasta dos dados, ao lado do `grao.db`, com data e hora em cada linha.
+    - O arquivo não tem nenhum valor, descrição ou nome.
+    - Nenhum caminho aparece inteiro: só `<dados>\…` ou `…\<nome do arquivo>`. O nome do usuário do Windows não
+      aparece.
