@@ -12,7 +12,10 @@ export type PaymentError = 'valor' | 'data' | 'conta' | 'cartao' | 'fatura'
 export type AccountError = 'nome' | 'tipo' | 'saldo'
 export type CategoryError = 'nome' | 'pai'
 export type CardError = 'nome' | 'limite' | 'fechamento' | 'vencimento' | 'conta' | 'arte'
-export type RecurrenceError = 'nome' | 'valor' | 'conta' | 'cartao' | 'destino' | 'categoria' | 'frequencia' | 'inicio' | 'fim'
+export type RecurrenceError =
+  | 'nome' | 'valor' | 'conta' | 'cartao' | 'destino' | 'categoria' | 'frequencia' | 'inicio' | 'fim'
+  | 'valor-data'      // valor novo com data que não é depois da última cobrança já feita
+  | 'frequencia-paga' // frequência mudada com uma ocorrência futura já paga antes do dia
 
 export const RECURRENCE_UNITS: readonly RecurrenceUnit[] = ['dia', 'semana', 'mes', 'ano']
 export const ACCOUNT_TYPES: readonly AccountType[] = ['corrente', 'poupanca', 'dinheiro', 'carteira', 'investimento']

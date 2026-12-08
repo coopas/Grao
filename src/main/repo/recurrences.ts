@@ -74,17 +74,45 @@ function loadRefs(db: Db): Refs {
   }
 }
 
+type Ref = { name: string; archived: boolean } | undefined
+
+/** A primeira referência arquivada (conta, destino, cartão, categoria) em texto, ou null. */
+function archivedReason(account: Ref, dest: Ref, card: Ref, category: Ref): string | null {
+  for (const a of [account, dest]) if (a?.archived) return `A conta ${a.name} está arquivada.`
+  if (card?.archived) return `O cartão ${card.name} está arquivado.`
+  if (category?.archived) return `A categoria ${category.name} está arquivada.`
+  return null
+}
+
 /** Por que a geração está parada: a primeira referência arquivada (conta, destino, cartão, categoria), ou null. */
 function blockedReason(r: Recurrence, refs: Refs): string | null {
-  for (const id of [r.accountId, r.destAccountId]) {
-    const a = id === null ? undefined : refs.accounts.get(id)
-    if (a?.archived) return `A conta ${a.name} está arquivada.`
-  }
-  const card = r.cardId === null ? undefined : refs.cards.get(r.cardId)
-  if (card?.archived) return `O cartão ${card.name} está arquivado.`
-  const cat = r.categoryId === null ? undefined : refs.categories.get(r.categoryId)
-  if (cat?.archived) return `A categoria ${cat.name} está arquivada.`
-  return null
+  const ref = <T>(map: Map<number, T>, id: number | null) => (id === null ? undefined : map.get(id))
+  return archivedReason(ref(refs.accounts, r.accountId), ref(refs.accounts, r.destAccountId), ref(refs.cards, r.cardId),
+    ref(refs.categories, r.categoryId))
+}
+
+/** Motivo mostrado quando o cursor guardado não é uma data (arquivo mexido de fora): a geração fica parada. */
+export const ATTENTION_REASON = 'Esta recorrência precisa de atenção: a data de controle das cobranças está inválida.'
+const badCursor = (c: unknown): boolean => c !== null && (typeof c !== 'string' || !isISODate(c))
+
+/** Todas as recorrências bloqueadas por referência arquivada, com o motivo, qualquer que seja o cursor. Uma consulta. */
+function blockedList(db: Db): { id: number; reason: string }[] {
+  const rows = db.all<{ id: number; an: string | null; aa: number | null; dn: string | null; da: number | null
+    cn: string | null; ca: number | null; gn: string | null; ga: number | null }>(
+    `SELECT r.id, a.name AS an, a.archived AS aa, d.name AS dn, d.archived AS da, c.name AS cn, c.archived AS ca,
+       g.name AS gn, g.archived AS ga
+     FROM recurrences r
+       LEFT JOIN accounts a ON a.id = r.account_id
+       LEFT JOIN accounts d ON d.id = r.dest_account_id
+       LEFT JOIN cards c ON c.id = r.card_id
+       LEFT JOIN categories g ON g.id = r.category_id
+     WHERE a.archived = 1 OR d.archived = 1 OR c.archived = 1 OR g.archived = 1
+     ORDER BY r.id`
+  )
+  const ref = (name: string | null, archived: number | null): Ref => (name === null ? undefined : { name, archived: archived === 1 })
+  return rows.map((x) => ({
+    id: x.id, reason: archivedReason(ref(x.an, x.aa), ref(x.dn, x.da), ref(x.cn, x.ca), ref(x.gn, x.ga))!
+  }))
 }
 
 const hasRow = (db: Db, id: number, date: ISODate): boolean =>
@@ -150,23 +178,34 @@ export interface GenerationSummary {
 
 /**
  * Gera as ocorrências devidas de todas as recorrências, cada uma na sua transação (uma que falha não
- * segura as outras). Nunca lança: falhas vão para o log e para `failed`. Em dia (o caso comum), uma
- * consulta só.
+ * segura as outras). Nunca lança: falhas vão para o log e para `failed`. `blocked` traz todas as
+ * bloqueadas por arquivamento e as de cursor inválido (`ATTENTION_REASON`, cursor mantido, nada gerado).
+ * Em dia (o caso comum), duas consultas; no primeiro uso de um dia novo, cerca de uma por recorrência
+ * mais três por cobrança criada.
  */
 export function runGeneration(db: Db, today: ISODate): GenerationSummary {
   const summary: GenerationSummary = { created: 0, blocked: [], failed: [] }
   try {
     if (typeof today !== 'string' || !isISODate(today)) throw new Error(`data de hoje inválida (${String(today)})`)
+    summary.blocked = blockedList(db)
+    // Cursor que não é data (texto qualquer, número) também vem: senão uma recorrência estragada pararia calada.
     const rows = db.all<RecRow>(
-      `SELECT ${COLUMNS} FROM recurrences WHERE generated_through IS NULL OR generated_through < ? ORDER BY id`, today
+      `SELECT ${COLUMNS} FROM recurrences
+       WHERE generated_through IS NULL OR generated_through < ? OR date(generated_through) IS NOT generated_through
+       ORDER BY id`,
+      today
     )
     if (!rows.length) return summary
     const amounts = amountsBy(db)
     const refs = loadRefs(db)
     for (const row of rows) {
       const r = toRecurrence(row, amounts.get(row.id) ?? [])
-      const reason = blockedReason(r, refs)
-      if (reason !== null) summary.blocked.push({ id: r.id, reason })
+      if (badCursor(r.generatedThrough)) {
+        console.error(`recorrências: a recorrência ${r.id} tem o cursor inválido (${String(r.generatedThrough)}); fica parada`)
+        summary.blocked = [...summary.blocked.filter((b) => b.id !== r.id), { id: r.id, reason: ATTENTION_REASON }]
+          .sort((a, b) => a.id - b.id)
+        continue
+      }
       try {
         summary.created += generateOne(db, r, refs, today)
       } catch (e) {
@@ -183,6 +222,21 @@ export function runGeneration(db: Db, today: ISODate): GenerationSummary {
 /** Gera as ocorrências devidas de todas as recorrências; idempotente. Devolve quantas linhas criou. Nunca lança. */
 export function generateDue(db: Db, today: ISODate): number {
   return runGeneration(db, today).created
+}
+
+/**
+ * Chamar ANTES de desarquivar uma conta, cartão ou categoria e logo DEPOIS de arquivar um. Roda a geração:
+ * as recorrências bloqueadas agora andam o cursor pela regra do bloqueio (até hoje, ou até ontem quando
+ * hoje tem cobrança), e assim o período bloqueado nunca é cobrado depois, mesmo que a geração não tenha
+ * rodado em todos os dias dele; desarquivando no dia de uma cobrança, ela ainda entra (uma vez).
+ *
+ * Arquivar: a cobrança do próprio dia do arquivamento só entra se a geração já rodou naquele dia antes de
+ * arquivar (na abertura, na virada do dia ou numa leitura). Chamada logo depois de arquivar, esta função
+ * já encontra a recorrência bloqueada e não cobra aquele dia — a não ser que a referência volte a ser
+ * desarquivada no mesmo dia.
+ */
+export function prepareUnarchive(db: Db, today: ISODate): void {
+  runGeneration(db, today)
 }
 
 /** Cursor de quem volta a cobrar: ontem (o período parado fica para trás); relógio voltado mantém o guardado. */
@@ -242,7 +296,7 @@ export function listRecurrences(db: Db, today: ISODate): RecurrenceView[] {
   const yesterday = yesterdayOf(today)
   return db.all<RecRow>(`SELECT ${COLUMNS} FROM recurrences ORDER BY id`).map((row) => {
     const r = toRecurrence(row, amounts.get(row.id) ?? [])
-    const blocked = blockedReason(r, refs)
+    const blocked = badCursor(r.generatedThrough) ? ATTENTION_REASON : blockedReason(r, refs)
     const state: RecurrenceState = r.endDate !== null && r.endDate < today ? 'encerrada' : r.paused || blocked !== null ? 'pausada' : 'ativa'
     let nextDate: ISODate | null = null
     if (state !== 'encerrada') {
@@ -277,9 +331,37 @@ function rebased(amounts: AmountStep[], start: ISODate): AmountStep[] {
   return [{ fromDate: start, amountCents: amountOn(amounts, start) }, ...amounts.filter((a) => a.fromDate > start)]
 }
 
+/** Ocorrência depois do cursor que já tem linha (paga antes do dia). */
+const paidAhead = (db: Db, r: Recurrence): boolean =>
+  db.get('SELECT 1 AS x FROM transactions WHERE recurrence_id = ? AND (? IS NULL OR recurrence_date > ?)',
+    r.id, r.generatedThrough, r.generatedThrough) !== undefined
+
+/** Data final aceita ao encerrar: de ontem em diante e não antes do início → senão 'fim'. */
+function assertEndDate(lastDate: unknown, startDate: ISODate, today: ISODate): void {
+  if (typeof lastDate !== 'string' || !isTxDate(lastDate) || lastDate < yesterdayOf(today) || lastDate < startDate) {
+    throw new ValidationError<RecurrenceError>(['fim'])
+  }
+}
+
+/**
+ * Grava a data final (já conferida). Reativar (`null`) uma já encerrada gera antes o que faltava até o fim
+ * antigo e só então leva o cursor para ontem: o período encerrado nunca é cobrado, o de antes dele sim.
+ */
+function applyEnd(db: Db, r: Recurrence, lastDate: ISODate | null, today: ISODate): void {
+  if (lastDate === null && r.endDate !== null && r.endDate < today) {
+    generateOne(db, r, loadRefs(db), today)
+    const cursor = getRecurrence(db, r.id).generatedThrough
+    db.run('UPDATE recurrences SET end_date = NULL, generated_through = ? WHERE id = ?', reopenedCursor(cursor, today), r.id)
+  } else {
+    db.run('UPDATE recurrences SET end_date = ? WHERE id = ?', lastDate, r.id)
+  }
+}
+
 /**
  * Muda o que vale para as próximas cobranças; as linhas já criadas não mudam. O início só muda se nada foi
  * gerado ainda (nenhuma linha e o cursor antes do início) → senão 'inicio'; mudando, a agenda recomeça.
+ * Frequência (unidade ou "a cada") com uma ocorrência futura já paga antes do dia → 'frequencia-paga'.
+ * A data final segue a regra de `endRecurrence` quando muda ('fim'; reativar não cobra o período encerrado).
  */
 export function updateRecurrence(db: Db, id: number, p: RecurrencePatch, today: ISODate): Recurrence {
   return db.transaction(() => {
@@ -292,12 +374,21 @@ export function updateRecurrence(db: Db, id: number, p: RecurrencePatch, today: 
         db.get('SELECT 1 AS x FROM transactions WHERE recurrence_id = ?', id) !== undefined
       if (generated) throw new ValidationError<RecurrenceError>(['inicio'])
     }
+    if ((input.unit !== stored.unit || input.every !== stored.every) && paidAhead(db, stored)) {
+      throw new ValidationError<RecurrenceError>(['frequencia-paga'])
+    }
+    const endDate = input.endDate ?? null
+    if (endDate !== stored.endDate) {
+      if (endDate !== null) assertEndDate(endDate, input.startDate, today)
+      // Com o início mudando nada foi gerado e a agenda recomeça: não há o que gerar antes.
+      if (!startChanged) applyEnd(db, stored, endDate, today)
+    }
+    const cursor = startChanged ? null : getRecurrence(db, id).generatedThrough
     db.run(
       `UPDATE recurrences SET kind = ?, account_id = ?, card_id = ?, dest_account_id = ?, category_id = ?, description = ?,
          notes = ?, unit = ?, every = ?, start_date = ?, end_date = ?, auto = ?, generated_through = ? WHERE id = ?`,
       input.kind, input.accountId ?? null, input.cardId ?? null, input.destAccountId ?? null, input.categoryId ?? null,
-      input.description.trim(), input.notes, input.unit, input.every, input.startDate, input.endDate ?? null, input.auto ? 1 : 0,
-      startChanged ? null : stored.generatedThrough, id
+      input.description.trim(), input.notes, input.unit, input.every, input.startDate, endDate, input.auto ? 1 : 0, cursor, id
     )
     if (startChanged) {
       db.run('DELETE FROM recurrence_amounts WHERE recurrence_id = ?', id)
@@ -326,35 +417,33 @@ export function setPaused(db: Db, id: number, paused: boolean, today: ISODate): 
 
 /**
  * Encerrar: a última cobrança possível é `lastDate` (de ontem em diante, nunca antes do início → senão
- * 'fim'); nada é apagado e os pendentes continuam pendentes. `null` reativa; uma já encerrada volta a cobrar
- * a partir de hoje, sem o período encerrado.
+ * 'fim'); nada é apagado e os pendentes continuam pendentes. `null` reativa; uma já encerrada primeiro gera
+ * o que faltava até o fim antigo e volta a cobrar a partir de hoje, sem o período encerrado.
  */
 export function endRecurrence(db: Db, id: number, lastDate: ISODate | null, today: ISODate): Recurrence {
   return db.transaction(() => {
     const r = getRecurrence(db, id)
-    if (lastDate === null) {
-      const ended = r.endDate !== null && r.endDate < today
-      db.run('UPDATE recurrences SET end_date = NULL, generated_through = ? WHERE id = ?',
-        ended ? reopenedCursor(r.generatedThrough, today) : r.generatedThrough, id)
-    } else {
-      if (typeof lastDate !== 'string' || !isTxDate(lastDate) || lastDate < yesterdayOf(today) || lastDate < r.startDate) {
-        throw new ValidationError<RecurrenceError>(['fim'])
-      }
-      db.run('UPDATE recurrences SET end_date = ? WHERE id = ?', lastDate, id)
-    }
+    if (lastDate !== null) assertEndDate(lastDate, r.startDate, today)
+    applyEnd(db, r, lastDate, today)
     return generateNow(db, id, today)
   })
 }
 
 /**
- * Valor novo a partir de `fromDate` (não antes do início → senão 'inicio'); um passo na mesma data é
- * trocado. Só as cobranças criadas depois usam o valor novo.
+ * Valor novo a partir de `fromDate`, que tem de ser depois da última data já cobrada (o cursor e qualquer
+ * ocorrência paga antes do dia) e não antes do início → senão 'valor-data'. Assim o valor de uma data já
+ * cobrada nunca muda (nem o total do mês, nem o "pagar antes"). Um passo que começa nessa mesma data
+ * permitida é trocado.
  */
 export function changeAmount(db: Db, id: number, fromDate: ISODate, amountCents: number): Recurrence {
   return db.transaction(() => {
     const r = getRecurrence(db, id)
     const errors: RecurrenceError[] = []
-    if (typeof fromDate !== 'string' || !isTxDate(fromDate) || fromDate < r.startDate) errors.push('inicio')
+    const lastRow = db.get<{ d: string | null }>('SELECT MAX(recurrence_date) AS d FROM transactions WHERE recurrence_id = ?', id)!.d
+    const last = [r.generatedThrough, lastRow].reduce<string | null>((a, b) => (b !== null && (a === null || b > a) ? b : a), null)
+    if (typeof fromDate !== 'string' || !isTxDate(fromDate) || fromDate < r.startDate || (last !== null && fromDate <= last)) {
+      errors.push('valor-data')
+    }
     if (!Number.isInteger(amountCents) || amountCents < 1 || amountCents > MAX_CENTS) errors.push('valor')
     if (errors.length) throw new ValidationError(errors)
     db.run(
@@ -450,14 +539,31 @@ function restoreErrors(db: Db, r: Recurrence): string[] {
   return [...errors]
 }
 
+/** Recorrência viva igual à do pacote (tipo, referências, nome, frequência, início, automática); a de mesmo id primeiro. */
+function sameRecurrence(db: Db, r: Recurrence): Recurrence | null {
+  const found = db.get<{ id: number }>(
+    `SELECT id FROM recurrences
+     WHERE kind = ? AND account_id IS ? AND card_id IS ? AND dest_account_id IS ? AND category_id IS ? AND description = ?
+       AND unit = ? AND every = ? AND start_date = ? AND auto = ?
+     ORDER BY id = ? DESC, id LIMIT 1`,
+    r.kind, r.accountId ?? null, r.cardId ?? null, r.destAccountId ?? null, r.categoryId ?? null,
+    typeof r.description === 'string' ? r.description.trim() : null, r.unit, r.every, r.startDate, r.auto ? 1 : 0, r.id
+  )
+  return found ? getRecurrence(db, found.id) : null
+}
+
 /**
  * Desfaz `removeRecurrence` numa transação: a recorrência volta (com o mesmo id se livre), com passos de
  * valor, cursor e marcas; as linhas apagadas voltam por `restoreMany` (mesmos ids quando livres) e as
- * desligadas são religadas se ainda existirem soltas e a data não tiver sido ocupada.
+ * desligadas são religadas se ainda existirem soltas e a data não tiver sido ocupada. Idempotente pelo
+ * conteúdo: se já existe uma recorrência igual à do pacote (um desfazer repetido), ela é devolvida como
+ * está e nada é criado — nunca duas recorrências cobrando a mesma conta fixa.
  */
 export function restoreRecurrence(db: Db, removal: RecurrenceRemoval): Recurrence {
   return db.transaction(() => {
     const r = removal.recurrence
+    const existing = sameRecurrence(db, r)
+    if (existing) return existing
     const errors = restoreErrors(db, r)
     if (errors.length) throw new ValidationError(errors)
     const free = !db.get('SELECT 1 AS x FROM recurrences WHERE id = ?', r.id)
