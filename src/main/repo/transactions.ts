@@ -314,7 +314,13 @@ export function updateTransaction(db: Db, id: number, i: TransactionInput): Tran
       const { invoice, moved } = placeOnCard(db, getCard(db, i.cardId), i.date, i.invoiceMonth, here)
       place = { invoiceId: invoice.id, moved, installment: null }
     }
+    // Linha desligada de uma recorrência excluída: guarda a data da ocorrência (sem o id), para que desfazer a
+    // exclusão da recorrência ainda consiga religá-la depois desta edição.
+    const unlinkedDate = stored.recurrence === null
+      ? db.get<{ d: string | null }>('SELECT recurrence_date AS d FROM transactions WHERE id = ?', id)?.d ?? null
+      : null
     updateRow(db, id, columnsOf(i, place, stored.recurrence), cleanTags(i.tags))
+    if (unlinkedDate !== null) db.run('UPDATE transactions SET recurrence_date = ? WHERE id = ?', unlinkedDate, id)
     return getTransaction(db, id)!
   })
 }

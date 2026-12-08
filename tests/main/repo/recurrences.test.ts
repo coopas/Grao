@@ -548,3 +548,18 @@ describe('arquivar e desarquivar (prepareUnarchive)', () => {
     expect(console.error).toHaveBeenCalled()
   })
 })
+
+describe('linha desligada de uma recorrência excluída', () => {
+  test('editar a linha guarda a data da ocorrência; desfazer a exclusão ainda a religa', () => {
+    const r = createRecurrence(db, { ...internet, startDate: '2026-11-05' }, '2026-12-07')
+    const [nov] = rowsOf(r)
+    const removal = removeRecurrence(db, r.id, false)
+    updateTransaction(db, nov.id, { ...asInput(nov), description: 'Internet de novembro' })
+    expect(db.get('SELECT recurrence_id AS id, recurrence_date AS d FROM transactions WHERE id = ?', nov.id))
+      .toEqual({ id: null, d: '2026-11-05' })
+    const back = restoreRecurrence(db, removal)
+    expect(allTransactions(db).find((t) => t.id === nov.id)).toMatchObject({
+      description: 'Internet de novembro', recurrence: { id: back.id, date: '2026-11-05' }
+    })
+  })
+})
