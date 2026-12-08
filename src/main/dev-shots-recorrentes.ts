@@ -140,6 +140,7 @@ export async function recorrentesScreen(win: BrowserWindow, dir: string): Promis
   // Pela tela, de verdade: as contas fixas.
   const lastMonth13 = todayLocal(new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 13))
   const lastMonth15 = todayLocal(new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 15))
+  const lastMonth25 = todayLocal(new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 25))
   const bills = [
     // Começa no mês passado: já tem uma cobrança feita (pendente), e "mudar o dia" encerra e cria outra.
     { amount: '99,90', name: 'Internet', where: 'Nubank', category: 'Internet e telefone', day: '13', start: lastMonth13 },
@@ -148,6 +149,8 @@ export async function recorrentesScreen(win: BrowserWindow, dir: string): Promis
     { amount: '49,90', name: 'Celular', where: 'Nubank', category: 'Internet e telefone', day: '22', auto: true },
     { amount: '89,00', name: 'Curso de inglês', where: 'Nubank', category: 'Educação', day: '15', start: lastMonth15 },
     { amount: '64,30', name: 'Seguro do celular', where: 'Reserva', category: 'Outros', day: '28', auto: true },
+    // Dia 25, cobrada no mês passado: mudar para o dia 5 (que já passou neste mês) pergunta o que fazer com este mês.
+    { amount: '1.450,00', name: 'Aluguel', where: 'Nubank', category: 'Aluguel', day: '25', start: lastMonth25, auto: true },
     { amount: '180,00', name: 'Água e luz', where: 'Nubank', category: 'Contas de casa', day: String(Number(today.slice(8, 10))) }
   ]
   for (const b of bills) {
@@ -186,11 +189,18 @@ export async function recorrentesScreen(win: BrowserWindow, dir: string): Promis
   await action('Pausar')
   await clickTop('Pausar')
   await wait(1200)
-  await action('Retomar')
-  await shot('c-13-retomar-1040', 600)
-  await clickTop('Retomar')
-  await wait(1200)
   await closeAll()
+  await each(async (w) => {
+    await go()
+    await openBill('Academia')
+    await action('Retomar')
+    await shot(`c-13-retomar-${w}`, 700)
+    if (w === 1040) {
+      await clickTop('Retomar')
+      await wait(1200)
+    }
+    await closeAll()
+  })
   await go()
   await openBill('Celular')
   await action('Pausar')
@@ -214,15 +224,37 @@ export async function recorrentesScreen(win: BrowserWindow, dir: string): Promis
     await closeAll()
   })
 
-  // Encerrar o curso (sem cobranças a partir de hoje: fica encerrada já).
-  await go()
-  await openBill('Curso de inglês')
-  await action('Encerrar')
-  await fillLabel('Sem cobranças a partir de', today)
-  await shot('c-13-encerrar-1040', 600)
-  await clickTop('Encerrar')
-  await wait(1200)
-  await closeAll()
+  // Mudar o dia do aluguel, do 25 para o 5: o dia 5 deste mês já passou e este mês ainda não foi cobrado.
+  // As duas saídas, nos dois tamanhos; grava a padrão ("cobrar este mês também").
+  await each(async (w) => {
+    await go()
+    await openBill('Aluguel')
+    await action('Mudar o dia ou onde cobra')
+    await fillLabel('Dia da cobrança', '5')
+    await blur()
+    await js(`[...document.querySelectorAll('[role="dialog"] [role="radiogroup"]')].pop()?.scrollIntoView({ block: 'center' })`)
+    await shot(`c-13-mudar-escolha-${w}`, 700)
+    if (w === 1040) {
+      await clickTop('Salvar')
+      await wait(1600)
+    }
+    await closeAll()
+  })
+
+  // Encerrar o curso (sem cobranças a partir de hoje: fica encerrada já), nos dois tamanhos; grava no fim.
+  await each(async (w) => {
+    await go()
+    await openBill('Curso de inglês')
+    await action('Encerrar')
+    await fillLabel('Sem cobranças a partir de', today)
+    await blur()
+    await shot(`c-13-encerrar-${w}`, 700)
+    if (w === 1040) {
+      await clickTop('Encerrar')
+      await wait(1200)
+    }
+    await closeAll()
+  })
 
   // A conta Reserva arquivada (o seguro pausa pelo motivo) e "precisa de atenção" na água e luz.
   log('arquivar:', JSON.stringify(await js(`(async () => { const a = (await window.grao.accounts.list()).find((x) => x.name === 'Reserva'); return window.grao.accounts.update(a.id, { archived: true }) })()`)))
@@ -249,6 +281,9 @@ export async function recorrentesScreen(win: BrowserWindow, dir: string): Promis
     await closeAll()
     await openBill('Streaming')
     await shot(`c-13-detalhe-${w}`, 900)
+    // O fim do detalhe (as ações): o topo da gaveta (título e fechar) continua fixo.
+    await js(`[...document.querySelectorAll('[data-dialog-body]')].pop()?.scrollTo(0, 99999)`)
+    await shot(`c-13-detalhe-fim-${w}`, 700)
     await closeAll()
   })
   await sidebar('closed')
