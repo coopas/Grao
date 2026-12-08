@@ -221,7 +221,10 @@
     opacity: 0;
   }
 
+  /* O botão do meio não estica sozinho (botão no grid fica do tamanho do conteúdo): sem isto, os detalhes, que
+     podem encolher até zero, ficariam na largura do título e cortados em pedaços com espaço sobrando. */
   .main {
+    width: 100%;
     max-width: 100%;
   }
 
@@ -254,10 +257,11 @@
     flex: none;
   }
 
-  /* Na linha estreita os detalhes são categoria · onde (e os selos curtos): sem etiquetas nem "fatura de…",
-     que só cortariam os outros em pedaços. */
+  /* Na linha estreita os detalhes são categoria · onde (e os selos curtos da parcela): sem etiquetas, "fatura
+     de…" nem a nota ("conta fixa"), que só cortariam os outros em pedaços. */
   .meta > .tag,
-  .meta > .invoice {
+  .meta > .invoice,
+  .meta > .note {
     display: none;
   }
 

@@ -60,6 +60,13 @@ export function isRoomy(marks: number, totalLines: number, lines: number): boole
   return marks > 0 && marks * 2 + totalLines <= lines
 }
 
+/** 0: a pagar ou receber (pendente, fatura que ainda deve); 1: o resto (previstas, feitas). */
+function payFirst(item: CalendarItem): number {
+  if (item.type === 'lancamento') return item.tx.status === 'pendente' ? 0 : 1
+  if (item.type === 'fatura') return item.state !== 'paga' && item.amountCents > 0 ? 0 : 1
+  return 1
+}
+
 interface DayCellProps {
   date: ISODate
   outside: boolean
@@ -81,7 +88,12 @@ interface DayCellProps {
  */
 export const DayCell = memo(function DayCell({ date, outside, today, selected, focusable, items = [], total, context, lines, onOpen }: DayCellProps) {
   const closings = items.filter((i) => i.type === 'fechamento').map((i) => describeItem(i, context))
-  const marks = items.filter((i) => i.type !== 'fechamento' && !inDayTotal(i)).map((i) => ({ item: i, text: describeItem(i, context) }))
+  // O que pagar (pendente, fatura que ainda deve) vem antes das previstas e do que já foi feito: com poucas
+  // linhas, ele nunca fica atrás do "+N". A ordem da API vale dentro de cada grupo.
+  const marks = items
+    .filter((i) => i.type !== 'fechamento' && !inDayTotal(i))
+    .map((i, n) => ({ item: i, text: describeItem(i, context), rank: payFirst(i), n }))
+    .sort((a, b) => a.rank - b.rank || a.n - b.n)
   const line = totalLineOf(total)
   const hasTotal = total !== undefined && line !== null
   const layout = cellLayout(marks.length, hasTotal, lines)

@@ -97,7 +97,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
               {tx.installment.number}/{tx.installment.count}
             </span>
           )}
-          {note && <span className={styles.badge}>{note}</span>}
+          {note && <span className={`${styles.badge} ${styles.note}`}>{note}</span>}
           {tx.invoiceMoved && (
             <span className={styles.badge} title="Movida à mão para outra fatura">
               movida

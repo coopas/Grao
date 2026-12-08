@@ -814,6 +814,21 @@ test('dia vencido com conta a pagar, a fatura de hoje e o total, a 2 linhas: as 
   expect(container.querySelector('[role="gridcell"]')!.getAttribute('aria-label')).toContain('Gastos do dia')
 })
 
+test('a 2 linhas, a fatura a pagar e o pendente vêm antes das previstas (o que pagar nunca fica atrás do "+N")', () => {
+  const ctx = { today: '2026-12-08', accounts: new Map([[1, nubank]]), cards: new Map(), invoices: new Map() }
+  const items = [
+    previsto(71, '2026-12-15', 'Guardar todo mês', 40_000, { kind: 'transferencia', destAccountId: 2, auto: true }),
+    previsto(72, '2026-12-15', 'Diarista', 15_000, { auto: true }),
+    fatura('2026-12-15', 2, 'Roxinho', 21, 87_810, 'fechada')
+  ]
+  const { container } = render(
+    <DayCell date="2026-12-15" outside={false} today="2026-12-08" selected={false} focusable={false} items={items} total={undefined} context={ctx} lines={2} onOpen={() => {}} />
+  )
+  const rows = [...container.querySelectorAll('li')].map((li) => li.getAttribute('data-kind'))
+  expect(rows[0]).toBe('fatura')
+  expect(container).toHaveTextContent('+1')
+})
+
 test('dia em que os estornos passam das compras: "Estornos + R$ X" na célula, no nome e no painel', () => {
   const ctx = { today: '2026-12-20', accounts: new Map([[1, nubank]]), cards: new Map(), invoices: new Map() }
   const total = { type: 'dia' as const, date: '2026-12-09', spentCents: -4_000, receivedCents: 0, count: 1, amountCents: -4_000 }
