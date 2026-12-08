@@ -12,7 +12,8 @@ import { NotFoundError } from './errors'
 import { listAccounts } from './accounts'
 import { listCategories } from './categories'
 import { ensureInvoice, getCard, invoiceCredits, invoiceSums, listCards, listInvoices } from './cards'
-import { getSetting, setSetting } from './settings'
+import { keepSequenceAbove, nextInSequence } from './sequence'
+import { getSetting } from './settings'
 
 export type { TxFilter, PaymentInput, PaymentError }
 
@@ -238,29 +239,23 @@ function invoiceOf(db: Db, cardId: number, invoiceId: number | null): Invoice | 
  * Próximo número de grupo de parcelas, guardado em `settings` (vai junto no backup; a ponte não expõe a
  * chave). Nunca volta atrás: o id de linha não serve, porque o SQLite reaproveita ids depois de excluir, e
  * um grupo apagado que volta pelo "Desfazer" encontraria outra compra com o mesmo número.
+ * Piso (`nextInSequence` usa o maior dos dois): com a chave guardada, o maior grupo que existe + 1 (um
+ * backup com a chave atrasada ou mexida nunca junta uma compra nova a um grupo que já existe); sem a chave
+ * (banco de antes do contador, backup v1), depois de todo grupo e de todo id, porque grupos antigos tinham o
+ * id da parcela 1.
  */
 const GROUP_COUNTER_KEY = 'interno.proximoGrupoParcelas'
 
-/** Valor guardado do contador; sem a chave, começa depois de todo grupo e todo id que já existem. */
-function groupCounter(db: Db): number {
+const groupFloor = (db: Db) => (): number => {
   const stored = Number(getSetting(db, GROUP_COUNTER_KEY))
-  if (Number.isSafeInteger(stored) && stored >= 1) return stored
+  const withIds = !(Number.isSafeInteger(stored) && stored >= 1) // sem a chave, ou com um valor que não serve
   return db.get<{ n: number }>(
-    'SELECT MAX(COALESCE(MAX(installment_group), 0), COALESCE(MAX(id), 0)) + 1 AS n FROM transactions'
+    `SELECT MAX(COALESCE(MAX(installment_group), 0), ${withIds ? 'COALESCE(MAX(id), 0)' : '0'}) + 1 AS n FROM transactions`
   )!.n
 }
 
 /** Entrega um número de grupo e avança o contador; dentro da transação que cria as parcelas (desfaz junto). */
-function nextGroup(db: Db): number {
-  const group = groupCounter(db)
-  setSetting(db, GROUP_COUNTER_KEY, String(group + 1))
-  return group
-}
-
-/** Depois de restaurar: o contador fica depois de todo grupo devolvido (um backup antigo pode estar atrás). */
-function keepGroupCounterAbove(db: Db, group: number): void {
-  if (groupCounter(db) <= group) setSetting(db, GROUP_COUNTER_KEY, String(group + 1))
-}
+const nextGroup = (db: Db): number => nextInSequence(db, GROUP_COUNTER_KEY, groupFloor(db))
 
 /** Fatura do mês, recusando com 'data' um mês fora da faixa de datas (compra no fim de dezembro de 2999). */
 function invoiceForMonth(db: Db, cardId: number, m: MonthKey): Invoice {
@@ -583,7 +578,7 @@ export function restoreMany(db: Db, rows: Transaction[]): Transaction[] {
       }
       ids[k] = insertRow(db, columns, cleanTags(t.tags), free.has(k) ? t.id : undefined)
     }
-    if (byGroup.size) keepGroupCounterAbove(db, Math.max(...byGroup.keys()))
+    if (byGroup.size) keepSequenceAbove(db, GROUP_COUNTER_KEY, Math.max(...byGroup.keys()))
     return byIds(db, ids)
   })
 }

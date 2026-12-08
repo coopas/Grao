@@ -13,21 +13,27 @@ import { allTransactions } from '../repo/transactions'
 // - cartao: o cartão da compra ou do estorno, ou o que recebe o pagamento da fatura (a conta que paga
 //   fica em `conta`);
 // - fatura: o mês (mm/aaaa) em que fecha a fatura do lançamento (compra, estorno ou pagamento);
-// - parcela: "k/n" da parcela; total_parcelado: a soma das parcelas do grupo que existem;
+// - parcela: "k de n" (nunca "k/n", que o Excel lê como data);
+// - total_parcelas_restantes: a soma das parcelas do grupo que ainda existem (as apagadas não entram; o
+//   total original da compra não é guardado);
 // - fatura_movida: "sim" se a pessoa mudou a compra de fatura;
 // - conta_fixa: o nome da conta fixa (recorrência) que gerou o lançamento.
 
 const COLUMNS = [
   'data', 'tipo', 'situacao', 'descricao', 'categoria', 'conta', 'conta_destino', 'valor', 'etiquetas', 'observacao',
-  'cartao', 'fatura', 'parcela', 'total_parcelado', 'fatura_movida', 'conta_fixa'
+  'cartao', 'fatura', 'parcela', 'total_parcelas_restantes', 'fatura_movida', 'conta_fixa'
 ]
 
 /**
- * Célula de texto: neutraliza fórmula (apóstrofo na frente, também antes de tabulação ou retorno de
- * carro, que a planilha pode descartar antes de ler o "=") e põe entre aspas o que precisa.
+ * Começo que a planilha pode ler como fórmula: `=`, `+`, `-` ou `@`, mesmo depois de espaços, também nas
+ * formas de largura total (U+FF1D, U+FF0B, U+FF0D, U+FF20), que algumas planilhas convertem; ou tabulação e
+ * retorno de carro, que ela pode descartar antes de ler o "=".
  */
+const FORMULA_START = /^(\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|[\t\r])/
+
+/** Célula de texto: neutraliza fórmula (apóstrofo na frente) e põe entre aspas o que precisa. */
 function text(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  const safe = FORMULA_START.test(value) ? `'${value}` : value
   return quote(safe)
 }
 
@@ -78,11 +84,11 @@ export function transactionsCsv(db: Db): string {
       text(t.notes),
       text(name(cards, t.cardId ?? t.destCardId)),
       month ? brMonth(month) : '',
-      inst ? `${inst.number}/${inst.count}` : '',
+      inst ? `${inst.number} de ${inst.count}` : '',
       inst ? cents(groupTotals.get(inst.group)!, t.kind === 'despesa') : '',
       t.invoiceMoved ? 'sim' : '',
       t.recurrence ? text(fixedBills.get(t.recurrence.id) ?? '') : ''
     ].join(';')
   })
-  return `﻿${[COLUMNS.join(';'), ...rows].join('\r\n')}\r\n`
+  return `\uFEFF${[COLUMNS.join(';'), ...rows].join('\r\n')}\r\n`
 }

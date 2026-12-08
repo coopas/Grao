@@ -6,11 +6,14 @@ import { openDb, type Db } from '../../../src/main/db/connection'
 import { APP_ID, migrate, SCHEMA_VERSION } from '../../../src/main/db/migrate'
 import { migration001 } from '../../../src/main/db/migrations/001-init'
 import { exportBackup } from '../../../src/main/backup/export'
-import { BackupRefusedError, importBackup, inspectBackup } from '../../../src/main/backup/import'
-import { startup } from '../../../src/main/startup'
+import { BackupRefusedError, importBackup, inspectBackup, NOT_GRAO_SHAPE } from '../../../src/main/backup/import'
+import { referenceSchema, schemaOf, schemaProblem } from '../../../src/main/db/schema'
+import { createCard } from '../../../src/main/repo/cards'
+import { createRecurrence } from '../../../src/main/repo/recurrences'
+import { DETAIL, startup } from '../../../src/main/startup'
 import { listAccounts } from '../../../src/main/repo/accounts'
 import { listCategories } from '../../../src/main/repo/categories'
-import { allTransactions } from '../../../src/main/repo/transactions'
+import { allTransactions, createTransaction } from '../../../src/main/repo/transactions'
 import { accountBalance, totalBalance } from '../../../src/core/balances'
 import { monthFigures, netWorthSeries, periodSummary, spendingByCategory } from '../../../src/core/summary'
 import { periodRange } from '../../../src/shared/dates'
@@ -288,4 +291,99 @@ test('banco de outra origem com o carimbo do Grão e versão 0 continua sendo mi
   rawSqlite(old, `PRAGMA application_id = ${APP_ID}; PRAGMA user_version = 0;`)
   importBackup({ livePath, backupPath: old, backupsDir: box.backupsDir, now })
   expect(userVersion(livePath)).toBe(SCHEMA_VERSION)
+})
+
+describe('forma do banco: carimbo e versão do Grão não bastam', () => {
+  /** Um backup v2 de verdade, mexido de fora com `sql`. */
+  function forged(name: string, sql: string): string {
+    const path = join(box.dir, name)
+    const db = box.open(livePath)
+    exportBackup(db, path)
+    db.close()
+    rawSqlite(path, sql)
+    return path
+  }
+  const cases: [string, () => string][] = [
+    ['só uma tabela estranha (sem nenhuma do Grão)', () => {
+      const path = join(box.dir, 'lixo.grao')
+      rawSqlite(path, `PRAGMA application_id = ${APP_ID}; PRAGMA user_version = ${SCHEMA_VERSION}; CREATE TABLE lixo (x);`)
+      return path
+    }],
+    ['uma tabela do Grão faltando', () => forged('sem-tabela.grao', 'DROP TABLE recurrence_amounts')],
+    ['uma coluna faltando', () => forged('sem-coluna.grao', 'ALTER TABLE cards DROP COLUMN art_key')],
+    ['um gatilho a mais', () => forged('gatilho.grao', 'CREATE TRIGGER evil AFTER INSERT ON tags BEGIN DELETE FROM transaction_tags; END')],
+    ['uma visão a mais', () => forged('visao.grao', 'CREATE VIEW v AS SELECT * FROM accounts')],
+    ['uma tabela a mais', () => forged('tabela.grao', 'CREATE TABLE extra (x)')],
+    ['um índice a mais', () => forged('indice.grao', 'CREATE INDEX idx_extra ON tags (name)')]
+  ]
+  test.each(cases)('backup com %s é recusado e os dados atuais ficam iguais', (_, make) => {
+    const path = make()
+    const before = hash(livePath)
+    let error: unknown = null
+    try {
+      importBackup({ livePath, backupPath: path, backupsDir: box.backupsDir, now })
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(BackupRefusedError)
+    expect((error as BackupRefusedError).reason).toBe('nao-e-grao')
+    expect((error as Error).message).toBe(NOT_GRAO_SHAPE)
+    expect(hash(livePath)).toBe(before)
+    expect(readdirSync(box.dir).filter((f) => f.startsWith('.grao-temp'))).toEqual([])
+  })
+
+  test('backup v2 de verdade e backup v1 migrado têm a mesma forma do app', () => {
+    const v2 = join(box.dir, 'v2.grao')
+    const live = box.open(livePath)
+    exportBackup(live, v2)
+    live.close()
+    expect(() => importBackup({ livePath, backupPath: v2, backupsDir: box.backupsDir, now })).not.toThrow()
+    expect(() => importBackup({ livePath, backupPath: v1File, backupsDir: box.backupsDir, now: new Date(2026, 11, 8, 10, 0, 1) })).not.toThrow()
+    const db = box.open(livePath)
+    expect(schemaProblem(db)).toBeNull()
+    expect(schemaOf(db)).toEqual(referenceSchema())
+  })
+
+  test.each([
+    ['gatilho a mais', 'CREATE TRIGGER evil AFTER INSERT ON tags BEGIN DELETE FROM transaction_tags; END'],
+    ['tabela faltando', 'DROP TABLE recurrence_amounts']
+  ])('arquivo de dados com %s: a abertura vai para a recuperação, sem apagar nem mudar o arquivo', (_, sql) => {
+    const dataDir = join(box.dir, 'pasta')
+    mkdirSync(dataDir)
+    const path = join(dataDir, 'grao.db')
+    const live = box.open(livePath)
+    exportBackup(live, path)
+    live.close()
+    rawSqlite(path, sql)
+    const before = hash(path)
+    const s = startup(dataDir, now)
+    expect(s).toMatchObject({ ok: false, reason: 'corrompido', detail: DETAIL.wrongShape })
+    expect(hash(path)).toBe(before)
+  })
+
+  test('arquivo de dados só com uma tabela estranha e o carimbo do Grão: recuperação, não um app que falha em toda tela', () => {
+    const dataDir = join(box.dir, 'pasta-lixo')
+    mkdirSync(dataDir)
+    rawSqlite(join(dataDir, 'grao.db'), `PRAGMA application_id = ${APP_ID}; PRAGMA user_version = ${SCHEMA_VERSION}; CREATE TABLE lixo (x);`)
+    expect(startup(dataDir, now)).toMatchObject({ ok: false, reason: 'corrompido' })
+  })
+})
+
+test('depois de importar um backup v1, o primeiro grupo de parcelas e a primeira conta fixa novos ficam acima de todo id', () => {
+  importBackup({ livePath, backupPath: v1File, backupsDir: box.backupsDir, now })
+  const db = box.open(livePath)
+  expect(db.get("SELECT 1 FROM settings WHERE key LIKE 'interno.%'")).toBeUndefined()
+  const maxTx = db.get<{ n: number }>('SELECT MAX(id) AS n FROM transactions')!.n
+  const card = createCard(db, { name: 'Novo', limitCents: 0, closingDay: 10, dueDay: 20, payAccountId: 1, artKey: null })
+  const compra = createTransaction(db, {
+    kind: 'despesa', status: 'pago', date: '2026-12-08', amountCents: 3_000, accountId: null, cardId: card.id, destAccountId: null,
+    categoryId: 1, description: 'Primeira parcelada', notes: '', tags: [], installments: 3
+  })
+  expect(compra.installment!.group).toBeGreaterThan(maxTx)
+  const fixa = createRecurrence(db, {
+    kind: 'despesa', accountId: 1, cardId: null, destAccountId: null, categoryId: 1, description: 'Primeira fixa', notes: '',
+    unit: 'mes', every: 1, startDate: '2026-12-08', endDate: null, auto: true, amountCents: 100
+  }, TODAY)
+  expect(fixa.id).toBe(1) // nenhuma recorrência antes
+  expect(Number(db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'interno.proximaRecorrencia'")!.value)).toBe(2)
 })

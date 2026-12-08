@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, openSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -115,11 +115,40 @@ export function writeVia(dest: string, now: Date, write: (temp: string) => void)
   const temp = tempBeside(dest, now)
   try {
     write(temp)
+    syncFile(temp)
     if (existsSync(dest)) throw new Error(`O destino já existe: ${basename(dest)}`)
     renameRetrying(temp, dest)
   } catch (e) {
     removeWithSideFiles(temp)
     throw e
+  }
+  syncDir(dirname(dest))
+}
+
+/**
+ * Manda para o disco o que está no cache do sistema (`fsync`; `FlushFileBuffers` no Windows). O SQLite não
+ * faz isso no arquivo que o `VACUUM INTO` gera: sem isto, uma queda de energia logo depois da renomeação
+ * poderia deixar com o nome final um arquivo pela metade.
+ */
+export function syncFile(path: string): void {
+  const fd = openSync(path, 'r+')
+  try {
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** Grava no disco a entrada da pasta (a renomeação), onde o sistema deixa abrir a pasta para isso (no Windows, não). */
+export function syncDir(dir: string): void {
+  let fd: number | null = null
+  try {
+    fd = openSync(dir, 'r')
+    fsyncSync(fd)
+  } catch {
+    // Windows (EISDIR/EPERM): a pasta não abre como arquivo; fica a renomeação que o sistema já fez
+  } finally {
+    if (fd !== null) closeSync(fd)
   }
 }
 

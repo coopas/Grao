@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 // Falhas injetadas na troca do arquivo: a renomeação do arquivo novo para o lugar do banco vivo
 // falha (`fail`), ou dá certo mas deixa um arquivo que não abre (`corrupt`). `plan` dá a sequência
 // exata, uma ação por renomeação para o banco vivo; sem plano valem os contadores.
-const inject = vi.hoisted(() => ({ target: '', fail: 0, corrupt: 0, plan: [] as ('fail' | 'corrupt' | 'ok')[] }))
+// `full`: pasta em que mandar um arquivo para o disco (`fsync`) falha como disco cheio. `events`: ordem dos
+// `fsync` e das renomeações, para conferir que nada entra no lugar antes de estar no disco.
+const inject = vi.hoisted(() => ({
+  target: '', fail: 0, corrupt: 0, plan: [] as ('fail' | 'corrupt' | 'ok')[], full: '', events: [] as string[], fds: new Map<number, string>()
+}))
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>()
   const renameSync: typeof fs.renameSync = (from, to) => {
@@ -16,14 +20,28 @@ vi.mock('node:fs', async (importOriginal) => {
     else if (hit && inject.corrupt > 0) (inject.corrupt--, (action = 'corrupt'))
     if (action === 'fail') throw Object.assign(new Error('EIO: falha de disco'), { code: 'EIO' })
     fs.renameSync(from, to)
+    inject.events.push('rename ' + resolve(String(from)) + ' -> ' + resolve(String(to)))
     if (action === 'corrupt') fs.writeFileSync(to, 'estragado depois de trocar')
   }
-  return { ...fs, default: { ...fs, renameSync }, renameSync }
+  const openSync = ((path: string, flags?: string, mode?: number) => {
+    const fd = fs.openSync(path, flags ?? 'r', mode)
+    inject.fds.set(fd, resolve(String(path)))
+    return fd
+  }) as typeof fs.openSync
+  const fsyncSync: typeof fs.fsyncSync = (fd) => {
+    const path = inject.fds.get(fd) ?? ''
+    if (inject.full && dirname(path) === inject.full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+    fs.fsyncSync(fd)
+    inject.events.push('fsync ' + path)
+  }
+  const mocked = { renameSync, openSync, fsyncSync }
+  return { ...fs, default: { ...fs, ...mocked }, ...mocked }
 })
 
 import { allTransactions, removeTransaction } from '../../../src/main/repo/transactions'
 import { exportBackup } from '../../../src/main/backup/export'
 import { DataAtRiskError, importBackup, ReplaceUndoneError } from '../../../src/main/backup/import'
+import { ExpectedError } from '../../../src/main/repo/errors'
 import { recoverFromBackup } from '../../../src/main/backup/recover'
 import { createDataHost } from '../../../src/main/data-host'
 import { buildBackupHandlers, type BackupUi } from '../../../src/main/ipc'
@@ -52,6 +70,8 @@ afterEach(() => {
   inject.fail = 0
   inject.corrupt = 0
   inject.plan = []
+  inject.full = ''
+  inject.events = []
   box.cleanup()
   vi.restoreAllMocks()
 })
@@ -125,6 +145,43 @@ test('a cópia de antes de importar sai estragada: nada é trocado e nenhuma có
   run()
   expect(count(live)).toBe(3)
   expect(readdirSync(box.backupsDir).filter((f) => f.startsWith('pre-importacao-'))).toHaveLength(7)
+})
+
+test('disco cheio ao preparar o backup (antes da troca): erro esperado que diz que os dados atuais não mudaram', () => {
+  inject.full = resolve(box.dir) // o temporário preparado fica ao lado do banco
+  let error: unknown
+  try {
+    run()
+  } catch (e) {
+    error = e
+  }
+  expect(error).toBeInstanceOf(ExpectedError)
+  expect((error as Error).message).toMatch(/Os seus dados atuais não foram alterados/)
+  expect((error as Error).message).not.toMatch(/troca/)
+  expect(count(live)).toBe(2)
+  expect(readdirSync(box.dir).filter((f) => f.startsWith('.grao-temp'))).toEqual([])
+})
+
+test('disco cheio ao guardar a cópia de segurança: erro esperado, nada trocado', () => {
+  inject.full = resolve(box.backupsDir)
+  expect(run).toThrow(/Os seus dados atuais não foram alterados/)
+  expect(count(live)).toBe(2)
+  expect(readdirSync(box.backupsDir).filter((f) => f.startsWith('pre-importacao-'))).toEqual([])
+})
+
+test('a cópia de segurança e o arquivo preparado vão para o disco antes de receberem o nome final', () => {
+  run()
+  /** O arquivo que foi renomeado para `dest` foi mandado para o disco antes da renomeação. */
+  const syncedBeforeRename = (dest: string) => {
+    const at = inject.events.findIndex((e) => e.startsWith('rename ') && e.endsWith(' -> ' + dest))
+    expect(at).toBeGreaterThanOrEqual(0)
+    const from = inject.events[at].slice('rename '.length, inject.events[at].indexOf(' -> '))
+    const synced = inject.events.indexOf('fsync ' + from)
+    expect(synced).toBeGreaterThanOrEqual(0)
+    expect(synced).toBeLessThan(at)
+  }
+  syncedBeforeRename(resolve(join(box.backupsDir, SAFETY)))
+  syncedBeforeRename(resolve(live))
 })
 
 test('recuperação: a cópia não entra e o arquivo guardado de lado não volta: erro próprio, que diz onde ele está', () => {

@@ -14,8 +14,8 @@ import { CARDS_TODAY, seedCardsDb } from './helpers'
 // A planilha da entrega 2: as colunas da primeira entrega continuam no mesmo lugar e as novas vêm no fim.
 
 const OLD_COLUMNS = 'data;tipo;situacao;descricao;categoria;conta;conta_destino;valor;etiquetas;observacao'
-const HEADER = `${OLD_COLUMNS};cartao;fatura;parcela;total_parcelado;fatura_movida;conta_fixa`
-const NEW_COLUMNS = HEADER.split(';').length
+const HEADER = `${OLD_COLUMNS};cartao;fatura;parcela;total_parcelas_restantes;fatura_movida;conta_fixa`
+const COLUMN_COUNT = HEADER.split(';').length
 
 /**
  * Leitor RFC 4180 estrito (com ";" no lugar da vírgula): campo entre aspas com "" para aspas; fora de
@@ -78,18 +78,19 @@ describe('csv com cartões, parcelas e contas fixas', () => {
   test('csv: compra parcelada e pagamento', () => {
     // Parcela: o cartão, a fatura em que cai, "k/n" e o total do grupo.
     expect(transactionsCsv(db)).toContain(';-33,34;')
-    expect(lines()).toContain('20/11/2026;despesa;pago;Fone;Mercado;;;-33,34;eletrônicos;;Nubank;12/2026;1/3;-100,00;;')
-    expect(lines()).toContain('20/12/2026;despesa;pago;Fone;Mercado;;;-33,33;eletrônicos;;Nubank;01/2027;2/3;-100,00;;')
+    expect(transactionsCsv(db)).not.toMatch(/;\d{1,2}\/\d{1,2};/) // "k/n" o Excel leria como data
+    expect(lines()).toContain('20/11/2026;despesa;pago;Fone;Mercado;;;-33,34;eletrônicos;;Nubank;12/2026;1 de 3;-100,00;;')
+    expect(lines()).toContain('20/12/2026;despesa;pago;Fone;Mercado;;;-33,33;eletrônicos;;Nubank;01/2027;2 de 3;-100,00;;')
     // Pagamento de fatura: a conta que paga E o cartão que recebe, com a fatura paga.
     expect(lines()).toContain('25/11/2026;transferencia;pago;Pagamento da fatura · Nubank;;Conta;;50,00;;;Nubank;11/2026;;;;')
     expect(lines()).toContain('02/12/2026;transferencia;pago;Pagamento da fatura · Nubank;;Poupança;;10,00;;;Nubank;12/2026;;;;')
   })
 
-  test('grupo com parcelas apagadas: "k/n" de cada uma e o total do que sobrou', () => {
+  test('grupo com parcelas apagadas: "k de n" de cada uma e o total das que sobraram', () => {
     const cadeira = lines().filter((l) => l.includes(';Cadeira;'))
     expect(cadeira).toEqual([
-      '15/10/2026;despesa;pago;Cadeira;Mercado;;;-100,00;;;Inter;10/2026;1/4;-200,00;;',
-      '15/11/2026;despesa;pago;Cadeira;Mercado;;;-100,00;;;Inter;11/2026;2/4;-200,00;;'
+      '15/10/2026;despesa;pago;Cadeira;Mercado;;;-100,00;;;Inter;10/2026;1 de 4;-200,00;;',
+      '15/11/2026;despesa;pago;Cadeira;Mercado;;;-100,00;;;Inter;11/2026;2 de 4;-200,00;;'
     ])
   })
 
@@ -125,6 +126,31 @@ describe('csv com cartões, parcelas e contas fixas', () => {
     expect(csv).not.toMatch(/;=HIPERLINK/)
   })
 
+  test('fórmula depois de espaços e nas formas de largura total também ganha apóstrofo, também nas colunas novas', () => {
+    const conta = createAccount(db, { name: 'Outra', type: 'corrente', initialBalanceCents: 0 })
+    const mercado = listCategories(db).find((c) => c.name === 'Mercado')!
+    const card = createCard(db, { name: '＋Cartão', limitCents: 0, closingDay: 5, dueDay: 15, payAccountId: conta.id, artKey: null })
+    const base = {
+      kind: 'despesa' as const, status: 'pago' as const, date: '2026-12-01', amountCents: 100, accountId: conta.id, cardId: null,
+      destAccountId: null, categoryId: mercado.id, tags: []
+    }
+    createTransaction(db, { ...base, description: 'espaço', notes: '  =1+1' })
+    createTransaction(db, { ...base, description: 'arroba', notes: ' @x' })
+    createTransaction(db, { ...base, description: '＝SOMA(A1)', notes: '－2' })
+    createTransaction(db, { ...base, accountId: null, cardId: card.id, description: 'no cartão', notes: '' })
+    createRecurrence(db, { ...base, cardId: null, description: '＠Fixa', notes: '', unit: 'mes', every: 1, startDate: '2026-12-01',
+      endDate: null, auto: true, amountCents: 100 }, CARDS_TODAY)
+    const rows = parseCsv(transactionsCsv(db).slice(1))
+    const by = (d: string) => rows.find((r) => r[3] === d)!
+    expect(by('espaço')[9]).toBe("'  =1+1")
+    expect(by('arroba')[9]).toBe("' @x")
+    expect(by("'＝SOMA(A1)")[9]).toBe("'－2")
+    expect(by('no cartão')[10]).toBe("'＋Cartão")
+    expect(by("'＠Fixa")[15]).toBe("'＠Fixa")
+    // Texto comum, mesmo com espaço na frente ou sinal no meio, fica como está.
+    expect(by('Padaria')[3]).toBe('Padaria')
+  })
+
   test('o leitor de teste é estrito de verdade', () => {
     expect(parseCsv('a;"b""c";d\r\n')).toEqual([['a', 'b"c', 'd']])
     expect(() => parseCsv('a;b"c\r\n')).toThrow()
@@ -148,7 +174,7 @@ describe('csv com cartões, parcelas e contas fixas', () => {
     expect(csv.charCodeAt(0)).toBe(0xfeff)
     const rows = parseCsv(csv.slice(1))
     expect(rows[0].join(';')).toBe(HEADER)
-    for (const r of rows) expect(r).toHaveLength(NEW_COLUMNS)
+    for (const r of rows) expect(r).toHaveLength(COLUMN_COUNT)
     expect(rows).toHaveLength(allTransactions(db).length + 1)
     const mine = rows.filter((r) => r[5] === 'Conta; "a da casa"')
     // `createTransaction` tira os espaços das pontas da descrição.
@@ -202,7 +228,6 @@ test('10.000 lançamentos com cartões, parcelas e pagamentos: a planilha sai de
   const t0 = performance.now()
   const csv = transactionsCsv(big)
   const ms = performance.now() - t0
-  console.info(`csv de ${n} lançamentos: ${Math.round(ms)} ms`)
   expect(csv.split('\r\n').length).toBe(n + 2) // cabeçalho, linhas e o fim
   expect(ms).toBeLessThan(1500) // o mesmo limite do painel, que também lê todos os lançamentos
   big.close()

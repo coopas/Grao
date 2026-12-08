@@ -38,19 +38,21 @@ export const hasData = (b: AutoBackup): boolean => b.check.ok && b.check.info.ac
  */
 export const bestCopy = <T extends AutoBackup>(list: T[]): T | undefined => list.find((b) => !b.future && hasData(b))
 
+/** Cópia que a rotação pode apagar: se tem dados (contas ou lançamentos) e se a data no nome é futura. */
+export interface PruneCandidate { path: string; hasData: boolean; future?: boolean }
+
 /**
  * Regra de rotação das cópias guardadas pelo app (automáticas e as de antes de importar): de `list`, da
  * mais nova para a mais antiga, ficam as `keep` mais novas. Exceções, para não perder a última cópia boa:
  * uma cópia com dados nunca sai se todas as mais novas forem vazias ou inutilizáveis; e as com data no
  * futuro não contam nem saem. Devolve os caminhos a apagar.
  */
-export function copiesToPrune(list: AutoBackup[], keep: number): string[] {
+export function copiesToPrune(list: PruneCandidate[], keep: number): string[] {
   const out: string[] = []
   let newerHasData = false
   list.filter((b) => !b.future).forEach((b, i) => {
-    const good = hasData(b)
-    if (i >= keep && (newerHasData || !good)) out.push(b.path)
-    if (good) newerHasData = true
+    if (i >= keep && (newerHasData || !b.hasData)) out.push(b.path)
+    if (b.hasData) newerHasData = true
   })
   return out
 }

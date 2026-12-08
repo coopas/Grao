@@ -82,7 +82,9 @@ pelo app: **Configurações › Backup › Abrir a pasta**. Desinstalar o Grão 
   - `cartao`: o cartão da compra ou do estorno, ou o cartão que recebe o pagamento da fatura (a conta
     que paga fica em `conta`);
   - `fatura`: o mês (mm/aaaa) da fatura do lançamento;
-  - `parcela`: a parcela, como `2/3`; `total_parcelado`: a soma das parcelas da compra que existem;
+  - `parcela`: a parcela, como `2 de 3` (escrito assim para o Excel não ler como data);
+  - `total_parcelas_restantes`: a soma das parcelas da compra que ainda existem (parcelas apagadas não
+    entram);
   - `fatura_movida`: `sim` quando a compra foi mudada de fatura à mão;
   - `conta_fixa`: o nome da conta fixa que gerou o lançamento.
 

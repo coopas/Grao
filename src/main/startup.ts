@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { openDb, type Db } from './db/connection'
 import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, assertMigrationList, migrate, type Migration } from './db/migrate'
+import { schemaProblem } from './db/schema'
 import { runAutoBackup } from './backup/auto'
 import { cleanTemp, freePath, stamp } from './backup/files'
 import { copyLive } from './backup/import'
@@ -22,6 +23,8 @@ export const BACKUPS_DIR = 'backups'
 export const DETAIL = {
   damaged: 'O arquivo de dados está danificado e não pôde ser aberto.',
   notGrao: 'O arquivo de dados não é um banco do Grão.',
+  wrongShape:
+    'O arquivo de dados tem o carimbo do Grão, mas não a forma dos dados que o Grão grava (tabelas faltando ou a mais). Ele não foi apagado nem mudado.',
   missing: 'O arquivo de dados não foi encontrado na pasta dos dados, ou está vazio.',
   inaccessible:
     'O arquivo de dados não pôde ser aberto agora; talvez outro programa esteja usando o arquivo. Até onde o Grão consegue ver, não há nada de errado com os dados.',
@@ -67,7 +70,8 @@ function hasKeptData(userDataDir: string, backupsDir: string): boolean {
  * Olha o banco antes de abrir do jeito normal (que liga o WAL e migra): uma conexão comum, só com
  * leituras, não muda nenhum byte de um arquivo que não seja do Grão ou seja de versão mais nova.
  */
-function probe(livePath: string, latest: number, missingOk: boolean): Probe {
+function probe(livePath: string, migrations: Migration[], missingOk: boolean): Probe {
+  const latest = Math.max(...migrations.map((m) => m.version))
   let size: number
   try {
     const st = existsSync(livePath) ? statSync(livePath) : null
@@ -91,6 +95,14 @@ function probe(livePath: string, latest: number, missingOk: boolean): Probe {
     if (version > latest) return { kind: 'falha', reason: 'migracao', detail: DETAIL.newer, newerVersion: true }
     const check = raw.prepare('PRAGMA integrity_check(1)').all() as { integrity_check: string }[]
     if (check.length !== 1 || check[0].integrity_check !== 'ok') return { kind: 'falha', reason: 'corrompido', detail: DETAIL.damaged }
+    // Já na versão do app: a forma é conferida aqui, antes de abrir do jeito normal (que liga o WAL).
+    if (version === latest) {
+      const problem = schemaProblem({ all: <T,>(sql: string, ...p: unknown[]) => raw!.prepare(sql).all(...(p as SQLInputValue[])) as T[] }, migrations)
+      if (problem !== null) {
+        console.error('abertura: o banco não tem a forma do Grão', problem)
+        return { kind: 'falha', reason: 'corrompido', detail: DETAIL.wrongShape }
+      }
+    }
     return { kind: 'grao', version }
   } catch (e) {
     console.error('abertura: o banco não pôde ser lido', e)
@@ -179,7 +191,7 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
 
   const latest = Math.max(...migrations.map((m) => m.version))
   const missingOk = options.allowFresh === true || !hasKeptData(userDataDir, backupsDir)
-  const found = probe(livePath, latest, missingOk)
+  const found = probe(livePath, migrations, missingOk)
   if (found.kind === 'falha') return fail(found.reason, found.detail, found.newerVersion)
 
   if (found.kind === 'grao' && found.version >= 1 && found.version < latest) {
@@ -209,6 +221,14 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
       return fail('migracao', DETAIL.migration)
     }
     throw e
+  }
+  // Carimbo e versão certos não bastam: com outra forma, toda tela falharia; vai para a recuperação. (Um banco
+  // já na versão do app foi conferido em `probe`; aqui, o que acabou de ser migrado.)
+  const problem = schemaProblem(db, migrations)
+  if (problem !== null) {
+    console.error('abertura: o banco não tem a forma do Grão', problem)
+    db.close()
+    return fail('corrompido', DETAIL.wrongShape)
   }
 
   // A cópia do dia nunca impede a abertura.

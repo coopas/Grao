@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { join } from 'node:path'
 import type { Db } from '../../../src/main/db/connection'
 import { APP_ID, SCHEMA_VERSION } from '../../../src/main/db/migrate'
-import { allTransactions, createTransaction, removeTransaction } from '../../../src/main/repo/transactions'
+import { allTransactions, createTransaction, removeGroup, removeTransaction } from '../../../src/main/repo/transactions'
 import { listAccounts } from '../../../src/main/repo/accounts'
 import { listCategories } from '../../../src/main/repo/categories'
 import { cardFlows, invoiceCredits, invoiceSums, listCards, listInvoices } from '../../../src/main/repo/cards'
@@ -291,9 +291,9 @@ describe('csv', () => {
   test('csv: despesa negativa com vírgula decimal', () => expect(transactionsCsv(open(livePath))).toContain(';-86,40;'))
   test('csv: BOM, cabeçalho, datas dd/mm/aaaa, acentos, etiquetas e quebra de linha entre aspas', () => {
     const csv = transactionsCsv(open(livePath))
-    expect(csv.startsWith('﻿')).toBe(true)
+    expect(csv.startsWith('\uFEFF')).toBe(true)
     const lines = csv.slice(1).split('\r\n')
-    expect(lines[0]).toBe('data;tipo;situacao;descricao;categoria;conta;conta_destino;valor;etiquetas;observacao;cartao;fatura;parcela;total_parcelado;fatura_movida;conta_fixa')
+    expect(lines[0]).toBe('data;tipo;situacao;descricao;categoria;conta;conta_destino;valor;etiquetas;observacao;cartao;fatura;parcela;total_parcelas_restantes;fatura_movida;conta_fixa')
     expect(lines[1]).toBe('28/11/2026;despesa;pendente;Feira açaí;Mercado;Conta Corrente;;-1234,56;;;;;;;;')
     expect(csv).toContain('03/12/2026;despesa;pago;"\'=SOMA(A1);""teste""";Mercado;Conta Corrente;;-86,40;casa, mês;"linha 1\nlinha 2"')
     expect(csv).toContain('05/12/2026;receita;pago;Salário de dezembro;Salário;Conta Corrente;;5000,00;;')
@@ -419,6 +419,47 @@ describe('backup da versão 2 (cartões, parcelas e contas fixas)', () => {
     expect(fixa.id).toBeGreaterThan(seeded.deletedRecurrence)
   })
 
+  test('backup mexido com os dois contadores para trás: compra e conta fixa novas não reaproveitam número que existe', () => {
+    const a = open(livePath)
+    exportBackup(a, file)
+    a.close()
+    rawSqlite(file, "UPDATE settings SET value = '1' WHERE key IN ('interno.proximoGrupoParcelas', 'interno.proximaRecorrencia')")
+    makeB()
+    importBackup({ livePath: pathB, backupPath: file, backupsDir, now })
+    const b = open(pathB)
+    expect(getSetting(b, 'interno.proximoGrupoParcelas')).toBe('1')
+    const groups = b.all<{ g: number }>('SELECT DISTINCT installment_group AS g FROM transactions WHERE installment_group IS NOT NULL').map((r) => r.g)
+    const recurrenceIds = b.all<{ id: number }>('SELECT id FROM recurrences').map((r) => r.id)
+    const mercado = listCategories(b).find((c) => c.name === 'Mercado')!
+    const novo = createTransaction(b, {
+      kind: 'despesa', status: 'pago', date: '2026-12-08', amountCents: 9_000, accountId: null, cardId: listCards(b)[0].id,
+      destAccountId: null, categoryId: mercado.id, description: 'Nova', notes: '', tags: [], installments: 3
+    })
+    expect(novo.installment!.group).toBeGreaterThan(Math.max(...groups))
+    const fixa = createRecurrence(b, {
+      kind: 'despesa', accountId: listAccounts(b)[0].id, cardId: null, destAccountId: null, categoryId: mercado.id,
+      description: 'Nova fixa', notes: '', unit: 'mes', every: 1, startDate: '2026-12-08', endDate: null, auto: true, amountCents: 100
+    }, CARDS_TODAY)
+    expect(fixa.id).toBeGreaterThan(Math.max(...recurrenceIds))
+    // Apagar a compra nova pelo grupo não leva nada das antigas.
+    const before = allTransactions(b).filter((t) => t.installment && t.installment.group !== novo.installment!.group).length
+    removeGroup(b, novo.id)
+    expect(allTransactions(b).filter((t) => t.installment).length).toBe(before)
+  })
+
+  test('backup num caminho com acentos, espaços e emoji: exporta, confere e importa', () => {
+    const odd = join(dir, 'Meus backups ação', 'grão de café 🌱 (cópia).grao')
+    mkdirSync(join(dir, 'Meus backups ação'))
+    const a = open(livePath)
+    exportBackup(a, odd)
+    const rows = allTransactions(a)
+    a.close()
+    expect(inspectBackup(odd)).toMatchObject({ ok: true, info: { schemaVersion: 2, transactions: rows.length } })
+    makeB()
+    importBackup({ livePath: pathB, backupPath: odd, backupsDir: join(dir, 'Cópias ç'), now })
+    expect(allTransactions(open(pathB))).toEqual(rows)
+  })
+
   test('a geração das contas fixas depois de importar não duplica cobrança', () => {
     const { a, b } = roundTrip()
     expect(runGeneration(b, CARDS_TODAY).created).toBe(0)
@@ -506,16 +547,51 @@ describe('cópias de antes de importar', () => {
     expect(preFiles()).toHaveLength(PRE_IMPORT_KEEP + 1)
   })
 
-  test('importação recusada ou que falha não apaga nenhuma cópia antiga', () => {
+  test('arquivo recusado logo na conferência: nenhuma cópia feita, nenhuma apagada', () => {
     const db = open(livePath)
     for (let d = 1; d <= 9; d++) exportBackup(db, join(backupsDir, preName(d)))
     db.close()
     const before = preFiles()
     expect(() => importBackup({ livePath, backupPath: newerFile, backupsDir, now })).toThrow(BackupRefusedError)
+    expect(preFiles()).toEqual(before)
+  })
+
+  test('importação que falha depois da cópia: a rotação roda e a cópia nova fica; falhas repetidas não enchem a pasta', () => {
+    const db = open(livePath)
+    for (let d = 1; d <= 9; d++) exportBackup(db, join(backupsDir, preName(d)))
+    db.close()
     const trap = join(dir, 'armadilha.grao')
     rawSqlite(trap, `PRAGMA application_id = ${APP_ID}; CREATE TABLE accounts (x);`)
-    expect(() => importBackup({ livePath, backupPath: trap, backupsDir, now })).toThrow()
-    expect(preFiles()).toEqual(expect.arrayContaining(before))
+    for (let i = 0; i < 5; i++) {
+      const at = new Date(2026, 11, 7, 14, 30, 5 + i)
+      expect(() => importBackup({ livePath, backupPath: trap, backupsDir, now: at })).toThrow(/não foram alterados/)
+      expect(preFiles()).toContain(`pre-importacao-20261207-14300${5 + i}.db`)
+      expect(preFiles()).toHaveLength(PRE_IMPORT_KEEP)
+    }
+    expect(allTransactions(open(livePath))).toHaveLength(3)
+  })
+
+  test('relógio que voltou no mesmo dia: a cópia desta importação nunca é apagada, e conta entre as mantidas', () => {
+    const db = open(livePath)
+    for (let h = 11; h <= 17; h++) exportBackup(db, join(backupsDir, `pre-importacao-20261207-${h}0000.db`))
+    exportBackup(db, file)
+    db.close()
+    const early = new Date(2026, 11, 7, 10, 0, 0) // antes de todas as que já estão lá
+    const { safetyCopy } = importBackup({ livePath, backupPath: file, backupsDir, now: early })
+    expect(safetyCopy).toBe(join(backupsDir, 'pre-importacao-20261207-100000.db'))
+    expect(existsSync(safetyCopy)).toBe(true)
+    expect(preFiles()).toHaveLength(PRE_IMPORT_KEEP)
+    expect(preFiles()).not.toContain('pre-importacao-20261207-110000.db') // a mais velha das outras saiu no lugar dela
+  })
+
+  test('o arquivo importado nunca é apagado pela rotação, mesmo sendo uma cópia antiga de antes de importar', () => {
+    const db = open(livePath)
+    for (let d = 1; d <= 9; d++) exportBackup(db, join(backupsDir, preName(d)))
+    db.close()
+    const source = join(backupsDir, preName(1)) // a mais antiga: a primeira a sair
+    importBackup({ livePath, backupPath: source, backupsDir, now })
+    expect(existsSync(source)).toBe(true)
+    expect(preFiles()).not.toContain(preName(2))
   })
 })
 

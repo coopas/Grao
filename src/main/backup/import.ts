@@ -2,20 +2,24 @@ import { closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync
 import { dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
-  copiesToPrune, REFUSAL_TEXT, type AutoBackup, type BackupInfo, type InspectReason, type InspectResult, type RefusalReason
+  copiesToPrune, REFUSAL_TEXT, type BackupInfo, type InspectReason, type InspectResult, type RefusalReason
 } from '@shared/backup'
 import { todayLocal } from '@shared/dates'
 import { openDb } from '../db/connection'
 import { APP_ID, SCHEMA_VERSION, MigrationError, migrate } from '../db/migrate'
+import { schemaProblem } from '../db/schema'
 import { ExpectedError } from '../repo/errors'
-import { freePath, openReadOnly, removeWithSideFiles, renameRetrying, sideFiles, stamp, tempBeside, touchesLive, writeVia } from './files'
+import {
+  freePath, openReadOnly, removeWithSideFiles, renameRetrying, samePath, sideFiles, stamp, syncDir, syncFile, tempBeside, touchesLive,
+  writeVia
+} from './files'
 
 export type { BackupInfo, InspectResult } from '@shared/backup'
 
 /** Arquivo recusado como backup; nada foi tocado. */
 export class BackupRefusedError extends Error {
-  constructor(public reason: RefusalReason) {
-    super(REFUSAL_TEXT[reason])
+  constructor(public reason: RefusalReason, message: string = REFUSAL_TEXT[reason]) {
+    super(message)
     this.name = 'BackupRefusedError'
   }
 }
@@ -151,15 +155,26 @@ export function stageReplacement(sourcePath: string, livePath: string, now: Date
       const check = db.all<{ integrity_check: string }>('PRAGMA integrity_check(1)')
       if (check.length !== 1 || check[0].integrity_check !== 'ok') throw new BackupRefusedError('corrompido')
       migrate(db)
+      // Carimbo e versão do Grão não bastam: a forma (tabelas, colunas, índices, gatilhos, visões) tem de ser a do app.
+      const problem = schemaProblem(db)
+      if (problem !== null) {
+        console.error('backup com a forma errada:', problem)
+        throw new BackupRefusedError('nao-e-grao', NOT_GRAO_SHAPE)
+      }
     } finally {
       db.close()
     }
+    syncFile(temp)
     return temp
   } catch (e) {
     removeWithSideFiles(temp)
     throw e
   }
 }
+
+/** Recusa de um arquivo com o carimbo e a versão do Grão, mas outra forma. */
+export const NOT_GRAO_SHAPE =
+  'Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.'
 
 /**
  * Tira do caminho os anexos do banco antigo (aplicados ao arquivo novo, o estragariam). Nada com
@@ -185,6 +200,7 @@ export function clearSideFiles(livePath: string, now: Date, prefix = 'anterior')
 export function swapIn(temp: string, livePath: string, now: Date): void {
   clearSideFiles(livePath, now)
   renameRetrying(temp, livePath)
+  syncDir(dirname(livePath))
 }
 
 /** Abre o banco recém-trocado e confere que está inteiro. */
@@ -194,6 +210,8 @@ function checkLive(livePath: string): void {
     migrate(db)
     const check = db.all<{ integrity_check: string }>('PRAGMA integrity_check(1)')
     if (check.length !== 1 || check[0].integrity_check !== 'ok') throw new Error('O banco trocado não passou na verificação')
+    const problem = schemaProblem(db)
+    if (problem !== null) throw new Error(`O banco trocado não tem a forma do Grão: ${problem}`)
   } finally {
     db.close()
   }
@@ -220,59 +238,121 @@ export const PRE_IMPORT_KEEP = 7
 const PRE_IMPORT_NAME = /^pre-importacao-(\d{8})-(\d{6})(?:-(\d+))?\.db$/
 
 /**
+ * Tem contas ou lançamentos? Conferência barata para a rotação (cabeçalho, carimbo e uma linha de cada
+ * tabela, sem `integrity_check`): a cópia nova foi conferida por inteiro quando foi feita, e as antigas só
+ * precisam ser separadas em "tem dados" e "vazia ou lixo". Nunca lança.
+ */
+function quickHasData(path: string): boolean {
+  if (!looksLikeSqlite(path) || hasPendingWal(path)) return false
+  let db: DatabaseSync | null = null
+  try {
+    db = openReadOnly(path)
+    if (pragma(db, 'application_id') !== APP_ID) return false
+    const row = db.prepare('SELECT EXISTS (SELECT 1 FROM accounts) OR EXISTS (SELECT 1 FROM transactions) AS x').get() as { x: number }
+    return row.x === 1
+  } catch {
+    return false
+  } finally {
+    db?.close()
+  }
+}
+
+/**
  * Rotação das cópias `pre-importacao-*` pela regra das automáticas (`copiesToPrune`): ficam as
  * `PRE_IMPORT_KEEP` mais novas (pelo nome; no mesmo segundo, a de sufixo maior é a mais nova), a última
- * com dados nunca sai, e as com data no futuro não contam nem saem.
+ * com dados nunca sai, e as com data no futuro não contam nem saem. `keep`: arquivos que nunca saem (a
+ * cópia que esta importação acabou de fazer e o arquivo de onde ela veio); contam entre as mantidas pelo
+ * lugar delas, mesmo que o relógio tenha voltado e o nome delas pareça antigo.
  */
-export function prunePreImportCopies(backupsDir: string, now: Date): void {
+export function prunePreImportCopies(backupsDir: string, now: Date, keep: string[] = []): void {
   const today = todayLocal(now).replace(/-/g, '')
   const found: { path: string; key: string; day: string }[] = []
   for (const name of readdirSync(backupsDir)) {
     const m = PRE_IMPORT_NAME.exec(name)
     if (m) found.push({ path: join(backupsDir, name), key: `${m[1]}${m[2]}${(m[3] ?? '1').padStart(6, '0')}`, day: m[1] })
   }
-  const list: AutoBackup[] = found
-    .sort((a, b) => b.key.localeCompare(a.key))
-    .map((f) => ({
-      path: f.path,
-      date: `${f.day.slice(0, 4)}-${f.day.slice(4, 6)}-${f.day.slice(6, 8)}`,
-      check: inspectBackup(f.path),
-      ...(f.day > today ? { future: true } : {})
-    }))
-  for (const path of copiesToPrune(list, PRE_IMPORT_KEEP)) removeWithSideFiles(path)
+  const kept = (path: string) => keep.some((k) => samePath(k, path))
+  // As que nunca saem vão para a frente: ocupam um dos lugares das mantidas, e a mais velha das outras sai.
+  const list = found
+    .sort((a, b) => Number(kept(b.path)) - Number(kept(a.path)) || b.key.localeCompare(a.key))
+    .map((f) => ({ path: f.path, hasData: quickHasData(f.path), ...(f.day > today && !kept(f.path) ? { future: true } : {}) }))
+  for (const path of copiesToPrune(list, PRE_IMPORT_KEEP)) {
+    if (!kept(path)) removeWithSideFiles(path)
+  }
 }
+
+/** Falha antes da troca: o banco vivo não foi tocado, e a mensagem diz isso. */
+const UNTOUCHED = 'Os seus dados atuais não foram alterados.'
 
 /**
  * Troca o banco vivo (`livePath`, já fechado pelo app) pelo conteúdo do backup. Recusa sem tocar em
  * nada se o arquivo não servir. Guarda antes `pre-importacao-AAAAMMDD-HHMMSS.db` em `backupsDir` e
  * confere que ela abre (sem isso, nada é trocado); se algo falhar depois de começar a troca, volta essa
- * cópia e lança. Só depois da troca feita as cópias de antes de importar mais antigas saem da rotação.
+ * cópia e lança. Qualquer falha antes da troca chega como erro esperado que diz que os dados atuais não
+ * mudaram. Com a cópia nova conferida, a rotação das cópias de antes de importar roda no fim, tenha a
+ * importação dado certo ou não (menos quando os dados ficaram em risco); ela nunca apaga a cópia nova nem
+ * o arquivo importado.
  */
 export function importBackup(opts: { livePath: string; backupPath: string; backupsDir: string; now: Date }): { safetyCopy: string } {
   const { livePath, backupPath, backupsDir, now } = opts
   assertImportable(backupPath, livePath)
 
-  mkdirSync(backupsDir, { recursive: true })
-  const safetyCopy = freePath(backupsDir, `pre-importacao-${stamp(now)}`)
-  copyLive(livePath, safetyCopy, now)
-  if (!inspectBackup(safetyCopy).ok) {
-    // A cópia fica onde está (nada é apagado na dúvida); a rotação nunca roda sem uma cópia nova boa.
-    throw new ExpectedError(
-      'Não foi possível guardar uma cópia de segurança dos dados atuais antes de importar, então nada foi mudado. Tente de novo.',
+  const safetyCopy = takeSafetyCopy(livePath, backupsDir, now)
+  const prune = () => {
+    try {
+      prunePreImportCopies(backupsDir, now, [safetyCopy, backupPath])
+    } catch (e) {
+      console.error('importação: não deu para apagar as cópias de antes de importar mais antigas', e)
+    }
+  }
+  try {
+    replaceWith(backupPath, livePath, safetyCopy, now)
+  } catch (e) {
+    // Dados em risco: nenhuma cópia sai até a pessoa resolver.
+    if (!(e instanceof DataAtRiskError)) prune()
+    throw e
+  }
+  prune()
+  return { safetyCopy }
+}
+
+/** Faz e confere a cópia de segurança do banco vivo; qualquer falha vira erro esperado (nada foi trocado). */
+function takeSafetyCopy(livePath: string, backupsDir: string, now: Date): string {
+  const failed = (cause: unknown) => {
+    console.error('importação: a cópia de segurança falhou', cause)
+    return new ExpectedError(
+      `Não foi possível guardar uma cópia de segurança dos dados atuais antes de importar (falta espaço no disco?), então nada foi trocado. ${UNTOUCHED}`,
       ['copia-de-seguranca']
     )
   }
+  let safetyCopy: string
+  try {
+    mkdirSync(backupsDir, { recursive: true })
+    safetyCopy = freePath(backupsDir, `pre-importacao-${stamp(now)}`)
+    copyLive(livePath, safetyCopy, now)
+  } catch (e) {
+    throw failed(e)
+  }
+  // A cópia fica onde está se não passar (nada é apagado na dúvida); a rotação nunca roda sem uma cópia nova boa.
+  const check = inspectBackup(safetyCopy)
+  if (!check.ok) throw failed(new Error(`cópia ${safetyCopy}: ${check.reason}`))
+  return safetyCopy
+}
 
-  // Até aqui o banco vivo está intacto: uma falha só apaga o temporário.
+/** Prepara o backup e troca; antes da troca, as falhas viram erro esperado; depois, volta a cópia de segurança. */
+function replaceWith(backupPath: string, livePath: string, safetyCopy: string, now: Date): void {
   let temp: string
   try {
     temp = stageReplacement(backupPath, livePath, now)
   } catch (e) {
-    if (!(e instanceof MigrationError)) throw e
-    console.error('importação: o backup não pôde ser atualizado para esta versão', e)
+    if (e instanceof BackupRefusedError || e instanceof ExpectedError) throw e
+    console.error('importação: o backup não pôde ser preparado', e)
+    if (e instanceof MigrationError) {
+      throw new ExpectedError(`Não foi possível atualizar este backup para esta versão do Grão. ${UNTOUCHED}`, ['migracao'])
+    }
     throw new ExpectedError(
-      'Não foi possível atualizar este backup para esta versão do Grão. Os seus dados atuais não foram alterados.',
-      ['migracao']
+      `Não foi possível preparar este backup para entrar no lugar dos dados (falta espaço no disco, ou o arquivo não pôde ser lido até o fim). ${UNTOUCHED}`,
+      ['preparo']
     )
   }
   try {
@@ -287,13 +367,6 @@ export function importBackup(opts: { livePath: string; backupPath: string; backu
       e
     )
   }
-  // A troca deu certo: a rotação nunca impede a importação.
-  try {
-    prunePreImportCopies(backupsDir, now)
-  } catch (e) {
-    console.error('importação: não deu para apagar as cópias de antes de importar mais antigas', e)
-  }
-  return { safetyCopy }
 }
 
 /** Volta a cópia de segurança para o lugar do banco. Se nem isso der, lança dizendo onde ela está. */
