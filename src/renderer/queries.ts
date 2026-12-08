@@ -27,9 +27,12 @@ export const keys = {
   calendar: (from: ISODate, to: ISODate) => ['calendar', from, to] as const
 }
 
-/** Itens de cada dia de `from` a `to` (pendentes, contas fixas feitas e previstas, fechamento e vencimento de faturas). */
+/**
+ * Itens de cada dia de `from` a `to` (pendentes, contas fixas feitas e previstas, fechamento e vencimento de
+ * faturas) e o total de cada dia até hoje (`dia`).
+ */
 export function useCalendar(from: ISODate, to: ISODate) {
-  return useQuery({ queryKey: keys.calendar(from, to), queryFn: () => grao.calendar.get(from, to) })
+  return useQuery({ queryKey: keys.calendar(from, to), queryFn: () => grao.calendar.get(from, to, { days: true }) })
 }
 
 /** Todos os cartões, arquivados inclusive, com a posição de hoje (devido, comprometido, disponível). */

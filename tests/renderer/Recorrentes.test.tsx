@@ -29,6 +29,7 @@ import {
 } from '../../src/renderer/features/recurrence-form/recurrenceText'
 import { movePlan, moveStart } from '../../src/renderer/features/recurrence-form/movePlan'
 import { repeatText } from '../../src/renderer/features/transaction-form/RepeatField'
+import { openBill as openBillFromNav, useBillFocus } from '../../src/renderer/nav'
 import { queryClient } from '../../src/renderer/queries'
 import { Recorrentes } from '../../src/renderer/screens/Recorrentes'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
@@ -987,4 +988,24 @@ test('primeira cobrança escolhida à mão depois da proposta: diz os meses que 
   expect(form).toHaveTextContent('Dezembro fica sem cobrança.')
   fireEvent.change(within(form).getByLabelText('Primeira cobrança'), { target: { value: '2026-12-20' } })
   expect(form).not.toHaveTextContent('sem cobrança.')
+})
+
+test('vindo de outra tela ("Ver conta fixa" no calendário), abre o detalhe daquela conta fixa', async () => {
+  let focus: number | null = -1
+  function Probe() {
+    focus = useBillFocus()
+    return null
+  }
+  openBillFromNav(2)
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <Recorrentes />
+        <Probe />
+      </ToastProvider>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByRole('dialog', { name: 'Streaming' })).toBeInTheDocument()
+  // O pedido foi atendido: voltar à tela depois não reabre o detalhe.
+  expect(focus).toBeNull()
 })

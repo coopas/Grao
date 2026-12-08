@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertCircle, ChevronDown, Plus, Repeat } from 'lucide-react'
 import type { CardSummary, RecurrenceSummary } from '@shared/api'
@@ -12,6 +12,7 @@ import { BillDialog, type BillAction } from '../features/recurrence-form/Recurre
 import { RecurrenceForm, type RecurrenceFormMode } from '../features/recurrence-form/RecurrenceForm'
 import { dateWords, frequencyText, nextChargeText } from '../features/recurrence-form/recurrenceText'
 import { relativeDay } from '../dueText'
+import { clearBillFocus, useBillFocus } from '../nav'
 import { useAccounts, useCards, useCategories, useRecurrences } from '../queries'
 import { useToday } from '../today'
 import { Art } from '../ui/Art'
@@ -48,6 +49,13 @@ export function Recorrentes() {
   const [drawer, setDrawer] = useState<DrawerState>(null)
   const [dialog, setDialog] = useState<{ action: BillAction; id: number } | null>(null)
   const [showEnded, setShowEnded] = useState(false)
+  // Vindo de outra tela ("Ver conta fixa" no calendário): abre o detalhe pedido.
+  const billFocus = useBillFocus()
+  useEffect(() => {
+    if (billFocus === null) return
+    setDrawer({ view: 'detalhe', id: billFocus })
+    clearBillFocus()
+  }, [billFocus])
 
   // Encerrada hoje (a última cobrança foi a de hoje) já não cobra mais: vai para as encerradas também.
   const live = (list ?? []).filter((r) => !isEnded(r, today))

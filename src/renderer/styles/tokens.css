@@ -175,7 +175,12 @@
   /* Calendário: altura de uma semana da grade (cabem o dia e três marcas; a grade sempre tem a altura de
      seis, para não pular entre meses de 4, 5 ou 6 semanas) e o ponto de cada marca. */
   --calendar-week: 84px;
+  /* Janela baixa (680): semanas mais baixas, com duas linhas por dia, para as seis caberem sem rolar. */
+  --calendar-week-short: 62px;
   --calendar-dot: 6px;
+  /* Seletor de mês (nome do mês com largura fixa, as setas não andam) e o aviso no meio da grade. */
+  --month-name-w: 156px;
+  --calendar-note-w: 360px;
 
   /* Foco */
   --focus-ring: 0 0 0 2px var(--grey-50), 0 0 0 4px var(--accent);

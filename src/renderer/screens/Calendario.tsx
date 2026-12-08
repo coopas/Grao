@@ -1,37 +1,26 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { useQueries } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { motion } from 'motion/react'
-import { CalendarCheck, Check, ChevronLeft, ChevronRight, CreditCard, Lock, Plus } from 'lucide-react'
-import type { CalendarItem, Result } from '@shared/api'
-import { addDays, addMonths, localDate, type ISODate } from '@shared/dates'
+import { CalendarCheck, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import type { CalendarItem, DayItem } from '@shared/api'
+import { addDays, addMonths, type ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
-import type { InvoiceView, MonthKey, Transaction, TransactionInput } from '@shared/types'
-import { callApi, grao } from '../api'
-import { dayWords, DayPanel, type DayActions } from '../features/calendar/DayPanel'
+import type { InvoiceView, MonthKey } from '@shared/types'
+import { DayCell, useShortWindow } from '../features/calendar/DayCell'
+import { DayPanel } from '../features/calendar/DayPanel'
 import { firstOfMonth, monthOf, shiftMonth, shownDays } from '../features/calendar/grid'
-import {
-  describeItem, inMonth, isToPay, isToReceive, nextToPay, nextToPayText, sumCents, type ItemContext
-} from '../features/calendar/items'
-import { invoiceName, payableInvoices } from '../features/invoice/invoiceText'
-import { PayInvoice } from '../features/invoice/PayInvoice'
-import { openQuickEntry, openTransactionEditor } from '../features/transaction-form/QuickEntry'
-import { GONE_MESSAGE, isGone } from '../features/transaction-form/stale'
-import { MarkPaid, type PayableItem, type Payment } from '../features/transaction-list/MarkPaid'
+import { inMonth, paidEarly, type ItemContext } from '../features/calendar/items'
+import { useCardInvoices, useDayActions } from '../features/calendar/useDayActions'
+import { monthWords, useMonthSummary, type SummaryFigure } from '../features/calendar/useMonthSummary'
+import { openQuickEntry } from '../features/transaction-form/QuickEntry'
 import { monthLabel } from '../features/transaction-list/days'
-import { go, openCard } from '../nav'
-import { invalidateAll, keys, useAccounts, useCalendar, useCards, useCategories, useDashboard } from '../queries'
+import { useAccounts, useCalendar, useCards, useCategories } from '../queries'
 import { useToday } from '../today'
 import { Button } from '../ui/Button'
-import { Modal } from '../ui/Modal'
 import { reducedFade, useReducedMotion } from '../ui/motion'
-import { useToast } from '../ui/Toast'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Calendario.module.css'
 
-/** Marcas por dia na grade; o resto vira "+N" (todas ficam no painel do dia). */
-const MARKS_MAX = 3
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
-const MONTH_LONG = new Intl.DateTimeFormat('pt-BR', { month: 'long' })
 
 /** Mês e dia escolhidos, lembrados enquanto o app está aberto (voltar à tela volta onde estava). */
 interface Position {
@@ -58,34 +47,10 @@ function rollOver(p: Position, today: ISODate): Position {
   }
 }
 
-/** "dezembro", ou "janeiro de 2027" fora do ano de hoje. */
-function monthWords(month: MonthKey, today: ISODate): string {
-  const name = MONTH_LONG.format(localDate(firstOfMonth(month)))
-  return month.slice(0, 4) === today.slice(0, 4) ? name : `${name} de ${month.slice(0, 4)}`
-}
-
-/** Valor curto da marca: sem "R$" (o nome acessível e o painel têm o valor inteiro). */
-const markCents = (cents: number, income: boolean) => `${income ? '+' : ''}${formatBRL(cents).replace(/^R\$\s/, '')}`
-
-const toInput = ({ id: _id, ...rest }: Transaction): TransactionInput => rest
-
-/** Estável (fora do componente): só muda quando as faturas mudam. */
-const invoiceData = (results: { data?: InvoiceView[] }[]) => results.map((r) => r.data)
-
-type Payable = Extract<CalendarItem, { type: 'lancamento' | 'previsto' }>
-
-const payableOf = (item: Payable): PayableItem =>
-  item.type === 'lancamento'
-    ? item.tx
-    : {
-        kind: item.kind, date: item.date, amountCents: item.amountCents, accountId: item.accountId,
-        destAccountId: item.destAccountId, description: item.description
-      }
-
 export function Calendario() {
   const today = useToday()
-  const toast = useToast()
   const reduced = useReducedMotion()
+  const short = useShortWindow()
 
   const [position, setPosition] = useState<Position>(() => rollOver(remembered ?? { month: monthOf(today), selected: today, today }, today))
   useEffect(() => setPosition((p) => rollOver(p, today)), [today])
@@ -93,88 +58,76 @@ export function Calendario() {
     remembered = position
   }, [position])
   const { month, selected } = position
-
   const [openDay, setOpenDay] = useState<ISODate | null>(null)
-  const [paying, setPaying] = useState<{ cardId: number; invoiceId: number } | null>(null)
-  const [marking, setMarking] = useState<Payable | null>(null)
-  const [busy, setBusy] = useState(false)
-  const busyRef = useRef(false)
 
-  // Dados: a faixa das semanas mostradas, contas, cartões com as faturas e, no mês de hoje, o painel.
+  // Dados: a faixa das semanas mostradas (com o total de cada dia até hoje), contas, cartões e faturas.
   const days = useMemo(() => shownDays(month), [month])
   const weeks = days.length / 7
   const calendar = useCalendar(days[0], days[days.length - 1])
   const { data: accounts = [] } = useAccounts()
   const { data: cards = [] } = useCards()
   const { data: categories = [] } = useCategories()
-  const activeCards = useMemo(() => cards.filter((c) => !c.archived), [cards])
-  const invoiceLists = useQueries({
-    queries: activeCards.map((c) => ({
-      queryKey: keys.invoices(c.id),
-      queryFn: async () => {
-        const result = await grao.cards.invoices(c.id)
-        if (!result.ok) throw new Error(result.error)
-        return result.value
-      }
-    })),
-    combine: invoiceData
-  })
-  const isCurrent = month === monthOf(today)
-  const dashboard = useDashboard('mes', today, isCurrent)
+  const invoices = useCardInvoices(cards)
 
   const cardsById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards])
-  const invoicesByCard = useMemo(() => {
-    const map = new Map<number, InvoiceView[]>()
-    activeCards.forEach((c, i) => {
-      const list = invoiceLists[i]
-      if (list) map.set(c.id, list)
-    })
-    return map
-  }, [activeCards, invoiceLists])
   const context = useMemo<ItemContext>(() => {
-    const invoices = new Map<number, InvoiceView>()
-    for (const list of invoicesByCard.values()) for (const v of list) invoices.set(v.id, v)
-    return { today, accounts: new Map(accounts.map((a) => [a.id, a])), cards: cardsById, invoices }
-  }, [today, accounts, cardsById, invoicesByCard])
+    const all = new Map<number, InvoiceView>()
+    for (const list of invoices.byCard.values()) for (const v of list) all.set(v.id, v)
+    return { today, accounts: new Map(accounts.map((a) => [a.id, a])), cards: cardsById, invoices: all }
+  }, [today, accounts, cardsById, invoices])
 
-  const items = useMemo(() => calendar.data ?? [], [calendar.data])
-  const byDay = useMemo(() => {
-    const map = new Map<ISODate, CalendarItem[]>()
-    for (const item of items) map.set(item.date, [...(map.get(item.date) ?? []), item])
-    return map
-  }, [items])
+  const { byDay, totals } = useMemo(() => {
+    const byDay = new Map<ISODate, CalendarItem[]>()
+    const totals = new Map<ISODate, DayItem>()
+    const add = (date: ISODate, item: CalendarItem) => byDay.set(date, [...(byDay.get(date) ?? []), item])
+    for (const entry of calendar.data ?? []) {
+      if (entry.type === 'dia') {
+        totals.set(entry.date, entry)
+        continue
+      }
+      add(entry.date, entry)
+      // Conta fixa paga antes do dia: no dia da ocorrência, "paga em …" (o dinheiro está no total do dia do pagamento).
+      const occurrence = entry.type === 'lancamento' && entry.tx.status === 'pago' ? entry.tx.recurrence?.date : undefined
+      if (occurrence && occurrence !== entry.date && days.includes(occurrence)) {
+        const copy = { ...entry, date: occurrence }
+        if (paidEarly(copy)) add(occurrence, copy)
+      }
+    }
+    return { byDay, totals }
+  }, [calendar.data, days])
 
-  // O resumo do mês. No mês de hoje, o "a pagar" e o próximo vencimento são os do Início (a API já soma o
-  // que venceu antes); nos outros, a soma dos itens do mês pela mesma regra.
   const archived = useMemo(() => new Set(accounts.filter((a) => a.archived).map((a) => a.id)), [accounts])
-  const monthItems = useMemo(() => items.filter((i) => inMonth(i, month)), [items, month])
-  const toPay = monthItems.filter((i) => isToPay(i, archived))
-  const toPayCents = isCurrent ? (dashboard.data?.monthToPayCents ?? null) : calendar.data ? sumCents(toPay) : null
-  const toReceiveCents = calendar.data ? sumCents(monthItems.filter((i) => isToReceive(i, archived))) : null
-  const next = isCurrent ? (dashboard.data?.agenda.find((i) => isToPay(i, archived)) ?? null) : nextToPay(toPay, today)
+  const summary = useMonthSummary(month, today, calendar.data, archived)
   const words = monthWords(month, today)
-  const loaded = calendar.data !== undefined && (!isCurrent || dashboard.data !== undefined)
-  const subtitle = next
-    ? nextToPayText(next, today)
-    : loaded
-      ? month < monthOf(today) ? `Nada ficou a pagar em ${words}` : `Nada a pagar pela frente em ${words}`
-      : ' '
+  const isCurrent = month === monthOf(today)
+
+  const { actions, dialogs } = useDayActions({ cards, accounts, invoices, closePanel: () => setOpenDay(null) })
 
   // Teclado e foco: o dia escolhido é o único da grade no Tab; as setas o movem.
   const gridRef = useRef<HTMLDivElement>(null)
   const focusPending = useRef(false)
+  const focusCell = (date: ISODate) => gridRef.current?.querySelector<HTMLElement>(`[data-date="${date}"]`)?.focus()
   useEffect(() => {
     if (!focusPending.current) return
     focusPending.current = false
-    gridRef.current?.querySelector<HTMLElement>(`[data-date="${selected}"]`)?.focus()
+    focusCell(selected)
   }, [selected, month])
 
-  const moveTo = useCallback((date: ISODate, focus: boolean) => {
-    focusPending.current = focus
-    setPosition((p) => ({ ...p, month: monthOf(date), selected: date }))
-  }, [])
+  const moveTo = useCallback(
+    (date: ISODate, focus: boolean) => {
+      // Já no dia (Home em hoje): só o foco; nada muda, e o pedido de foco não fica pendurado para depois.
+      if (date === selected && monthOf(date) === month) {
+        if (focus) focusCell(date)
+        return
+      }
+      focusPending.current = focus
+      setPosition((p) => ({ ...p, month: monthOf(date), selected: date }))
+    },
+    [selected, month]
+  )
 
   function stepMonth(n: number): void {
+    focusPending.current = false
     setPosition((p) => {
       const date = monthOf(p.selected) === p.month ? addMonths(p.selected, n) : firstOfMonth(shiftMonth(p.month, n))
       return { ...p, month: monthOf(date), selected: date }
@@ -205,127 +158,16 @@ export function Calendario() {
 
   const focusable = days.includes(selected) ? selected : firstOfMonth(month)
 
-  // Gravações: a confirmação de sempre (data e conta), o pagamento da fatura de sempre; "Desfazer" antes da releitura.
-  const failed = useCallback(
-    async (result: Extract<Result<unknown>, { ok: false }>) => {
-      if (isGone(result)) {
-        await invalidateAll()
-        toast.show(GONE_MESSAGE)
-      } else {
-        toast.show(result.error)
-      }
-    },
-    [toast]
-  )
-
-  const offerUndo = useCallback(
-    (message: string, undo: () => Promise<Result<unknown>>, done: string) =>
-      toast.show(message, {
-        label: 'Desfazer',
-        run() {
-          void (async () => {
-            const back = await callApi(undo)
-            await invalidateAll()
-            toast.show(back.ok ? done : back.error)
-          })()
-        }
-      }),
-    [toast]
-  )
-
-  async function confirmPaid(item: Payable, payment: Payment): Promise<void> {
-    if (busyRef.current) return
-    busyRef.current = true
-    setBusy(true)
-    try {
-      if (item.type === 'lancamento') {
-        const tx = item.tx
-        const result = await callApi(() =>
-          grao.transactions.update(tx.id, { ...toInput(tx), status: 'pago', date: payment.date, accountId: payment.accountId })
-        )
-        setMarking(null)
-        if (!result.ok) return void (await failed(result))
-        offerUndo(
-          'Marcado como pago',
-          () => grao.transactions.update(tx.id, { ...toInput(result.value), status: tx.status, date: tx.date, accountId: tx.accountId }),
-          'Voltou a ficar pendente'
-        )
-      } else {
-        const result = await callApi(() => grao.recurrences.settle(item.recurrenceId, item.date, payment))
-        setMarking(null)
-        if (!result.ok) return void (await failed(result))
-        const paid = result.value
-        offerUndo(
-          `${item.description || 'Conta fixa'} ${item.kind === 'receita' ? 'recebida' : 'paga'} antes do dia`,
-          () => grao.transactions.remove(paid.id),
-          'Pagamento desfeito'
-        )
-      }
-      await invalidateAll()
-    } finally {
-      busyRef.current = false
-      setBusy(false)
-    }
-  }
-
-  const payCard = paying ? cardsById.get(paying.cardId) : undefined
-  const payList = paying ? invoicesByCard.get(paying.cardId) : undefined
-  const payInvoice = paying ? payList?.find((v) => v.id === paying.invoiceId) : undefined
-  const payable = payCard && payList ? payableInvoices(payList, payCard.position.openMonth) : []
-
-  // A fatura do pagamento deixou de se pagar (paga em outra tela, por exemplo): fecha com um aviso.
-  useEffect(() => {
-    if (!paying || !payCard || !payList) return
-    if (payable.some((v) => v.id === paying.invoiceId)) return
-    setPaying(null)
-    toast.show(payInvoice ? `A ${invoiceName(payInvoice, today)} não tem mais o que pagar` : 'Essa fatura não existe mais')
-  }, [paying, payCard, payList, payable, payInvoice, toast, today])
-
-  const onPaid = useCallback(
-    (payment: Transaction) => {
-      setPaying(null)
-      offerUndo(`Pagamento de ${formatBRL(payment.amountCents)} registrado`, () => grao.transactions.remove(payment.id), 'Pagamento desfeito')
-    },
-    [offerUndo]
-  )
-
-  const actions: DayActions = {
-    canPay: (item) => {
-      const card = cardsById.get(item.cardId)
-      const list = invoicesByCard.get(item.cardId)
-      return !!card && !!list && payableInvoices(list, card.position.openMonth).some((v) => v.id === item.invoiceId)
-    },
-    payInvoice: (item) => setPaying({ cardId: item.cardId, invoiceId: item.invoiceId }),
-    markPaid: (item) => setMarking(item),
-    payEarly: (item) => setMarking(item),
-    openTransaction: (item) => {
-      setOpenDay(null)
-      openTransactionEditor(item.tx)
-    },
-    openInvoice: (cardId, invoiceId) => {
-      setOpenDay(null)
-      openCard(cardId, invoiceId)
-    },
-    openBills: () => {
-      setOpenDay(null)
-      go('recorrentes')
-    },
-    newEntry: (date) => {
-      setOpenDay(null)
-      openQuickEntry({ date })
-    }
-  }
-
   // Na primeira vez a tela inteira já entra com a transição do app; a grade só anima ao trocar de mês.
   const firstRender = useRef(true)
   useEffect(() => {
     firstRender.current = false
   }, [])
-  const empty = calendar.isSuccess && monthItems.length === 0
+  const empty = calendar.isSuccess && !(calendar.data ?? []).some((e) => inMonth(e, month))
 
   return (
     <>
-      <ScreenHeader title="Calendário" subtitle={subtitle} />
+      <ScreenHeader title="Calendário" subtitle={summary.next} />
 
       <div className={styles.toolbar}>
         <div className={styles.month} role="group" aria-label="Mês">
@@ -344,12 +186,12 @@ export function Calendario() {
         </Button>
 
         <section className={styles.summary} aria-label={`Resumo de ${words}`}>
-          <Figure label="A pagar no mês" cents={toPayCents} />
-          <Figure label="A receber" cents={toReceiveCents} />
+          <Figure label="A pagar no mês" figure={summary.toPay} before={`vencido antes de ${words}`} onRetry={summary.retry} />
+          <Figure label="A receber" figure={summary.toReceive} before={`de antes de ${words}`} onRetry={summary.retry} />
         </section>
       </div>
 
-      <div className={styles.calendar}>
+      <div className={styles.calendar} data-short={short || undefined}>
         <div
           ref={gridRef}
           role="grid"
@@ -386,7 +228,9 @@ export function Calendario() {
                     selected={date === selected}
                     focusable={date === focusable}
                     items={byDay.get(date)}
+                    total={totals.get(date)}
                     context={context}
+                    lines={short ? 2 : 3}
                     onOpen={openDayPanel}
                   />
                 ))}
@@ -418,127 +262,49 @@ export function Calendario() {
       <DayPanel
         date={openDay}
         items={openDay ? (byDay.get(openDay) ?? []) : []}
+        dayTotal={openDay ? totals.get(openDay) : undefined}
         context={context}
         cards={cards}
+        accounts={accounts}
         categories={categories}
+        invoices={invoices.byCard}
         actions={actions}
         onClose={() => setOpenDay(null)}
       />
-
-      <Modal
-        open={payCard !== undefined && payList !== undefined && payInvoice !== undefined && payable.some((v) => v.id === payInvoice.id)}
-        onClose={() => setPaying(null)}
-        title={payInvoice ? `Pagar ${invoiceName(payInvoice, today)}` : 'Pagar fatura'}
-      >
-        {payCard && payList && payInvoice && (
-          <PayInvoice
-            card={payCard}
-            invoices={payList}
-            invoiceId={payInvoice.id}
-            onInvoiceChange={(invoiceId) => setPaying({ cardId: payCard.id, invoiceId })}
-            onDone={onPaid}
-            onCancel={() => setPaying(null)}
-          />
-        )}
-      </Modal>
-
-      <Modal open={marking !== null} onClose={() => !busy && setMarking(null)} title="Marcar como pago">
-        {marking && (
-          <MarkPaid
-            tx={payableOf(marking)}
-            accounts={accounts}
-            busy={busy}
-            onConfirm={(payment) => void confirmPaid(marking, payment)}
-            onCancel={() => setMarking(null)}
-          />
-        )}
-      </Modal>
+      {dialogs}
     </>
   )
 }
 
-/** Um número do resumo; enquanto carrega, o lugar fica guardado (sem pulo). */
-function Figure({ label, cents }: { label: string; cents: number | null }) {
+/**
+ * Um número do resumo, com a parte de antes do mês quando há ("inclui R$ 99,90 vencido antes de dezembro");
+ * enquanto carrega, o lugar fica guardado (sem pulo); se falhou, "Tentar de novo".
+ */
+function Figure({ label, figure, before, onRetry }: { label: string; figure: SummaryFigure; before: string; onRetry(): void }) {
   return (
     <div className={styles.figure}>
       <span className={styles.figureLabel}>{label}</span>
-      {cents === null ? (
+      {figure.failed ? (
+        <button type="button" className={styles.retry} onClick={onRetry}>
+          Não carregou · Tentar de novo
+        </button>
+      ) : figure.cents === null ? (
         <span className={styles.figurePending} aria-hidden>
           —
         </span>
       ) : (
-        <span className={styles.figureValue}>{formatBRL(cents)}</span>
+        <span className={styles.figureValue}>{formatBRL(figure.cents)}</span>
+      )}
+      {/* A linha da nota fica sempre reservada: a grade não pula entre meses com e sem ela. */}
+      {figure.beforeCents > 0 ? (
+        <span className={styles.figureNote}>
+          inclui {formatBRL(figure.beforeCents)} {before}
+        </span>
+      ) : (
+        <span className={styles.figureNote} aria-hidden>
+          {'\u00a0'}
+        </span>
       )}
     </div>
   )
-}
-
-interface DayCellProps {
-  date: ISODate
-  outside: boolean
-  today: ISODate
-  selected: boolean
-  focusable: boolean
-  items: CalendarItem[] | undefined
-  context: ItemContext
-  onOpen(date: ISODate): void
-}
-
-/** Um dia da grade: o número, até três marcas (tipo, texto curto e valor) e "+N" quando há mais. */
-const DayCell = memo(function DayCell({ date, outside, today, selected, focusable, items = [], context, onOpen }: DayCellProps) {
-  const texts = items.map((i) => describeItem(i, context))
-  const shown = texts.slice(0, MARKS_MAX)
-  const more = texts.length - shown.length
-  const isToday = date === today
-  const label = [dayWords(date, today), isToday && 'hoje', texts.length > 0 && `${texts.length} ${texts.length === 1 ? 'item' : 'itens'}`]
-    .filter(Boolean)
-    .join(', ')
-  return (
-    <div
-      role="gridcell"
-      className={styles.day}
-      data-date={date}
-      data-outside={outside || undefined}
-      aria-current={isToday ? 'date' : undefined}
-      aria-selected={selected}
-      aria-label={label}
-      tabIndex={focusable ? 0 : -1}
-      onClick={() => onOpen(date)}
-    >
-      <div className={styles.dayHead}>
-        <span className={styles.dayNumber}>{Number(date.slice(8, 10))}</span>
-        {more > 0 && (
-          <span className={styles.more} aria-hidden>
-            +{more}
-          </span>
-        )}
-      </div>
-      {shown.length > 0 && (
-        <ul className={styles.marks}>
-          {shown.map((t, i) => (
-            <li key={t.key} className={styles.mark} data-tone={t.tone} data-kind={items[i].type} title={t.sentence}>
-              <MarkIcon kind={items[i].type} done={t.tone === 'feito'} />
-              <span className={styles.markLabel} aria-hidden>
-                {t.short}
-              </span>
-              {t.cents !== null && t.cents !== 0 && (
-                <span className={styles.markAmount} aria-hidden>
-                  {markCents(t.cents, t.income)}
-                </span>
-              )}
-              <span className="visually-hidden">{t.sentence}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-})
-
-/** O tipo da marca: o cartão no vencimento da fatura, o cadeado no fechamento, o visto no que já foi feito e um ponto no resto. */
-function MarkIcon({ kind, done }: { kind: CalendarItem['type']; done: boolean }) {
-  if (kind === 'fatura') return <CreditCard className={styles.icon} size={11} strokeWidth={2} aria-hidden />
-  if (kind === 'fechamento') return <Lock className={styles.icon} size={10} strokeWidth={2.25} aria-hidden />
-  if (done) return <Check className={styles.icon} size={10} strokeWidth={2.5} aria-hidden />
-  return <span className={styles.dot} aria-hidden />
 }

@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  margin-bottom: var(--s-4);
+  margin-bottom: var(--s-3);
 }
 
 .month {
@@ -11,7 +11,7 @@
   flex: none;
   align-items: center;
   height: var(--step-size);
-  padding: 0 3px;
+  padding: 0 var(--s-1);
   border-radius: var(--r-full);
   background: var(--pill);
   border: 1px solid var(--card-edge);
@@ -43,7 +43,7 @@
 }
 
 .monthName {
-  min-width: 156px;
+  min-width: var(--month-name-w);
   text-align: center;
   font-size: var(--fs-body);
   font-weight: var(--fw-medium);
@@ -55,7 +55,7 @@
 
 .summary {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--s-6);
   margin-left: auto;
   min-width: 0;
@@ -65,8 +65,32 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: calc(var(--s-1) / 2);
   min-width: 0;
+}
+
+/* "inclui R$ 99,90 vencido antes de dezembro": a parte do número que não está na grade. */
+.figureNote {
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-label);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: var(--s-1);
+  cursor: pointer;
+}
+
+.retry:focus-visible {
+  outline: none;
+  border-radius: var(--r-2xs);
+  box-shadow: var(--focus-ring);
 }
 
 .figureLabel {
@@ -131,191 +155,13 @@
   border-top: 1px solid var(--line);
 }
 
-.day {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-1);
-  min-width: 0;
-  min-height: 0;
-  padding: var(--s-2) var(--s-2) var(--s-1);
-  overflow: hidden;
-  cursor: pointer;
-  outline: none;
-  transition: background 0.15s;
+/* Janela baixa (680): as seis semanas cabem sem rolar. */
+.calendar[data-short] .weeks {
+  height: calc(6 * var(--calendar-week-short));
 }
 
-.day + .day {
-  border-left: 1px solid var(--line);
-}
-
-.day:hover {
-  background: var(--well);
-}
-
-/* O dia escolhido (o do painel, o do teclado): um quadrado claro, como o item ativo do menu. */
-.day[aria-selected='true'] {
-  background: var(--highlight);
-}
-
-.day:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-.dayHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-1);
-}
-
-.dayNumber {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--s-5);
-  height: var(--s-5);
-  padding: 0 var(--s-1);
-  border-radius: var(--r-full);
-  font-size: var(--fs-label);
-  font-weight: var(--fw-medium);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-
-/* Hoje: o anel do ciano em volta do número. */
-.day[aria-current='date'] .dayNumber {
-  color: var(--accent);
-  font-weight: var(--fw-semibold);
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-/* Dias de fora do mês: esmaecidos (o texto fica no cinza legível). */
-.day[data-outside] .dayNumber,
-.day[data-outside] .mark,
-.day[data-outside] .markAmount {
-  color: var(--muted);
-}
-
-.day[data-outside] .dot {
-  opacity: 0.6;
-}
-
-.more {
-  font-size: var(--fs-tiny);
-  font-weight: var(--fw-medium);
-  color: var(--muted);
-  padding-right: 2px;
-}
-
-.marks {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.mark {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  font-size: var(--fs-tiny);
-  line-height: 1.3;
-  color: var(--ink-soft);
-}
-
-.dot {
-  flex: none;
-  width: var(--calendar-dot);
-  height: var(--calendar-dot);
-  border-radius: var(--r-full);
-  background: var(--ink-soft);
-}
-
-/* Ícone da marca (cartão no vencimento, cadeado no fechamento, visto no que foi feito): ocupa o lugar do ponto. */
-.icon {
-  flex: none;
-  margin: 0 -2px;
-  color: var(--ink-soft);
-}
-
-.markLabel {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.markAmount {
-  flex: none;
-  font-weight: var(--fw-medium);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tracking-amount);
-  color: var(--ink);
-}
-
-/* Fatura: o cartão em ciano; vencida (e pendente vencido): em vermelho, como o valor. */
-.mark[data-kind='fatura'] .icon {
-  color: var(--accent);
-}
-
-.mark[data-tone='vencido'] .dot {
-  background: var(--negative);
-}
-
-.mark[data-tone='vencido'] .icon {
-  color: var(--negative);
-}
-
-.mark[data-tone='vencido'] .markAmount {
-  color: var(--negative);
-}
-
-.mark[data-tone='receber'] .markAmount {
-  color: var(--positive);
-}
-
-/* Prevista: ainda não aconteceu, mais leve (anel vazio, texto cinza). */
-.mark[data-tone='previsto'] {
-  color: var(--muted);
-}
-
-.mark[data-tone='previsto'] .dot {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--faint);
-}
-
-.mark[data-tone='previsto'] .icon {
-  color: var(--muted);
-}
-
-.mark[data-tone='previsto'] .markAmount {
-  color: var(--muted);
-  font-weight: var(--fw-regular);
-}
-
-/* Feito (pago, recebido, fatura paga): com o visto, em cinza. */
-.mark[data-tone='feito'],
-.mark[data-tone='feito'] .markAmount,
-.mark[data-tone='feito'] .icon {
-  color: var(--muted);
-}
-
-/* Fechamento: o cadeado, sem valor (não é conta a pagar). */
-.mark[data-tone='fecha'] .icon {
-  color: var(--muted);
-}
-
-/* Janela estreita: as marcas ficam com o ponto e o texto; o valor está no painel do dia. */
-@container calendario (max-width: 720px) {
-  .markAmount {
-    display: none;
-  }
+.calendar[data-short] .weekday {
+  padding-block: var(--s-1);
 }
 
 /* Mês vazio, erro: um aviso calmo no meio da grade (a grade continua atrás). */
@@ -328,7 +174,7 @@
   flex-direction: column;
   align-items: center;
   gap: var(--s-2);
-  max-width: min(360px, calc(100% - 2 * var(--s-6)));
+  max-width: min(var(--calendar-note-w), calc(100% - 2 * var(--s-6)));
   padding: var(--s-5) var(--s-6);
   border-radius: var(--r-lg);
   background: var(--pill-solid);

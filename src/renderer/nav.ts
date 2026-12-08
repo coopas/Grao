@@ -73,3 +73,33 @@ export function useCardFocus(): CardFocus | null {
     () => cardFocus
   )
 }
+
+/** Conta fixa a abrir em Contas fixas (o detalhe dela); `null` depois de aberta. */
+let billFocus: number | null = null
+const billListeners = new Set<() => void>()
+
+function setBillFocus(next: number | null): void {
+  billFocus = next
+  billListeners.forEach((l) => l())
+}
+
+/** Abre Contas fixas já no detalhe de uma conta fixa. */
+export function openBill(id: number): void {
+  setBillFocus(id)
+  go('recorrentes')
+}
+
+/** A tela já abriu o detalhe pedido. */
+export function clearBillFocus(): void {
+  if (billFocus !== null) setBillFocus(null)
+}
+
+export function useBillFocus(): number | null {
+  return useSyncExternalStore(
+    (l) => {
+      billListeners.add(l)
+      return () => billListeners.delete(l)
+    },
+    () => billFocus
+  )
+}

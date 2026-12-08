@@ -1,0 +1,224 @@
+.day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--s-1) var(--s-2);
+  overflow: hidden;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.15s;
+}
+
+.day + .day {
+  border-left: 1px solid var(--line);
+}
+
+.day:hover {
+  background: var(--well);
+}
+
+/* O dia escolhido (o do painel, o do teclado): um quadrado claro, como o item ativo do menu. */
+.day[aria-selected='true'] {
+  background: var(--highlight);
+}
+
+.day:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.number {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--s-5);
+  height: var(--s-5);
+  padding: 0 var(--s-1);
+  border-radius: var(--r-full);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+/* Hoje: o círculo cheio do ciano, com o número claro (à vista mesmo com outro dia escolhido). */
+.day[aria-current='date'] .number {
+  background: var(--accent);
+  color: var(--grey-0);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-hairline);
+}
+
+/* Dias de fora do mês: esmaecidos (o texto fica no cinza legível). */
+.day[data-outside] .number,
+.day[data-outside] .mark,
+.day[data-outside] .amount {
+  color: var(--muted);
+}
+
+.day[data-outside] .dot {
+  opacity: 0.6;
+}
+
+/* "fecha": a fatura de um cartão fecha neste dia (não é conta a pagar). */
+.closing {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--s-1) / 2);
+  min-width: 0;
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+}
+
+.closingWord {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more {
+  margin-left: auto;
+  font-size: var(--fs-tiny);
+  font-weight: var(--fw-medium);
+  color: var(--muted);
+}
+
+.marks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--s-1) / 2);
+  min-width: 0;
+}
+
+.mark,
+.total {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+  font-size: var(--fs-tiny);
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.dot {
+  flex: none;
+  width: var(--calendar-dot);
+  height: var(--calendar-dot);
+  border-radius: var(--r-full);
+  background: var(--ink-soft);
+}
+
+.icon {
+  flex: none;
+  color: var(--ink-soft);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.amount {
+  flex: none;
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-amount);
+  color: var(--ink);
+}
+
+/* A fatura a pagar se destaca: um fundo ciano suave; vencida, o fundo vermelho suave. */
+.mark[data-kind='fatura'] {
+  margin: 0 calc(-1 * var(--s-1));
+  padding: 0 var(--s-1);
+  border-radius: var(--r-2xs);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.mark[data-kind='fatura'] .icon {
+  color: var(--accent);
+}
+
+.mark[data-kind='fatura'][data-tone='vencido'] {
+  background: var(--negative-soft);
+}
+
+.mark[data-tone='vencido'] .dot {
+  background: var(--negative);
+}
+
+.mark[data-tone='vencido'] .icon,
+.mark[data-tone='vencido'] .amount {
+  color: var(--negative);
+}
+
+.mark[data-tone='receber'] .amount {
+  color: var(--positive);
+}
+
+/* Prevista (e fatura sem nada a pagar agora): ainda não aconteceu, mais leve (anel vazio, texto cinza). */
+.mark[data-tone='previsto'] {
+  color: var(--muted);
+}
+
+.mark[data-kind='fatura'][data-tone='previsto'],
+.mark[data-kind='fatura'][data-tone='feito'] {
+  background: transparent;
+}
+
+.mark[data-tone='previsto'] .dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--faint);
+}
+
+.mark[data-tone='previsto'] .icon,
+.mark[data-tone='previsto'] .amount {
+  color: var(--muted);
+  font-weight: var(--fw-regular);
+}
+
+/* Feito (fatura paga, conta fixa paga antes do dia) e o total do dia: com o visto, em cinza. */
+.mark[data-tone='feito'],
+.mark[data-tone='feito'] .amount,
+.mark[data-tone='feito'] .icon,
+.total,
+.total .icon,
+.total .amount {
+  color: var(--muted);
+  font-weight: var(--fw-regular);
+}
+
+.total {
+  gap: var(--s-2);
+}
+
+.total .icon {
+  margin-right: calc(-1 * var(--s-1));
+}
+
+/* Janela estreita: o valor vale mais que o nome. Marca com valor fica com o ícone e o valor; sem valor, com o nome. */
+@container calendario (max-width: 720px) {
+  .mark[data-amount] .label {
+    display: none;
+  }
+
+  .mark[data-amount] .amount {
+    margin-left: auto;
+  }
+}

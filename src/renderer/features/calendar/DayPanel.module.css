@@ -1,3 +1,9 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
 .quiet {
   font-size: var(--fs-body);
   color: var(--muted);
@@ -26,7 +32,7 @@
 
 .art,
 .badge {
-  margin-top: 2px;
+  margin-top: calc(var(--s-1) / 2);
 }
 
 .badge {
@@ -44,7 +50,7 @@
 .main {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: calc(var(--s-1) / 2);
   min-width: 0;
 }
 
@@ -71,10 +77,14 @@
 
 .badgeText {
   flex: none;
-  padding: 1px var(--s-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 0 var(--s-2);
   border-radius: var(--r-full);
   border: 1px dashed var(--line-strong);
   font-size: var(--fs-tiny);
+  line-height: 1.6;
   color: var(--muted);
 }
 
@@ -95,7 +105,6 @@
   letter-spacing: var(--tracking-amount);
   white-space: nowrap;
   color: var(--ink);
-  padding-top: 1px;
 }
 
 .amount[data-tone='previsto'] {
@@ -132,7 +141,7 @@
   color: var(--accent);
   text-decoration: underline;
   text-decoration-color: var(--accent-soft);
-  text-underline-offset: 3px;
+  text-underline-offset: var(--s-1);
   cursor: pointer;
 }
 
@@ -144,6 +153,50 @@
   outline: none;
   border-radius: var(--r-2xs);
   box-shadow: var(--focus-ring);
+}
+
+/* O que aconteceu no dia: o total da API no título e as linhas de sempre (as de Lançamentos). */
+.happened {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.happenedHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-3);
+}
+
+.happenedTitle {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--ink-soft);
+}
+
+.happenedTotal {
+  display: inline-flex;
+  gap: var(--s-3);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.received {
+  color: var(--positive);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-hairline);
+  overflow: hidden;
 }
 
 .footer {

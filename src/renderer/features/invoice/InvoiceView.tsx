@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReceiptText } from 'lucide-react'
-import type { CardSummary, Result } from '@shared/api'
+import type { CardSummary } from '@shared/api'
 import { formatBRL } from '@shared/money'
 import type { InvoiceView, Transaction } from '@shared/types'
 import { callApi, grao } from '../../api'
@@ -8,8 +8,8 @@ import { invalidateAll, useInvoices, useTransactions } from '../../queries'
 import { useToday } from '../../today'
 import { Modal } from '../../ui/Modal'
 import { useToast } from '../../ui/Toast'
+import { useFailureToast, useUndoToast } from '../../feedback'
 import { openTransactionEditor } from '../transaction-form/QuickEntry'
-import { GONE_MESSAGE, isGone } from '../transaction-form/stale'
 import type { RowActions } from '../transaction-list/TransactionRow'
 import { InvoicePanel } from './InvoicePanel'
 import { InvoicePayments, InvoicePurchases, useInvoicePayments } from './InvoiceRows'
@@ -17,6 +17,7 @@ import { InvoiceStrip } from './InvoiceStrip'
 import { invoiceName, invoiceRole, payableInvoices } from './invoiceText'
 import { PayInvoice } from './PayInvoice'
 import { ScopeConfirm, type Scope } from './ScopeConfirm'
+import { useStalePayGuard } from './useStalePayGuard'
 import { invoiceStatement } from './statement'
 import styles from './InvoiceView.module.css'
 
@@ -75,25 +76,10 @@ export function CardInvoices({ card, focusId }: CardInvoicesProps) {
   const payable = useMemo(() => (invoices ? payableInvoices(invoices, openMonth) : []), [invoices, openMonth])
 
   // A fatura do modal de pagar deixou de se pagar (outra tela pagou, por exemplo): fecha com um aviso.
-  useEffect(() => {
-    if (paying === null || !invoices) return
-    if (payable.some((v) => v.id === paying)) return
-    const gone = invoices.find((v) => v.id === paying)
-    setPaying(null)
-    toast.show(gone ? `A ${invoiceName(gone, today)} não tem mais o que pagar` : 'Essa fatura não existe mais')
-  }, [paying, payable, invoices, toast, today])
+  const closePay = useCallback(() => setPaying(null), [])
+  useStalePayGuard(paying, invoices, payable, closePay)
 
-  const failed = useCallback(
-    async (result: Extract<Result<unknown>, { ok: false }>) => {
-      if (isGone(result)) {
-        await invalidateAll()
-        toast.show(GONE_MESSAGE)
-      } else {
-        toast.show(result.error)
-      }
-    },
-    [toast]
-  )
+  const failed = useFailureToast()
 
   /** Uma gravação por vez nesta tela. */
   const mutate = useCallback(async (work: () => Promise<void>) => {
@@ -107,20 +93,7 @@ export function CardInvoices({ card, focusId }: CardInvoicesProps) {
   }, [])
 
   /** Aviso com "Desfazer" (a vaga única do app: ver `undoSlot`). */
-  const offerUndo = useCallback(
-    (message: string, undo: () => Promise<Result<unknown>>, done: string) =>
-      toast.show(message, {
-        label: 'Desfazer',
-        run() {
-          void (async () => {
-            const back = await callApi(undo)
-            await invalidateAll()
-            toast.show(back.ok ? done : back.error)
-          })()
-        }
-      }),
-    [toast]
-  )
+  const offerUndo = useUndoToast()
 
   const remove = useCallback(
     (tx: Transaction, scope: Scope) =>

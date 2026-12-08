@@ -12,7 +12,8 @@ export interface RowActions {
   edit(tx: Transaction): void
   /** Sem ela, a linha não oferece "Duplicar". */
   duplicate?(tx: Transaction): void
-  remove(tx: Transaction): void
+  /** Sem ela, a linha não oferece "Excluir" (o painel do dia do calendário só abre o lançamento). */
+  remove?(tx: Transaction): void
   markPaid?(tx: Transaction): void
   /** Compra no cartão: para a fatura anterior (-1) ou seguinte (1). */
   move?(tx: Transaction, direction: -1 | 1): void
@@ -132,9 +133,11 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
               <Copy size={15} strokeWidth={1.75} aria-hidden />
             </button>
           )}
-          <button type="button" className={styles.tool} aria-label={`Excluir ${title}`} title="Excluir" onClick={() => actions.remove(tx)}>
-            <Trash2 size={15} strokeWidth={1.75} aria-hidden />
-          </button>
+          {actions.remove && (
+            <button type="button" className={styles.tool} aria-label={`Excluir ${title}`} title="Excluir" onClick={() => actions.remove?.(tx)}>
+              <Trash2 size={15} strokeWidth={1.75} aria-hidden />
+            </button>
+          )}
         </span>
 
         {pending && actions.markPaid && (
