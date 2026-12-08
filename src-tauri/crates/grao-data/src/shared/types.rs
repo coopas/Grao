@@ -291,9 +291,14 @@ pub struct TransactionInput {
     pub description: String,
     pub notes: String,
     pub tags: Vec<String>,
-    /// Só em compra/estorno no cartão: fatura escolhida; ausente ou `null` = regra do fechamento.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub invoice_month: Option<String>,
+    /// Só em compra/estorno no cartão: fatura escolhida; ausente (`None`) ou `null` (`Some(None)`) = regra do
+    /// fechamento (o TS confere sempre com `== null`).
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub invoice_month: Option<Option<String>>,
     /// Só ao criar despesa no cartão: 1 a 24; `amount_cents` é o total.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installments: Option<i64>,

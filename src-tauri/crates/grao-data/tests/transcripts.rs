@@ -40,6 +40,25 @@ pub struct ReplayReport {
     pub unsupported: usize,
     /// Uma linha por divergência: passo, canal ou tabela, esperado e obtido.
     pub divergences: Vec<String>,
+    /// Por canal, na ordem da primeira chamada: (canal, conferidas, puladas).
+    pub by_channel: Vec<(String, usize, usize)>,
+}
+
+impl ReplayReport {
+    fn tally(&mut self, channel: &str, checked: bool) {
+        let i = match self.by_channel.iter().position(|(c, _, _)| c == channel) {
+            Some(i) => i,
+            None => {
+                self.by_channel.push((channel.to_string(), 0, 0));
+                self.by_channel.len() - 1
+            }
+        };
+        if checked {
+            self.by_channel[i].1 += 1;
+        } else {
+            self.by_channel[i].2 += 1;
+        }
+    }
 }
 
 /// O banco em memória do replay, com o relógio do SQLite e o do app.
@@ -127,6 +146,7 @@ impl Replay {
                         None
                     };
                     after_skipped_call = got.is_none();
+                    r.tally(channel, got.is_some());
                     match got {
                         None => r.skipped += 1,
                         Some(got) => {
@@ -191,15 +211,28 @@ mod repo_calls {
     };
     use grao_data::repo::settings::{get_setting, set_setting};
     use grao_data::repo::tags::{list_tags_with_usage, remove_tag, rename_tag};
+    use grao_data::repo::transactions::{
+        create_transaction, day_sums, list_tags, list_transactions, move_to_invoice, pay_invoice,
+        remove_group, remove_transaction, restore_many, restore_transaction, update_group,
+        update_transaction,
+    };
     use grao_data::repo::{AppError, Res};
     use grao_data::shared::api::SETTING_KEYS;
+    use grao_data::shared::dates::{add_days, is_iso_date, is_tx_date};
+    use grao_data::shared::limits::{
+        CALENDAR_SPAN_MAX, INSTALLMENTS_MAX, NOTES_MAX, SEARCH_MAX, TAGS_PER_TX_MAX, TAG_MAX,
+    };
     use grao_data::shared::text::{js_len, js_trim};
-    use grao_data::shared::types::{AccountType, CardInput, CardPatch, CategoryKind};
+    use grao_data::shared::types::{
+        AccountType, CardInput, CardPatch, CategoryKind, Installment, PaymentInput, RecurrenceLink,
+        Transaction, TransactionInput, TxFilter, TxKind, TxStatus,
+    };
+    use grao_data::shared::validate::is_month_key;
     use serde::Serialize;
     use serde_json::{json, Map, Value};
 
     /// Os canais que este despacho atende.
-    pub const CHANNELS: [&str; 15] = [
+    pub const CHANNELS: [&str; 27] = [
         "grao:accounts.create",
         "grao:accounts.update",
         "grao:categories.list",
@@ -215,6 +248,18 @@ mod repo_calls {
         "grao:settings.set",
         "grao:cards.create",
         "grao:cards.update",
+        "grao:transactions.list",
+        "grao:transactions.create",
+        "grao:transactions.update",
+        "grao:transactions.remove",
+        "grao:transactions.restore",
+        "grao:transactions.updateGroup",
+        "grao:transactions.removeGroup",
+        "grao:transactions.restoreMany",
+        "grao:transactions.daySums",
+        "grao:transactions.move",
+        "grao:tags.list",
+        "grao:cards.pay",
     ];
 
     /// O envelope sem a frase (`error` é da Tarefa 10).
@@ -399,6 +444,233 @@ mod repo_calls {
         Some(p)
     }
 
+    // As guardas dos lançamentos (`txFields`, `transactionInput`, `transaction`, `txFilter`...), só o caminho
+    // que aceita, com os mesmos padrões (`description ?? ''`, `tags` ausente = `[]`...).
+
+    fn one_of<T: serde::de::DeserializeOwned>(v: Option<&Value>) -> Option<T> {
+        v?.as_str()?;
+        serde_json::from_value(v?.clone()).ok()
+    }
+
+    fn iso_date(v: Option<&Value>) -> Option<String> {
+        let s = v?.as_str()?;
+        is_iso_date(s).then(|| s.to_string())
+    }
+
+    fn tx_date(v: Option<&Value>) -> Option<String> {
+        let s = v?.as_str()?;
+        is_tx_date(s).then(|| s.to_string())
+    }
+
+    /// `str(o.x ?? '', ...)`.
+    fn text_or_empty(v: Option<&Value>, max: usize) -> Option<String> {
+        match v {
+            None | Some(Value::Null) => Some(String::new()),
+            v => string(v, max),
+        }
+    }
+
+    fn tx_tags(v: Option<&Value>) -> Option<Vec<String>> {
+        let Some(v) = v else {
+            return Some(Vec::new());
+        };
+        let list = v.as_array().filter(|l| l.len() <= TAGS_PER_TX_MAX)?;
+        list.iter()
+            .map(|t| {
+                let s = t.as_str()?;
+                (1..=TAG_MAX)
+                    .contains(&js_len(js_trim(s)))
+                    .then(|| s.to_string())
+            })
+            .collect()
+    }
+
+    /// Os campos comuns (`txFields`) já como `TransactionInput` sem fatura nem parcelas.
+    fn tx_fields(o: &Map<String, Value>) -> Option<TransactionInput> {
+        Some(TransactionInput {
+            kind: one_of::<TxKind>(o.get("kind"))?,
+            status: one_of::<TxStatus>(o.get("status"))?,
+            date: iso_date(o.get("date"))?,
+            amount_cents: safe_int(o.get("amountCents")?)?,
+            account_id: nullable_id(o.get("accountId"))?,
+            card_id: nullable_id(o.get("cardId"))?,
+            dest_account_id: nullable_id(o.get("destAccountId"))?,
+            category_id: nullable_id(o.get("categoryId"))?,
+            description: text_or_empty(o.get("description"), 1000)?,
+            notes: text_or_empty(o.get("notes"), NOTES_MAX)?,
+            tags: tx_tags(o.get("tags"))?,
+            invoice_month: None,
+            installments: None,
+        })
+    }
+
+    fn transaction_input(v: Option<&Value>) -> Option<TransactionInput> {
+        let o = obj(v)?;
+        let mut i = tx_fields(o)?;
+        if let Some(m) = o.get("invoiceMonth") {
+            i.invoice_month = Some(match m {
+                Value::Null => None,
+                m => Some(m.as_str().filter(|s| is_month_key(s))?.to_string()),
+            });
+        }
+        if let Some(n) = o.get("installments") {
+            i.installments = Some(safe_int(n)?);
+        }
+        Some(i)
+    }
+
+    fn installment(v: Option<&Value>) -> Option<Option<Installment>> {
+        match v {
+            None | Some(Value::Null) => Some(None),
+            v => {
+                let o = obj(v)?;
+                let count = safe_int(o.get("count")?)?;
+                let number = safe_int(o.get("number")?)?;
+                if !(2..=INSTALLMENTS_MAX).contains(&count) || number < 1 || number > count {
+                    return None;
+                }
+                let group = id(o.get("group"))?;
+                Some(Some(Installment {
+                    group,
+                    number,
+                    count,
+                }))
+            }
+        }
+    }
+
+    fn recurrence_link(v: Option<&Value>) -> Option<Option<RecurrenceLink>> {
+        match v {
+            None | Some(Value::Null) => Some(None),
+            v => {
+                let o = obj(v)?;
+                Some(Some(RecurrenceLink {
+                    id: id(o.get("id"))?,
+                    date: tx_date(o.get("date"))?,
+                }))
+            }
+        }
+    }
+
+    fn transaction(v: Option<&Value>) -> Option<Transaction> {
+        let o = obj(v)?;
+        let id = id(o.get("id"))?;
+        let f = tx_fields(o)?;
+        Some(Transaction {
+            id,
+            kind: f.kind,
+            status: f.status,
+            date: f.date,
+            amount_cents: f.amount_cents,
+            account_id: f.account_id,
+            card_id: f.card_id,
+            dest_account_id: f.dest_account_id,
+            dest_card_id: nullable_id(o.get("destCardId"))?,
+            invoice_id: nullable_id(o.get("invoiceId"))?,
+            invoice_moved: match o.get("invoiceMoved") {
+                None => false,
+                Some(b) => b.as_bool()?,
+            },
+            installment: installment(o.get("installment"))?,
+            recurrence: recurrence_link(o.get("recurrence"))?,
+            category_id: f.category_id,
+            description: f.description,
+            notes: f.notes,
+            tags: f.tags,
+        })
+    }
+
+    fn transactions(v: Option<&Value>) -> Option<Vec<Transaction>> {
+        let list = v?
+            .as_array()
+            .filter(|l| (1..=INSTALLMENTS_MAX as usize).contains(&l.len()))?;
+        list.iter().map(|t| transaction(Some(t))).collect()
+    }
+
+    fn count(v: &Value, min: i64) -> Option<i64> {
+        safe_int(v).filter(|n| *n >= min)
+    }
+
+    fn tx_filter(v: Option<&Value>) -> Option<TxFilter> {
+        let o = match v {
+            None | Some(Value::Null) => return Some(TxFilter::default()),
+            v => obj(v)?,
+        };
+        let mut f = TxFilter::default();
+        if o.contains_key("from") {
+            f.from = Some(iso_date(o.get("from"))?);
+        }
+        if o.contains_key("to") {
+            f.to = Some(iso_date(o.get("to"))?);
+        }
+        if o.contains_key("accountId") {
+            f.account_id = Some(id(o.get("accountId"))?);
+        }
+        if o.contains_key("categoryId") {
+            f.category_id = Some(id(o.get("categoryId"))?);
+        }
+        if o.contains_key("cardId") {
+            f.card_id = Some(id(o.get("cardId"))?);
+        }
+        if o.contains_key("invoiceId") {
+            f.invoice_id = Some(id(o.get("invoiceId"))?);
+        }
+        if o.contains_key("tag") {
+            f.tag = Some(string(o.get("tag"), TAG_MAX)?);
+        }
+        if o.contains_key("kind") {
+            f.kind = Some(one_of(o.get("kind"))?);
+        }
+        if o.contains_key("status") {
+            f.status = Some(one_of(o.get("status"))?);
+        }
+        if o.contains_key("search") {
+            f.search = Some(string(o.get("search"), SEARCH_MAX)?);
+        }
+        if let Some(n) = o.get("limit") {
+            f.limit = Some(count(n, 1)?);
+        }
+        if let Some(n) = o.get("offset") {
+            f.offset = Some(count(n, 0)?);
+        }
+        Some(f)
+    }
+
+    fn calendar_range(from: Option<&Value>, to: Option<&Value>) -> Option<(String, String)> {
+        let (f, t) = (tx_date(from)?, tx_date(to)?);
+        (t >= f && add_days(&f, CALENDAR_SPAN_MAX - 1) >= t).then_some((f, t))
+    }
+
+    fn direction(v: Option<&Value>) -> Option<i64> {
+        let n = v?.as_f64()?;
+        (n == 1.0 || n == -1.0).then_some(n as i64)
+    }
+
+    /// `paymentInput`: `Err` é a recusa da própria guarda por data depois de hoje (`ValidationError(['data'])`).
+    fn payment_input(v: Option<&Value>, today: &str) -> Option<Res<PaymentInput>> {
+        let o = obj(v)?;
+        let p = PaymentInput {
+            card_id: id(o.get("cardId"))?,
+            invoice_id: id(o.get("invoiceId"))?,
+            account_id: id(o.get("accountId"))?,
+            amount_cents: safe_int(o.get("amountCents")?)?,
+            date: tx_date(o.get("date"))?,
+        };
+        Some(if p.date.as_str() > today {
+            Err(AppError::validation(&["data"]))
+        } else {
+            Ok(p)
+        })
+    }
+
+    /// Canal simples: o valor, ou a falha à mostra (vira divergência).
+    fn plain<T: Serialize>(r: Res<T>) -> Option<Value> {
+        Some(match r {
+            Ok(v) => serde_json::to_value(v).ok()?,
+            Err(e) => json!({ "rust": e.to_string() }),
+        })
+    }
+
     /// O resultado comparável do canal, ou `None` se este despacho não o atende com esses argumentos.
     pub fn call(db: &Db, today: &str, channel: &str, args: &[Value]) -> Option<Value> {
         let a = |k: usize| args.get(k);
@@ -492,6 +764,38 @@ mod repo_calls {
                     return None;
                 }
                 envelope(update_card(db, id, &p, today))
+            }
+            // Os dos lançamentos: o handler TS ignora argumentos a mais. `list` e `daySums` geram as cobranças antes
+            // (`fresh()`): só sem recorrência, quando a geração não faz nada.
+            "grao:transactions.list" if no_recurrences(db) => {
+                plain(list_transactions(db, &tx_filter(a(0))?))?
+            }
+            "grao:transactions.daySums" if no_recurrences(db) => {
+                let (from, to) = calendar_range(a(0), a(1))?;
+                plain(day_sums(db, &from, &to))?
+            }
+            "grao:tags.list" => plain(list_tags(db))?,
+            "grao:transactions.create" => {
+                envelope(create_transaction(db, &transaction_input(a(0))?))
+            }
+            "grao:transactions.update" => {
+                let (id, i) = (id(a(0))?, transaction_input(a(1))?);
+                envelope(update_transaction(db, id, &i))
+            }
+            "grao:transactions.remove" => envelope(remove_transaction(db, id(a(0))?)),
+            "grao:transactions.restore" => envelope(restore_transaction(db, &transaction(a(0))?)),
+            "grao:transactions.updateGroup" => {
+                let (id, i) = (id(a(0))?, transaction_input(a(1))?);
+                envelope(update_group(db, id, &i))
+            }
+            "grao:transactions.removeGroup" => envelope(remove_group(db, id(a(0))?)),
+            "grao:transactions.restoreMany" => envelope(restore_many(db, &transactions(a(0))?)),
+            "grao:transactions.move" => {
+                let (id, d) = (id(a(0))?, direction(a(1))?);
+                envelope(move_to_invoice(db, id, d))
+            }
+            "grao:cards.pay" => {
+                envelope(payment_input(a(0), today)?.and_then(|p| pay_invoice(db, &p, today)))
             }
             _ => return None,
         })
@@ -657,4 +961,79 @@ fn roteiros_de_dados_nos_canais_desta_tarefa() {
     );
     assert!(checked("carimbos-de-hora") > 0, "{checked_by_file:?}");
     assert!(total.checked > 200, "{}", total.checked);
+}
+
+/// Os canais do repositório de lançamentos (Tarefa 7).
+const TRANSACTION_CHANNELS: [&str; 12] = [
+    "grao:transactions.list",
+    "grao:transactions.create",
+    "grao:transactions.update",
+    "grao:transactions.remove",
+    "grao:transactions.restore",
+    "grao:transactions.updateGroup",
+    "grao:transactions.removeGroup",
+    "grao:transactions.restoreMany",
+    "grao:transactions.daySums",
+    "grao:transactions.move",
+    "grao:tags.list",
+    "grao:cards.pay",
+];
+
+#[test]
+fn roteiros_nos_canais_de_lancamentos() {
+    let mut per_channel: Vec<(String, usize, usize)> = Vec::new();
+    let mut per_file = Vec::new();
+    let mut divergences = Vec::new();
+    for path in data_transcripts() {
+        let name = path.file_stem().unwrap().to_string_lossy().to_string();
+        let r = Replay::run(&path, &repo_calls::CHANNELS).unwrap_or_else(|e| panic!("{name}: {e}"));
+        divergences.extend(r.divergences.iter().map(|d| format!("{name}: {d}")));
+        let mut checked = 0;
+        for (c, ok, skip) in r.by_channel {
+            if !TRANSACTION_CHANNELS.contains(&c.as_str()) {
+                continue;
+            }
+            checked += ok;
+            match per_channel.iter_mut().find(|(x, _, _)| *x == c) {
+                Some(e) => {
+                    e.1 += ok;
+                    e.2 += skip;
+                }
+                None => per_channel.push((c, ok, skip)),
+            }
+        }
+        per_file.push((name, checked));
+    }
+    let (ok, skip) = per_channel
+        .iter()
+        .fold((0, 0), |(a, b), (_, x, y)| (a + x, b + y));
+    eprintln!("canais de lançamentos: {ok} conferidas, {skip} puladas");
+    for (c, x, y) in &per_channel {
+        eprintln!("  {c}: {x} conferidas, {y} puladas");
+    }
+    assert!(
+        divergences.is_empty(),
+        "{}",
+        divergences.join(
+            "
+"
+        )
+    );
+    let checked = |n: &str| per_file.iter().find(|(f, _)| f == n).map_or(0, |(_, c)| *c);
+    // Os roteiros deste módulo são conferidos de verdade, não só pulados.
+    for name in [
+        "lancamentos",
+        "cartao-compras-parcelas",
+        "faturas-pagamentos-estornos",
+        "carimbos-de-hora",
+    ] {
+        assert!(checked(name) >= 10, "{name}: {per_file:?}");
+    }
+    // Todo canal deste módulo aparece conferido em algum roteiro.
+    for c in TRANSACTION_CHANNELS {
+        assert!(
+            per_channel.iter().any(|(x, ok, _)| x == c && *ok > 0),
+            "{c}: {per_channel:?}"
+        );
+    }
 }

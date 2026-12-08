@@ -167,7 +167,7 @@ pub fn validate_transaction(i: &TransactionInput, ctx: &TxCtx) -> Vec<&'static s
         }
     }
     // A fatura escolhida tem de ser vizinha da regra: isso o repositório confere, porque conhece as faturas.
-    if let Some(month) = &i.invoice_month {
+    if let Some(Some(month)) = &i.invoice_month {
         if !on_card || !is_month_key(month) {
             errors.push("fatura");
         }

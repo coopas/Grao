@@ -9,6 +9,7 @@ pub mod errors;
 pub mod sequence;
 pub mod settings;
 pub mod tags;
+pub mod transactions;
 
 pub use errors::{AppError, Res};
 
