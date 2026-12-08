@@ -148,7 +148,8 @@ pelo app: **Configurações › Backup › Abrir a pasta**. Dentro dela: `grao.d
 recuperar o banco, arquivos `anterior-….db` e `corrompido-….db`. Nada disso deve ser apagado à mão.
 
 O arquivo `grao.log` (e o anterior, `grao.log.1`) é o diário de erros do app: data, hora e o que deu
-errado, sem nenhum dado financeiro, nome ou descrição, e com a sua pasta de usuário trocada por `~`. Ele
+errado, sem nenhum dado financeiro, nome ou descrição; um caminho de arquivo aparece só pelo nome do arquivo
+(ou como `<dados>\…` dentro da pasta dos dados), nunca com a sua pasta de usuário. Ele
 pode ser apagado a qualquer hora. Se for relatar um problema, mande-o junto.
 
 Desinstalar o Grão não apaga essa pasta. O desinstalador do 0.3 tem uma caixa "Remover dados do
