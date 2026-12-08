@@ -275,7 +275,7 @@ impl TempDir {
             SEQ.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).expect("criar pasta temporária");
-        TempDir(dir)
+        TempDir(long_path(dir))
     }
 
     pub fn path(&self) -> &Path {
@@ -288,6 +288,22 @@ impl TempDir {
         std::fs::copy(conformance_dir().join("files").join(rel), &to)
             .unwrap_or_else(|e| panic!("copiar {rel}: {e}"));
         to
+    }
+}
+
+/// O caminho com os nomes longos. O TEMP do Windows pode vir com nomes curtos 8.3 (nos executores do GitHub,
+/// `C:\Users\RUNNER~1\...`), e o app compara a pasta dos dados (resolvida, com os nomes longos) com um destino
+/// cuja pasta ainda não existe (que fica como veio): com o `{{DATA}}` em nomes curtos o roteiro diverge. A pasta
+/// dos dados de verdade vem do sistema já com os nomes longos, como nos roteiros gravados.
+fn long_path(dir: PathBuf) -> PathBuf {
+    let Ok(real) = std::fs::canonicalize(&dir) else {
+        return dir;
+    };
+    // No Windows o `canonicalize` devolve `\\?\C:\...`; fica o caminho comum quando há letra de unidade.
+    match real.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        Some(_) => dir,
+        None => real,
     }
 }
 
