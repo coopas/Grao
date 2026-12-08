@@ -28,6 +28,12 @@ pub fn ms_to_midnight(now: &LocalNow) -> u64 {
     (24 * 3600 - elapsed.min(24 * 3600)) * 1000
 }
 
+/// A cópia automática de hora em hora (`startAutoBackupTimer`): na hora quando já passou [`AUTO_EVERY`] desde a
+/// última conferência. Um `now` antes de `last` (não acontece com `Instant`) não conta como hora passada.
+pub fn auto_backup_due(last: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(last) >= AUTO_EVERY
+}
+
 #[derive(Default)]
 struct Flags {
     stopped: bool,
@@ -81,7 +87,7 @@ impl Watch {
             if !self.sleep(wait) {
                 return;
             }
-            if last_auto.elapsed() >= AUTO_EVERY {
+            if auto_backup_due(last_auto, Instant::now()) {
                 last_auto = Instant::now();
                 api.auto_backup();
             }
@@ -89,13 +95,20 @@ impl Watch {
                 return;
             }
             if let Some(today) = api.on_day_tick() {
-                notify(today);
+                // Uma falha de quem é avisado não para o relógio (`day-watch.ts`): vai para o log e o laço segue.
+                let warned =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| notify(today)));
+                if warned.is_err() {
+                    eprintln!("virada do dia: o aviso da virada falhou; o vigia continua");
+                }
             }
         }
     }
 }
 
-/// Liga o fio do vigia. Devolve o controle (para o foco e a saída).
+/// Liga o fio do vigia. Devolve o controle (para o foco e a saída). O fio não segura o processo vivo (o
+/// `unref` do `day-watch.ts`): um fio do `std` não impede o processo de sair, e a saída do app chama
+/// [`Watch::stop`], que acorda o fio no meio da espera e o encerra.
 pub fn spawn(app: AppHandle, api: Arc<Api>, clock: Arc<dyn Clock>) -> Arc<Watch> {
     let watch = Arc::new(Watch::default());
     let control = watch.clone();
@@ -191,6 +204,91 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
         watch.stop();
         thread.join().unwrap();
+        api.close();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Uma pasta de dados descartável e o `Api` aberto nela, com o relógio parado em `now`.
+    fn api_at(name: &str, now: &str) -> (PathBuf, Arc<FixedClock>, Arc<Api>) {
+        let dir = std::env::temp_dir().join(format!(
+            "grao-vigia-{name}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let clock = Arc::new(FixedClock::at(now).unwrap());
+        let api = Arc::new(Api::new(dir.clone(), clock.clone(), Arc::new(NoUi)));
+        api.start();
+        (dir, clock, api)
+    }
+
+    #[test]
+    fn copia_automatica_de_hora_em_hora() {
+        let base = Instant::now();
+        let after = |d: Duration| base + d;
+        assert!(!auto_backup_due(base, base));
+        assert!(!auto_backup_due(
+            base,
+            after(AUTO_EVERY - Duration::from_millis(1))
+        ));
+        assert!(auto_backup_due(base, after(AUTO_EVERY)));
+        assert!(auto_backup_due(base, after(AUTO_EVERY * 3)));
+        // "Agora" antes da última: não é hora.
+        assert!(!auto_backup_due(after(AUTO_EVERY), base));
+    }
+
+    #[test]
+    fn uma_falha_de_quem_e_avisado_nao_para_o_relogio() {
+        let (dir, clock, api) = api_at("falha", "2026-12-08T12:00:00");
+        let watch = Arc::new(Watch::default());
+        let (tx, rx) = channel();
+        let thread = {
+            let (watch, api, clock) = (watch.clone(), api.clone(), clock.clone());
+            std::thread::spawn(move || {
+                let notify = move |day: String| {
+                    tx.send(day).unwrap();
+                    panic!("quem é avisado falhou");
+                };
+                watch.run(&api, clock.as_ref(), &notify);
+            })
+        };
+        clock.set("2026-12-09T07:00:00").unwrap();
+        watch.check_now();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "2026-12-09"
+        );
+        // O vigia seguiu: a virada seguinte também é avisada.
+        clock.set("2026-12-10T07:00:00").unwrap();
+        watch.check_now();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "2026-12-10"
+        );
+        watch.stop();
+        assert!(thread.join().is_ok(), "o fio terminou sem pânico");
+        api.close();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parar_no_meio_da_espera_encerra_o_fio_na_hora() {
+        // Meio-dia: a espera é a máxima (60 s).
+        let (dir, clock, api) = api_at("parar", "2026-12-08T12:00:00");
+        let watch = Arc::new(Watch::default());
+        let thread = {
+            let (watch, api, clock) = (watch.clone(), api.clone(), clock.clone());
+            std::thread::spawn(move || watch.run(&api, clock.as_ref(), &|_| {}))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        let t0 = Instant::now();
+        watch.stop();
+        thread.join().unwrap();
+        assert!(
+            t0.elapsed() < Duration::from_secs(5),
+            "o fio esperou {:?}",
+            t0.elapsed()
+        );
         api.close();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -72,6 +72,17 @@ fn unexpected(channel: &str) -> Result<Value, String> {
 }
 
 /// Quem chamou: o rótulo da janela e a URL da página nela.
+///
+/// Quadros (iframes): `url` é a da página de cima (`WebviewWindow::url`), não a do quadro que chamou; esta
+/// conferência não vê quadros. Quem barra um quadro de outra origem é o Tauri, antes do comando: o ACL resolve a
+/// origem pela URL da própria requisição (`Webview::on_message` usa `request.url`, o cabeçalho `Origin` do `fetch` do
+/// IPC: tauri-2.13.0 `src/webview/mod.rs` 2159-2202 e `src/ipc/protocol.rs` 487-495), e a capacidade `main` só vale
+/// para `local: true`; um quadro de outra origem é `Origin::Remote` e não tem `grao_call`. Antes disso, a CSP
+/// (`default-src 'self'`, sem `frame-src`) não carrega quadro de outra origem, e a navegação para fora é bloqueada.
+/// Atenção: no Windows os scripts de inicialização do Tauri (`__TAURI_INTERNALS__` e o `invoke`) entram também nos
+/// quadros, apesar do `for_main_frame_only: true` (tauri-2.13.0 `src/manager/webview.rs` 164-200; wry-0.58.2
+/// `src/lib.rs` 1030: "Windows: scripts are always added to subframes"). Nada disso tem teste sem um WebView de
+/// verdade.
 struct Caller<'a> {
     label: &'a str,
     url: Option<&'a Url>,
@@ -107,8 +118,8 @@ fn serve(
     api.call(channel, &args)
 }
 
-/// O comando único da ponte: `channel` é o canal do preload (`grao:accounts.list`…), `args` o texto JSON da lista de
-/// argumentos posicionais sem os `undefined` do fim (a ponte o monta com `JSON.stringify`, para um argumento que o
+/// O comando único da ponte: `channel` é o canal (`grao:accounts.list`…, a lista em `src/bridge/channels.json`),
+/// `args` o texto JSON da lista de argumentos posicionais sem os `undefined` do fim (a ponte o monta com `JSON.stringify`, para um argumento que o
 /// serde não lê — número fora do `f64`, aninhamento fundo demais, metade de um par substituto — chegar aqui e virar
 /// a resposta genérica, em vez de a desserialização do Tauri rejeitar com o texto em inglês do serde).
 ///

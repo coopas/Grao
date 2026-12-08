@@ -353,28 +353,44 @@ fn exportado_pelo_rust_tem_o_mesmo_retrato_do_roteiro() {
     assert_eq!(integrity, "ok");
 }
 
-/// Grava `conformance/files/rust/rust-export-v2.grao` (o `rico-v2` exportado pelo Rust), que
-/// `conformance/generator/rust-export.test.ts` importa no TypeScript. Só com `GRAO_WRITE_RUST_EXPORT=1`.
+/// O backup que o Rust exporta continua igual ao congelado em `conformance/files/rust/rust-export-v2.grao` (o
+/// `rico-v2` exportado pelo Rust em 2026-12-08, que o TypeScript importou com as mesmas linhas no commit
+/// `f2fb951`, veja `conformance/README.md`): o mesmo retrato canônico e a mesma conferência (`inspect`). Se o que
+/// o Rust exporta mudar, este teste falha: o arquivo congelado não é regravado por nenhum teste.
 #[test]
-#[ignore]
-fn exporta_para_o_ts() {
-    if std::env::var("GRAO_WRITE_RUST_EXPORT").as_deref() != Ok("1") {
-        eprintln!("GRAO_WRITE_RUST_EXPORT=1 para gravar");
-        return;
-    }
-    let dir = TempDir::new("t11-para-o-ts");
+fn exportado_pelo_rust_e_igual_ao_congelado() {
+    let dir = TempDir::new("t11-congelado");
+    // O congelado é lido de uma cópia: abrir o original poderia deixar arquivos ao lado dele.
+    let frozen = dir.path().join("congelado.grao");
+    fs::copy(
+        files_dir().join("rust").join("rust-export-v2.grao"),
+        &frozen,
+    )
+    .unwrap();
     let (db, sql_clock) = file_db(&dir.path().join("grao.db"));
     replay_into(&db, &sql_clock, "rico-v2");
-    let out = files_dir().join("rust");
-    fs::create_dir_all(&out).unwrap();
-    let dest = out.join("rust-export-v2.grao");
-    if dest.exists() {
-        fs::remove_file(&dest).unwrap();
-    }
-    export_backup(&db, &dest, &now("2026-12-08T12:00:00")).unwrap();
+    let mine = dir.path().join("exportado.grao");
+    export_backup(&db, &mine, &now("2026-12-08T12:00:00")).unwrap();
     db.close().unwrap();
-    let c = open_read_only(&dest).unwrap();
-    common::replay::assert_dump_eq(&dump(&c, false).unwrap(), &final_dump("rico-v2"), "gravado");
+    let read = |file: &Path| {
+        let c = open_read_only(file).unwrap();
+        let d = dump(&c, false).unwrap();
+        drop(c);
+        (d, serde_json::to_value(inspect_backup(file)).unwrap())
+    };
+    let (frozen_dump, frozen_inspect) = read(&frozen);
+    let (mine_dump, mine_inspect) = read(&mine);
+    common::replay::assert_dump_eq(&frozen_dump, &final_dump("rico-v2"), "congelado");
+    common::replay::assert_dump_eq(&mine_dump, &frozen_dump, "exportado agora");
+    assert!(
+        matches!(inspect_backup(&frozen), InspectResult::Ok(_)),
+        "{frozen_inspect}"
+    );
+    assert!(
+        json_eq(&mine_inspect, &frozen_inspect),
+        "{mine_inspect}
+{frozen_inspect}"
+    );
 }
 
 // --- Cópias automáticas -------------------------------------------------------------------------------------
@@ -1596,36 +1612,6 @@ fn column_case(dir: &Path, table: &str, column: &str, i: usize, probe: Probe) ->
     )
     .unwrap_or_else(|e| panic!("{table}.{column} {probe:?}: {e}"));
     path
-}
-
-/// Os casos, gravados numa pasta (para o TS importar os mesmos arquivos): `GRAO_WRITE_COLUMN_CASES=<pasta>`.
-#[test]
-#[ignore]
-fn grava_os_casos_de_coluna_para_o_ts() {
-    let Ok(dir) = std::env::var("GRAO_WRITE_COLUMN_CASES") else {
-        return;
-    };
-    let dir = PathBuf::from(dir);
-    fs::create_dir_all(&dir).unwrap();
-    let mut list = Vec::new();
-    for (table, column, probes) in PROBES {
-        for (i, p) in probes.iter().enumerate() {
-            column_case(&dir, table, column, i, *p);
-            let v = match p {
-                Probe::Text(s) => json!({"text": s}),
-                Probe::Int(n) => json!({"num": n}),
-                Probe::Real(f) => json!({"num": f}),
-                Probe::Blob => json!({"blob": true}),
-                Probe::Null => json!(null),
-            };
-            list.push(json!([table, column, v]));
-        }
-    }
-    fs::write(
-        dir.join("probes.json"),
-        serde_json::to_string(&list).unwrap(),
-    )
-    .unwrap();
 }
 
 #[test]
