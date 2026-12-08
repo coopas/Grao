@@ -5,7 +5,24 @@ export const APP_ID = 0x4752414f // 'GRAO'
 
 export interface Migration { version: number; up(db: Db): void }
 
+/** Versões 1..N, sem repetição nem buraco, em qualquer ordem. Lança Error('Lista de migrações inválida: ...'). */
+export function assertMigrationList(list: Migration[]): void {
+  const fail = (why: string): never => {
+    throw new Error(`Lista de migrações inválida: ${why}`)
+  }
+  if (list.length === 0) fail('vazia')
+  const versions = list.map((m) => m.version)
+  for (const v of versions) if (!Number.isInteger(v) || v < 1) fail(`versão ${v} não é um inteiro a partir de 1`)
+  const seen = new Set<number>()
+  for (const v of versions) {
+    if (seen.has(v)) fail(`versão ${v} repetida`)
+    seen.add(v)
+  }
+  for (let v = 1; v <= list.length; v++) if (!seen.has(v)) fail(`falta a versão ${v}`)
+}
+
 export const MIGRATIONS: Migration[] = [migration001]
+assertMigrationList(MIGRATIONS)
 export const SCHEMA_VERSION: number = Math.max(...MIGRATIONS.map(m => m.version))
 
 export class MigrationError extends Error {
@@ -41,6 +58,7 @@ const isEmpty = (db: Db) => db.get('SELECT 1 FROM sqlite_master LIMIT 1') === un
  * (`application_id`) entra na mesma transação da migração: se ela falha, nada fica carimbado.
  */
 export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): { from: number; to: number } {
+  assertMigrationList(migrations)
   const from = currentVersion(db)
   const latest = Math.max(...migrations.map((m) => m.version))
   if (from > latest) throw new NewerDatabaseError(from)

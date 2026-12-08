@@ -24,7 +24,7 @@ const STAMPED: [RegExp, CopyKind][] = [
   [/^pre-importacao-(\d{8}-\d{6})(-\d+)?\.db$/, 'pre-importacao'],
   [/^(?:anterior|corrompido)-(\d{8}-\d{6})(-\d+)?\.db$/, 'anterior']
 ]
-const PRE_MIGRATION = /^pre-migracao-v\d+(-\d+)?\.db$/
+const PRE_MIGRATION = /^pre-migracao-v\d+(-\d{8}-\d{6})?(-\d+)?\.db$/
 
 function list(dir: string): string[] {
   try {

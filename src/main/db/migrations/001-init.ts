@@ -1,5 +1,27 @@
 import type { Migration } from '../migrate'
-import { seedCategories } from '../seed'
+
+type Row = readonly [name: string, art: string]
+/** Congela a lista e cada linha dela. */
+const frozen = (rows: Row[]): readonly Row[] => Object.freeze(rows.map((r) => Object.freeze(r)))
+
+// Nunca editar: é o retrato da v1. As categorias que a migração 1 cria ficam aqui, e não numa lista
+// compartilhada, para que mudar a lista do app mais tarde não mude o que um banco novo recebe na v1.
+// [nome exibido, chave da arte sem o prefixo `categorias/`]
+const DESPESAS = frozen([
+  ['Mercado', 'mercado'], ['Restaurante', 'restaurante'], ['Delivery', 'delivery'],
+  ['Transporte', 'transporte'], ['Combustível', 'combustivel'], ['Carro', 'carro'],
+  ['Moradia', 'moradia'], ['Aluguel', 'aluguel'], ['Contas de casa', 'contas-de-casa'],
+  ['Internet e telefone', 'internet-telefone'], ['Saúde', 'saude'], ['Farmácia', 'farmacia'],
+  ['Educação', 'educacao'], ['Lazer', 'lazer'], ['Viagem', 'viagem'],
+  ['Assinaturas', 'assinaturas'], ['Compras', 'compras'], ['Roupas', 'roupas'],
+  ['Pets', 'pets'], ['Presentes', 'presentes'], ['Cuidados pessoais', 'cuidados-pessoais'],
+  ['Academia', 'academia'], ['Impostos e taxas', 'impostos-taxas'], ['Outros', 'outros-despesa']
+])
+const RECEITAS = frozen([
+  ['Salário', 'salario'], ['Freelance', 'freelance'], ['Rendimentos', 'rendimentos'],
+  ['Presente recebido', 'presente-recebido'], ['Reembolso', 'reembolso'], ['Venda', 'venda'],
+  ['Aluguel recebido', 'aluguel-recebido'], ['Outros', 'outros-receita']
+])
 
 export const migration001: Migration = {
   version: 1,
@@ -49,6 +71,9 @@ export const migration001: Migration = {
       );
       CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `)
-    seedCategories(db)
+    const insert = (kind: 'despesa' | 'receita', [name, art]: Row) =>
+      db.run('INSERT INTO categories (name, kind, art_key) VALUES (?, ?, ?)', name, kind, `categorias/${art}`)
+    DESPESAS.forEach((c) => insert('despesa', c))
+    RECEITAS.forEach((c) => insert('receita', c))
   }
 }

@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { openDb } from '../../../src/main/db/connection'
-import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, SCHEMA_VERSION, migrate } from '../../../src/main/db/migrate'
+import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, SCHEMA_VERSION, assertMigrationList, migrate } from '../../../src/main/db/migrate'
 import type { Migration } from '../../../src/main/db/migrate'
 
 test('banco novo chega à versão atual com categorias padrão', () => {
@@ -50,6 +51,16 @@ test('o carimbo do Grão entra junto com a primeira migração: se ela falha, na
   const bad: Migration = { version: 1, up: () => { throw new Error('quebrou') } }
   expect(() => migrate(db, [bad])).toThrow(MigrationError)
   expect(db.get<{ application_id: number }>('PRAGMA application_id')!.application_id).toBe(0)
+})
+test('lista com versão repetida, buraco ou sem a 1 é recusada antes de tocar o banco', () => {
+  const db = openDb(':memory:')
+  const m = (version: number): Migration => ({ version, up: () => {} })
+  for (const bad of [[m(1), m(1)], [m(1), m(3)], [m(2)], []]) expect(() => migrate(db, bad)).toThrow(/Lista de migrações inválida/)
+  expect(db.get<{ user_version: number }>('PRAGMA user_version')!.user_version).toBe(0)
+})
+test('MIGRATIONS é válida', () => expect(() => assertMigrationList(MIGRATIONS)).not.toThrow())
+test('a migração 1 tem a própria lista de categorias', () => {
+  expect(readFileSync('src/main/db/migrations/001-init.ts', 'utf8')).not.toMatch(/from '\.\.\/seed'/)
 })
 test('banco do Grão já atualizado: migrar não escreve nada', () => {
   const db = openDb(':memory:'); migrate(db)

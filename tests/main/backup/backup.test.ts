@@ -10,7 +10,7 @@ import { freePath, readOnlyUrl } from '../../../src/main/backup/files'
 import { countKeptCopies, listKeptCopies } from '../../../src/main/backup/kept'
 import { setAside } from '../../../src/main/backup/recover'
 import { listAutoBackups, pruneAutoBackups, runAutoBackup } from '../../../src/main/backup/auto'
-import { bestCopy } from '../../../src/shared/backup'
+import { COPY_KIND_TEXT, bestCopy } from '../../../src/shared/backup'
 import { transactionsCsv } from '../../../src/main/backup/csv'
 import { emptyGraoFile, hash, makeSandbox, newerSql, rawSqlite, seedGraoFile } from './helpers'
 
@@ -357,6 +357,15 @@ describe('todas as cópias guardadas', () => {
       ['anterior', true]
     ])
     expect(bestCopy(list)?.kind).toBe('auto')
+  })
+  test('cópia pre-migracao com o nome novo é listada como "Antes de uma atualização"', () => {
+    const db = open(livePath)
+    exportBackup(db, join(backupsDir, 'pre-migracao-v1-20261208-101010.db'))
+    utimesSync(join(backupsDir, 'pre-migracao-v1-20261208-101010.db'), new Date(2026, 11, 6, 7), new Date(2026, 11, 6, 7))
+    const list = listKeptCopies(dir, backupsDir, now)
+    expect(list.map((c) => [c.kind, c.at])).toEqual([['pre-migracao', '2026-12-06T07:00:00']])
+    expect(COPY_KIND_TEXT[list[0].kind]).toBe('Antes de uma atualização')
+    expect(countKeptCopies(dir, backupsDir)).toBe(1)
   })
   test('contar as outras cópias só olha os nomes, sem abrir nenhuma', () => {
     const db = open(livePath)

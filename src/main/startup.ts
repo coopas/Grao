@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openDb, type Db } from './db/connection'
 import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, migrate, type Migration } from './db/migrate'
 import { runAutoBackup } from './backup/auto'
-import { cleanTemp } from './backup/files'
+import { cleanTemp, freePath, stamp } from './backup/files'
 import { copyLive } from './backup/import'
 
 export type StartupFailure = 'corrompido' | 'ausente' | 'inacessivel' | 'migracao'
@@ -97,6 +97,40 @@ function probe(livePath: string, latest: number, missingOk: boolean): Probe {
   }
 }
 
+/** Hora da última mudança de um arquivo, ou `-Infinity` se ele não existe. */
+function mtimeMs(path: string): number {
+  try {
+    return statSync(path).mtimeMs
+  } catch {
+    return -Infinity
+  }
+}
+
+/**
+ * Caminho da cópia antes de migrar da `version`: reaproveita a mais nova dessa versão só se ela é
+ * mais nova que a última mudança do banco (mtime de grao.db e de grao.db-wal); senão um nome novo.
+ * Uma migração que falha a cada abertura não gera uma cópia por vez, e uma cópia velha (o banco mudou
+ * depois dela) nunca passa por cópia de agora. Reconhece também o nome antigo `pre-migracao-v<N>.db`.
+ */
+export function preMigrationCopy(backupsDir: string, livePath: string, version: number, now: Date): { path: string; reuse: boolean } {
+  const ofVersion = new RegExp(`^pre-migracao-v${version}(-\\d{8}-\\d{6})?(-\\d+)?\\.db$`)
+  let names: string[] = []
+  try {
+    names = readdirSync(backupsDir).filter((n) => ofVersion.test(n))
+  } catch {
+    // sem a pasta: nenhuma cópia ainda
+  }
+  let newest: { path: string; at: number } | null = null
+  for (const name of names) {
+    const path = join(backupsDir, name)
+    const at = mtimeMs(path)
+    if (!newest || at > newest.at) newest = { path, at }
+  }
+  const changed = Math.max(mtimeMs(livePath), mtimeMs(`${livePath}-wal`))
+  if (newest && newest.at > changed) return { path: newest.path, reuse: true }
+  return { path: freePath(backupsDir, `pre-migracao-v${version}-${stamp(now)}`), reuse: false }
+}
+
 export interface StartupOptions {
   /** Só nos testes. */
   migrations?: Migration[]
@@ -136,16 +170,15 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
   if (found.kind === 'falha') return fail(found.reason, found.detail, found.newerVersion)
 
   if (found.kind === 'grao' && found.version >= 1 && found.version < latest) {
-    // Uma migração que falha a cada abertura não gera uma cópia nova por vez: a da versão fica.
-    const copy = join(backupsDir, `pre-migracao-v${found.version}.db`)
-    if (!existsSync(copy)) {
-      try {
+    try {
+      const copy = preMigrationCopy(backupsDir, livePath, found.version, now)
+      if (!copy.reuse) {
         mkdirSync(backupsDir, { recursive: true })
-        copyLive(livePath, copy, now)
-      } catch (e) {
-        console.error('abertura: cópia antes da migração falhou', e)
-        return fail('migracao', DETAIL.noSafetyCopy)
+        copyLive(livePath, copy.path, now)
       }
+    } catch (e) {
+      console.error('abertura: cópia antes da migração falhou', e)
+      return fail('migracao', DETAIL.noSafetyCopy)
     }
   }
 
