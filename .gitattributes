@@ -3,3 +3,4 @@
 *.jpg binary
 *.ico binary
 *.mp4 binary
+conformance/files/** -text

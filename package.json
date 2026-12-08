@@ -10,6 +10,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "test": "vitest run",
+    "fixtures": "node scripts/fixtures.mjs",
+    "fixtures:check": "node scripts/fixtures.mjs --check",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "icons": "node scripts/make-icons.mjs",
     "dist": "npm run build && npm run icons && electron-builder --win",

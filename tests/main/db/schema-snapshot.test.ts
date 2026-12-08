@@ -12,6 +12,6 @@ import { referenceSchema } from '../../../src/main/db/schema'
 // uma diferença numa migração antiga.
 
 test('o esquema das migrações publicadas não muda de texto', () => {
-  const snapshot = readFileSync(join(__dirname, 'schema.snapshot.txt'), 'utf8').replace(/\r\n/g, '\n').trimEnd()
+  const snapshot = readFileSync(join(__dirname, '..', '..', '..', 'conformance', 'schema.snapshot.txt'), 'utf8').replace(/\r\n/g, '\n').trimEnd()
   expect(referenceSchema().join('\n')).toBe(snapshot)
 })

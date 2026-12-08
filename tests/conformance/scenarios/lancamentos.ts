@@ -1,0 +1,136 @@
+import { expect } from 'vitest'
+import { buy, tx, type Scenario } from '../scenario'
+
+export default function run(s: Scenario): void {
+  const conta = s.ok('accounts.create', { name: 'Conta', type: 'corrente', initialBalanceCents: 100_000 })
+  const poupanca = s.ok('accounts.create', { name: 'Poupança', type: 'poupanca', initialBalanceCents: 0 })
+  const antiga = s.ok('accounts.create', { name: 'Antiga', type: 'dinheiro', initialBalanceCents: 0 })
+  const mercado = s.cat('Mercado')
+  const moradia = s.cat('Moradia')
+  const aluguel = s.cat('Aluguel')
+  const salario = s.cat('Salário', 'receita')
+  const padaria = s.ok('categories.create', { name: 'Padaria', kind: 'despesa', parentId: mercado, artKey: null })
+  const card = s.ok('cards.create', { name: 'Nubank', limitCents: 300_000, closingDay: 10, dueDay: 20, payAccountId: conta.id, artKey: null })
+
+  // Receita, despesa, transferência, pagas e pendentes.
+  const salary = s.ok('transactions.create', tx(conta.id, salario, { kind: 'receita', date: '2026-12-05', amountCents: 500_000, description: 'Salário', notes: 'dezembro' }))
+  const feira = s.ok('transactions.create', tx(conta.id, mercado, { date: '2026-12-03', amountCents: 8_640, description: 'Feira com água e pão', tags: ['Casa', 'mês'] }))
+  s.ok('transactions.create', tx(conta.id, padaria.id, { date: '2026-12-03', amountCents: 1_250, description: 'Padaria 100% integral', notes: 'pão_de_forma' }))
+  const rent = s.ok('transactions.create', tx(conta.id, aluguel, { status: 'pendente', date: '2026-12-10', amountCents: 150_000, description: 'Aluguel' }))
+  s.ok('transactions.create', tx(conta.id, salario, { kind: 'receita', status: 'pendente', date: '2026-12-20', amountCents: 3_000, description: 'Freela' }))
+  s.ok('transactions.create', tx(conta.id, null, { kind: 'transferencia', destAccountId: poupanca.id, date: '2026-12-06', amountCents: 20_000, description: 'Reserva' }))
+  s.ok('transactions.create', tx(poupanca.id, null, { kind: 'transferencia', status: 'pendente', destAccountId: conta.id, date: '2026-12-28', amountCents: 5_000, description: '' }))
+  s.ok('transactions.create', tx(antiga.id, moradia, { date: '2026-11-15', amountCents: 4_200, description: 'Na antiga', notes: 'x'.repeat(2_000) }))
+  const { notes: _notes, tags: _tags, ...bare } = tx(conta.id, mercado, { date: '2026-12-08', amountCents: 999, description: '   Espaços nas pontas   ' })
+  s.ok('transactions.create', bare) // sem observação nem etiquetas: a guarda põe '' e []
+  s.ok('transactions.create', buy(card.id, mercado, { date: '2026-12-04', amountCents: 12_000, description: 'No cartão' }))
+  s.ok('transactions.create', buy(card.id, mercado, { date: '2026-12-12', amountCents: 3_000, description: 'No cartão depois do fechamento' }))
+  s.ok('accounts.update', antiga.id, { archived: true })
+
+  // Edição.
+  s.ok('transactions.update', feira.id, { ...tx(conta.id, padaria.id), date: '2026-12-04', amountCents: 9_000, description: 'Feira editada', tags: ['casa', 'Feira'] })
+  s.ok('transactions.update', rent.id, { ...tx(conta.id, aluguel), status: 'pago', date: '2026-12-10', amountCents: 150_000, description: 'Aluguel pago' })
+  s.refused(['categoria'], 'transactions.update', salary.id, { ...tx(conta.id, mercado), kind: 'receita' })
+  s.refused(['nao-encontrado'], 'transactions.update', 9_999, tx(conta.id, mercado))
+
+  // Excluir e desfazer: mesmo id; restaurar duas vezes; id ocupado ganha outro.
+  const removed = s.ok('transactions.remove', feira.id)
+  expect(s.ok('transactions.restore', removed).id).toBe(feira.id)
+  expect(s.ok('transactions.restore', removed).id).toBe(feira.id) // a mesma linha já voltou: nada duplica
+  const last = s.ok('transactions.create', tx(conta.id, mercado, { date: '2026-12-07', amountCents: 700, description: 'Última' }))
+  const gone = s.ok('transactions.remove', last.id)
+  const taker = s.ok('transactions.create', tx(conta.id, mercado, { date: '2026-12-07', amountCents: 800, description: 'Ocupa o id' }))
+  expect(taker.id).toBe(last.id)
+  const back = s.ok('transactions.restore', gone)
+  expect(back.id).not.toBe(last.id)
+  s.ok('transactions.restore', gone) // o id está ocupado por outra linha: volta de novo, com outro id (limite conhecido)
+  s.refused(['nao-encontrado'], 'transactions.remove', 9_999)
+  const onArchived = s.read('transactions.list', { accountId: antiga.id }).rows[0]
+  s.ok('transactions.remove', onArchived.id)
+  s.ok('transactions.restore', onArchived) // conta arquivada: a mesma que ela já tinha
+  s.refused(['conta'], 'transactions.restore', { ...onArchived, id: 5_000, accountId: 9_999 })
+
+  // Lista: cada filtro, busca com acento e %, paginação.
+  s.read('transactions.list')
+  s.read('transactions.list', {})
+  s.read('transactions.list', null)
+  s.read('transactions.list', { from: '2026-12-04' })
+  s.read('transactions.list', { to: '2026-12-04' })
+  s.read('transactions.list', { from: '2026-12-03', to: '2026-12-06' })
+  s.read('transactions.list', { accountId: poupanca.id })
+  s.read('transactions.list', { categoryId: mercado })
+  s.read('transactions.list', { categoryId: padaria.id })
+  s.read('transactions.list', { cardId: card.id })
+  const firstInvoice = s.read('transactions.list', { cardId: card.id }).rows[0].invoiceId
+  s.read('transactions.list', { invoiceId: firstInvoice })
+  s.read('transactions.list', { tag: 'CASA' })
+  s.read('transactions.list', { tag: 'nenhuma' })
+  s.read('transactions.list', { kind: 'receita' })
+  s.read('transactions.list', { kind: 'transferencia' })
+  s.read('transactions.list', { status: 'pendente' })
+  s.read('transactions.list', { search: 'ÁGUA' })
+  s.read('transactions.list', { search: 'agua' })
+  s.read('transactions.list', { search: '100%' })
+  s.read('transactions.list', { search: '%' })
+  s.read('transactions.list', { search: '_de_' })
+  s.read('transactions.list', { search: '   ' })
+  s.read('transactions.list', { search: 'pão', limit: 1 })
+  s.read('transactions.list', { search: 'pão', limit: 1, offset: 1 })
+  s.read('transactions.list', { limit: 3 })
+  s.read('transactions.list', { limit: 3, offset: 3 })
+  s.read('transactions.list', { limit: 3, offset: 100 })
+  s.read('transactions.list', { limit: 1_000 })
+  s.read('transactions.list', { kind: 'despesa', status: 'pago', accountId: conta.id, from: '2026-12-01', to: '2026-12-31', search: 'a' })
+
+  // Totais por dia.
+  s.read('transactions.daySums', '2026-12-01', '2026-12-31')
+  s.read('transactions.daySums', '2026-11-01', '2026-11-30')
+  s.read('transactions.daySums', '2026-12-03', '2026-12-03')
+  s.read('transactions.daySums', '2026-11-01', '2027-01-01')
+
+  // Cada código de validateTransaction (e vários de uma vez, na ordem).
+  const base = tx(conta.id, mercado)
+  s.refused(['valor'], 'transactions.create', { ...base, amountCents: 0 })
+  s.refused(['valor'], 'transactions.create', { ...base, amountCents: -5 })
+  s.refused(['valor'], 'transactions.create', { ...base, amountCents: 100_000_000_000 })
+  s.ok('transactions.create', { ...base, amountCents: 99_999_999_999, description: 'Máximo' })
+  s.refused(['data'], 'transactions.create', { ...base, date: '1899-12-31' })
+  s.refused(['data'], 'transactions.create', { ...base, date: '3000-01-01' })
+  s.ok('transactions.create', { ...base, date: '1900-01-01', description: 'Primeiro dia aceito' })
+  s.ok('transactions.create', { ...base, date: '2999-12-31', description: 'Último dia aceito' })
+  s.refused(['descricao'], 'transactions.create', { ...base, description: 'x'.repeat(141) })
+  s.ok('transactions.create', { ...base, description: `  ${'x'.repeat(140)}  ` })
+  s.refused(['conta'], 'transactions.create', { ...base, accountId: null })
+  s.refused(['conta'], 'transactions.create', { ...base, accountId: antiga.id })
+  s.refused(['conta'], 'transactions.create', { ...base, accountId: 9_999 })
+  s.refused(['conta'], 'transactions.create', { ...base, cardId: card.id })
+  s.refused(['conta', 'destino'], 'transactions.create', { ...base, kind: 'transferencia', categoryId: null, accountId: null, cardId: card.id, destAccountId: null })
+  s.refused(['destino'], 'transactions.create', { ...base, kind: 'transferencia', categoryId: null, destAccountId: conta.id })
+  s.refused(['destino'], 'transactions.create', { ...base, kind: 'transferencia', categoryId: null, destAccountId: antiga.id })
+  s.refused(['destino'], 'transactions.create', { ...base, destAccountId: poupanca.id })
+  s.refused(['categoria'], 'transactions.create', { ...base, kind: 'transferencia', destAccountId: poupanca.id })
+  s.refused(['categoria'], 'transactions.create', { ...base, categoryId: salario })
+  s.refused(['categoria'], 'transactions.create', { ...base, categoryId: null })
+  s.refused(['categoria'], 'transactions.create', { ...base, categoryId: 9_999 })
+  s.refused(['categoria'], 'transactions.create', { ...base, kind: 'receita' })
+  s.ok('categories.setArchived', padaria.id, true)
+  s.refused(['categoria'], 'transactions.create', { ...base, categoryId: padaria.id })
+  s.ok('categories.setArchived', padaria.id, false)
+  s.refused(['cartao'], 'transactions.create', buy(card.id, mercado, { status: 'pendente' }))
+  s.refused(['cartao'], 'transactions.create', buy(9_999, mercado))
+  s.refused(['fatura'], 'transactions.create', { ...base, invoiceMonth: '2026-12' })
+  s.refused(['fatura'], 'transactions.create', buy(card.id, mercado, { date: '2026-12-04', invoiceMonth: '2027-06' }))
+  s.refused(['parcelas'], 'transactions.create', { ...base, installments: 2 })
+  s.refused(['parcelas'], 'transactions.create', buy(card.id, mercado, { installments: 25 }))
+  s.refused(['parcelas'], 'transactions.create', buy(card.id, mercado, { installments: 0 }))
+  s.refused(['parcelas'], 'transactions.create', buy(card.id, mercado, { amountCents: 2, installments: 3 }))
+  s.refused(['parcelas'], 'transactions.create', buy(card.id, mercado, { kind: 'receita', installments: 2 }))
+  s.ok('transactions.create', buy(card.id, mercado, { installments: 1, description: 'Uma parcela é à vista' }))
+  s.refused(['valor', 'data', 'descricao', 'conta', 'destino', 'categoria'], 'transactions.create', {
+    ...base, amountCents: 0, date: '1800-01-01', description: 'y'.repeat(141), accountId: null, destAccountId: poupanca.id, categoryId: salario
+  })
+  s.refused(['valor', 'categoria', 'parcelas', 'fatura'], 'transactions.create', {
+    ...base, amountCents: 0, categoryId: null, installments: 3, invoiceMonth: '2026-12'
+  })
+  s.read('accounts.list')
+}
