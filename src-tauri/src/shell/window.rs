@@ -128,7 +128,12 @@ where
         .on_navigation(move |url| {
             let allowed = is_app_url(url, dev_url.as_deref());
             if !allowed {
-                eprintln!("janela: navegação recusada para {url}");
+                // Só o esquema e o servidor: o resto do endereço pode trazer o que estava na tela.
+                grao_data::report!(
+                    "janela: navegação recusada para {}://{}",
+                    url.scheme(),
+                    url.host_str().unwrap_or("")
+                );
             }
             allowed
         })
@@ -143,7 +148,7 @@ where
             }
             if presentation == Presentation::Normal && !window.is_visible().unwrap_or(false) {
                 if let Err(error) = window.show() {
-                    eprintln!("grao: não deu para mostrar a janela: {error}");
+                    grao_data::report!("grao: não deu para mostrar a janela: {error}");
                 }
             }
             on_load(&window);

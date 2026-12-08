@@ -612,3 +612,30 @@ fn a_abertura_gera_as_cobrancas_devidas() {
         0
     );
 }
+
+/// O arquivo de diagnóstico da casca (`grao.log` e `grao.log.1`, na pasta dos dados) não é dado guardado, não é
+/// temporário e não é cópia: a abertura de uma pasta só com ele cria o banco novo, a limpeza o deixa, e as listas de
+/// cópias não o mostram.
+#[test]
+fn arquivo_de_diagnostico_nao_conta_como_dado_nem_como_copia() {
+    use crate::backup::files::clean_temp;
+    use crate::backup::kept::{count_kept_copies, list_kept_copies};
+    let s = Scratch::new("log");
+    let backups = s.join("backups");
+    fs::create_dir_all(&backups).unwrap();
+    for name in ["grao.log", "grao.log.1"] {
+        fs::write(s.join(name), "2026-12-08 12:00:00 abertura: x\n").unwrap();
+        fs::write(backups.join(name), "x").unwrap();
+    }
+    assert!(!has_kept_data(s.path(), &backups));
+    clean_temp(s.path()).unwrap();
+    clean_temp(&backups).unwrap();
+    assert!(s.join("grao.log").exists() && s.join("grao.log.1").exists());
+    assert_eq!(count_kept_copies(s.path(), &backups), 0);
+    assert!(list_kept_copies(s.path(), &backups, "2026-12-08")
+        .unwrap()
+        .is_empty());
+    // A primeira abertura cria o banco (não vai para a recuperação por "arquivo sumido com cópias guardadas").
+    assert!(run(s.path()).is_ok());
+    assert!(names(s.path()).contains(&"grao.log".to_string()));
+}

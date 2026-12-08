@@ -136,7 +136,7 @@ pub fn card_invoices(db: &Db, card: &Card, today: &str) -> Res<Vec<InvoiceView>>
         if !missing.is_empty() {
             for m in &missing {
                 if let Err(e) = ensure_invoice(db, card.id, m) {
-                    eprintln!("faturas: não deu para gravar as faturas que faltavam; a leitura segue sem elas {e}");
+                    crate::report!("faturas: não deu para gravar as faturas que faltavam; a leitura segue sem elas {e}");
                     break;
                 }
             }

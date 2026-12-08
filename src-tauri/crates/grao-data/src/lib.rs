@@ -7,6 +7,7 @@ pub mod data_host;
 pub mod day_watch;
 pub mod db;
 pub mod ipc;
+pub mod log;
 pub mod repo;
 pub mod shared;
 pub mod startup;

@@ -95,7 +95,21 @@ fn cell(v: ValueRef<'_>) -> Value {
 }
 
 fn odd(what: &str, v: &Value) -> AppError {
-    AppError::Internal(format!("recorrência: {what} fora das regras: {v:?}"))
+    AppError::Internal(format!(
+        "recorrência: {what} fora das regras ({})",
+        kind_of(v)
+    ))
+}
+
+/// O tipo guardado, sem o valor (a mensagem vai para o log, que nunca leva o conteúdo de uma linha).
+fn kind_of(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Integer(_) => "inteiro",
+        Value::Real(_) => "real",
+        Value::Text(_) => "texto",
+        Value::Blob(_) => "blob",
+    }
 }
 
 /// Inteiro como o JS o veria (INTEGER, ou REAL inteiro dentro dos inteiros seguros).
@@ -529,7 +543,7 @@ fn report_broken(id: i64, cursor: &str) {
     let set = REPORTED.get_or_init(|| Mutex::new(HashSet::new()));
     let fresh = set.lock().map(|mut s| s.insert(key)).unwrap_or(true);
     if fresh {
-        eprintln!("recorrências: a recorrência {id} tem a data de controle {cursor}; fica parada até ser reparada");
+        crate::report!("recorrências: a recorrência {id} tem a data de controle inválida; fica parada até ser reparada");
     }
 }
 
@@ -725,7 +739,7 @@ fn message(e: &AppError) -> String {
 pub fn run_generation(db: &Db, today: &str) -> GenerationSummary {
     let mut summary = GenerationSummary::default();
     if let Err(e) = run_into(db, today, &mut summary) {
-        eprintln!("recorrências: a geração falhou: {}", message(&e));
+        crate::report!("recorrências: a geração falhou: {}", message(&e));
     }
     summary
 }
@@ -765,7 +779,7 @@ fn run_into(db: &Db, today: &str, summary: &mut GenerationSummary) -> Res<()> {
             Ok(n) => summary.created += n,
             Err(e) => {
                 let m = message(&e);
-                eprintln!("recorrências: a geração da recorrência {id} falhou: {m}");
+                crate::report!("recorrências: a geração da recorrência {id} falhou: {m}");
                 summary.failed.push((id, m));
             }
         }

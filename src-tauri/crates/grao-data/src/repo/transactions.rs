@@ -73,7 +73,18 @@ fn cells(r: &Row, n: usize) -> rusqlite::Result<Vec<Value>> {
 }
 
 fn odd(what: &str, v: &Value) -> AppError {
-    AppError::Internal(format!("{what} fora das regras: {v:?}"))
+    AppError::Internal(format!("{what} fora das regras ({})", kind_of(v)))
+}
+
+/// O tipo guardado, sem o valor (a mensagem vai para o log, que nunca leva o conteúdo de uma linha).
+fn kind_of(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Integer(_) => "inteiro",
+        Value::Real(_) => "real",
+        Value::Text(_) => "texto",
+        Value::Blob(_) => "blob",
+    }
 }
 
 /// Número inteiro como o JS o veria (INTEGER, ou REAL inteiro dentro dos inteiros seguros).

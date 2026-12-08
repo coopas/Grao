@@ -270,7 +270,7 @@ fn probe_open(live: &Path, list: &[Migration], missing_ok: bool, latest: i64) ->
     // abrir do jeito normal (que liga o WAL).
     if version == latest {
         if let Some(problem) = structure_problem(&raw, list).map_err(from_migrate)? {
-            eprintln!("abertura: o banco não tem a forma do Grão: {problem}");
+            crate::report!("abertura: o banco não tem a forma do Grão: {problem}");
             return Ok(Probe::Failed(fail(
                 RecoveryReason::Corrompido,
                 DETAIL.wrong_shape,
@@ -302,7 +302,7 @@ fn probe(live: &Path, list: &[Migration], missing_ok: bool) -> Probe {
     match probe_open(live, list, missing_ok, latest) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("abertura: o banco não pôde ser lido: {e}");
+            crate::report!("abertura: o banco não pôde ser lido: {e}");
             unreadable(&e)
         }
     }
@@ -380,7 +380,7 @@ pub fn take_pre_migration_copy(
         Ok(Some(other)) => Ok(other),
         Ok(None) => Ok(fresh),
         Err(e) => {
-            eprintln!(
+            crate::report!(
                 "abertura: não deu para comparar a cópia antes da migração; as duas ficam: {e}"
             );
             Ok(fresh)
@@ -395,11 +395,11 @@ pub fn take_pre_migration_copy(
 pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migration]) -> Startup {
     // Lista de migrações inválida: recusada antes de escrever qualquer arquivo (nem a cópia de segurança).
     if let Err(e) = assert_migration_list(list) {
-        eprintln!("abertura: {e}");
+        crate::report!("abertura: {e}");
         return fail(RecoveryReason::Migracao, DETAIL.migration);
     }
     if let Err(e) = fs::create_dir_all(data_dir) {
-        eprintln!("abertura: a pasta dos dados não pôde ser criada: {e}");
+        crate::report!("abertura: a pasta dos dados não pôde ser criada: {e}");
         return inaccessible(&AppError::Io(e));
     }
     let live = data_dir.join(DB_FILE);
@@ -408,7 +408,7 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
     // Restos de uma importação ou cópia interrompida no meio.
     for dir in [data_dir, backups_dir.as_path()] {
         if let Err(e) = clean_temp(dir) {
-            eprintln!("abertura: não foi possível limpar temporários: {e}");
+            crate::report!("abertura: não foi possível limpar temporários: {e}");
         }
     }
 
@@ -422,7 +422,7 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
     if let Probe::Grao(version) = found {
         if version >= 1 && version < latest {
             if let Err(e) = take_pre_migration_copy(&backups_dir, &live, version, now) {
-                eprintln!("abertura: cópia antes da migração falhou: {e}");
+                crate::report!("abertura: cópia antes da migração falhou: {e}");
                 return fail(RecoveryReason::Migracao, DETAIL.no_safety_copy);
             }
         }
@@ -431,7 +431,7 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
     let db = match Db::open(&live) {
         Ok(db) => db,
         Err(e) => {
-            eprintln!("abertura: o banco não abriu: {e}");
+            crate::report!("abertura: o banco não abriu: {e}");
             return if is_damage(&e) {
                 fail(RecoveryReason::Corrompido, DETAIL.damaged)
             } else {
@@ -441,7 +441,7 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
     };
     let close = |db: Db| {
         if let Err(e) = db.close() {
-            eprintln!("abertura: a conexão não fechou: {e}");
+            crate::report!("abertura: a conexão não fechou: {e}");
         }
     };
     if let Err(e) = migrate(&db, list) {
@@ -455,12 +455,12 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
             },
             MigrateError::Foreign => fail(RecoveryReason::Corrompido, DETAIL.not_grao),
             MigrateError::Failed { .. } => {
-                eprintln!("abertura: {e}");
+                crate::report!("abertura: {e}");
                 fail(RecoveryReason::Migracao, DETAIL.migration)
             }
             // O TS lança (`throw e`) e o DataHost mostra a recuperação com o motivo `erro`.
             other => {
-                eprintln!("abertura: falha inesperada: {other}");
+                crate::report!("abertura: falha inesperada: {other}");
                 fail(RecoveryReason::Erro, UNEXPECTED_DETAIL)
             }
         };
@@ -470,12 +470,12 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
     match structure_problem(db.conn(), list) {
         Ok(None) => {}
         Ok(Some(problem)) => {
-            eprintln!("abertura: o banco não tem a forma do Grão: {problem}");
+            crate::report!("abertura: o banco não tem a forma do Grão: {problem}");
             close(db);
             return fail(RecoveryReason::Corrompido, DETAIL.wrong_shape);
         }
         Err(e) => {
-            eprintln!("abertura: falha inesperada: {e}");
+            crate::report!("abertura: falha inesperada: {e}");
             close(db);
             return fail(RecoveryReason::Erro, UNEXPECTED_DETAIL);
         }
@@ -487,9 +487,10 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
         Ok(found) if found.is_empty() => {}
         Ok(found) => {
             for u in &found {
-                eprintln!(
+                crate::report!(
                     "abertura: valores que os leitores recusam em {} (linhas {:?})",
-                    u.table, u.rows
+                    u.table,
+                    u.rows
                 );
             }
             close(db);
@@ -501,7 +502,7 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
             };
         }
         Err(e) => {
-            eprintln!("abertura: falha inesperada: {e}");
+            crate::report!("abertura: falha inesperada: {e}");
             close(db);
             return fail(RecoveryReason::Erro, UNEXPECTED_DETAIL);
         }
@@ -509,7 +510,7 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
 
     // A cópia do dia nunca impede a abertura.
     if let Err(e) = run_auto_backup(&db, &backups_dir, now) {
-        eprintln!("abertura: cópia automática falhou: {e}");
+        crate::report!("abertura: cópia automática falhou: {e}");
     }
     // As cobranças das recorrências que venceram com o app fechado (depois da cópia do dia, que guarda os dados de
     // antes). Nunca impede a abertura: a falha vai para o log e a próxima geração tenta de novo.

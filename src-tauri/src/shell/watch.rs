@@ -99,7 +99,7 @@ impl Watch {
                 let warned =
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| notify(today)));
                 if warned.is_err() {
-                    eprintln!("virada do dia: o aviso da virada falhou; o vigia continua");
+                    grao_data::report!("virada do dia: o aviso da virada falhou; o vigia continua");
                 }
             }
         }
@@ -117,7 +117,7 @@ pub fn spawn(app: AppHandle, api: Arc<Api>, clock: Arc<dyn Clock>) -> Arc<Watch>
         .spawn(move || {
             let notify = |today: String| {
                 if let Err(error) = app.emit_to(MAIN, DAY_CHANGED, today) {
-                    eprintln!("virada do dia: {error}");
+                    grao_data::report!("virada do dia: {error}");
                 }
             };
             // Um pânico aqui (nunca esperado: o `Api` já pega os dele) não derruba o app calado: vai para o log.
@@ -126,11 +126,11 @@ pub fn spawn(app: AppHandle, api: Arc<Api>, clock: Arc<dyn Clock>) -> Arc<Watch>
             }))
             .is_err()
             {
-                eprintln!("virada do dia: o vigia parou por uma falha inesperada");
+                grao_data::report!("virada do dia: o vigia parou por uma falha inesperada");
             }
         });
     if let Err(error) = spawned {
-        eprintln!("virada do dia: não deu para ligar o vigia: {error}");
+        grao_data::report!("virada do dia: não deu para ligar o vigia: {error}");
     }
     watch
 }

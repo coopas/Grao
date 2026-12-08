@@ -164,7 +164,7 @@ fn check_and_migrate(db: &Db) -> Res<()> {
     match structure_problem(db.conn(), migrations()) {
         Ok(None) => Ok(()),
         Ok(Some(problem)) => {
-            eprintln!("backup com a forma errada: {problem}");
+            crate::report!("backup com a forma errada: {problem}");
             Err(AppError::BackupRefused {
                 reason: RefusalReason::NaoEGrao,
                 message: NOT_GRAO_SHAPE.to_string(),
@@ -177,7 +177,7 @@ fn check_and_migrate(db: &Db) -> Res<()> {
 /// Fecha uma conexão; uma recusa do SQLite só vai para o log (o `close()` do `node:sqlite` não falha).
 fn close_quietly(db: Db, what: &str) {
     if let Err(e) = db.close() {
-        eprintln!("{what}: a conexão não fechou: {e}");
+        crate::report!("{what}: a conexão não fechou: {e}");
     }
 }
 
@@ -288,7 +288,7 @@ pub fn wal_settled(live: &Path) -> bool {
         Ok(_) => !pending(wal),
         Err(e) if crate::startup::is_damage(&e) => true,
         Err(e) => {
-            eprintln!("troca: o WAL do banco não pôde ser levado ao arquivo: {e}");
+            crate::report!("troca: o WAL do banco não pôde ser levado ao arquivo: {e}");
             false
         }
     }
@@ -446,7 +446,7 @@ pub fn prune_pre_import_copies(
 /// Faz e confere a cópia de segurança do banco vivo; qualquer falha vira erro esperado (nada foi trocado).
 fn take_safety_copy(live: &Path, backups_dir: &Path, now: &LocalNow) -> Res<PathBuf> {
     let failed = |cause: String| {
-        eprintln!("importação: a cópia de segurança falhou: {cause}");
+        crate::report!("importação: a cópia de segurança falhou: {cause}");
         AppError::Expected {
             message: format!(
                 "Não foi possível guardar uma cópia de segurança dos dados atuais antes de importar (falta espaço no disco?), então nada foi trocado. {UNTOUCHED}"
@@ -484,7 +484,9 @@ fn restore_safety_copy(safety: &Path, live: &Path, now: &LocalNow, cause: &AppEr
         check_live(live)
     });
     back.map_err(|e| {
-        eprintln!("importação: não foi possível voltar a cópia de segurança: {e}; causa: {cause}");
+        crate::report!(
+            "importação: não foi possível voltar a cópia de segurança: {e}; causa: {cause}"
+        );
         data_at_risk(safety, RiskStage::Importacao)
     })
 }
@@ -495,7 +497,7 @@ fn replace_with(backup: &Path, live: &Path, safety: &Path, now: &LocalNow) -> Re
         Ok(t) => t,
         Err(e @ (AppError::BackupRefused { .. } | AppError::Expected { .. })) => return Err(e),
         Err(e) => {
-            eprintln!("importação: o backup não pôde ser preparado: {e}");
+            crate::report!("importação: o backup não pôde ser preparado: {e}");
             return Err(AppError::Expected {
                 message: format!(
                     "Não foi possível preparar este backup para entrar no lugar dos dados (falta espaço no disco, ou o arquivo não pôde ser lido até o fim). {UNTOUCHED}"
@@ -506,7 +508,7 @@ fn replace_with(backup: &Path, live: &Path, safety: &Path, now: &LocalNow) -> Re
     };
     let swapped = caught(|| swap_in(&temp, live, now).and_then(|()| check_live(live)));
     if let Err(e) = swapped {
-        eprintln!("importação: a troca falhou, voltando a cópia de segurança: {e}");
+        crate::report!("importação: a troca falhou, voltando a cópia de segurança: {e}");
         remove_with_side_files(&temp)?;
         restore_safety_copy(safety, live, now, &e)?;
         return Err(AppError::ReplaceUndone(format!(
@@ -534,7 +536,7 @@ pub fn import_backup(
     let prune = || {
         let keep = [safety.clone(), backup.to_path_buf()];
         if let Err(e) = prune_pre_import_copies(backups_dir, &now.date, &keep) {
-            eprintln!(
+            crate::report!(
                 "importação: não deu para apagar as cópias de antes de importar mais antigas: {e}"
             );
         }

@@ -102,7 +102,7 @@ impl Api {
         match catch_unwind(AssertUnwindSafe(|| self.dispatch(channel, args))) {
             Ok(r) => r,
             Err(_) => {
-                eprintln!("ipc: falha inesperada (pânico) em {channel}");
+                crate::report!("ipc: falha inesperada (pânico) em {channel}");
                 Err(GENERIC.to_string())
             }
         }

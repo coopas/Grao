@@ -125,7 +125,7 @@ impl DataHost {
                 });
             }
             Err(_) => {
-                eprintln!("abertura: falha inesperada (pânico)");
+                crate::report!("abertura: falha inesperada (pânico)");
                 self.failure = Some(Failure {
                     reason: RecoveryReason::Erro,
                     detail: UNEXPECTED_DETAIL.to_string(),
@@ -179,7 +179,7 @@ impl DataHost {
         match run_auto_backup(db, &self.backups_dir(), now) {
             Ok(path) => path,
             Err(e) => {
-                eprintln!("cópia automática: {e}");
+                crate::report!("cópia automática: {e}");
                 None
             }
         }
@@ -199,7 +199,7 @@ impl DataHost {
     pub fn close(&mut self) {
         if let Some(db) = self.current.take() {
             if let Err(e) = db.close() {
-                eprintln!("dados: a conexão não fechou: {e}");
+                crate::report!("dados: a conexão não fechou: {e}");
             }
         }
     }

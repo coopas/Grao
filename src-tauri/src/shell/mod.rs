@@ -10,6 +10,7 @@
 
 mod data_dir;
 mod dialogs;
+mod log;
 #[cfg(debug_assertions)]
 mod smoke;
 mod title_bar;
@@ -83,13 +84,13 @@ fn serve(
 ) -> Result<Value, String> {
     let trusted = caller.label == MAIN && caller.url.is_some_and(|url| is_app_url(url, dev_url));
     if !trusted {
-        eprintln!("ipc: chamada recusada em {channel} (origem não autorizada)");
+        grao_data::report!("ipc: chamada recusada em {channel} (origem não autorizada)");
         return Err(NOT_TRUSTED.to_string());
     }
     let args = match serde_json::from_str::<Vec<Value>>(args_json) {
         Ok(args) => args,
         Err(error) => {
-            eprintln!("ipc: argumentos ilegíveis em {channel}: {error}");
+            grao_data::report!("ipc: argumentos ilegíveis em {channel}: {error}");
             return unexpected(channel);
         }
     };
@@ -136,7 +137,7 @@ async fn grao_call(
     match worker.await {
         Ok(answer) => answer,
         Err(error) => {
-            eprintln!("ipc: falha inesperada em {channel}: {error}");
+            grao_data::report!("ipc: falha inesperada em {channel}: {error}");
             unexpected(&channel)
         }
     }
@@ -174,7 +175,7 @@ impl Failure {
     }
 
     fn unexpected(&self, detail: &str) -> ! {
-        eprintln!("abertura: {detail}");
+        grao_data::report!("abertura: {detail}");
         self.fail(dialogs::UNEXPECTED_TITLE, dialogs::UNEXPECTED_TEXT)
     }
 }
@@ -194,6 +195,8 @@ fn open(
         smoke::resolved_data_ok(&data, smoke.config().user_data(), &config_dir)
             .map_err(|why| format!("fumaça: {why}"))?;
     }
+    // O arquivo de diagnóstico na pasta dos dados (depois da conferência da fumaça, que exige a pasta vazia).
+    log::install(&data);
 
     #[cfg(debug_assertions)]
     let ui: Arc<dyn BackupUi> = match smoke {
@@ -210,7 +213,7 @@ fn open(
     let now = clock.now();
     if let Some(status) = api.with_host(|host| host.status(&now)) {
         let status = serde_json::to_value(&status).unwrap_or(Value::Null);
-        eprintln!(
+        grao_data::report!(
             "banco: {}: {}",
             status["reason"].as_str().unwrap_or("?"),
             status["detail"].as_str().unwrap_or("?")

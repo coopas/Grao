@@ -52,7 +52,7 @@ fn wait_for(start: impl FnOnce(Box<dyn FnOnce(Option<FilePath>) + Send>)) -> Opt
     match path.into_path() {
         Ok(path) => Some(path),
         Err(error) => {
-            eprintln!("diálogo: caminho que não é de arquivo: {error}");
+            grao_data::report!("diálogo: caminho que não é de arquivo: {error}");
             None
         }
     }
@@ -122,7 +122,7 @@ pub fn open_folder(path: &Path) {
                 let _ = child.wait();
             });
         }
-        Err(error) => eprintln!("pasta dos dados: {error}"),
+        Err(error) => grao_data::report!("pasta dos dados: {error}"),
     }
 }
 
@@ -134,7 +134,7 @@ pub fn reload_later(app: &AppHandle) {
         std::thread::sleep(RELOAD_DELAY);
         if let Some(window) = app.get_webview_window(MAIN) {
             if let Err(error) = window.reload() {
-                eprintln!("janela: não deu para recarregar: {error}");
+                grao_data::report!("janela: não deu para recarregar: {error}");
             }
         }
     });
@@ -148,7 +148,7 @@ pub const UNEXPECTED_TEXT: &str = "Algo inesperado aconteceu ao abrir o app. Seu
 /// eventos do Tauri (a abertura falhou antes deles). No Windows é a `MessageBoxW`; no macOS e no Linux, por ora, só
 /// o log (ver o relatório da Tarefa 13).
 pub fn error_box(title: &str, text: &str) {
-    eprintln!("{title}: {text}");
+    grao_data::report!("{title}: {text}");
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};

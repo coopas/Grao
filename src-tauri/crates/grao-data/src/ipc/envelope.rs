@@ -145,7 +145,7 @@ pub fn failure(e: &AppError, fallback: &str) -> Value {
             json!({ "ok": false, "error": message, "codes": [reason] })
         }
         AppError::DataAtRisk { message, .. } => {
-            eprintln!("ipc: {e}");
+            crate::report!("ipc: {e}");
             json!({ "ok": false, "error": message, "codes": ["dados-em-risco"] })
         }
         AppError::ReplaceUndone(m) => json!({ "ok": false, "error": m, "codes": ["desfeito"] }),
@@ -195,7 +195,7 @@ pub fn failure(e: &AppError, fallback: &str) -> Value {
             "codes": ["destino"]
         }),
         AppError::Sqlite(_) | AppError::Io(_) | AppError::Internal(_) => {
-            eprintln!("ipc: {e}");
+            crate::report!("ipc: {e}");
             json!({ "ok": false, "error": fallback })
         }
     }
@@ -207,7 +207,7 @@ pub fn plain_error(e: &AppError) -> String {
     match e {
         AppError::Guard(_) | AppError::Maintenance => e.to_string(),
         other => {
-            eprintln!("ipc: {other}");
+            crate::report!("ipc: {other}");
             GENERIC.to_string()
         }
     }

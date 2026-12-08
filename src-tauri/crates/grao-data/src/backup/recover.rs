@@ -64,7 +64,7 @@ pub fn recover_from_backup(
         swap_in(&temp, live, now)
     });
     if let Err(e) = swapped {
-        eprintln!("recuperação: a troca falhou: {e}");
+        crate::report!("recuperação: a troca falhou: {e}");
         remove_with_side_files(&temp)?;
         let Some(aside) = aside else {
             return Err(e); // nada foi movido
@@ -74,7 +74,7 @@ pub fn recover_from_backup(
             return Err(data_at_risk(&aside, RiskStage::Recuperacao));
         }
         if let Err(back) = put_back(&aside, live) {
-            eprintln!("recuperação: não foi possível devolver o arquivo: {back}");
+            crate::report!("recuperação: não foi possível devolver o arquivo: {back}");
             return Err(data_at_risk(&aside, RiskStage::Recuperacao));
         }
         return Err(AppError::ReplaceUndone(

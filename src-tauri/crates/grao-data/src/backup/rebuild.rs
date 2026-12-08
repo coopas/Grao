@@ -35,7 +35,7 @@ const TABLE_WORDS: [(&str, &str); 10] = [
 /// `unreadableData(table, cause)`: o backup tem linhas que as regras de hoje recusam (`dados-ilegiveis`).
 pub fn unreadable_data(table: &str, cause: Option<&str>) -> AppError {
     if let Some(cause) = cause {
-        eprintln!("importação: linha recusada em {table}: {cause}");
+        crate::report!("importação: linha recusada em {table}: {cause}");
     }
     let word = TABLE_WORDS
         .iter()
@@ -54,7 +54,7 @@ pub fn unreadable_data(table: &str, cause: Option<&str>) -> AppError {
 pub(crate) fn from_migrate(e: MigrateError) -> AppError {
     match e {
         MigrateError::Failed { .. } => {
-            eprintln!("importação: o backup não migrou: {e}");
+            crate::report!("importação: o backup não migrou: {e}");
             super::import::migration_refused()
         }
         MigrateError::Sqlite(e) => AppError::Sqlite(e),
@@ -287,7 +287,7 @@ pub fn rebuild_from_rows(staged: &Path, fresh: &Path) -> Res<()> {
         ));
     }
     if let Err(e) = db.close() {
-        eprintln!("importação: o banco novo não fechou: {e}");
+        crate::report!("importação: o banco novo não fechou: {e}");
     }
     Ok(())
 }
