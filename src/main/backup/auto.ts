@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { todayLocal, type ISODate } from '@shared/dates'
-import { hasData, type AutoBackup } from '@shared/backup'
+import { copiesToPrune, type AutoBackup } from '@shared/backup'
 import type { Db } from '../db/connection'
 import { writeVia } from './files'
 import { inspectBackup } from './import'
@@ -60,13 +60,7 @@ export function runAutoBackup(db: Db, backupsDir: string, now: Date): string | n
  * não contam nem saem.
  */
 export function pruneAutoBackups(backupsDir: string, now: Date): void {
-  const list = listAutoBackups(backupsDir, now).filter((b) => !b.future)
-  let newerHasData = false
-  list.forEach((b, i) => {
-    const good = hasData(b)
-    if (i >= AUTO_KEEP && (newerHasData || !good)) rmSync(b.path, { force: true })
-    if (good) newerHasData = true
-  })
+  for (const path of copiesToPrune(listAutoBackups(backupsDir, now), AUTO_KEEP)) rmSync(path, { force: true })
 }
 
 /** De quanto em quanto tempo o app aberto confere se falta a cópia do dia. */

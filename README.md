@@ -70,10 +70,21 @@ pelo app: **Configurações › Backup › Abrir a pasta**. Desinstalar o Grão 
 - **Exportar:** Configurações › Backup › Exportar backup. Gera um arquivo `.grao` com todos os
   seus dados. Guarde num lugar seguro (pendrive, nuvem).
 - **Importar:** Configurações › Backup › Importar backup. Antes de substituir, o Grão guarda uma
-  cópia dos dados atuais.
+  cópia dos dados atuais (`backups/pre-importacao-*.db`; ficam as 7 mais recentes). Um backup da
+  versão anterior do Grão é atualizado ao importar; um backup feito numa versão mais nova é recusado
+  (atualize o app para abri-lo).
 - **Cópias automáticas:** uma por dia, ao abrir o app, na pasta `backups` ao lado do `grao.db`.
   O Grão mantém as 7 mais recentes.
-- **Planilha:** Configurações › Backup › Exportar CSV gera os lançamentos para abrir no Excel.
+- **Planilha:** Configurações › Backup › Exportar CSV gera os lançamentos para abrir no Excel
+  (separador `;`, vírgula decimal, datas dd/mm/aaaa, despesas com sinal de menos). Colunas, nesta
+  ordem: `data`, `tipo`, `situacao`, `descricao`, `categoria`, `conta`, `conta_destino`, `valor`,
+  `etiquetas`, `observacao` e, desde a versão com cartões, no fim:
+  - `cartao`: o cartão da compra ou do estorno, ou o cartão que recebe o pagamento da fatura (a conta
+    que paga fica em `conta`);
+  - `fatura`: o mês (mm/aaaa) da fatura do lançamento;
+  - `parcela`: a parcela, como `2/3`; `total_parcelado`: a soma das parcelas da compra que existem;
+  - `fatura_movida`: `sim` quando a compra foi mudada de fatura à mão;
+  - `conta_fixa`: o nome da conta fixa que gerou o lançamento.
 
 ### Levar para outro computador
 

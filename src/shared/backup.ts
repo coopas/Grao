@@ -38,6 +38,23 @@ export const hasData = (b: AutoBackup): boolean => b.check.ok && b.check.info.ac
  */
 export const bestCopy = <T extends AutoBackup>(list: T[]): T | undefined => list.find((b) => !b.future && hasData(b))
 
+/**
+ * Regra de rotação das cópias guardadas pelo app (automáticas e as de antes de importar): de `list`, da
+ * mais nova para a mais antiga, ficam as `keep` mais novas. Exceções, para não perder a última cópia boa:
+ * uma cópia com dados nunca sai se todas as mais novas forem vazias ou inutilizáveis; e as com data no
+ * futuro não contam nem saem. Devolve os caminhos a apagar.
+ */
+export function copiesToPrune(list: AutoBackup[], keep: number): string[] {
+  const out: string[] = []
+  let newerHasData = false
+  list.filter((b) => !b.future).forEach((b, i) => {
+    const good = hasData(b)
+    if (i >= keep && (newerHasData || !good)) out.push(b.path)
+    if (good) newerHasData = true
+  })
+  return out
+}
+
 /** Que tipo de cópia guardada é, pelo nome do arquivo. */
 export type CopyKind = 'auto' | 'pre-importacao' | 'anterior' | 'pre-migracao'
 
@@ -61,7 +78,7 @@ export interface KeptCopy extends AutoBackup {
 export const REFUSAL_TEXT: Record<RefusalReason, string> = {
   ilegivel: 'Este arquivo não é um backup do Grão: não dá para lê-lo como banco de dados. Confira se escolheu o arquivo .grao certo.',
   'nao-e-grao': 'Este arquivo é um banco de dados, mas não foi feito pelo Grão.',
-  'versao-mais-nova': 'Este backup foi feito por uma versão mais nova do Grão. Atualize o app neste computador para importá-lo.',
+  'versao-mais-nova': 'Este backup foi feito numa versão mais nova do Grão. Atualize o app para abrir.',
   corrompido: 'Este backup está danificado e não pode ser usado. Tente outra cópia.',
   incompleto:
     'Este arquivo é uma cópia direta do banco de outro computador, feita com o Grão aberto, e pode estar sem as últimas mudanças. No outro computador, use Configurações › Backup › Exportar backup e importe o arquivo .grao.',

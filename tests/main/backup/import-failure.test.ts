@@ -110,6 +110,23 @@ test('nem a cópia de segurança consegue voltar: erro próprio, que diz onde el
   expect(count(join(box.backupsDir, SAFETY))).toBe(2)
 })
 
+test('a cópia de antes de importar sai estragada: nada é trocado e nenhuma cópia antiga é apagada', () => {
+  const db = box.open(live)
+  const old = Array.from({ length: 9 }, (_, d) => `pre-importacao-202611${String(d + 1).padStart(2, '0')}-080000.db`)
+  for (const name of old) exportBackup(db, join(box.backupsDir, name))
+  db.close()
+  inject.target = resolve(join(box.backupsDir, SAFETY))
+  inject.corrupt = 1
+  expect(run).toThrow(/cópia de segurança/)
+  expect(count(live)).toBe(2)
+  expect(readdirSync(box.backupsDir)).toEqual(expect.arrayContaining(old))
+  expect(readdirSync(box.dir).filter((f) => f.startsWith('.grao-temp'))).toEqual([])
+  // Com a cópia boa, a mesma importação passa e só então a rotação tira as mais antigas.
+  run()
+  expect(count(live)).toBe(3)
+  expect(readdirSync(box.backupsDir).filter((f) => f.startsWith('pre-importacao-'))).toHaveLength(7)
+})
+
 test('recuperação: a cópia não entra e o arquivo guardado de lado não volta: erro próprio, que diz onde ele está', () => {
   const auto = join(box.backupsDir, 'auto-2026-12-06.db')
   exportBackup(box.open(file), auto)
