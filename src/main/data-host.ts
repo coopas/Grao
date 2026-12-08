@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import type { RecoveryStatus } from '@shared/backup'
 import type { Db } from './db/connection'
-import { listAutoBackups } from './backup/auto'
+import { listKeptCopies } from './backup/kept'
 import { BACKUPS_DIR, DB_FILE, startup } from './startup'
 
 /** Pedido que chegou enquanto o arquivo do banco estava fechado para troca (ou não abriu). */
@@ -25,8 +25,13 @@ export interface DataHost {
   readonly backupsDir: string
   /** A conexão aberta; lança `MaintenanceError` se não houver. */
   db(): Db
-  /** `null` com o banco aberto; o motivo, se a abertura falhou. */
+  /** `null` com o banco aberto; o motivo, se a abertura falhou, e todas as cópias guardadas. */
   status(): RecoveryStatus | null
+  /**
+   * Uma troca deixou o arquivo estragado e o banco não reabriu: a tela de recuperação mostra
+   * `detail` no lugar do motivo e aponta `copy` (a cópia de logo antes), mesmo depois de recarregar.
+   */
+  markAtRisk(detail: string, copy: string): void
   /** Abre o banco (na partida do app, e em "Tentar de novo" na recuperação). */
   start(): void
   /**
@@ -40,7 +45,9 @@ export interface DataHost {
 export function createDataHost(dataDir: string, now: () => Date = () => new Date()): DataHost {
   const backupsDir = join(dataDir, BACKUPS_DIR)
   let current: Db | null = null
-  let failure: RecoveryStatus | null = null
+  let failure: Omit<RecoveryStatus, 'copies'> | null = null
+  /** Aviso de uma troca que deixou o arquivo estragado: vale até o banco abrir de novo. */
+  let atRisk: { detail: string; copy: string } | null = null
 
   function open(allowFresh = false): void {
     try {
@@ -48,19 +55,14 @@ export function createDataHost(dataDir: string, now: () => Date = () => new Date
       if (s.ok) {
         current = s.db
         failure = null
+        atRisk = null
       } else {
-        failure = { reason: s.reason, detail: s.detail, autoBackups: s.autoBackups, dataDir, ...(s.newerVersion ? { newerVersion: true } : {}) }
+        failure = { reason: s.reason, detail: s.detail, dataDir, ...(s.newerVersion ? { newerVersion: true } : {}) }
       }
     } catch (e) {
       // Último recurso: a tela de recuperação aparece mesmo com um erro que ninguém previu.
       console.error('abertura: falha inesperada', e)
-      let autoBackups: RecoveryStatus['autoBackups'] = []
-      try {
-        autoBackups = listAutoBackups(backupsDir, now())
-      } catch {
-        // sem lista
-      }
-      failure = { reason: 'erro', detail: UNEXPECTED_DETAIL, autoBackups, dataDir }
+      failure = { reason: 'erro', detail: UNEXPECTED_DETAIL, dataDir }
     }
   }
 
@@ -78,7 +80,14 @@ export function createDataHost(dataDir: string, now: () => Date = () => new Date
       if (!current) throw new MaintenanceError()
       return current
     },
-    status: () => (failure ? { ...failure, autoBackups: listAutoBackupsQuiet(backupsDir, now()) } : null),
+    status() {
+      if (!failure) return null
+      const copies = keptCopiesQuiet(dataDir, backupsDir, now())
+      return atRisk ? { ...failure, detail: atRisk.detail, atRiskCopy: atRisk.copy, copies } : { ...failure, copies }
+    },
+    markAtRisk(detail, copy) {
+      if (failure) atRisk = { detail, copy }
+    },
     start() {
       close()
       open()
@@ -95,9 +104,9 @@ export function createDataHost(dataDir: string, now: () => Date = () => new Date
   }
 }
 
-function listAutoBackupsQuiet(dir: string, now: Date): RecoveryStatus['autoBackups'] {
+function keptCopiesQuiet(dataDir: string, backupsDir: string, now: Date): RecoveryStatus['copies'] {
   try {
-    return listAutoBackups(dir, now)
+    return listKeptCopies(dataDir, backupsDir, now)
   } catch {
     return []
   }

@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Db } from '../../../src/main/db/connection'
 import { APP_ID, SCHEMA_VERSION } from '../../../src/main/db/migrate'
 import { allTransactions, createTransaction, removeTransaction } from '../../../src/main/repo/transactions'
 import { exportBackup } from '../../../src/main/backup/export'
-import { BackupRefusedError, importBackup, inspectBackup } from '../../../src/main/backup/import'
+import { BackupRefusedError, clearSideFiles, importBackup, inspectBackup } from '../../../src/main/backup/import'
 import { readOnlyUrl } from '../../../src/main/backup/files'
+import { listKeptCopies } from '../../../src/main/backup/kept'
+import { setAside } from '../../../src/main/backup/recover'
 import { listAutoBackups, pruneAutoBackups, runAutoBackup } from '../../../src/main/backup/auto'
-import { latestUsable } from '../../../src/shared/backup'
+import { bestCopy } from '../../../src/shared/backup'
 import { transactionsCsv } from '../../../src/main/backup/csv'
 import { emptyGraoFile, hash, makeSandbox, newerSql, rawSqlite, seedGraoFile } from './helpers'
 
@@ -262,7 +264,7 @@ describe('cópias automáticas', () => {
     for (let d = 2; d <= 9; d++) runAutoBackup(db, backupsDir, day(d))
     const list = listAutoBackups(backupsDir, day(9))
     expect(list[0].date).toBe('2026-12-09')
-    expect(latestUsable(list)?.date).toBe('2026-12-09')
+    expect(bestCopy(list)?.date).toBe('2026-12-09')
     expect(list.at(-1)).toMatchObject({ date: '2030-01-01', future: true })
     expect(list.filter((b) => !b.future)).toHaveLength(7)
   })
@@ -306,5 +308,56 @@ describe('csv', () => {
     db.run("INSERT INTO accounts (name, type) VALUES ('Poupança', 'poupanca')")
     createTransaction(db, { ...base, kind: 'transferencia', status: 'pago', categoryId: null, destAccountId: 2, amountCents: 5, description: 'Reserva', notes: '', tags: [] })
     expect(transactionsCsv(db)).toContain(';transferencia;pago;Reserva;;Conta Corrente;Poupança;0,05;;')
+  })
+})
+
+describe('todas as cópias guardadas', () => {
+  test('lista automáticas e as de antes de importar, restaurar e atualizar, da mais nova para a mais antiga', () => {
+    const db = open(livePath)
+    runAutoBackup(db, backupsDir, new Date(2026, 11, 6, 8))
+    utimesSync(join(backupsDir, 'auto-2026-12-06.db'), new Date(2026, 11, 6, 8, 5), new Date(2026, 11, 6, 8, 5))
+    exportBackup(db, join(backupsDir, 'pre-importacao-20261207-093000.db'))
+    exportBackup(db, join(dir, 'anterior-20261207-101500.db'))
+    exportBackup(db, join(dir, 'corrompido-20261205-120000.db')) // guardado de lado, mas abre: é cópia
+    writeFileSync(join(dir, 'corrompido-20261207-110000.db'), 'isto não é um banco') // não abre: fica de fora
+    exportBackup(db, join(backupsDir, 'pre-migracao-v1.db'))
+    utimesSync(join(backupsDir, 'pre-migracao-v1.db'), new Date(2026, 11, 4, 7), new Date(2026, 11, 4, 7))
+    const list = listKeptCopies(dir, backupsDir, now)
+    expect(list.map((c) => [c.kind, c.at])).toEqual([
+      ['anterior', '2026-12-07T10:15:00'],
+      ['pre-importacao', '2026-12-07T09:30:00'],
+      ['auto', '2026-12-06T08:05:00'],
+      ['anterior', '2026-12-05T12:00:00'],
+      ['pre-migracao', '2026-12-04T07:00:00']
+    ])
+    expect(list.every((c) => c.check.ok)).toBe(true)
+  })
+  test('a "mais recente" é a mais nova com dados, de qualquer tipo; vazia não é sugerida', () => {
+    const db = open(livePath)
+    runAutoBackup(db, backupsDir, new Date(2026, 11, 6, 8))
+    emptyGraoFile(join(backupsDir, 'auto-2026-12-07.db'))
+    exportBackup(db, join(backupsDir, 'pre-importacao-20261206-120000.db'))
+    const list = listKeptCopies(dir, backupsDir, now)
+    expect(list[0].date).toBe('2026-12-07') // a vazia continua na lista
+    expect(bestCopy(list)?.kind).toBe('pre-importacao')
+  })
+})
+
+describe('anexos do SQLite', () => {
+  test('ao trocar o arquivo, um -wal com dados é guardado de lado; -shm e anexos vazios saem', () => {
+    writeFileSync(`${livePath}-wal`, Buffer.alloc(4096, 1))
+    writeFileSync(`${livePath}-shm`, Buffer.alloc(4096, 1))
+    writeFileSync(`${livePath}-journal`, '')
+    clearSideFiles(livePath, now)
+    expect(readdirSync(dir).filter((f) => f.startsWith('grao.db-'))).toEqual([])
+    expect(readFileSync(join(dir, 'anterior-20261207-143005.db-wal')).length).toBe(4096)
+    expect(existsSync(join(dir, 'anterior-20261207-143005.db-shm'))).toBe(false)
+  })
+  test('guardar de lado sem o banco (sumiu) leva os anexos órfãos junto, sem apagar nada', () => {
+    rmSync(livePath)
+    writeFileSync(`${livePath}-wal`, Buffer.alloc(4096, 2))
+    expect(setAside(livePath, now, 'corrompido')).toBe(join(dir, 'corrompido-20261207-143005.db'))
+    expect(readFileSync(join(dir, 'corrompido-20261207-143005.db-wal')).length).toBe(4096)
+    expect(existsSync(`${livePath}-wal`)).toBe(false)
   })
 })

@@ -59,6 +59,8 @@ export interface GraoApi {
     /** Só aceita um caminho de `listAuto`. Depois do sucesso a janela recarrega. */
     restoreAuto(path: string): Promise<Result<void>>
     /** Pasta dos dados (onde ficam o banco e as cópias). */
+    /** Quantas cópias guardadas além das automáticas (de antes de importar, restaurar ou atualizar). */
+    otherCopies(): Promise<number>
     folder(): Promise<string>
     openFolder(): Promise<void>
   }
@@ -72,7 +74,7 @@ export interface GraoApi {
     status(): Promise<RecoveryStatus | null>
     /** Abre de novo (depois de fechar o programa que usava o arquivo, por exemplo). `null`: abriu, a janela recarrega. */
     retry(): Promise<RecoveryStatus | null>
-    /** Só aceita um caminho de `status().autoBackups`. */
+    /** Só aceita um caminho de `status().copies`. */
     restore(path: string): Promise<Result<void>>
     /** Diálogo de abrir um backup .grao, como em Configurações › Backup. */
     pick(): Promise<{ path: string; result: PickResult } | null>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { DatabaseBackup, FileSpreadsheet, FolderOpen, History, Upload } from 'lucide-react'
 import type { Result } from '@shared/api'
-import { latestUsable, REFUSAL_TEXT, type AutoBackup, type PickResult } from '@shared/backup'
+import { bestCopy, REFUSAL_TEXT, type AutoBackup, type PickResult } from '@shared/backup'
 import { callApi, GENERIC_ERROR, grao } from '../../api'
 import { Button } from '../../ui/Button'
 import { Modal } from '../../ui/Modal'
@@ -10,7 +10,7 @@ import { useToast } from '../../ui/Toast'
 import { copySummary, fileName, inlineSummary, longDate, plural, rangeText, SAME_DAY_NOTE } from './backupText'
 import styles from './Backup.module.css'
 
-const backupKeys = { auto: ['backup', 'auto'] as const, folder: ['backup', 'folder'] as const }
+const backupKeys = { auto: ['backup', 'auto'] as const, others: ['backup', 'others'] as const, folder: ['backup', 'folder'] as const }
 
 type Dialog =
   | null
@@ -30,6 +30,7 @@ const failed = (v: unknown): v is { failed: true } => typeof v === 'object' && v
 export function Backup() {
   const toast = useToast()
   const autos = useQuery({ queryKey: backupKeys.auto, queryFn: () => grao.backup.listAuto() })
+  const others = useQuery({ queryKey: backupKeys.others, queryFn: () => grao.backup.otherCopies() })
   const folder = useQuery({ queryKey: backupKeys.folder, queryFn: () => grao.backup.folder() })
   const [dialog, setDialog] = useState<Dialog>(null)
 
@@ -56,7 +57,7 @@ export function Backup() {
   }
 
   const copies = autos.data ?? []
-  const best = latestUsable(copies)
+  const best = bestCopy(copies)
 
   return (
     <div className={styles.stack}>
@@ -103,7 +104,8 @@ export function Backup() {
           Cópias automáticas
         </h2>
         <p className={styles.intro}>
-          Ao abrir, o Grão guarda uma cópia por dia e mantém as 7 mais recentes. {SAME_DAY_NOTE} Antes de uma mudança grande
+          Ao abrir, o Grão guarda uma cópia por dia e mantém as 7 mais recentes; se nenhuma delas tiver dados, guarda também a última
+          que tem. {SAME_DAY_NOTE} Antes de uma mudança grande
           (importar, apagar muita coisa), use Exportar backup.
         </p>
         {autos.isError && <p className={styles.hint}>Não foi possível listar as cópias.</p>}
@@ -134,6 +136,18 @@ export function Backup() {
               </li>
             ))}
           </ul>
+        )}
+        {(others.data ?? 0) > 0 && (
+          <div className={styles.others}>
+            <span className={styles.hint}>
+              {others.data === 1
+                ? 'Há também 1 cópia guardada antes de uma importação, restauração ou atualização, na pasta dos dados.'
+                : `Há também ${others.data} cópias guardadas antes de importações, restaurações ou atualizações, na pasta dos dados.`}
+            </span>
+            <Button variant="ghost" icon={FolderOpen} onClick={openFolder}>
+              Abrir a pasta
+            </Button>
+          </div>
         )}
       </section>
 

@@ -1,23 +1,22 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 // Falhas injetadas na troca do arquivo: a renomeação do arquivo novo para o lugar do banco vivo
-// falha (`fail`), ou dá certo mas deixa um arquivo que não abre (`corrupt`).
-const inject = vi.hoisted(() => ({ target: '', fail: 0, corrupt: 0 }))
+// falha (`fail`), ou dá certo mas deixa um arquivo que não abre (`corrupt`). `plan` dá a sequência
+// exata, uma ação por renomeação para o banco vivo; sem plano valem os contadores.
+const inject = vi.hoisted(() => ({ target: '', fail: 0, corrupt: 0, plan: [] as ('fail' | 'corrupt' | 'ok')[] }))
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>()
   const renameSync: typeof fs.renameSync = (from, to) => {
     const hit = resolve(String(to)) === inject.target
-    if (hit && inject.fail > 0) {
-      inject.fail--
-      throw Object.assign(new Error('EIO: falha de disco'), { code: 'EIO' })
-    }
+    let action: 'fail' | 'corrupt' | 'ok' = 'ok'
+    if (hit && inject.plan.length) action = inject.plan.shift()!
+    else if (hit && inject.fail > 0) (inject.fail--, (action = 'fail'))
+    else if (hit && inject.corrupt > 0) (inject.corrupt--, (action = 'corrupt'))
+    if (action === 'fail') throw Object.assign(new Error('EIO: falha de disco'), { code: 'EIO' })
     fs.renameSync(from, to)
-    if (hit && inject.corrupt > 0) {
-      inject.corrupt--
-      fs.writeFileSync(to, 'estragado depois de trocar')
-    }
+    if (action === 'corrupt') fs.writeFileSync(to, 'estragado depois de trocar')
   }
   return { ...fs, default: { ...fs, renameSync }, renameSync }
 })
@@ -28,6 +27,7 @@ import { DataAtRiskError, importBackup, ReplaceUndoneError } from '../../../src/
 import { recoverFromBackup } from '../../../src/main/backup/recover'
 import { createDataHost } from '../../../src/main/data-host'
 import { buildBackupHandlers, type BackupUi } from '../../../src/main/ipc'
+import { bestCopy } from '../../../src/shared/backup'
 import { makeSandbox, seedGraoFile } from './helpers'
 
 let box: ReturnType<typeof makeSandbox>
@@ -51,6 +51,7 @@ beforeEach(() => {
 afterEach(() => {
   inject.fail = 0
   inject.corrupt = 0
+  inject.plan = []
   box.cleanup()
   vi.restoreAllMocks()
 })
@@ -147,6 +148,38 @@ test('canal de importação: a mensagem de dados em risco chega à pessoa (não 
     expect(r).toMatchObject({ ok: false, codes: ['dados-em-risco'] })
     expect(r.error).toContain(SAFETY)
     expect(r.error).not.toMatch(/Nada foi alterado/)
+  } finally {
+    host.close()
+  }
+})
+
+test('troca feita, verificação falha e a cópia de segurança não volta: a recuperação diz o que houve e aponta a cópia de logo antes', async () => {
+  const host = createDataHost(box.dir, () => now)
+  host.start() // abertura do dia: cópia automática (com os 2 lançamentos)
+  const auto = join(box.backupsDir, 'auto-2026-12-07.db')
+  utimesSync(auto, new Date(2026, 11, 7, 8, 0), new Date(2026, 11, 7, 8, 0)) // aberta às 8h; a importação é às 9h
+  const ui = { chooseSavePath: vi.fn(), chooseBackupFile: vi.fn(async () => file), openFolder: vi.fn(), reload: vi.fn() }
+  const h = buildBackupHandlers(host, ui as unknown as BackupUi, () => now)
+  try {
+    await h['grao:backup.pick']()
+    inject.plan = ['corrupt', 'fail'] // a troca dá certo mas o arquivo não abre; a volta da cópia falha
+    const r = (await h['grao:backup.import'](file)) as { ok: boolean; error: string; codes: string[] }
+    expect(r).toMatchObject({ ok: false, codes: ['dados-em-risco'] })
+    expect(readFileSync(live, 'utf8')).toBe('estragado depois de trocar') // o arquivo vivo ficou estragado
+    expect(ui.reload).toHaveBeenCalled() // a janela vai para a recuperação...
+    const status = host.status()! // ...e a recuperação carrega o aviso, que sobrevive à recarga
+    expect(status.reason).toBe('corrompido')
+    expect(status.detail).toMatch(/não terminou/)
+    expect(status.detail).toMatch(/de logo antes da falha/)
+    const safety = join(box.backupsDir, SAFETY)
+    expect(status.atRiskCopy).toBe(safety)
+    expect(status.copies[0]).toMatchObject({ path: safety, kind: 'pre-importacao', check: { ok: true, info: { transactions: 2 } } })
+    expect(bestCopy(status.copies)?.path).toBe(safety)
+    expect(status.copies.map((c) => c.kind)).toEqual(['pre-importacao', 'auto'])
+    // Restaurar a cópia de logo antes traz o estado de antes da importação.
+    expect(await h['grao:recovery.restore'](safety)).toEqual({ ok: true, value: undefined })
+    expect(host.status()).toBeNull()
+    expect(allTransactions(host.db())).toHaveLength(2)
   } finally {
     host.close()
   }

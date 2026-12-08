@@ -32,8 +32,30 @@ export interface AutoBackup {
 /** A cópia tem contas ou lançamentos. */
 export const hasData = (b: AutoBackup): boolean => b.check.ok && b.check.info.accounts + b.check.info.transactions > 0
 
-/** A cópia mais recente que dá para usar (nunca uma com data no futuro). */
-export const latestUsable = (list: AutoBackup[]): AutoBackup | undefined => list.find((b) => !b.future && b.check.ok)
+/**
+ * A cópia que vale sugerir ("mais recente"): a mais nova que abre, tem dados e não tem data no
+ * futuro. Uma cópia vazia continua na lista e pode ser restaurada, mas não é sugerida.
+ */
+export const bestCopy = <T extends AutoBackup>(list: T[]): T | undefined => list.find((b) => !b.future && hasData(b))
+
+/** Que tipo de cópia guardada é, pelo nome do arquivo. */
+export type CopyKind = 'auto' | 'pre-importacao' | 'anterior' | 'pre-migracao'
+
+export const COPY_KIND_TEXT: Record<CopyKind, string> = {
+  auto: 'Cópia automática',
+  'pre-importacao': 'Antes de uma importação',
+  anterior: 'Antes de uma restauração',
+  'pre-migracao': 'Antes de uma atualização'
+}
+
+/**
+ * Qualquer cópia guardada pelo Grão: automáticas, as de antes de importar, restaurar ou atualizar, e
+ * os arquivos guardados de lado que ainda abrem. `at`: data e hora locais (`AAAA-MM-DDTHH:MM:SS`).
+ */
+export interface KeptCopy extends AutoBackup {
+  kind: CopyKind
+  at: string
+}
 
 /** Mensagem de cada recusa, em português, igual na escolha do arquivo e na importação. */
 export const REFUSAL_TEXT: Record<RefusalReason, string> = {
@@ -61,7 +83,13 @@ export interface RecoveryStatus {
   detail: string
   /** O arquivo é de uma versão mais nova do Grão: os dados estão bem, o app é que está velho. */
   newerVersion?: boolean
-  autoBackups: AutoBackup[]
+  /** Todas as cópias guardadas (de qualquer tipo), da mais nova para a mais antiga. */
+  copies: KeptCopy[]
+  /**
+   * Uma troca falhou no meio e deixou o arquivo de dados estragado: o caminho da cópia feita logo
+   * antes, para a tela apontar a linha certa. A frase sobre isso vem em `detail`.
+   */
+  atRiskCopy?: string
   dataDir: string
 }
 

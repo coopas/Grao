@@ -8,7 +8,7 @@ import { REFUSAL_TEXT, type AutoBackup, type RefusalReason } from '../../src/sha
 const api = vi.hoisted(() => ({
   backup: {
     export: vi.fn(), pick: vi.fn(), import: vi.fn(), exportCsv: vi.fn(), listAuto: vi.fn(),
-    restoreAuto: vi.fn(), folder: vi.fn(), openFolder: vi.fn()
+    restoreAuto: vi.fn(), otherCopies: vi.fn(), folder: vi.fn(), openFolder: vi.fn()
   }
 }))
 vi.hoisted(() => {
@@ -46,6 +46,7 @@ beforeEach(() => {
   for (const fn of Object.values(api.backup)) fn.mockReset()
   api.backup.listAuto.mockResolvedValue(AUTOS)
   api.backup.folder.mockResolvedValue('C:\\dados')
+  api.backup.otherCopies.mockResolvedValue(0)
   api.backup.openFolder.mockResolvedValue(undefined)
   api.backup.import.mockResolvedValue({ ok: true, value: undefined })
   api.backup.restoreAuto.mockResolvedValue({ ok: true, value: undefined })
@@ -190,4 +191,31 @@ test('o texto das cópias diz o limite do dia e recomenda exportar antes de muda
   const intro = await screen.findByText(/mantém as 7 mais recentes/)
   expect(intro).toHaveTextContent(/primeira vez que o Grão abre no dia/)
   expect(intro).toHaveTextContent(/use Exportar backup/)
+})
+
+test('cópia vazia não leva o selo de mais recente', async () => {
+  api.backup.listAuto.mockResolvedValue([{ ...AUTOS[0], check: { ok: true, info: { ...INFO, transactions: 0, accounts: 0, firstDate: null, lastDate: null } } }, AUTOS[1]])
+  renderTab()
+  const rows = within(await screen.findByRole('list', { name: 'Cópias automáticas' })).getAllByRole('listitem')
+  expect(rows[0]).not.toHaveTextContent('mais recente')
+  expect(rows[1]).toHaveTextContent('mais recente')
+})
+
+test('o texto das cópias diz que uma cópia antiga com dados pode ficar além das 7', async () => {
+  renderTab()
+  expect(await screen.findByText(/se nenhuma delas tiver dados, guarda também a última/)).toBeInTheDocument()
+})
+
+test('outras cópias guardadas: uma linha com a quantidade e o botão de abrir a pasta', async () => {
+  api.backup.otherCopies.mockResolvedValue(2)
+  renderTab()
+  const line = await screen.findByText(/Há também 2 cópias guardadas antes de importações, restaurações ou atualizações/)
+  await userEvent.click(within(line.parentElement!).getByRole('button', { name: 'Abrir a pasta' }))
+  expect(api.backup.openFolder).toHaveBeenCalled()
+})
+
+test('sem outras cópias, a linha não aparece', async () => {
+  renderTab()
+  await screen.findByRole('list', { name: 'Cópias automáticas' })
+  expect(screen.queryByText(/Há também/)).not.toBeInTheDocument()
 })

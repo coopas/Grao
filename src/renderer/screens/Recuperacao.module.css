@@ -202,3 +202,13 @@
   gap: var(--s-2);
   margin-top: var(--s-5);
 }
+
+/* A cópia de logo antes de uma troca que falhou: o destaque mais forte da lista. */
+.badgeAlert {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--ink);
+  color: var(--grey-0);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}

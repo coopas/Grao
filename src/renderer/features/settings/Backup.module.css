@@ -219,3 +219,16 @@
   gap: var(--s-2);
   margin-top: var(--s-5);
 }
+
+.others {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
+
+.others > span {
+  flex: 1;
+}

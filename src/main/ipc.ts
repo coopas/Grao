@@ -1,8 +1,9 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { writeFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { periodRange, todayLocal } from '@shared/dates'
 import type { Dashboard, Result } from '@shared/api'
-import { FRESH_START_REASONS, latestUsable, type PickResult } from '@shared/backup'
+import { bestCopy, FRESH_START_REASONS, type PickResult } from '@shared/backup'
 import { ValidationError } from '@shared/validate'
 import { accountBalance, totalBalance } from '@core/balances'
 import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
@@ -12,6 +13,7 @@ import { transactionsCsv } from './backup/csv'
 import { exportBackup } from './backup/export'
 import { isInside, removeWithSideFiles, renameRetrying, tempBeside, touchesLive } from './backup/files'
 import { assertImportable, BackupRefusedError, DataAtRiskError, importBackup, inspectBackup, ReplaceUndoneError } from './backup/import'
+import { listKeptCopies } from './backup/kept'
 import { recoverFromBackup, startFresh } from './backup/recover'
 import { MaintenanceError, type DataHost } from './data-host'
 import { createAccount, listAccounts, updateAccount } from './repo/accounts'
@@ -165,6 +167,13 @@ const NOT_IN_DATA_DIR = 'Escolha outra pasta: a pasta dos dados do Grão (com as
 /** Falha sem diagnóstico ao trocar o banco: não dá para prometer que nada mudou. */
 const REPLACE_UNKNOWN =
   'Algo deu errado durante a troca dos dados. Antes de trocar, o Grão guarda uma cópia na pasta backups; abra a pasta dos dados para conferir antes de continuar.'
+/** O que a tela de recuperação diz depois de uma troca que deixou o arquivo estragado. */
+export function atRiskDetail(e: Pick<DataAtRiskError, 'stage' | 'keptAt'>): string {
+  if (e.stage === 'importacao') {
+    return 'A troca dos dados não terminou e o arquivo de dados ficou estragado. Logo antes, o Grão guardou uma cópia com os seus dados até aquele momento: é a cópia marcada "de logo antes da falha" na lista abaixo. Restaure essa cópia para voltar ao ponto em que você estava.'
+  }
+  return `A troca não terminou e o arquivo de dados não voltou para o lugar. Ele está guardado na pasta dos dados como ${basename(e.keptAt)}; não apague esse arquivo.`
+}
 const SAVE_UNKNOWN = 'Não foi possível salvar o arquivo. Os seus dados não foram alterados.'
 const STILL_FAILING = 'A cópia foi colocada no lugar, mas o Grão ainda não conseguiu abrir os dados. Tente outra cópia.'
 
@@ -205,6 +214,9 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
       error = e
     }
     const isOpen = host.status() === null
+    // O arquivo ficou estragado: a tela de recuperação que vem depois da recarga precisa contar o que
+    // houve e apontar a cópia de logo antes, senão a mensagem some com a recarga.
+    if (error instanceof DataAtRiskError && !isOpen) host.markAtRisk(atRiskDetail(error), error.keptAt)
     if (isOpen !== wasOpen || (isOpen && error === null)) ui.reload()
     if (error !== null) throw error
     if (!isOpen) throw new guard.GuardError(STILL_FAILING)
@@ -229,10 +241,23 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
     return { path, result }
   }
 
-  /** Estado da recuperação, exigido pelos canais que só valem com o banco fora do ar. */
-  function recovering(action: string) {
+  /** Com o arquivo em uso por outro programa, nenhuma troca: ela poderia estragá-lo. */
+  function notWhileLocked(action: string): void {
+    if (host.status()?.reason === 'inacessivel') {
+      throw new guard.GuardError(`O arquivo de dados está em uso agora; ${action} poderia estragá-lo. Use "Tentar de novo" depois de fechar o outro programa.`)
+    }
+  }
+
+  /** O banco está fora do ar (recuperação); só aí valem os canais `recovery.*` que mexem em algo. */
+  function inRecovery() {
     const status = host.status()
     if (!status) throw new guard.GuardError('Os dados já estão abertos. Para voltar uma cópia, use Configurações › Backup.')
+    return status
+  }
+
+  /** Estado da recuperação, exigido pelos canais que trocam o arquivo. */
+  function recovering(action: string) {
+    const status = inRecovery()
     if (status.reason === 'inacessivel') {
       throw new guard.GuardError(`O arquivo de dados está em uso agora; ${action} poderia estragá-lo. Use "Tentar de novo" depois de fechar o outro programa.`)
     }
@@ -245,6 +270,7 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
       save('csv', `grao-lancamentos-${today()}.csv`, (temp) => writeFileSync(temp, transactionsCsv(host.db()), 'utf8')),
     'grao:backup.pick': () => pick(),
     'grao:backup.import': (p) => safe(() => {
+      notWhileLocked('importar')
       const path = guard.chosenPath(p, picked)
       picked = null
       assertImportable(path, host.livePath) // recusa sem fechar o banco
@@ -252,16 +278,20 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
     }, REPLACE_UNKNOWN),
     'grao:backup.listAuto': () => plain(() => listAutoBackups(host.backupsDir, now())),
     'grao:backup.restoreAuto': (p) => safe(() => {
+      notWhileLocked('restaurar')
       const path = guard.listedPath(p, autoPaths())
       assertImportable(path, host.livePath)
       replaceData(() => importBackup({ livePath: host.livePath, backupPath: path, backupsDir: host.backupsDir, now: now() }))
     }, REPLACE_UNKNOWN),
+    /** Quantas cópias além das automáticas (de antes de importar, restaurar ou atualizar). */
+    'grao:backup.otherCopies': () => plain(() => listKeptCopies(host.dataDir, host.backupsDir, now()).filter((c) => c.kind !== 'auto').length),
     'grao:backup.folder': () => host.dataDir,
     'grao:backup.openFolder': () => ui.openFolder(host.dataDir),
 
     // Recuperação: funciona sem banco aberto e só enquanto a abertura estiver falhando.
     'grao:recovery.status': () => host.status(),
     'grao:recovery.retry': () => plain(() => {
+      inRecovery() // com o banco aberto, "tentar de novo" fecharia e reabriria à toa
       host.start()
       const status = host.status()
       if (!status) ui.reload()
@@ -269,7 +299,7 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
     }),
     'grao:recovery.restore': (p) => safe(() => {
       const { status, prefix } = recovering('trocar o arquivo')
-      const path = guard.listedPath(p, status.autoBackups.map((b) => b.path))
+      const path = guard.listedPath(p, status.copies.map((b) => b.path))
       replaceData(() => recoverFromBackup({ livePath: host.livePath, backupPath: path, now: now(), prefix }))
     }, REPLACE_UNKNOWN),
     'grao:recovery.pick': () => {
@@ -285,7 +315,7 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
     }, REPLACE_UNKNOWN),
     'grao:recovery.startFresh': () => safe(() => {
       const status = host.status()
-      if (!status || !FRESH_START_REASONS.includes(status.reason) || latestUsable(status.autoBackups)) {
+      if (!status || !FRESH_START_REASONS.includes(status.reason) || bestCopy(status.copies)) {
         throw new guard.GuardError('Começar do zero só vale quando o arquivo de dados está danificado ou sumiu e não há cópia que dê para usar.')
       }
       replaceData(() => startFresh({ livePath: host.livePath, now: now(), prefix: 'corrompido' }), { allowFresh: true })

@@ -7,25 +7,27 @@ import { assertImportable, DataAtRiskError, ReplaceUndoneError, stageReplacement
 // junto com os seus -wal/-shm, e continua na pasta dos dados.
 
 /**
- * Renomeia o banco (e os anexos do SQLite) para `<prefixo>-AAAAMMDD-HHMMSS.db` na mesma pasta.
- * Devolve o novo caminho, ou `null` se não havia banco.
+ * Renomeia o banco e os anexos do SQLite para `<prefixo>-AAAAMMDD-HHMMSS.db` (e `.db-wal`...) na
+ * mesma pasta. Anexos sem o banco (sobras de um banco que sumiu) também vão: nada é apagado.
+ * Devolve o nome usado, ou `null` se não havia nada para guardar.
  */
 export function setAside(livePath: string, now: Date, prefix: string): string | null {
-  if (!existsSync(livePath)) return null
+  const present = [livePath, ...sideFiles(livePath)].map((p) => existsSync(p))
+  if (!present.some(Boolean)) return null
   const aside = freePath(dirname(livePath), `${prefix}-${stamp(now)}`)
-  renameRetrying(livePath, aside)
-  sideFiles(livePath).forEach((side, i) => {
-    if (existsSync(side)) renameRetrying(side, sideFiles(aside)[i])
+  const targets = [aside, ...sideFiles(aside)]
+  ;[livePath, ...sideFiles(livePath)].forEach((from, i) => {
+    if (present[i]) renameRetrying(from, targets[i])
   })
   return aside
 }
 
 /** Desfaz `setAside`. */
 function putBack(aside: string, livePath: string): void {
-  sideFiles(aside).forEach((side, i) => {
-    if (existsSync(side)) renameRetrying(side, sideFiles(livePath)[i])
+  const targets = [livePath, ...sideFiles(livePath)]
+  ;[aside, ...sideFiles(aside)].forEach((from, i) => {
+    if (existsSync(from)) renameRetrying(from, targets[i])
   })
-  renameRetrying(aside, livePath)
 }
 
 /**
@@ -40,17 +42,17 @@ export function recoverFromBackup(opts: { livePath: string; backupPath: string; 
   let aside: string | null = null
   try {
     aside = setAside(livePath, now, prefix)
-    swapIn(temp, livePath)
+    swapIn(temp, livePath, now)
   } catch (e) {
     console.error('recuperação: a troca falhou', e)
     removeWithSideFiles(temp)
     if (!aside) throw e // nada foi movido
-    if (existsSync(livePath)) throw new DataAtRiskError(aside, e) // não deveria acontecer: algo ocupou o lugar
+    if (existsSync(livePath)) throw new DataAtRiskError(aside, e, 'recuperacao') // não deveria acontecer: algo ocupou o lugar
     try {
       putBack(aside, livePath)
     } catch (back) {
       console.error('recuperação: não foi possível devolver o arquivo', back)
-      throw new DataAtRiskError(aside, back)
+      throw new DataAtRiskError(aside, back, 'recuperacao')
     }
     throw new ReplaceUndoneError('A cópia não pôde ser colocada no lugar. O arquivo de dados ficou como estava.', e)
   }

@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { GraoApi } from '../../src/shared/api'
-import type { AutoBackup, RecoveryStatus } from '../../src/shared/backup'
+import type { KeptCopy, RecoveryStatus } from '../../src/shared/backup'
 
 const api = vi.hoisted(() => ({
   recovery: {
@@ -22,12 +22,12 @@ Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, { recovery
 const info = (transactions: number, accounts = 1) => ({
   schemaVersion: 1, transactions, accounts, firstDate: transactions ? '2026-11-02' : null, lastDate: transactions ? '2026-12-06' : null
 })
-const copy = (date: string, over: Partial<AutoBackup> = {}): AutoBackup => ({
-  path: `C:\\dados\\backups\\auto-${date}.db`, date, check: { ok: true, info: info(42) }, ...over
+const copy = (date: string, over: Partial<KeptCopy> = {}): KeptCopy => ({
+  path: `C:/dados/backups/auto-${date}.db`, date, at: `${date}T08:00:00`, kind: 'auto', check: { ok: true, info: info(42) }, ...over
 })
 const AUTOS = [copy('2026-12-07'), copy('2026-12-06')]
 const status = (over: Partial<RecoveryStatus> = {}): RecoveryStatus => ({
-  reason: 'corrompido', detail: 'O arquivo de dados está danificado e não pôde ser aberto.', autoBackups: AUTOS, dataDir: 'C:\\dados', ...over
+  reason: 'corrompido', detail: 'O arquivo de dados está danificado e não pôde ser aberto.', copies: AUTOS, dataDir: 'C:\\dados', ...over
 })
 const renderScreen = (s: RecoveryStatus) => render(<MotionPrefsProvider><Recuperacao status={s} /></MotionPrefsProvider>)
 const BACKUP = 'C:\\pendrive\\grao-backup-2026-12-01.grao'
@@ -46,8 +46,8 @@ test('diz o que houve, que nada foi apagado, e lista as cópias com data e conte
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Os seus dados não abriram')
   expect(screen.getByText('O arquivo de dados está danificado e não pôde ser aberto.')).toBeInTheDocument()
   expect(screen.getByText(/Nada foi apagado/)).toBeInTheDocument()
-  expect(screen.getByText('segunda-feira, 7 de dezembro de 2026')).toBeInTheDocument()
-  expect(screen.getAllByText('42 lançamentos, de 02/11/2026 a 06/12/2026.')).toHaveLength(2)
+  expect(screen.getByText('segunda-feira, 7 de dezembro de 2026, 08:00')).toBeInTheDocument()
+  expect(screen.getAllByText('Cópia automática · 42 lançamentos, de 02/11/2026 a 06/12/2026.')).toHaveLength(2)
   expect(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })).toHaveLength(2)
   expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Importar um backup (.grao)' })).toBeInTheDocument()
@@ -70,7 +70,7 @@ test('restaurar pede confirmação (com o limite do dia e onde o arquivo fica) e
 
 test('falha ao restaurar mostra o erro e atualiza a lista e o motivo', async () => {
   api.recovery.restore.mockResolvedValue({ ok: false, error: 'A cópia foi colocada no lugar, mas o Grão ainda não conseguiu abrir os dados.' })
-  api.recovery.status.mockResolvedValue(status({ detail: 'Outro motivo, depois da troca.', autoBackups: [copy('2026-12-06')] }))
+  api.recovery.status.mockResolvedValue(status({ detail: 'Outro motivo, depois da troca.', copies: [copy('2026-12-06')] }))
   renderScreen(status())
   await userEvent.click(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })[0])
   await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Restaurar esta cópia' }))
@@ -81,8 +81,8 @@ test('falha ao restaurar mostra o erro e atualiza a lista e o motivo', async () 
 })
 
 test('sem cópias: diz isso, abre a pasta e oferece começar do zero com confirmação', async () => {
-  renderScreen(status({ autoBackups: [] }))
-  expect(screen.getByText('Não há cópias automáticas para restaurar.')).toBeInTheDocument()
+  renderScreen(status({ copies: [] }))
+  expect(screen.getByText('Não há cópias guardadas para restaurar.')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Abrir a pasta dos dados' }))
   expect(api.recovery.openFolder).toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Começar do zero' }))
@@ -95,9 +95,9 @@ test('sem cópias: diz isso, abre a pasta e oferece começar do zero com confirm
 
 test('cópias que não dão para usar aparecem marcadas, sem botão, e começar do zero volta a valer', () => {
   renderScreen(status({
-    autoBackups: [copy('2026-12-07', { check: { ok: false, reason: 'corrompido' } }), copy('2026-12-06', { check: { ok: false, reason: 'ilegivel' } })]
+    copies: [copy('2026-12-07', { check: { ok: false, reason: 'corrompido' } }), copy('2026-12-06', { check: { ok: false, reason: 'ilegivel' } })]
   }))
-  expect(screen.getByText('Não dá para usar: o arquivo está danificado.')).toBeInTheDocument()
+  expect(screen.getByText('Cópia automática · Não dá para usar: o arquivo está danificado.')).toBeInTheDocument()
   expect(screen.getByText(/Nenhuma das cópias dá para usar/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Restaurar esta cópia/ })).not.toBeInTheDocument()
   expect(screen.queryByText('mais recente')).not.toBeInTheDocument()
@@ -106,12 +106,13 @@ test('cópias que não dão para usar aparecem marcadas, sem botão, e começar 
 
 test('cópia vazia é dita vazia; a com data no futuro não é a mais recente', () => {
   renderScreen(status({
-    autoBackups: [copy('2026-12-07', { check: { ok: true, info: info(0, 0) } }), copy('2026-12-05'), copy('2031-01-01', { future: true })]
+    copies: [copy('2026-12-07', { check: { ok: true, info: info(0, 0) } }), copy('2026-12-05'), copy('2031-01-01', { future: true })]
   }))
-  expect(screen.getByText('Vazia: sem contas nem lançamentos.')).toBeInTheDocument()
+  expect(screen.getByText('Cópia automática · Vazia: sem contas nem lançamentos.')).toBeInTheDocument()
   expect(screen.getByText('data no futuro')).toBeInTheDocument()
+  // A vazia não leva o selo: ele vai para a mais nova com dados.
   const latest = screen.getByText('mais recente').closest('li')!
-  expect(latest).toHaveTextContent('7 de dezembro de 2026')
+  expect(latest).toHaveTextContent('5 de dezembro de 2026')
 })
 
 test('arquivo ausente: título próprio; com cópia boa, sem começar do zero', () => {
@@ -124,7 +125,7 @@ test('arquivo ausente: título próprio; com cópia boa, sem começar do zero', 
 
 test('arquivo inacessível: só "Tentar de novo" e "Abrir a pasta dos dados"; tentar de novo chama retry', async () => {
   api.recovery.retry.mockResolvedValueOnce(status({ reason: 'inacessivel', detail: 'Ainda ocupado.' })).mockResolvedValueOnce(null)
-  renderScreen(status({ reason: 'inacessivel', detail: 'O arquivo de dados não pôde ser aberto agora; talvez outro programa esteja usando o arquivo.', autoBackups: [] }))
+  renderScreen(status({ reason: 'inacessivel', detail: 'O arquivo de dados não pôde ser aberto agora; talvez outro programa esteja usando o arquivo.', copies: [] }))
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('ocupado agora')
   expect(screen.getByText(/Nada foi mudado no arquivo/)).toBeInTheDocument()
   expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Tentar de novo', 'Abrir a pasta dos dados'])
@@ -149,7 +150,7 @@ test('versão mais nova: pede para atualizar; voltar a uma cópia é secundário
 
 test('importar um backup: diálogo do processo principal, resumo, confirmação e só então importa', async () => {
   api.recovery.pick.mockResolvedValue({ path: BACKUP, result: { ok: true, info: info(128, 3) } })
-  renderScreen(status({ autoBackups: [] }))
+  renderScreen(status({ copies: [] }))
   await userEvent.click(screen.getByRole('button', { name: 'Importar um backup (.grao)' }))
   const dialog = await screen.findByRole('dialog', { name: 'Importar este backup?' })
   expect(dialog).toHaveTextContent('grao-backup-2026-12-01.grao: 128 lançamentos, 3 contas, 02/11/2026 a 06/12/2026.')
@@ -165,4 +166,68 @@ test('importar um arquivo recusado mostra o motivo e não importa', async () => 
   expect(await screen.findByRole('alert')).toHaveTextContent(/versão mais nova do Grão/)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(api.recovery.importBackup).not.toHaveBeenCalled()
+})
+
+test('lista cópias de todos os tipos, com tipo, data e hora; a mais recente com dados leva o selo', () => {
+  renderScreen(status({
+    copies: [
+      copy('2026-12-07', { kind: 'pre-importacao', at: '2026-12-07T14:30:05', path: 'C:/dados/backups/pre-importacao-20261207-143005.db', check: { ok: true, info: info(57) } }),
+      copy('2026-12-07'),
+      copy('2026-12-06', { kind: 'anterior', at: '2026-12-06T19:02:00', path: 'C:/dados/anterior-20261206-190200.db' }),
+      copy('2026-12-01', { kind: 'pre-migracao', at: '2026-12-01T09:00:00', path: 'C:/dados/backups/pre-migracao-v1.db' })
+    ]
+  }))
+  const rows = screen.getAllByRole('listitem')
+  expect(rows[0]).toHaveTextContent('segunda-feira, 7 de dezembro de 2026, 14:30')
+  expect(rows[0]).toHaveTextContent('Antes de uma importação · 57 lançamentos')
+  expect(rows[0]).toHaveTextContent('mais recente')
+  expect(rows[1]).toHaveTextContent('Cópia automática')
+  expect(rows[2]).toHaveTextContent('Antes de uma restauração')
+  expect(rows[3]).toHaveTextContent('Antes de uma atualização')
+  expect(screen.getAllByRole('button', { name: /^Restaurar esta cópia:/ })).toHaveLength(4)
+})
+
+test('troca que estragou o arquivo: o aviso vem no topo e a cópia de logo antes é a marcada e sugerida', () => {
+  const pre = 'C:/dados/backups/pre-importacao-20261207-143005.db'
+  renderScreen(status({
+    detail: 'A troca dos dados não terminou e o arquivo de dados ficou estragado. Logo antes, o Grão guardou uma cópia...',
+    atRiskCopy: pre,
+    // Mesmo atrás de outra na ordem de data, a de logo antes da falha vem primeiro.
+    copies: [copy('2026-12-07', { at: '2026-12-07T14:31:00' }), copy('2026-12-07', { kind: 'pre-importacao', at: '2026-12-07T14:30:05', path: pre })]
+  }))
+  expect(screen.getByText(/A troca dos dados não terminou/)).toBeInTheDocument()
+  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('de logo antes da falha')
+  const marked = screen.getByText('de logo antes da falha').closest('li')!
+  expect(marked).toHaveTextContent('Antes de uma importação')
+  expect(within(marked).getByRole('button', { name: /^Restaurar esta cópia:/ }).className).toMatch(/primary/)
+})
+
+test('arquivo inacessível com cópias: a lista aparece só para consulta, sem restaurar nem importar', () => {
+  renderScreen(status({ reason: 'inacessivel', detail: 'O arquivo de dados não pôde ser aberto agora.' }))
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  expect(screen.getByText(/continuam guardadas, se forem precisas depois que o arquivo puder ser aberto/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Restaurar esta cópia/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Importar um backup (.grao)' })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Tentar de novo', 'Abrir a pasta dos dados'])
+})
+
+test('só cópias vazias: listadas e restauráveis, sem selo, e começar do zero continua oferecido', () => {
+  renderScreen(status({ copies: [copy('2026-12-07', { check: { ok: true, info: info(0, 0) } }), copy('2026-12-06', { check: { ok: true, info: info(0, 0) } })] }))
+  expect(screen.queryByText('mais recente')).not.toBeInTheDocument()
+  expect(screen.getByText('As cópias que dão para usar estão vazias, sem contas nem lançamentos.')).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: /^Restaurar esta cópia:/ })).toHaveLength(2)
+  expect(screen.getByRole('button', { name: 'Começar do zero' })).toBeInTheDocument()
+})
+
+test('só cópias com data no futuro: o texto diz isso (não "nenhuma dá para usar") e elas podem ser restauradas', () => {
+  renderScreen(status({ copies: [copy('2031-01-01', { future: true })] }))
+  expect(screen.queryByText('Nenhuma das cópias dá para usar.')).not.toBeInTheDocument()
+  expect(screen.getByText(/têm data no futuro/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Restaurar esta cópia:/ })).toBeInTheDocument()
+})
+
+test('o texto diz "clique em", não "toque em"', () => {
+  renderScreen(status({ reason: 'inacessivel', detail: 'x', copies: [] }))
+  expect(document.body.textContent).toMatch(/clique em "Tentar de novo"/)
+  expect(document.body.textContent).not.toMatch(/toque em/)
 })

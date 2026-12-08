@@ -1,4 +1,4 @@
-import type { AutoBackup, InspectReason } from '@shared/backup'
+import { COPY_KIND_TEXT, type AutoBackup, type InspectReason, type KeptCopy } from '@shared/backup'
 import type { ISODate } from '@shared/dates'
 
 const LONG = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -52,4 +52,15 @@ export const SAME_DAY_NOTE = 'A cópia é feita na primeira vez que o Grão abre
 export function inlineSummary(b: AutoBackup): string {
   const s = copySummary(b).replace(/\.$/, '')
   return s.charAt(0).toLowerCase() + s.slice(1)
+}
+
+/** "segunda-feira, 7 de dezembro de 2026, 14:30" (sem a hora quando ela não é conhecida). */
+export function copyWhen(c: KeptCopy): string {
+  const time = c.at.slice(11, 16)
+  return time && time !== '00:00' ? `${longDate(c.date)}, ${time}` : longDate(c.date)
+}
+
+/** "Antes de uma importação · 3 lançamentos, de ...". */
+export function keptSummary(c: KeptCopy): string {
+  return `${COPY_KIND_TEXT[c.kind]} · ${copySummary(c)}`
 }

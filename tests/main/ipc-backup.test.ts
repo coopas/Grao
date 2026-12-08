@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { buildBackupHandlers, buildHandlers, type BackupUi } from '../../src/main/ipc'
 import { createDataHost, type DataHost } from '../../src/main/data-host'
 import { allTransactions } from '../../src/main/repo/transactions'
-import { hash, makeSandbox, newerSql, rawSqlite, seedGraoFile } from './backup/helpers'
+import { emptyGraoFile, hash, makeSandbox, newerSql, rawSqlite, seedGraoFile } from './backup/helpers'
 
 let box: ReturnType<typeof makeSandbox>
 let host: DataHost
@@ -196,10 +196,10 @@ describe('recuperação', () => {
     boot()
     const status = await call('grao:recovery.status')
     expect(status).toMatchObject({ reason: 'corrompido', dataDir: data })
-    expect(status.autoBackups).toHaveLength(1)
+    expect(status.copies).toHaveLength(1)
     await expect(call('grao:accounts.list')).rejects.toThrow(/manutenção/)
     expect(await call('grao:recovery.restore', join(data, 'qualquer.db'))).toMatchObject({ ok: false })
-    expect(await call('grao:recovery.restore', status.autoBackups[0].path)).toEqual({ ok: true, value: undefined })
+    expect(await call('grao:recovery.restore', status.copies[0].path)).toEqual({ ok: true, value: undefined })
     expect(await call('grao:recovery.status')).toBeNull()
     expect(txCount()).toBe(3)
     expect(ui.reload).toHaveBeenCalled()
@@ -214,7 +214,7 @@ describe('recuperação', () => {
     writeFileSync(bad, 'cópia estragada')
     boot()
     const status = await call('grao:recovery.status')
-    expect(status.autoBackups.find((b: any) => b.path === bad).check).toEqual({ ok: false, reason: 'ilegivel' })
+    expect(status.copies.find((b: any) => b.path === bad).check).toEqual({ ok: false, reason: 'ilegivel' })
     expect(await call('grao:recovery.restore', bad)).toMatchObject({ ok: false, codes: ['ilegivel'] })
     expect(ui.reload).not.toHaveBeenCalled()
     expect(readFileSync(live(), 'utf8')).toBe('isto não é um banco')
@@ -225,7 +225,7 @@ describe('recuperação', () => {
     writeFileSync(live(), 'isto não é um banco')
     for (const f of readdirSync(join(data, 'backups'))) rmSync(join(data, 'backups', f))
     boot()
-    expect(await call('grao:recovery.status')).toMatchObject({ reason: 'corrompido', autoBackups: [] })
+    expect(await call('grao:recovery.status')).toMatchObject({ reason: 'corrompido', copies: [] })
     expect(await call('grao:recovery.startFresh')).toEqual({ ok: true, value: undefined })
     expect(await call('grao:recovery.status')).toBeNull()
     expect(txCount()).toBe(0)
@@ -276,7 +276,7 @@ describe('recuperação: novos estados', () => {
       boot()
       const status = await call('grao:recovery.status')
       expect(status).toMatchObject({ reason: 'inacessivel' })
-      expect(await call('grao:recovery.restore', status.autoBackups[0].path)).toMatchObject({ ok: false })
+      expect(await call('grao:recovery.restore', status.copies[0].path)).toMatchObject({ ok: false })
       expect(await call('grao:recovery.startFresh')).toMatchObject({ ok: false })
       expect(() => h['grao:recovery.pick']()).toThrow(/em uso/)
       expect(await call('grao:recovery.retry')).toMatchObject({ reason: 'inacessivel' })
@@ -297,7 +297,7 @@ describe('recuperação: novos estados', () => {
     const status = await call('grao:recovery.status')
     expect(status).toMatchObject({ reason: 'ausente' })
     expect(existsSync(live())).toBe(false)
-    expect(await call('grao:recovery.restore', status.autoBackups[0].path)).toEqual({ ok: true, value: undefined })
+    expect(await call('grao:recovery.restore', status.copies[0].path)).toEqual({ ok: true, value: undefined })
     expect(txCount()).toBe(3)
   })
   test('arquivo sumiu: começar do zero só sem cópia utilizável; com ela, recusado', async () => {
@@ -331,7 +331,90 @@ describe('recuperação: novos estados', () => {
     boot()
     const status = await call('grao:recovery.status')
     expect(status).toMatchObject({ reason: 'migracao', newerVersion: true })
-    expect(await call('grao:recovery.restore', status.autoBackups[0].path)).toEqual({ ok: true, value: undefined })
+    expect(await call('grao:recovery.restore', status.copies[0].path)).toEqual({ ok: true, value: undefined })
     expect(readdirSync(data).filter((f) => f.startsWith('anterior-'))).toEqual(['anterior-20261207-102030.db'])
+  })
+})
+
+describe('recuperação: rodada 2', () => {
+  test('"tentar de novo" só vale na recuperação: com o banco aberto é recusado e nada recarrega', async () => {
+    await expect(call('grao:recovery.retry')).rejects.toThrow(/já estão abertos/)
+    expect(ui.reload).not.toHaveBeenCalled()
+    expect(txCount()).toBe(3)
+  })
+  test('arquivo travado: importar e restaurar pela aba Backup também são recusados', async () => {
+    nextSave = join(out, 'exportado.grao')
+    await call('grao:backup.export')
+    host.close()
+    const other = new DatabaseSync(live())
+    other.exec(`PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; INSERT INTO accounts (name, type) VALUES ('x', 'corrente');`)
+    try {
+      boot()
+      expect(await call('grao:recovery.status')).toMatchObject({ reason: 'inacessivel' })
+      nextOpen = nextSave
+      await call('grao:backup.pick')
+      expect(await call('grao:backup.import', nextSave)).toMatchObject({ ok: false, error: expect.stringMatching(/em uso/) })
+      const auto = join(backups(), 'auto-2026-12-07.db')
+      expect(await call('grao:backup.restoreAuto', auto)).toMatchObject({ ok: false, error: expect.stringMatching(/em uso/) })
+      // As cópias aparecem na recuperação, só para consulta.
+      expect((await call('grao:recovery.status')).copies.map((c: any) => c.path)).toContain(auto)
+    } finally {
+      other.exec('ROLLBACK')
+      other.close()
+    }
+    expect(readdirSync(data).filter((f) => /^(corrompido|anterior)-/.test(f))).toEqual([])
+  })
+  test('restaurar aceita qualquer cópia da lista, inclusive a de antes de uma importação', async () => {
+    nextSave = join(out, 'vazio.grao')
+    host.db().run('DELETE FROM transaction_tags')
+    host.db().run('DELETE FROM transactions')
+    await call('grao:backup.export') // um backup sem lançamentos
+    nextOpen = nextSave
+    await call('grao:backup.pick')
+    expect(await call('grao:backup.import', nextSave)).toMatchObject({ ok: true }) // guarda pre-importacao (0 lanç.)
+    host.close()
+    writeFileSync(live(), 'isto não é um banco')
+    boot()
+    const status = await call('grao:recovery.status')
+    const pre = status.copies.find((c: any) => c.kind === 'pre-importacao')
+    expect(pre).toBeDefined()
+    expect(await call('grao:recovery.restore', pre.path)).toEqual({ ok: true, value: undefined })
+    expect(await call('grao:recovery.status')).toBeNull()
+  })
+  test('só cópias vazias: começar do zero vale; com uma cópia com dados, não', async () => {
+    host.close()
+    writeFileSync(live(), 'isto não é um banco')
+    boot()
+    expect(await call('grao:recovery.startFresh')).toMatchObject({ ok: false }) // a automática tem dados
+    host.close()
+    for (const f of readdirSync(backups())) rmSync(join(backups(), f))
+    emptyGraoFile(join(backups(), 'auto-2026-12-06.db'))
+    boot()
+    const status = await call('grao:recovery.status')
+    expect(status.copies).toHaveLength(1)
+    expect(await call('grao:recovery.startFresh')).toEqual({ ok: true, value: undefined })
+  })
+  test('arquivo sumiu com um -wal órfão: restaurar guarda o -wal de lado em vez de apagar', async () => {
+    host.close()
+    rmSync(live())
+    writeFileSync(`${live()}-wal`, Buffer.alloc(4096, 3))
+    boot()
+    const status = await call('grao:recovery.status')
+    expect(status.reason).toBe('ausente')
+    expect(await call('grao:recovery.restore', status.copies[0].path)).toEqual({ ok: true, value: undefined })
+    const kept = readdirSync(data).filter((f) => f.endsWith('.db-wal') && f !== 'grao.db-wal')
+    expect(kept).toEqual(['anterior-20261207-102030.db-wal'])
+    expect(readFileSync(join(data, kept[0])).length).toBe(4096)
+  })
+  test('começar do zero com o arquivo sumido e um -wal órfão: o -wal é guardado de lado', async () => {
+    host.close()
+    rmSync(live())
+    for (const f of readdirSync(backups())) rmSync(join(backups(), f))
+    writeFileSync(join(data, 'corrompido-20261201-080000.db'), 'x') // algo guardado: não é primeira abertura
+    writeFileSync(`${live()}-wal`, Buffer.alloc(4096, 4))
+    boot()
+    expect(await call('grao:recovery.status')).toMatchObject({ reason: 'ausente' })
+    expect(await call('grao:recovery.startFresh')).toEqual({ ok: true, value: undefined })
+    expect(readFileSync(join(data, 'corrompido-20261207-102030.db-wal')).length).toBe(4096)
   })
 })

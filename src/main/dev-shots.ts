@@ -31,7 +31,7 @@ export function runShotFlow(win: BrowserWindow, dir: string, flow: string | unde
   return runShots(win, dir)
 }
 
-export { devBackupUi } from './dev-shots-backup'
+export { devBackupUi, markAtRiskForShots } from './dev-shots-backup'
 
 export async function runShots(win: BrowserWindow, dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true })

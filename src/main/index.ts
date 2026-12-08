@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createDataHost, type DataHost } from './data-host'
-import { registerIpc, type BackupUi } from './ipc'
+import { atRiskDetail, registerIpc, type BackupUi } from './ipc'
 import { artRoot, registerArtProtocol, registerArtScheme } from './art-protocol'
 import { TITLE_BAR_COLOR, titleBarOverlay } from './title-bar'
 
@@ -150,6 +150,9 @@ if (!app.requestSingleInstanceLock()) {
       const data = createDataHost(app.getPath('userData'))
       data.start()
       host = data
+      // Só no roteiro de capturas "recuperacao-risco": mostra o aviso de uma troca que estragou o
+      // arquivo (que, de verdade, só aparece depois de falhas de disco que não dá para provocar).
+      if (import.meta.env.DEV && SHOTS_DIR && SHOTS_FLOW === 'recuperacao-risco') (await devShots)?.markAtRiskForShots(data, atRiskDetail)
       const failed = data.status()
       if (failed) console.error(`banco: ${failed.reason}: ${failed.detail}`)
       const ui = devShots && SHOTS_FLOW?.match(/^(backup|recuperacao)/) ? (await devShots).devBackupUi(nativeUi) : nativeUi

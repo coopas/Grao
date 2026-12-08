@@ -36,6 +36,7 @@ const api: GraoApi = {
     exportCsv: () => call('backup.exportCsv'),
     listAuto: () => call('backup.listAuto'),
     restoreAuto: (path) => call('backup.restoreAuto', path),
+    otherCopies: () => call('backup.otherCopies'),
     folder: () => call('backup.folder'),
     openFolder: () => call('backup.openFolder')
   },

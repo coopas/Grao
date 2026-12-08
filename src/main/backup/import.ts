@@ -1,4 +1,5 @@
 import { closeSync, mkdirSync, openSync, readSync, rmSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { REFUSAL_TEXT, type BackupInfo, type InspectReason, type InspectResult, type RefusalReason } from '@shared/backup'
 import { openDb } from '../db/connection'
@@ -20,7 +21,11 @@ export class BackupRefusedError extends Error {
  * diz onde estão os dados guardados e precisa chegar à pessoa como está.
  */
 export class DataAtRiskError extends Error {
-  constructor(public keptAt: string, cause: unknown) {
+  /**
+   * `keptAt`: onde estão os dados de antes. `importacao`: a cópia de segurança feita logo antes
+   * (aparece na lista de cópias); `recuperacao`: o arquivo que tinha sido guardado de lado.
+   */
+  constructor(public keptAt: string, cause: unknown, public stage: 'importacao' | 'recuperacao' = 'importacao') {
     super(
       `A troca dos dados não terminou e o Grão não conseguiu voltar sozinho ao estado anterior. ` +
         `Os seus dados de antes estão guardados em ${keptAt}. Não apague esse arquivo; feche o Grão e abra de novo.`,
@@ -153,11 +158,28 @@ export function stageReplacement(sourcePath: string, livePath: string, now: Date
 }
 
 /**
- * Põe o temporário preparado no lugar do banco vivo (que precisa estar fechado). Os `-wal`/`-shm`
- * do banco antigo saem antes: aplicados ao arquivo novo, o estragariam.
+ * Tira do caminho os anexos do banco antigo (aplicados ao arquivo novo, o estragariam). Nada com
+ * conteúdo é apagado: um `-wal` ou `-journal` com dados é guardado de lado com o nome
+ * `<prefixo>-AAAAMMDD-HHMMSS.db-wal`; o `-shm` (só um índice, refeito pelo SQLite) e anexos vazios saem.
  */
-export function swapIn(temp: string, livePath: string): void {
-  for (const side of sideFiles(livePath)) rmSync(side, { force: true })
+export function clearSideFiles(livePath: string, now: Date, prefix = 'anterior'): void {
+  let base: string | null = null
+  sideFiles(livePath).forEach((side, i) => {
+    let size: number
+    try {
+      size = statSync(side).size
+    } catch {
+      return // não existe
+    }
+    if (size === 0 || side.endsWith('-shm')) return rmSync(side, { force: true })
+    base ??= freePath(dirname(livePath), `${prefix}-${stamp(now)}`)
+    renameRetrying(side, sideFiles(base)[i])
+  })
+}
+
+/** Põe o temporário preparado no lugar do banco vivo (que precisa estar fechado). */
+export function swapIn(temp: string, livePath: string, now: Date): void {
+  clearSideFiles(livePath, now)
   renameRetrying(temp, livePath)
 }
 
@@ -204,7 +226,7 @@ export function importBackup(opts: { livePath: string; backupPath: string; backu
   // Até aqui o banco vivo está intacto: uma falha só apaga o temporário.
   const temp = stageReplacement(backupPath, livePath, now)
   try {
-    swapIn(temp, livePath)
+    swapIn(temp, livePath, now)
     checkLive(livePath)
   } catch (e) {
     console.error('importação: a troca falhou, voltando a cópia de segurança', e)
@@ -221,7 +243,7 @@ export function importBackup(opts: { livePath: string; backupPath: string; backu
 /** Volta a cópia de segurança para o lugar do banco. Se nem isso der, lança dizendo onde ela está. */
 function restoreSafetyCopy(safetyCopy: string, livePath: string, now: Date, cause: unknown): void {
   try {
-    swapIn(stageReplacement(safetyCopy, livePath, now), livePath)
+    swapIn(stageReplacement(safetyCopy, livePath, now), livePath, now)
     checkLive(livePath)
   } catch (e) {
     console.error('importação: não foi possível voltar a cópia de segurança', e, 'causa:', cause)
