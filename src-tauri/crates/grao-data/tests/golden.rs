@@ -3,6 +3,25 @@
 mod common;
 
 use common::*;
+use grao_data::core::balances::{account_balance, total_balance};
+use grao_data::core::cards::{
+    card_position, cards_owed, invoice_state, invoice_views, is_due, preview_payment, PaymentProbe,
+};
+use grao_data::core::cycle::{
+    add_months_to_key, closing_date, cycle_range, day_in_month, due_date, invoice_choices,
+    invoice_month_by_rule, invoice_month_for, CardDays, StoredCycle,
+};
+use grao_data::core::installments::{plan_installments, split_installments};
+use grao_data::core::recurrence::{
+    amount_on, due_for_generation, monthly_total, next_occurrence, occurrences, MonthlyItem,
+    Schedule,
+};
+use grao_data::core::summary::{
+    agenda, agenda_cmp, calendar_month_totals, forecast, is_refund, month_figures,
+    net_worth_series, pending_shown, period_summary, spending_by_category, taken_occurrences,
+    AgendaInput, Range, Taken,
+};
+use grao_data::shared::api::CalendarEntry;
 use grao_data::shared::backup::{
     best_copy, copies_to_prune, copy_kind_text, has_data, refusal_text, AutoBackup, CopyKind,
     PruneCandidate, RefusalReason,
@@ -13,8 +32,9 @@ use grao_data::shared::dates::{
 use grao_data::shared::limits::GENERIC_ERROR;
 use grao_data::shared::text::{js_len, js_trim, lower};
 use grao_data::shared::types::{
-    Account, Card, CardInput, Category, Invoice, PaymentInput, Recurrence, RecurrenceInput,
-    Transaction, TransactionInput,
+    Account, AmountStep, Card, CardFlow, CardInput, Category, Invoice, InvoiceCredit, InvoiceSums,
+    InvoiceView, PaymentInput, Recurrence, RecurrenceInput, RecurrenceView, Transaction,
+    TransactionInput,
 };
 use grao_data::shared::validate::{
     is_month_key, validate_account, validate_card, validate_category_name, validate_payment,
@@ -82,6 +102,396 @@ fn mensagens_fixas_iguais() {
         );
     }
     assert_eq!(m["GENERIC_ERROR"].as_str(), Some(GENERIC_ERROR));
+}
+
+// --- core (Tarefa 4) ---------------------------------------------------------------------------------
+
+/// Todo vetor de balances.json cabe na assinatura Rust.
+const BALANCES_SKIPS: usize = 0;
+/// Todo vetor de cycle.json cabe (inclusive `cycleRange`, que só os testes usam no TS, portado para não pular).
+const CYCLE_SKIPS: usize = 0;
+/// installments.json: 1 vetor com o número de parcelas quebrado, `splitInstallments(100, 1.5)` → `null`; o
+/// Rust recebe `count: i64` (a guarda da ponte e `validateTransaction` recusam antes: `installments` inteiro).
+const INSTALLMENTS_SKIPS: usize = 1;
+/// recurrence.json: 25 vetores de agenda que o tipo Rust não representa, todos com o resultado de "agenda
+/// inválida" (`[]`, `null`, `{create: [], through: today}` ou total 0). Cinco agendas, cada uma em 2
+/// `nextOccurrence`, 2 `dueForGeneration` e 1 `monthlyTotal`:
+/// - `every` NaN, 1,5 e Infinity (o Rust tem `every: i64`);
+/// - `unit` 'quinzena' (o Rust tem o enum `RecurrenceUnit`);
+/// - `startDate` ausente (o Rust tem `start_date: String`).
+///
+/// Nenhum desses valores chega a uma linha gravada: `recurrences` tem `CHECK(unit IN(...))`,
+/// `CHECK(typeof(every) = 'integer' AND every BETWEEN 1 AND 99)` e `start_date TEXT NOT NULL CHECK(date(start_date)
+/// IS start_date)` (conformance/schema.snapshot.txt).
+const RECURRENCE_SKIPS: usize = 25;
+/// Todo vetor de cards.json cabe.
+const CARDS_SKIPS: usize = 0;
+/// Todo vetor de summary.json cabe (inclusive `monthToPay`, pelo `month_figures`, e `calendarMonthTotals`).
+const SUMMARY_SKIPS: usize = 0;
+
+fn report(file: &str, skipped: usize) -> usize {
+    let n = golden_vectors(file).len();
+    eprintln!("{file}: {n} vetores, {skipped} pulados");
+    skipped
+}
+
+#[test]
+fn golden_balances() {
+    let file = "balances.json";
+    assert_eq!(report(file, run_golden(file, balances_fn)), BALANCES_SKIPS);
+}
+
+#[test]
+fn golden_cycle() {
+    let file = "cycle.json";
+    assert_eq!(report(file, run_golden(file, cycle_fn)), CYCLE_SKIPS);
+}
+
+#[test]
+fn golden_installments() {
+    let file = "installments.json";
+    assert_eq!(
+        report(file, run_golden(file, installments_fn)),
+        INSTALLMENTS_SKIPS
+    );
+}
+
+#[test]
+fn golden_recurrence() {
+    let file = "recurrence.json";
+    assert_eq!(
+        report(file, run_golden(file, recurrence_fn)),
+        RECURRENCE_SKIPS
+    );
+}
+
+#[test]
+fn golden_cards() {
+    let file = "cards.json";
+    assert_eq!(report(file, run_golden(file, cards_fn)), CARDS_SKIPS);
+}
+
+#[test]
+fn golden_summary() {
+    let file = "summary.json";
+    assert_eq!(report(file, run_golden(file, summary_fn)), SUMMARY_SKIPS);
+}
+
+fn balances_fn(f: &str, a: &[Value]) -> Outcome {
+    match f {
+        "balances.accountBalance" => {
+            let acc: Account = arg(a, 0)?;
+            let txs: Vec<Transaction> = arg(a, 1)?;
+            ok(account_balance(&acc, &txs, &arg::<String>(a, 2)?))
+        }
+        "balances.totalBalance" => {
+            let accs: Vec<Account> = arg(a, 0)?;
+            let txs: Vec<Transaction> = arg(a, 1)?;
+            ok(total_balance(&accs, &txs, &arg::<String>(a, 2)?))
+        }
+        _ => unknown(f),
+    }
+}
+
+fn cycle_fn(f: &str, a: &[Value]) -> Outcome {
+    let s = |i| arg::<String>(a, i);
+    match f {
+        "cycle.addMonthsToKey" => ok(add_months_to_key(&s(0)?, arg(a, 1)?)),
+        "cycle.dayInMonth" => ok(day_in_month(&s(0)?, arg(a, 1)?)),
+        "cycle.closingDate" => ok(closing_date(&s(0)?, arg(a, 1)?)),
+        "cycle.dueDate" => ok(due_date(&s(0)?, &arg::<CardDays>(a, 1)?)),
+        "cycle.invoiceMonthByRule" => ok(invoice_month_by_rule(&s(0)?, arg(a, 1)?)),
+        "cycle.invoiceMonthFor" => {
+            let stored: Vec<StoredCycle> = arg(a, 2)?;
+            ok(invoice_month_for(&s(0)?, arg(a, 1)?, &stored))
+        }
+        "cycle.invoiceChoices" => {
+            let stored: Vec<StoredCycle> = arg(a, 2)?;
+            ok(invoice_choices(&s(0)?, arg(a, 1)?, &stored))
+        }
+        "cycle.cycleRange" => {
+            let stored: Vec<StoredCycle> = arg(a, 2)?;
+            let (from, to) = cycle_range(&s(0)?, arg(a, 1)?, &stored);
+            ok(json!({ "from": from, "to": to }))
+        }
+        _ => unknown(f),
+    }
+}
+
+fn installments_fn(f: &str, a: &[Value]) -> Outcome {
+    match f {
+        "installments.splitInstallments" => ok(split_installments(arg(a, 0)?, arg(a, 1)?)),
+        "installments.planInstallments" => {
+            let p = a.first()?;
+            let plan = plan_installments(
+                &field::<String>(p, "date")?,
+                field(p, "totalCents")?,
+                field(p, "count")?,
+                &field::<String>(p, "firstMonth")?,
+            );
+            // O TS lança quando o valor não dá para dividir; o Rust devolve `None` (quem chama já validou).
+            match plan {
+                Some(list) => ok(list),
+                None => Some(Err(
+                    "RangeError: Valor menor que o número de parcelas".to_string()
+                )),
+            }
+        }
+        _ => unknown(f),
+    }
+}
+
+/// A agenda de um vetor: o objeto `Schedule` (ou a `RecurrenceView`, que o TS passa como agenda).
+fn schedule(v: &Value) -> Option<Schedule> {
+    Some(Schedule {
+        unit: field(v, "unit")?,
+        every: field(v, "every")?,
+        start_date: field(v, "startDate")?,
+        end_date: opt_field(v, "endDate")?,
+    })
+}
+
+fn recurrence_fn(f: &str, a: &[Value]) -> Outcome {
+    let s = |i| arg::<String>(a, i);
+    match f {
+        "recurrence.occurrences" => ok(occurrences(&schedule(a.first()?)?, &s(1)?, &s(2)?)),
+        "recurrence.nextOccurrence" => ok(next_occurrence(&schedule(a.first()?)?, &s(1)?)),
+        "recurrence.amountOn" => {
+            let steps: Vec<AmountStep> = arg(a, 0)?;
+            ok(amount_on(&steps, &s(1)?))
+        }
+        "recurrence.dueForGeneration" => {
+            let r = a.first()?;
+            let sched = schedule(r.get("schedule")?)?;
+            let through: Option<String> = opt_field(r, "generatedThrough")?;
+            let plan = due_for_generation(
+                &sched,
+                through.as_deref(),
+                field(r, "paused")?,
+                field(r, "blocked")?,
+                &s(1)?,
+            );
+            ok(json!({ "create": plan.create, "through": plan.through }))
+        }
+        "recurrence.monthlyTotal" => {
+            let mut items = Vec::new();
+            for it in arg::<Vec<Value>>(a, 0)? {
+                items.push(MonthlyItem {
+                    schedule: schedule(it.get("schedule")?)?,
+                    amounts: field(&it, "amounts")?,
+                    active: field(&it, "active")?,
+                });
+            }
+            ok(monthly_total(&items, &s(1)?))
+        }
+        _ => unknown(f),
+    }
+}
+
+fn cards_fn(f: &str, a: &[Value]) -> Outcome {
+    match f {
+        "cards.isDue" => ok(is_due(&arg::<InvoiceView>(a, 0)?)),
+        "cards.invoiceState" => {
+            let inv: Invoice = arg(a, 0)?;
+            ok(invoice_state(&inv, arg(a, 1)?, &arg::<String>(a, 2)?))
+        }
+        "cards.invoiceViews" => {
+            let invoices: Vec<Invoice> = arg(a, 0)?;
+            let sums: Vec<InvoiceSums> = arg(a, 1)?;
+            let today: String = arg(a, 2)?;
+            let credits: Option<Vec<InvoiceCredit>> = match a.get(3) {
+                None => None,
+                Some(_) => Some(arg(a, 3)?),
+            };
+            ok(invoice_views(&invoices, &sums, &today, credits.as_deref()))
+        }
+        "cards.previewPayment" => {
+            let invoices: Vec<Invoice> = arg(a, 0)?;
+            let sums: Vec<InvoiceSums> = arg(a, 1)?;
+            let today: String = arg(a, 2)?;
+            let credits: Vec<InvoiceCredit> = arg(a, 3)?;
+            let p = a.get(4)?;
+            let date: String = field(p, "date")?;
+            let probe = PaymentProbe {
+                invoice_id: field(p, "invoiceId")?,
+                date: &date,
+                cents: field(p, "cents")?,
+            };
+            ok(preview_payment(&invoices, &sums, &today, &credits, &probe))
+        }
+        "cards.cardPosition" => {
+            let card: Card = arg(a, 0)?;
+            let invoices: Vec<Invoice> = arg(a, 1)?;
+            let flows: Vec<CardFlow> = arg(a, 2)?;
+            ok(card_position(
+                &card,
+                &invoices,
+                &flows,
+                &arg::<String>(a, 3)?,
+            ))
+        }
+        "cards.cardsOwed" => {
+            let cards: Vec<Card> = arg(a, 0)?;
+            let invoices: Vec<Invoice> = arg(a, 1)?;
+            let flows: Vec<CardFlow> = arg(a, 2)?;
+            let (owed, committed) = cards_owed(&cards, &invoices, &flows, &arg::<String>(a, 3)?);
+            ok(json!({ "owedCents": owed, "committedCents": committed }))
+        }
+        _ => unknown(f),
+    }
+}
+
+/// `{"$set": [ids]}` ou ausente (`hiddenAccounts?`).
+fn hidden(v: Option<&Value>) -> Option<Vec<i64>> {
+    match v {
+        None => Some(Vec::new()),
+        Some(v) => set_items(v)?.iter().map(Value::as_i64).collect(),
+    }
+}
+
+/// Chave `id|data` do TS → `(id, data)`.
+fn taken_key(s: &str) -> Option<(i64, String)> {
+    let (id, date) = s.split_once('|')?;
+    Some((id.parse().ok()?, date.to_string()))
+}
+
+fn summary_fn(f: &str, a: &[Value]) -> Outcome {
+    let s = |i| arg::<String>(a, i);
+    match f {
+        "summary.isRefund" => {
+            let t = a.first()?;
+            ok(is_refund(field(t, "kind")?, opt_field(t, "cardId")?))
+        }
+        "summary.pendingShown" => {
+            let t: Transaction = arg(a, 0)?;
+            ok(pending_shown(&t, &hidden(a.get(1))?))
+        }
+        "summary.periodSummary" => {
+            let txs: Vec<Transaction> = arg(a, 0)?;
+            let r = a.get(1)?;
+            let (from, to): (String, String) = (field(r, "from")?, field(r, "to")?);
+            let (income, expense) = period_summary(
+                &txs,
+                &Range {
+                    from: &from,
+                    to: &to,
+                },
+            );
+            ok(json!({ "incomeCents": income, "expenseCents": expense }))
+        }
+        "summary.spendingByCategory" => {
+            let txs: Vec<Transaction> = arg(a, 0)?;
+            let cats: Vec<Category> = arg(a, 1)?;
+            let r = a.get(2)?;
+            let (from, to): (String, String) = (field(r, "from")?, field(r, "to")?);
+            ok(spending_by_category(
+                &txs,
+                &cats,
+                &Range {
+                    from: &from,
+                    to: &to,
+                },
+            ))
+        }
+        "summary.netWorthSeries" => {
+            let accounts: Vec<Account> = arg(a, 0)?;
+            let txs: Vec<Transaction> = arg(a, 1)?;
+            let months: i64 = arg(a, 2)?;
+            let as_of = s(3)?;
+            let table = match a.get(4) {
+                None => None,
+                Some(v) => Some(fn_table(v)?.clone()),
+            };
+            // A tabela gravada das respostas de `owedAt`; uma data fora dela não foi perguntada pelo TS: o
+            // valor absurdo faz o vetor divergir.
+            let owed_at = |d: &str| match &table {
+                None => 0,
+                Some(t) => t.get(d).and_then(Value::as_i64).unwrap_or(i64::MIN / 2),
+            };
+            ok(net_worth_series(&accounts, &txs, months, &as_of, &owed_at))
+        }
+        "summary.takenOccurrences" => {
+            let txs: Vec<Transaction> = arg(a, 0)?;
+            let taken = taken_occurrences(&txs);
+            // `Taken` só é consultado (a ordem não importa); para comparar com o `Set` gravado, as chaves saem
+            // na ordem de primeira aparição em `txs`, e só as que o `Taken` do Rust tem. As que ele tiver a
+            // mais vão no fim (e o vetor diverge).
+            let mut keys: Vec<(i64, String)> = Vec::new();
+            for t in &txs {
+                if let Some(r) = &t.recurrence {
+                    let k = (r.id, r.date.clone());
+                    if taken.contains(&k) && !keys.contains(&k) {
+                        keys.push(k);
+                    }
+                }
+            }
+            for k in &taken {
+                if !keys.contains(k) {
+                    keys.push(k.clone());
+                }
+            }
+            ok(encode_set(
+                keys.into_iter()
+                    .map(|(id, d)| Value::from(format!("{id}|{d}")))
+                    .collect(),
+            ))
+        }
+        "summary.forecast" => {
+            let recs: Vec<RecurrenceView> = arg(a, 0)?;
+            let mut taken = Taken::new();
+            for k in set_items(a.get(1)?)? {
+                taken.insert(taken_key(k.as_str()?)?);
+            }
+            ok(forecast(&recs, &taken, &s(2)?, &s(3)?))
+        }
+        "summary.agenda" => {
+            let i = a.first()?;
+            let txs: Vec<Transaction> = field(i, "txs")?;
+            let recurrences: Vec<RecurrenceView> = field(i, "recurrences")?;
+            let mut invoices = Vec::new();
+            for v in field::<Vec<Value>>(i, "invoices")? {
+                let card_name: String = field(&v, "cardName")?;
+                invoices.push((serde_json::from_value::<InvoiceView>(v).ok()?, card_name));
+            }
+            let today: String = field(i, "today")?;
+            let hidden_accounts = hidden(i.get("hiddenAccounts"))?;
+            ok(agenda(&AgendaInput {
+                txs: &txs,
+                recurrences: &recurrences,
+                invoices: &invoices,
+                today: &today,
+                days: field(i, "days")?,
+                limit: field(i, "limit")?,
+                hidden_accounts: &hidden_accounts,
+            }))
+        }
+        "summary.monthFigures" | "summary.monthToPay" => {
+            let i = a.first()?;
+            let txs: Vec<Transaction> = field(i, "txs")?;
+            let recurrences: Vec<RecurrenceView> = field(i, "recurrences")?;
+            let invoices: Vec<InvoiceView> = field(i, "invoices")?;
+            let today: String = field(i, "today")?;
+            let hidden_accounts = hidden(i.get("hiddenAccounts"))?;
+            let m = month_figures(&txs, &recurrences, &invoices, &today, &hidden_accounts);
+            if f == "summary.monthToPay" {
+                // `monthToPay` é `monthFigures(...).toPayCents` (o Rust não tem a função à parte).
+                return ok(m.to_pay_cents);
+            }
+            ok(m)
+        }
+        "summary.calendarMonthTotals" => {
+            let items: Vec<CalendarEntry> = arg(a, 0)?;
+            let (to_pay, to_receive) = calendar_month_totals(&items, &s(1)?);
+            ok(json!({ "toPayCents": to_pay, "toReceiveCents": to_receive }))
+        }
+        "summary.byAgendaOrder" => {
+            let today = s(0)?;
+            let mut list: Vec<(String, i64, i64)> = arg(a, 1)?;
+            list.sort_by(|x, y| agenda_cmp(&today, (&x.0, x.1, x.2), (&y.0, y.1, y.2)));
+            ok(list)
+        }
+        _ => unknown(f),
+    }
 }
 
 fn text_fn(f: &str, a: &[Value]) -> Outcome {
