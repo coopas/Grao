@@ -26,6 +26,8 @@
 
 .saldoArea {
   grid-area: saldo;
+  /* Do tamanho do que tem: a linha pode ser mais alta por causa do vizinho (cartões), sem bloco meio vazio. */
+  align-self: start;
   --block-reserve: var(--home-reserve-saldo);
 }
 
@@ -41,6 +43,7 @@
 
 .monthArea {
   grid-area: month;
+  align-self: start;
   --block-reserve: var(--home-reserve-month);
 }
 
@@ -98,7 +101,6 @@
 }
 
 .next {
-  margin-top: auto;
   display: flex;
   align-items: center;
   gap: var(--s-2);
@@ -114,6 +116,10 @@
 
 .next:hover {
   color: var(--ink);
+}
+
+.next[data-overdue] {
+  color: var(--negative);
 }
 
 .next:focus-visible {

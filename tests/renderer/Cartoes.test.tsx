@@ -203,7 +203,7 @@ test('crédito no cartão só com sobra que não abateu nada; com adiantado junt
   expect(within(tile).getByText('Adiantado').closest('p')).toHaveTextContent('R$ 66,66')
 })
 
-test('com crédito, o disponível passa do limite: dito com a conta, e o medidor em 0% usado', async () => {
+test('pago a mais, o disponível passa do limite: dito sem conta feita na tela, e o medidor em 0% usado', async () => {
   api.cards.list.mockResolvedValue([
     card({
       limitCents: 400_000,
@@ -213,7 +213,7 @@ test('com crédito, o disponível passa do limite: dito com a conta, e o medidor
   ])
   renderCartoes()
   const tile = (await screen.findByRole('button', { name: 'Roxinho' })).closest('section') as HTMLElement
-  expect(tile).toHaveTextContent('Disponível R$ 4.250,00 (limite R$ 4.000,00 + crédito R$ 250,00)')
+  expect(tile).toHaveTextContent('Disponível R$ 4.250,00 (acima do limite de R$ 4.000,00 pelo que foi pago a mais)')
   expect(within(tile).getByRole('meter', { name: 'Limite usado' })).toHaveAttribute('aria-valuetext', '0% do limite usado')
 })
 

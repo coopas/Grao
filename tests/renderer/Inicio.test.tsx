@@ -365,6 +365,29 @@ test('receita pendente: "a receber", valor com sinal, "Marcar como recebido" no 
   expect(await screen.findByText('Marcado como recebido')).toBeInTheDocument()
 })
 
+test('"Próxima" é a primeira a pagar (nunca uma receita) e fica vermelha quando venceu', async () => {
+  const freela = tx({ id: 50, kind: 'receita', date: '2026-12-01', amountCents: 150_000, description: 'Freela', categoryId: null })
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [lanc(freela), lanc(luz)] }))
+  const { unmount } = renderInicio()
+  let next = within(await block('Saldo total')).getByRole('button', { name: /^Próxima:/ })
+  expect(next).toHaveTextContent('Próxima: Luz · vence em 5 dias · R$ 180,00')
+  expect(next).not.toHaveAttribute('data-overdue')
+  unmount()
+  queryClient.clear()
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [lanc(freela), lanc(internetNov)] }))
+  renderInicio()
+  next = within(await block('Saldo total')).getByRole('button', { name: /^Próxima:/ })
+  expect(next).toHaveTextContent('Próxima: Internet · venceu há 39 dias · R$ 99,90')
+  expect(next).toHaveAttribute('data-overdue')
+})
+
+test('só receitas na agenda: sem a linha "Próxima"', async () => {
+  const freela = tx({ id: 50, kind: 'receita', date: '2026-12-29', amountCents: 150_000, description: 'Freela', categoryId: null })
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [lanc(freela)] }))
+  renderInicio()
+  expect(within(await block('Saldo total')).queryByRole('button', { name: /^Próxima:/ })).toBeNull()
+})
+
 test('a próxima da agenda aparece no saldo, em uma linha, e leva ao bloco', async () => {
   api.dashboard.get.mockResolvedValue(dashboard({ agenda: AGENDA }))
   renderInicio()
@@ -494,12 +517,29 @@ test('cartões que não carregaram: o saldo diz que desconta os cartões (o núm
   expect(within(saldo).getByText('Contas R$ 1.000,00 · Cartões − R$ 333,34')).toBeInTheDocument()
 })
 
-test('o número dos cartões no saldo já desconta o adiantado: o saldo diz quanto, baixinho', async () => {
+test('o número dos cartões no saldo é líquido (desconta o pago a mais): o saldo diz, sem conta na tela', async () => {
   api.cards.list.mockResolvedValue([roxinho, laranja, azul])
   api.dashboard.get.mockResolvedValue(dashboard({ totalCents: 1_000_000, accountsCents: 1_084_554, cardsOwedCents: 84_554 }))
   renderInicio()
   const parts = within(await block('Saldo total')).getByText('Contas R$ 10.845,54 · Cartões − R$ 845,54')
-  expect(parts).toHaveTextContent('(já com R$ 66,66 adiantados)')
+  expect(parts).toHaveTextContent('(já descontado o que foi pago a mais)')
+})
+
+test('sem nada pago a mais, o saldo não fala disso', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja])
+  api.dashboard.get.mockResolvedValue(dashboard({ totalCents: 1_000_000, accountsCents: 1_091_220, cardsOwedCents: 91_220 }))
+  renderInicio()
+  expect(within(await block('Saldo total')).queryByText(/pago a mais/)).toBeNull()
+})
+
+test('"Cartões" no Início diz o devido de hoje somado (bruto): o adiantado de um cartão não paga outro', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja, azul])
+  // Líquido do painel: 712,20 + 200,00 − 66,66 = 845,54; bruto: 912,20.
+  api.dashboard.get.mockResolvedValue(dashboard({ cardsOwedCents: 84_554 }))
+  renderInicio()
+  const cards = await block('Cartões')
+  expect(within(cards).getByText('R$ 912,20 devido hoje')).toBeInTheDocument()
+  expect(cards).not.toHaveTextContent('845,54')
 })
 
 // ---- período e gráficos (como antes) ----

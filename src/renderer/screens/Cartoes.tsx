@@ -301,8 +301,8 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
                   </>
                 ) : beyond ? (
                   <>
-                    Disponível <span className={styles.amount}>{formatBRL(availableCents)}</span> (limite{' '}
-                    {formatBRL(card.limitCents)} + crédito {formatBRL(availableCents - card.limitCents)})
+                    Disponível <span className={styles.amount}>{formatBRL(availableCents)}</span> (acima do limite de{' '}
+                    {formatBRL(card.limitCents)} pelo que foi pago a mais)
                   </>
                 ) : (
                   <>

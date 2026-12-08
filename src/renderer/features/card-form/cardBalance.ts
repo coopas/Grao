@@ -10,6 +10,16 @@ import type { InvoiceView } from '@shared/types'
 export const owedToday = (card: Pick<CardSummary, 'position'>): number => Math.max(0, card.position.owedCents)
 
 /**
+ * O que todos os cartões ativos devem hoje, somado: o devido de cada um (`position.owedCents`, a posição de
+ * hoje de um cartão só), contando só os que devem. Cada posição é de um cartão e não depende das outras, então
+ * somar as positivas é somar números que a API manda um por cartão; o adiantado de um cartão nunca paga a
+ * fatura de outro, por isso não entra aqui (o líquido, com ele, é o `cardsOwedCents` do painel, usado no
+ * saldo). Um só lugar: o menu e o bloco "Cartões" do Início.
+ */
+export const cardsOwedToday = (cards: Pick<CardSummary, 'archived' | 'position'>[]): number =>
+  cards.filter((c) => !c.archived).reduce((n, c) => n + owedToday(c), 0)
+
+/**
  * A fatura fechada a pagar agora (`due` com algo a pagar); uma que passou o resto para a seguinte nunca é
  * cobrada (o resto vence com a seguinte).
  */

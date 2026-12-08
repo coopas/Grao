@@ -6,7 +6,7 @@ import { closeCard, go, openCard } from '../../nav'
 import { useToday } from '../../today'
 import { Art } from '../../ui/Art'
 import { cardArt } from '../card-form/cardArt'
-import { cardBalanceNotes, owedToday, payableDue } from '../card-form/cardBalance'
+import { cardBalanceNotes, cardsOwedToday, owedToday, payableDue } from '../card-form/cardBalance'
 import { invoiceTitle } from '../invoice/invoiceText'
 import { HomeBlock, MoreLink, type BlockState } from './HomeBlock'
 import styles from './Home.module.css'
@@ -21,7 +21,7 @@ export function CardsOwed({ cards, state, className }: { cards: CardSummary[]; s
   return (
     <HomeBlock
       title="Cartões"
-      hint="devido hoje"
+      hint={`${formatBRL(cardsOwedToday(active))} devido hoje`}
       className={className}
       state={state}
       action={

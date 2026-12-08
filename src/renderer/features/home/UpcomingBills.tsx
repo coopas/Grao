@@ -9,6 +9,7 @@ import { useToday } from '../../today'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
 import { markPaidLabel, useCardInvoices, useDayActions } from '../agenda/useDayActions'
+import { isToPay } from '../calendar/items'
 import { cardArt } from '../card-form/cardArt'
 import { dayMonth } from '../invoice/invoiceText'
 import { modeWords } from '../recurrence-form/billInfo'
@@ -123,10 +124,17 @@ function when(item: AgendaItem, income: boolean, today: string): { text: string;
 const isIncome = (item: AgendaItem): boolean =>
   item.type === 'lancamento' ? item.tx.kind === 'receita' : item.type === 'previsto' ? item.kind === 'receita' : false
 
-/** "Próxima: Internet · venceu há 18 dias · R$ 99,90" — o primeiro da agenda (vencidos primeiro), em uma linha. */
-export function nextBillLine(item: AgendaItem, today: string, names: Names): string {
+/**
+ * "Próxima: Internet · venceu há 18 dias · R$ 99,90": o primeiro da agenda (vencidos primeiro) que é a pagar,
+ * pela mesma regra do Calendário (`isToPay`: nunca uma receita), em uma linha; `overdue` para o vermelho.
+ */
+export function nextBill(
+  agenda: AgendaItem[], today: string, names: Names, archivedAccounts: ReadonlySet<number>
+): { text: string; overdue: boolean } | null {
+  const item = agenda.find((i) => isToPay(i, archivedAccounts))
+  if (!item) return null
   const text = describe(item, today, names)
-  return `Próxima: ${[text.title, text.due, text.money].join(' · ')}`
+  return { text: `Próxima: ${[text.title, text.due, text.money].join(' · ')}`, overdue: text.overdue }
 }
 
 export function describe(item: AgendaItem, today: string, names: Names): BillText {

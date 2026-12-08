@@ -4,7 +4,7 @@ import { formatBRL } from '@shared/money'
 import { AccountForm } from '../features/account-form/AccountForm'
 import { ACCOUNT_TYPE_INFO } from '../features/account-form/accountTypes'
 import { cardArt } from '../features/card-form/cardArt'
-import { owedToday } from '../features/card-form/cardBalance'
+import { cardsOwedToday, owedToday } from '../features/card-form/cardBalance'
 import { openLancamentosWith } from '../features/transaction-list/preset'
 import { closeCard, go, openCard } from '../nav'
 import { useAccounts, useCards, useDashboard } from '../queries'
@@ -59,8 +59,8 @@ export function AccountsBlock({ fit = SHOW_ALL }: { fit?: SidebarFit }) {
   const activeCards = cards?.filter((c) => !c.archived) ?? []
   const shownCards = activeCards.slice(0, fit.cards)
   const showCards = shownCards.length > 0
-  // Sem lugar para nenhuma linha de cartão: uma só, com o devido de hoje de todos (o do painel).
-  const owedAll = useMonthDashboard().data?.cardsOwedCents
+  // Sem lugar para nenhuma linha de cartão: uma só, com o devido de hoje de todos (a mesma soma do Início).
+  const owedAll = cardsOwedToday(activeCards)
   const openCards = () => {
     closeCard()
     go('cartoes')
@@ -121,8 +121,8 @@ export function AccountsBlock({ fit = SHOW_ALL }: { fit?: SidebarFit }) {
             <li className={styles.group}>
               <button type="button" className={styles.cardsLine} onClick={openCards}>
                 <span>Cartões</span>
-                <span className={styles.cardsOwed} data-negative={(owedAll ?? 0) > 0 || undefined}>
-                  {owedAll === undefined ? '' : `${formatBRL(Math.max(0, owedAll))} devido hoje`}
+                <span className={styles.cardsOwed} data-negative={owedAll > 0 || undefined}>
+                  {formatBRL(owedAll)} devido hoje
                 </span>
               </button>
             </li>

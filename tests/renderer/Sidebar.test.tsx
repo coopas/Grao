@@ -291,12 +291,19 @@ test('"Este mês" compacto: o que sobrou e o que falta pagar, sem entradas e sa�
 })
 
 test('sem lugar para nenhuma linha de cartão: uma linha só com o devido de hoje de todos, que abre Cartões', async () => {
-  api.cards.list.mockResolvedValue([cardSummary({}), cardSummary({ id: 8, name: 'Azul' })])
-  api.dashboard.get.mockResolvedValue(dashboard({ cardsOwedCents: 73_120 }))
+  // Roxinho deve 450,00, Azul 281,20, Verde pagou a mais (−100,00). O painel diz o líquido (631,20); devido hoje
+  // é o bruto, 731,20: o adiantado do Verde não paga os outros. O mesmo número do bloco "Cartões" do Início.
+  api.cards.list.mockResolvedValue([
+    cardSummary({}),
+    cardSummary({ id: 8, name: 'Azul', position: { owedCents: 28_120, committedCents: 0, availableCents: 0, openMonth: '2027-01' } }),
+    cardSummary({ id: 9, name: 'Verde', position: { owedCents: -10_000, committedCents: 0, availableCents: 0, openMonth: '2027-01' }, advanceCents: 10_000 })
+  ])
+  api.dashboard.get.mockResolvedValue(dashboard({ cardsOwedCents: 63_120 }))
   renderBlock(<AccountsBlock fit={{ month: 'compact', block: true, accounts: 1, accountsMore: true, cards: 0, cardsMore: false, cardsLine: true }} />)
   const block = await screen.findByRole('region', { name: 'Suas contas' })
   const line = await within(block).findByRole('button', { name: /^Cartões/ })
   await waitFor(() => expect(line).toHaveTextContent('R$ 731,20 devido hoje'))
+  expect(line).not.toHaveTextContent('631,20')
   expect(within(block).queryByRole('button', { name: /^Roxinho/ })).toBeNull()
   // "ver todas" das contas continua no cabeçalho.
   expect(within(block).getByRole('button', { name: 'ver todas (2)' })).toBeInTheDocument()

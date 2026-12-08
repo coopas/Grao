@@ -11,7 +11,7 @@ import { cardArt } from '../features/card-form/cardArt'
 import { CardsOwed } from '../features/home/CardsOwed'
 import { blockState, HomeBlock, MoreLink, type BlockState } from '../features/home/HomeBlock'
 import { MonthBlock } from '../features/home/MonthBlock'
-import { AGENDA_ID, nextBillLine, UpcomingBills } from '../features/home/UpcomingBills'
+import { AGENDA_ID, nextBill, UpcomingBills } from '../features/home/UpcomingBills'
 import { openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { CATEGORY_ICON, categoryArt, isPayment } from '../features/transaction-form/options'
 import { amountText } from '../features/transaction-list/amount'
@@ -135,12 +135,13 @@ function TxRow({ tx, meta, accounts, cards, categories }: RowProps) {
  * O dinheiro de hoje: contas menos o devido nos cartões (a API já desconta), com as duas partes à vista quando
  * há cartão no total, o que as parcelas futuras já comprometem e, embaixo, a próxima conta da agenda.
  * `withCards`: o total tem cartão (pelos números do próprio painel, ou se os cartões não carregaram).
- * `advanceCents`: o adiantado dos cartões, que o número dos cartões já desconta.
+ * `paidAhead`: algum cartão tem adiantado ou crédito, que o número dos cartões (líquido) já desconta.
  */
 function Saldo(props: {
-  data: Dashboard | undefined; state: BlockState; withCards: boolean; advanceCents: number; next: string | null; className?: string
+  data: Dashboard | undefined; state: BlockState; withCards: boolean; paidAhead: boolean
+  next: { text: string; overdue: boolean } | null; className?: string
 }) {
-  const { data, state, withCards, advanceCents, next, className } = props
+  const { data, state, withCards, paidAhead, next, className } = props
   const reduced = useReducedMotion()
   return (
     <HomeBlock title="Saldo total" hint={withCards ? 'hoje, contas menos cartões' : 'hoje, em todas as contas'} className={className} state={state}>
@@ -153,7 +154,7 @@ function Saldo(props: {
             <div className={styles.parts}>
               <p>
                 Contas {formatBRL(data.accountsCents)} · Cartões {formatBRL(-data.cardsOwedCents)}
-                {advanceCents > 0 && <span className={styles.partNote}> (já com {formatBRL(advanceCents)} adiantados)</span>}
+                {paidAhead && <span className={styles.partNote}> (já descontado o que foi pago a mais)</span>}
               </p>
               {data.cardsCommittedCents > 0 && <p>Comprometido em parcelas futuras: {formatBRL(data.cardsCommittedCents)}</p>}
             </div>
@@ -162,9 +163,10 @@ function Saldo(props: {
             <button
               type="button"
               className={styles.next}
+              data-overdue={next.overdue || undefined}
               onClick={() => document.getElementById(AGENDA_ID)?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })}
             >
-              {next}
+              {next.text}
               <ArrowDown size={14} strokeWidth={1.75} aria-hidden />
             </button>
           )}
@@ -231,13 +233,13 @@ export function Inicio() {
   const cardsFailed = cardsQuery.isError && !cards
   // O total tem cartão: pelos números do próprio painel (mesmo se a lista dos cartões falhou).
   const withCards = hasCards || cardsFailed || (!!data && (data.cardsOwedCents !== 0 || data.cardsCommittedCents !== 0))
-  const advanceCents = activeCards.reduce((n, c) => n + c.advanceCents, 0)
+  const paidAhead = activeCards.some((c) => c.advanceCents > 0 || c.unallocatedCents > 0)
   const names = useMemo(
     () => ({ accounts: new Map((accounts ?? []).map((a) => [a.id, a.name])), cards: new Map((cards ?? []).map((c) => [c.id, c.name])) }),
     [accounts, cards]
   )
-  const first = data?.agenda[0]
-  const next = first ? nextBillLine(first, today, names) : null
+  const archived = useMemo(() => new Set((accounts ?? []).filter((a) => a.archived).map((a) => a.id)), [accounts])
+  const next = data ? nextBill(data.agenda, today, names, archived) : null
 
   return (
     <>
@@ -283,7 +285,7 @@ export function Inicio() {
       {settled && !noAccounts && (
         <div className={styles.page}>
           <div className={styles.grid} data-cards={hasCards || cardsFailed || undefined}>
-            <Saldo data={data} state={dashState} withCards={withCards} advanceCents={advanceCents} next={next} className={styles.saldoArea} />
+            <Saldo data={data} state={dashState} withCards={withCards} paidAhead={paidAhead} next={next} className={styles.saldoArea} />
             {(hasCards || cardsFailed) && (
               <CardsOwed cards={activeCards} state={blockState(cardsQuery)} className={styles.cardsArea} />
             )}
