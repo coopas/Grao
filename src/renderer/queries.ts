@@ -22,12 +22,18 @@ export const keys = {
   ultimaConta: ['settings', 'ultimaConta'] as const,
   ultimoOnde: ['settings', 'ultimoOnde'] as const,
   cards: ['cards'] as const,
+  recurrences: ['recurrences'] as const,
   invoices: (cardId: number) => ['invoices', cardId] as const
 }
 
 /** Todos os cartões, arquivados inclusive, com a posição de hoje (devido, comprometido, disponível). */
 export function useCards() {
   return useQuery({ queryKey: keys.cards, queryFn: () => grao.cards.list() })
+}
+
+/** Contas fixas e outras recorrências, com o estado, a próxima cobrança e o que cobram no mês de hoje. */
+export function useRecurrences() {
+  return useQuery({ queryKey: keys.recurrences, queryFn: () => grao.recurrences.list() })
 }
 
 /** Faturas do cartão em ordem de fechamento. Uma recusa da ponte vira estado de erro. */

@@ -29,16 +29,24 @@ function dayText(date: ISODate): string {
 }
 
 /**
- * "Repetir todo mês": depois de salvar, a recorrência nasce deste lançamento (`recurrences.fromTransaction`).
- * Uma linha diz o que acontece no mês que vem.
+ * A linha que diz como cada cobrança mensal entra: no cartão, sozinha na fatura; na conta, paga (automática)
+ * ou pendente para confirmar. A mesma frase no "Repetir todo mês" e no formulário de conta fixa.
  */
-export function RepeatField({ on, onToggle, onCard, auto, onAuto, date }: RepeatFieldProps) {
+export function repeatText(onCard: boolean, auto: boolean, date: ISODate): string {
   const day = dayText(date)
-  const next = onCard
+  return onCard
     ? `Daqui em diante, entra sozinha na fatura todo mês, ${day}.`
     : auto
       ? `Daqui em diante, lança como paga ${day}, sem pedir confirmação.`
       : `Daqui em diante, lança como pendente ${day} para você confirmar.`
+}
+
+/**
+ * "Repetir todo mês": depois de salvar, a recorrência nasce deste lançamento (`recurrences.fromTransaction`).
+ * Uma linha diz o que acontece no mês que vem.
+ */
+export function RepeatField({ on, onToggle, onCard, auto, onAuto, date }: RepeatFieldProps) {
+  const next = repeatText(onCard, auto, date)
   return (
     <div className={styles.field}>
       <div className={styles.repeat}>

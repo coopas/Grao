@@ -1,0 +1,41 @@
+import { ArrowLeftRight, CreditCard, type LucideIcon } from 'lucide-react'
+import type { ArtKey } from '@shared/art-manifest'
+import type { CardSummary, RecurrenceSummary } from '@shared/api'
+import type { Account, Category } from '@shared/types'
+import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
+import { cardArt } from '../card-form/cardArt'
+import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
+
+/** Onde a conta fixa cobra: a conta ou o cartão, com a arte (transferência: "Nubank → Reserva"). */
+export function whereInfo(
+  r: Pick<RecurrenceSummary, 'kind' | 'accountId' | 'cardId' | 'destAccountId'>, accounts: Account[], cards: CardSummary[]
+): { name: string; art?: ArtKey; icon: LucideIcon } {
+  if (r.cardId != null) {
+    const card = cards.find((c) => c.id === r.cardId)
+    return { name: card?.name ?? 'Cartão', art: cardArt(card?.artKey ?? null), icon: CreditCard }
+  }
+  const account = accounts.find((a) => a.id === r.accountId)
+  const info = account ? ACCOUNT_TYPE_INFO[account.type] : undefined
+  const name = account?.name ?? 'Conta'
+  if (r.kind === 'transferencia') {
+    const dest = accounts.find((a) => a.id === r.destAccountId)
+    return { name: `${name} → ${dest?.name ?? 'conta'}`, art: info?.art, icon: ArrowLeftRight }
+  }
+  return { name, art: info?.art, icon: info?.icon ?? CreditCard }
+}
+
+/** A arte da linha: a da categoria (ou o ícone de transferência). */
+export function billArt(r: Pick<RecurrenceSummary, 'kind' | 'categoryId'>, categories: Category[]): { art?: ArtKey; icon: LucideIcon } {
+  if (r.kind === 'transferencia') return { icon: ArrowLeftRight }
+  return { art: categoryArt(categories.find((c) => c.id === r.categoryId), categories), icon: CATEGORY_ICON }
+}
+
+/** Como cada cobrança entra: na fatura (cartão), paga sozinha (automática) ou pendente para confirmar. */
+export function modeWords(r: Pick<RecurrenceSummary, 'cardId' | 'auto'>): string {
+  if (r.cardId != null) return 'entra na fatura'
+  return r.auto ? 'automática' : 'você confirma'
+}
+
+/** Texto do estado "precisa de atenção", sem termos técnicos. */
+export const ATTENTION_TEXT =
+  'O relógio do computador voltou para antes das últimas cobranças, ou o registro do que já foi cobrado se perdeu. Por segurança, nada é cobrado até você mandar voltar a cobrar.'

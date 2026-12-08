@@ -1,0 +1,187 @@
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.headText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.figure {
+  font-size: var(--fs-figure-tile);
+}
+
+.positive {
+  color: var(--positive);
+}
+
+.freq {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+.badgeIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-full);
+  background: var(--chip);
+  color: var(--ink-soft);
+  box-shadow: var(--inset-art);
+}
+
+/* Avisos: "precisa de atenção" (com a ação) e "pausada" por algo arquivado. */
+.notice {
+  display: grid;
+  grid-template-columns: var(--s-5) minmax(0, 1fr);
+  gap: var(--s-3);
+  align-items: start;
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+}
+
+.notice > svg {
+  margin-top: 1px;
+  color: var(--accent);
+}
+
+.noticeBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-3);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.noticeBody h3 {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.notice[data-tone='attention'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Os fatos, em duas colunas: rótulo quieto à esquerda, valor à direita. */
+.facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: calc(var(--amount-w) - var(--s-4)) minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+}
+
+.facts > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.facts dt {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.where {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.amount {
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Ações: uma por linha, com o que cada uma faz dito antes de clicar. */
+.actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.action {
+  display: grid;
+  grid-template-columns: var(--s-5) minmax(0, 1fr);
+  gap: var(--s-3);
+  align-items: start;
+  width: 100%;
+  padding: var(--s-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  text-align: left;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.action:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.action > svg {
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.actionText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.actionLabel {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.actionHint {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+}

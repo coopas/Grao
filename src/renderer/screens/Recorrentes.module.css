@@ -1,0 +1,296 @@
+.notice {
+  color: var(--muted);
+  font-size: var(--fs-body);
+}
+
+/* Neste mês: o total grande à esquerda; a próxima cobrança e a contagem à direita. */
+.summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: end;
+  gap: var(--s-5) var(--s-7);
+  padding: var(--s-5) var(--s-6);
+}
+
+.total {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.summaryLabel {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.figure {
+  font-size: var(--fs-figure);
+}
+
+.caption {
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin: 0;
+}
+
+.facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+}
+
+.facts dt {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.facts dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+}
+
+.factMain {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.factSub {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+/* Janela estreita (menu aberto a 1040): os fatos descem para baixo do total. */
+@media (max-width: 1100px) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin-top: var(--s-7);
+}
+
+.sectionTitle {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--ink-soft);
+}
+
+.panel {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-card), var(--inset-top);
+  overflow: hidden;
+}
+
+/* Uma conta fixa: arte, o que é (com quando, onde e como entra), e o valor. A linha toda abre o detalhe. */
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--s-8) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-4);
+  padding: var(--s-4) var(--s-5);
+  transition: background 0.15s;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.row:hover,
+.row:focus-within {
+  background: var(--highlight);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.open {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.open:focus-visible {
+  box-shadow: none;
+}
+
+.open:focus-visible::after {
+  box-shadow: inset var(--focus-ring);
+}
+
+.seal {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 0 var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--chip);
+  font-size: var(--fs-tiny);
+  font-weight: var(--fw-medium);
+  line-height: var(--s-5);
+  color: var(--ink-soft);
+}
+
+.seal[data-tone='attention'] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px var(--s-2);
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.meta > span + span::before {
+  content: '·';
+  margin-right: var(--s-2);
+}
+
+.where {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.status {
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
+}
+
+.row[data-state='pausada'] .status,
+.row[data-state='encerrada'] .status {
+  color: var(--muted);
+}
+
+.row[data-state='pausada'] .amount,
+.row[data-state='encerrada'] .amount {
+  color: var(--muted);
+}
+
+.amount {
+  min-width: var(--amount-w);
+  text-align: right;
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-amount-list);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-amount);
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.summary .amount {
+  min-width: 0;
+  font-size: inherit;
+}
+
+.amount[data-kind='receita'] {
+  color: var(--positive);
+}
+
+.amount[data-kind='transferencia'] {
+  color: var(--muted);
+}
+
+/* Encerradas, recolhidas como os arquivados de Contas e Cartões. */
+.ended {
+  margin-top: var(--s-7);
+}
+
+.endedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-size: var(--fs-label);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.endedToggle:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.endedToggle svg {
+  transition: transform 0.25s;
+  transform: rotate(-90deg);
+}
+
+.endedToggle svg[data-open] {
+  transform: none;
+}
+
+.endedBody {
+  overflow: hidden;
+}
+
+.endedBody > .panel {
+  margin-top: var(--s-2);
+}

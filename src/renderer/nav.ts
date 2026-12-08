@@ -1,20 +1,21 @@
 import { useSyncExternalStore } from 'react'
-import { House, ArrowLeftRight, Wallet, CreditCard, Settings, type LucideIcon } from 'lucide-react'
+import { House, ArrowLeftRight, Wallet, CreditCard, Repeat, Settings, type LucideIcon } from 'lucide-react'
 
-export type Screen = 'inicio' | 'lancamentos' | 'contas' | 'cartoes' | 'configuracoes'
+export type Screen = 'inicio' | 'lancamentos' | 'contas' | 'cartoes' | 'recorrentes' | 'configuracoes'
 
 export const SCREEN_INFO: Record<Screen, { label: string; icon: LucideIcon }> = {
   inicio: { label: 'Início', icon: House },
   lancamentos: { label: 'Lançamentos', icon: ArrowLeftRight },
   contas: { label: 'Contas', icon: Wallet },
   cartoes: { label: 'Cartões', icon: CreditCard },
+  recorrentes: { label: 'Contas fixas', icon: Repeat },
   configuracoes: { label: 'Configurações', icon: Settings }
 }
 
 /** Seções do menu lateral. Só entram telas que já existem. */
 export const MENU_SECTIONS: { label: string; screens: Screen[] }[] = [
   { label: 'Visão', screens: ['inicio', 'lancamentos'] },
-  { label: 'Dinheiro', screens: ['contas', 'cartoes'] }
+  { label: 'Dinheiro', screens: ['contas', 'cartoes', 'recorrentes'] }
 ]
 
 let current: Screen = 'inicio'

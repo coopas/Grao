@@ -1,0 +1,60 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.quiet {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+/* Data e valor lado a lado; em janela estreita, um embaixo do outro. */
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(var(--tile-min) - var(--s-8)), 1fr));
+  gap: var(--s-4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.error {
+  font-size: var(--fs-label);
+  color: var(--negative);
+}
+
+.preview {
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}

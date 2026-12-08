@@ -304,7 +304,7 @@ interface DayStepperProps {
 }
 
 /** Dia de 1 a 31: digita, usa as setas do teclado ou os botões − e + (que dão a volta de 31 para 1). */
-function DayStepper({ id, label, value, invalid, describedBy, onChange, children }: DayStepperProps) {
+export function DayStepper({ id, label, value, invalid, describedBy, onChange, children }: DayStepperProps) {
   function step(delta: number): void {
     const n = dayValue(value)
     if (!validDay(n)) onChange(String(delta > 0 ? 1 : 31))

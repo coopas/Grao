@@ -1,0 +1,259 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.kind > [role='radiogroup'] {
+  display: flex;
+  width: 100%;
+}
+
+.kind [role='radio'] {
+  flex: 1;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.label {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.text {
+  height: var(--field-h);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--field);
+  border: 1px solid var(--line);
+  box-shadow: var(--inset-field);
+  font: inherit;
+  font-size: var(--fs-lead);
+  color: var(--ink);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.text::placeholder {
+  color: var(--placeholder);
+}
+
+.text:focus-visible {
+  background: var(--field-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.text[aria-invalid] {
+  border-color: var(--negative);
+}
+
+.error {
+  font-size: var(--fs-label);
+  color: var(--negative);
+}
+
+.hint {
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+/* Valor travado (edição e mudança de dia): o número e onde mudá-lo. */
+.fixed {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  min-height: var(--field-h);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--chip);
+}
+
+.amount {
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.fixedHint {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+/* "A cada [2] [dias | semanas | meses]" */
+.every {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.everyLabel {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+.everyInput {
+  width: calc(var(--field-h) + var(--s-6));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.every > .error {
+  flex-basis: 100%;
+}
+
+/* Data: o campo do sistema, como no formulário de lançamento. */
+.dateBox {
+  display: flex;
+  align-items: center;
+  height: var(--field-h);
+  padding: 0 var(--s-3) 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--field);
+  border: 1px solid var(--line);
+  box-shadow: var(--inset-field);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.dateBox:focus-within {
+  background: var(--field-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.dateBox[data-invalid] {
+  border-color: var(--negative);
+}
+
+.dateInput {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-lead);
+  font-variant-numeric: tabular-nums;
+}
+
+.dateInput:focus-visible {
+  box-shadow: none;
+}
+
+.dateInput::-webkit-datetime-edit-day-field:focus,
+.dateInput::-webkit-datetime-edit-month-field:focus,
+.dateInput::-webkit-datetime-edit-year-field:focus {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border-radius: var(--r-xs);
+}
+
+.dateInput::-webkit-calendar-picker-indicator {
+  padding: var(--s-1);
+  border-radius: var(--r-xs);
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.dateInput::-webkit-calendar-picker-indicator:hover {
+  background: var(--chip);
+  opacity: 0.9;
+}
+
+/* Interruptor (mesmo desenho do "Repetir todo mês"). */
+.switch {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-1) 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.track {
+  position: relative;
+  width: var(--s-8);
+  height: var(--s-6);
+  border-radius: var(--r-full);
+  background: var(--chip);
+  box-shadow: var(--inset-field);
+  transition: background 0.2s;
+}
+
+.thumb {
+  position: absolute;
+  top: var(--s-1);
+  left: var(--s-1);
+  width: var(--s-4);
+  height: var(--s-4);
+  border-radius: var(--r-full);
+  background: var(--grey-0);
+  box-shadow: var(--shadow-pill);
+  transition: transform 0.2s;
+}
+
+.switch[aria-checked='true'] .track {
+  background: var(--accent);
+}
+
+.switch[aria-checked='true'] .thumb {
+  transform: translateX(var(--s-4));
+}
+
+/* O que salvar faz, antes de salvar (mudar o dia: encerra a antiga e cria a nova). */
+.consequence {
+  display: grid;
+  grid-template-columns: var(--s-4) minmax(0, 1fr);
+  gap: var(--s-2);
+  align-items: start;
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.consequence svg {
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+/* A antiga encerrada e a nova por criar: como ficou e o botão que completa. */
+.halfDone {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--negative-soft);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
