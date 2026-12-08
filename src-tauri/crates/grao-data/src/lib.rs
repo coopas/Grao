@@ -3,6 +3,7 @@
 pub mod clock;
 pub mod core;
 pub mod db;
+pub mod ipc;
 pub mod repo;
 pub mod shared;
 pub mod views;
