@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { openDb, type Db } from './db/connection'
 import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, assertMigrationList, migrate, type Migration } from './db/migrate'
-import { schemaProblem } from './db/schema'
+import { structureProblem } from './db/schema'
 import { runAutoBackup } from './backup/auto'
 import { cleanTemp, freePath, stamp } from './backup/files'
 import { copyLive } from './backup/import'
@@ -95,9 +95,9 @@ function probe(livePath: string, migrations: Migration[], missingOk: boolean): P
     if (version > latest) return { kind: 'falha', reason: 'migracao', detail: DETAIL.newer, newerVersion: true }
     const check = raw.prepare('PRAGMA integrity_check(1)').all() as { integrity_check: string }[]
     if (check.length !== 1 || check[0].integrity_check !== 'ok') return { kind: 'falha', reason: 'corrompido', detail: DETAIL.damaged }
-    // Já na versão do app: a forma é conferida aqui, antes de abrir do jeito normal (que liga o WAL).
+    // Já na versão do app: a estrutura (não o texto, que nunca deixa a pessoa de fora) é conferida aqui, antes de abrir do jeito normal (que liga o WAL).
     if (version === latest) {
-      const problem = schemaProblem({ all: <T,>(sql: string, ...p: unknown[]) => raw!.prepare(sql).all(...(p as SQLInputValue[])) as T[] }, migrations)
+      const problem = structureProblem({ all: <T,>(sql: string, ...p: unknown[]) => raw!.prepare(sql).all(...(p as SQLInputValue[])) as T[] }, migrations)
       if (problem !== null) {
         console.error('abertura: o banco não tem a forma do Grão', problem)
         return { kind: 'falha', reason: 'corrompido', detail: DETAIL.wrongShape }
@@ -224,7 +224,7 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
   }
   // Carimbo e versão certos não bastam: com outra forma, toda tela falharia; vai para a recuperação. (Um banco
   // já na versão do app foi conferido em `probe`; aqui, o que acabou de ser migrado.)
-  const problem = schemaProblem(db, migrations)
+  const problem = structureProblem(db, migrations)
   if (problem !== null) {
     console.error('abertura: o banco não tem a forma do Grão', problem)
     db.close()

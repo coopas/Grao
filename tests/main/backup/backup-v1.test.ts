@@ -7,11 +7,12 @@ import { APP_ID, migrate, SCHEMA_VERSION } from '../../../src/main/db/migrate'
 import { migration001 } from '../../../src/main/db/migrations/001-init'
 import { exportBackup } from '../../../src/main/backup/export'
 import { BackupRefusedError, importBackup, inspectBackup, NOT_GRAO_SHAPE } from '../../../src/main/backup/import'
-import { referenceSchema, schemaOf, schemaProblem } from '../../../src/main/db/schema'
+import { referenceSchema, schemaOf, schemaProblem, structureProblem } from '../../../src/main/db/schema'
+import { migration002AtCf61eab } from '../db/fixtures/migration-002-cf61eab'
+import { createAccount, listAccounts } from '../../../src/main/repo/accounts'
 import { createCard } from '../../../src/main/repo/cards'
 import { createRecurrence } from '../../../src/main/repo/recurrences'
 import { DETAIL, startup } from '../../../src/main/startup'
-import { listAccounts } from '../../../src/main/repo/accounts'
 import { listCategories } from '../../../src/main/repo/categories'
 import { allTransactions, createTransaction } from '../../../src/main/repo/transactions'
 import { accountBalance, totalBalance } from '../../../src/core/balances'
@@ -366,6 +367,93 @@ describe('forma do banco: carimbo e versão do Grão não bastam', () => {
     mkdirSync(dataDir)
     rawSqlite(join(dataDir, 'grao.db'), `PRAGMA application_id = ${APP_ID}; PRAGMA user_version = ${SCHEMA_VERSION}; CREATE TABLE lixo (x);`)
     expect(startup(dataDir, now)).toMatchObject({ ok: false, reason: 'corrompido' })
+  })
+
+  /** Gatilho com nome de objeto interno (`sqlite_evil`), posto direto em `sqlite_master` como faria um arquivo mexido. */
+  const SQLITE_EVIL = `PRAGMA writable_schema = ON;
+    INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES ('trigger', 'sqlite_evil', 'tags', 0,
+      'CREATE TRIGGER sqlite_evil AFTER INSERT ON tags BEGIN DELETE FROM transaction_tags; END');
+    PRAGMA writable_schema = OFF;`
+
+  test('gatilho com nome "sqlite_" posto pelo writable_schema: o backup é recusado e os dados atuais ficam iguais', () => {
+    const path = forged('sqlite-evil.grao', SQLITE_EVIL)
+    // O gatilho está mesmo no arquivo (e funcionaria se entrasse).
+    const raw = new DatabaseSync(path, { readOnly: true })
+    expect(raw.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all()).toEqual([{ name: 'sqlite_evil' }])
+    raw.close()
+    const before = hash(livePath)
+    expect(() => importBackup({ livePath, backupPath: path, backupsDir: box.backupsDir, now })).toThrow(NOT_GRAO_SHAPE)
+    expect(hash(livePath)).toBe(before)
+  })
+
+  test('arquivo de dados com o gatilho "sqlite_evil": a abertura vai para a recuperação', () => {
+    const dataDir = join(box.dir, 'pasta-evil')
+    mkdirSync(dataDir)
+    const live = box.open(livePath)
+    exportBackup(live, join(dataDir, 'grao.db'))
+    live.close()
+    rawSqlite(join(dataDir, 'grao.db'), SQLITE_EVIL)
+    expect(startup(dataDir, now)).toMatchObject({ ok: false, reason: 'corrompido', detail: DETAIL.wrongShape })
+  })
+
+  describe('banco feito por uma versão de desenvolvimento com outro texto na migração 2 (cf61eab)', () => {
+    /** Pasta com um banco migrado pelo texto antigo da migração 2, com dados de cartão. */
+    function oldBuildFile(path: string): void {
+      const db = openDb(path)
+      migrate(db, [migration001, migration002AtCf61eab])
+      const conta = createAccount(db, { name: 'Conta', type: 'corrente', initialBalanceCents: 1_000 })
+      const card = createCard(db, { name: 'Nubank', limitCents: 0, closingDay: 10, dueDay: 20, payAccountId: conta.id, artKey: null })
+      createTransaction(db, {
+        kind: 'despesa', status: 'pago', date: '2026-12-01', amountCents: 9_000, accountId: null, cardId: card.id, destAccountId: null,
+        categoryId: 1, description: 'Antiga', notes: '', tags: ['x'], installments: 3
+      })
+      db.close()
+    }
+
+    test('a estrutura é a do Grão; só o texto difere', () => {
+      const path = join(box.dir, 'antigo.db')
+      oldBuildFile(path)
+      const db = box.open(path)
+      expect(structureProblem(db)).toBeNull()
+      expect(schemaProblem(db)).not.toBeNull()
+    })
+
+    test('a pasta de dados dessa versão abre normalmente', () => {
+      const dataDir = join(box.dir, 'pasta-antiga')
+      mkdirSync(dataDir)
+      oldBuildFile(join(dataDir, 'grao.db'))
+      const s = startup(dataDir, now)
+      expect(s.ok).toBe(true)
+      if (s.ok) {
+        expect(allTransactions(s.db).filter((t) => t.installment)).toHaveLength(3)
+        s.db.close()
+      }
+    })
+
+    test('o backup dessa versão é importado (com aviso no log)', () => {
+      const path = join(box.dir, 'antigo.grao')
+      oldBuildFile(path)
+      importBackup({ livePath, backupPath: path, backupsDir: box.backupsDir, now })
+      expect(allTransactions(box.open(livePath)).map((t) => t.description)).toEqual(['Antiga', 'Antiga', 'Antiga'])
+      expect(vi.mocked(console.error).mock.calls.some((c) => String(c[0]).includes('aceito'))).toBe(true)
+    })
+  })
+
+  test('diferença só de espaços ou comentário no texto do esquema: abre e importa', () => {
+    const path = forged('comentario.grao', `PRAGMA writable_schema = ON;
+      UPDATE sqlite_master SET sql = replace(sql, 'name TEXT NOT NULL UNIQUE', 'name   TEXT /* nome da etiqueta */  NOT NULL UNIQUE')
+        WHERE name = 'tags';
+      PRAGMA writable_schema = OFF;`)
+    const raw = new DatabaseSync(path, { readOnly: true })
+    expect((raw.prepare("SELECT sql FROM sqlite_master WHERE name = 'tags'").get() as { sql: string }).sql).toContain('/* nome da etiqueta */')
+    raw.close()
+    const dataDir = join(box.dir, 'pasta-comentario')
+    mkdirSync(dataDir)
+    writeFileSync(join(dataDir, 'grao.db'), readFileSync(path))
+    const s = startup(dataDir, now)
+    expect(s.ok).toBe(true)
+    if (s.ok) s.db.close()
+    expect(() => importBackup({ livePath, backupPath: path, backupsDir: box.backupsDir, now })).not.toThrow()
   })
 })
 

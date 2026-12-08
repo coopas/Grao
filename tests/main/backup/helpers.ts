@@ -134,9 +134,14 @@ export function emptyGraoFile(path: string): void {
 
 /** SQLite cru, sem passar pelo `openDb` (sem WAL), para montar arquivos de teste. */
 export function rawSqlite(path: string, sql: string): void {
-  const db = new DatabaseSync(path)
-  db.exec(sql)
-  db.close()
+  // Sem o modo defensivo (ligado por padrão no node:sqlite): os testes montam arquivos mexidos de fora, até
+  // pelo `writable_schema`, como outro programa poderia fazer.
+  const db = new DatabaseSync(path, { defensive: false })
+  try {
+    db.exec(sql)
+  } finally {
+    db.close()
+  }
 }
 
 export const newerSql = `PRAGMA application_id = ${APP_ID}; PRAGMA user_version = ${SCHEMA_VERSION + 1}; CREATE TABLE x (a);`

@@ -7,7 +7,7 @@ import {
 import { todayLocal } from '@shared/dates'
 import { openDb } from '../db/connection'
 import { APP_ID, SCHEMA_VERSION, MigrationError, migrate } from '../db/migrate'
-import { schemaProblem } from '../db/schema'
+import { schemaProblem, structureProblem } from '../db/schema'
 import { ExpectedError } from '../repo/errors'
 import {
   freePath, openReadOnly, removeWithSideFiles, renameRetrying, samePath, sideFiles, stamp, syncDir, syncFile, tempBeside, touchesLive,
@@ -155,12 +155,16 @@ export function stageReplacement(sourcePath: string, livePath: string, now: Date
       const check = db.all<{ integrity_check: string }>('PRAGMA integrity_check(1)')
       if (check.length !== 1 || check[0].integrity_check !== 'ok') throw new BackupRefusedError('corrompido')
       migrate(db)
-      // Carimbo e versão do Grão não bastam: a forma (tabelas, colunas, índices, gatilhos, visões) tem de ser a do app.
-      const problem = schemaProblem(db)
-      if (problem !== null) {
-        console.error('backup com a forma errada:', problem)
+      // Carimbo e versão do Grão não bastam: a forma tem de ser a do app. Estrutura diferente (tabela, coluna,
+      // índice, qualquer gatilho ou visão) é recusada; só o texto diferente (restrições escritas por uma versão
+      // de desenvolvimento) entra, com aviso no log.
+      const structure = structureProblem(db)
+      if (structure !== null) {
+        console.error('backup com a forma errada:', structure)
         throw new BackupRefusedError('nao-e-grao', NOT_GRAO_SHAPE)
       }
+      const text = schemaProblem(db)
+      if (text !== null) console.error('backup com a estrutura do Grão mas outro texto no esquema (aceito):', text)
     } finally {
       db.close()
     }
@@ -210,7 +214,7 @@ function checkLive(livePath: string): void {
     migrate(db)
     const check = db.all<{ integrity_check: string }>('PRAGMA integrity_check(1)')
     if (check.length !== 1 || check[0].integrity_check !== 'ok') throw new Error('O banco trocado não passou na verificação')
-    const problem = schemaProblem(db)
+    const problem = structureProblem(db)
     if (problem !== null) throw new Error(`O banco trocado não tem a forma do Grão: ${problem}`)
   } finally {
     db.close()
