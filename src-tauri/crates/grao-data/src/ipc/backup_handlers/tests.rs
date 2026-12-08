@@ -6,7 +6,9 @@ use super::*;
 use crate::backup::files::failpoint;
 use crate::clock::{Clock, FixedClock};
 use crate::ipc::BackupUi;
-use crate::shared::backup::{best_copy, refusal_text, CopyKind};
+#[cfg(windows)]
+use crate::shared::backup::refusal_text;
+use crate::shared::backup::{best_copy, CopyKind};
 use crate::startup::tests::{at, names, seed, Scratch};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
@@ -414,13 +416,19 @@ fn salvar_em_pasta_funda_e_nome_com_ponto_como_o_node() {
     *a.ui.save.lock().unwrap() = Some(deep.join("l.csv"));
     assert_eq!(a.call("grao:backup.exportCsv", &[])["ok"], true);
     assert!(deep.join("l.csv").exists());
-    // Backup na mesma pasta: o SQLite não abre caminho tão longo, no Node e aqui: a frase de salvar sem promessa.
+    // Backup na mesma pasta: no Windows o SQLite não abre caminho tão longo (260), no Node e aqui: a frase de salvar
+    // sem promessa. No Linux e no macOS o limite do SQLite é maior (512 e 1024) e o backup grava.
     *a.ui.save.lock().unwrap() = Some(deep.join("b.grao"));
-    assert_eq!(
-        a.call("grao:backup.export", &[]),
-        json!({"ok": false, "error": SAVE_UNKNOWN})
-    );
-    assert_eq!(names(&deep), ["l.csv"]);
+    if cfg!(windows) {
+        assert_eq!(
+            a.call("grao:backup.export", &[]),
+            json!({"ok": false, "error": SAVE_UNKNOWN})
+        );
+        assert_eq!(names(&deep), ["l.csv"]);
+    } else {
+        assert_eq!(a.call("grao:backup.export", &[])["ok"], true);
+        assert_eq!(names(&deep), ["b.grao", "l.csv"]);
+    }
     // Nome terminado em ponto: fica com o ponto, como no `renameSync` do Node.
     *a.ui.save.lock().unwrap() = Some(fora.path().join("p.csv."));
     assert_eq!(a.call("grao:backup.exportCsv", &[])["ok"], true);

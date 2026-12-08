@@ -15,7 +15,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-// O WebView2 carrega e roda a página com a janela escondida (conferido no começo da troca para o Tauri): `offscreen` só se isso mudar.
+// O WebView2 carrega e roda a página com a janela escondida (conferido no Windows): `offscreen` só se isso mudar.
+// No Linux e no macOS a fumaça nunca rodou: não se sabe se o WebView do sistema roda a página numa janela escondida.
 const windowMode = process.env.GRAO_SMOKE_WINDOW ?? 'hidden'
 // Acima do vigia do app (120 s + 15 s para sair à força): só vale se o próprio app travar de vez.
 const KILL_AFTER_MS = 180_000
@@ -30,10 +31,20 @@ const DAY_CHANGED = 'a data mudou durante a fumaça: rode de novo'
 /** A rodada em andamento (para o Ctrl+C e um erro do script não deixarem o app nem a pasta para trás). */
 let running = null
 
-/** Mata o app e tudo o que ele abriu (os processos do WebView2), só pelo PID que esta fumaça criou. */
+/**
+ * Mata o app e tudo o que ele abriu (os processos do WebView), só pelo PID que esta fumaça criou. Fora do Windows o
+ * app nasce num grupo de processos próprio (`detached`), e o grupo inteiro recebe o sinal.
+ */
 function killTree(pid) {
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-  else process.kill(pid, 'SIGKILL')
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    return
+  }
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch {
+    // o grupo já acabou
+  }
 }
 
 /** Apaga a pasta descartável (o WebView2 pode segurar arquivos por um instante depois de sair). Devolve se sumiu. */
@@ -95,9 +106,23 @@ function exitProblem(userData, parsed) {
   return null
 }
 
-/** Os processos que o app abriu e que ainda estão vivos, pela árvore a partir do PID que esta fumaça criou. */
+/**
+ * Os processos que o app abriu e que ainda estão vivos: no Windows, pela árvore a partir do PID que esta fumaça criou;
+ * fora dele, os do grupo de processos do app (o PID dele é o número do grupo). `{ ProcessId, Name }`.
+ */
 function leftovers(rootPid, started) {
-  if (process.platform !== 'win32') return []
+  if (process.platform !== 'win32') {
+    const query = spawnSync('ps', ['-A', '-o', 'pid=,pgid=,comm='], { encoding: 'utf8' })
+    if (query.status !== 0) {
+      console.error(`fumaça: não deu para listar os processos: ${query.stderr ?? query.error?.message}`)
+      return []
+    }
+    return query.stdout
+      .split('\n')
+      .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
+      .filter((m) => m && Number(m[2]) === rootPid)
+      .map((m) => ({ ProcessId: Number(m[1]), Name: m[3] }))
+  }
   const query = spawnSync(
     'powershell.exe',
     [
@@ -137,7 +162,8 @@ async function noLeftovers(rootPid, started) {
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
   const alive = leftovers(rootPid, started)
-  for (const p of alive) spawnSync('taskkill', ['/PID', String(p.ProcessId), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+  if (process.platform !== 'win32') killTree(rootPid)
+  else for (const p of alive) spawnSync('taskkill', ['/PID', String(p.ProcessId), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
   if (alive.length > 0) console.error(`fumaça: processos do app ainda vivos depois de sair: ${alive.map((p) => `${p.Name} ${p.ProcessId}`).join(', ')}`)
   return alive.length === 0
 }
@@ -156,7 +182,9 @@ async function runOnce(exe) {
     cwd: root,
     env: { ...process.env, GRAO_SMOKE: resultFile, GRAO_SMOKE_OUT: outDir, GRAO_USER_DATA: userData, GRAO_SMOKE_WINDOW: windowMode },
     stdio: 'inherit',
-    windowsHide: true
+    windowsHide: true,
+    // Fora do Windows: um grupo de processos próprio, para achar e encerrar o que o app abriu (ver `killTree`).
+    detached: process.platform !== 'win32'
   })
   running = { app, tmp }
   const exited = await new Promise((resolve) => {

@@ -14,7 +14,8 @@ const fn colorref(rgb: u32) -> u32 {
     (b << 16) | (g << 8) | r
 }
 
-/// As cores de `COLORS` em `title-bar.ts:18-22` (fundo, símbolos), em COLORREF.
+/// As cores de `COLORS` em `title-bar.ts:18-22` (fundo, símbolos), em COLORREF. Só o Windows pinta a barra.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn caption_colors(state: TitleBarState) -> (u32, u32) {
     match state {
         // TITLE_BAR_COLOR (--bg-top) e SYMBOL_COLOR.

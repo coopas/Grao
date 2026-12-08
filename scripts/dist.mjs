@@ -1,18 +1,30 @@
-// Confere e copia o que o `tauri build --bundles nsis` gerou para dist/, com os nomes de sempre:
-//   src-tauri/target/release/bundle/nsis/*-setup.exe  → dist/Grao-<versão>-instalador.exe
-//   src-tauri/target/release/grao.exe                 → dist/Grao-<versão>-portatil.exe
-// A versão vem do package.json. Só lê bytes, copia e mede: nunca abre (nem roda) o que construiu.
-// Falta um dos dois (ou há mais de um instalador da mesma versão): diz qual e sai com erro.
+// `npm run dist`: constrói o app de release com os pacotes deste sistema, confere os bytes do que saiu e copia para
+// dist/ com os nomes de sempre (a versão vem do package.json):
+//   Windows  `tauri build --bundles nsis`
+//            src-tauri/target/release/bundle/nsis/*-setup.exe  → dist/Grao-<versão>-instalador.exe
+//            src-tauri/target/release/grao.exe                 → dist/Grao-<versão>-portatil.exe
+//   Linux    `tauri build --bundles appimage,deb`
+//            src-tauri/target/release/bundle/appimage/*.AppImage → dist/Grao-<versão>-linux-x86_64.AppImage
+//            src-tauri/target/release/bundle/deb/*.deb           → dist/Grao-<versão>-linux-amd64.deb
+//   macOS    `tauri build --bundles dmg` (nunca rodado: não há build de macOS ainda)
+//            src-tauri/target/release/bundle/dmg/*.dmg           → dist/Grao-<versão>-macos-<arquitetura>.dmg
+// Só constrói, lê bytes, extrai pacotes numa pasta temporária, copia e mede: nunca abre (nem roda) o que construiu.
+// Falta um arquivo (ou há mais de um pacote da mesma versão): diz qual e sai com erro. Com `--sem-build`, pula a
+// construção e só confere e copia o que já está em target/.
 //
-// Antes de copiar, confere os bytes (UTF-8 e UTF-16LE) do executável, do instalador e do conteúdo do instalador
-// (extraído pelo 7-Zip numa pasta temporária): nenhum pode ter o caminho da pasta do usuário desta máquina
-// (`scripts/user-paths.mjs`; o `scripts/with-cargo.mjs` remapeia o das crates) nem um texto dos ganchos da fumaça e
-// dos testes, que só existem em build de depuração. Achou: diz onde e sai com erro, sem copiar.
-// Sem o 7-Zip o conteúdo comprimido do instalador não dá para conferir: erro, a não ser com GRAO_DIST_SEM_7ZIP=1
-// (então só o executável e os bytes crus do instalador são conferidos, com um aviso).
+// Antes de copiar, confere os bytes (UTF-8 e UTF-16LE) do executável, de cada pacote e do conteúdo de cada pacote:
+// nenhum pode ter o caminho da pasta do usuário desta máquina (`scripts/user-paths.mjs`: `Users\<nome>`,
+// `/home/<nome>`…; o `scripts/with-cargo.mjs` remapeia o das crates e o do projeto) nem um texto dos ganchos da
+// fumaça e dos testes, que só existem em build de depuração. Achou: diz onde e sai com erro, sem copiar.
+// O conteúdo de cada pacote é extraído (só extraído; nada é executado):
+//   Windows  pelo 7-Zip (`7z.exe` em Arquivos de Programas ou `7z` no PATH)
+//   Linux    `.deb` pelo `dpkg-deb -x`; AppImage pelo `unsquashfs` (pacote squashfs-tools), a partir do fim do ELF
+//   macOS    o `.dmg` não é extraído (só os bytes crus e o executável são conferidos, com um aviso)
+// Sem a ferramenta de extração, erro, a não ser com GRAO_DIST_SEM_EXTRAIR=1 (no Windows também vale o nome antigo,
+// GRAO_DIST_SEM_7ZIP=1): então só o executável e os bytes crus dos pacotes são conferidos, com um aviso.
 
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,8 +33,10 @@ import { countUserPaths } from './user-paths.mjs'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const release = join(root, 'src-tauri', 'target', 'release')
-const nsisDir = join(release, 'bundle', 'nsis')
+const bundleDir = join(release, 'bundle')
 const outDir = join(root, 'dist')
+const platform = process.platform
+const skipExtract = process.env.GRAO_DIST_SEM_EXTRAIR === '1' || (platform === 'win32' && process.env.GRAO_DIST_SEM_7ZIP === '1')
 
 function fail(message) {
   console.error(`dist: ${message}`)
@@ -30,13 +44,40 @@ function fail(message) {
   process.exit(1)
 }
 
-// O Tauri nomeia o instalador `<productName>_<versão>_<arquitetura>-setup.exe`; só vale o desta versão.
-const setups = existsSync(nsisDir) ? readdirSync(nsisDir).filter((name) => name.endsWith('-setup.exe') && name.includes(`_${version}_`)) : []
-if (setups.length === 0) fail(`nenhum instalador ${version} em ${relative(root, nsisDir)}.`)
-if (setups.length > 1) fail(`mais de um instalador ${version} em ${relative(root, nsisDir)}: ${setups.join(', ')}.`)
-const installer = join(nsisDir, setups[0])
-const portable = join(release, 'grao.exe')
-if (!existsSync(portable)) fail(`não existe ${relative(root, portable)}.`)
+/** O que cada sistema constrói: os pacotes do `tauri build` e o executável de release. */
+const PLATFORMS = {
+  win32: { bundles: 'nsis', exe: 'grao.exe' },
+  linux: { bundles: 'appimage,deb', exe: 'grao' },
+  darwin: { bundles: 'dmg', exe: 'grao' }
+}
+const target = PLATFORMS[platform]
+if (!target) fail(`sistema sem pacote: ${platform} (só Windows, Linux e macOS).`)
+
+// ---- Construção ----
+
+if (!process.argv.includes('--sem-build')) {
+  // = npm run tauri -- build --bundles <…> (sem passar pelo shell do npm).
+  const build = spawnSync(process.execPath, [join(root, 'scripts', 'with-cargo.mjs'), 'tauri', 'build', '--bundles', target.bundles], {
+    cwd: root,
+    stdio: 'inherit'
+  })
+  if (build.status !== 0) {
+    console.error('dist: o tauri build falhou; nada foi copiado para dist/.')
+    process.exit(build.status ?? 1)
+  }
+}
+
+/** O único arquivo desta versão em `bundle/<sub>` que termina em `suffix` (o Tauri nomeia `<produto>_<versão>_<arquitetura>…`). */
+function onePackage(sub, suffix) {
+  const dir = join(bundleDir, sub)
+  const found = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(suffix) && name.includes(`_${version}_`)) : []
+  if (found.length === 0) fail(`nenhum pacote ${version} (${suffix}) em ${relative(root, dir)}.`)
+  if (found.length > 1) fail(`mais de um pacote ${version} (${suffix}) em ${relative(root, dir)}: ${found.join(', ')}.`)
+  return join(dir, found[0])
+}
+
+const exe = join(release, target.exe)
+if (!existsSync(exe)) fail(`não existe ${relative(root, exe)}.`)
 
 // ---- O que não pode estar nos bytes ----
 
@@ -68,66 +109,141 @@ function leaks(file, label) {
   return found
 }
 
+/** Os arquivos comuns de uma pasta, recursivamente (links simbólicos não são seguidos nem lidos). */
 function files(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]))
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) return files(p)
+    return e.isFile() ? [p] : []
+  })
 }
 
+/** Um programa pelo PATH: devolve `name` se ele roda (`args` só pede a versão ou a ajuda), senão `null`. */
+function onPath(name, args) {
+  const run = spawnSync(name, args, { stdio: 'ignore', windowsHide: true })
+  return run.error ? null : name
+}
 
 function sevenZip() {
   const candidates = [
     process.env.ProgramFiles && join(process.env.ProgramFiles, '7-Zip', '7z.exe'),
     process.env['ProgramFiles(x86)'] && join(process.env['ProgramFiles(x86)'], '7-Zip', '7z.exe')
   ].filter(Boolean)
-  return candidates.find((p) => existsSync(p)) ?? null
+  return candidates.find((p) => existsSync(p)) ?? onPath('7z', ['i'])
 }
 
-/** O conteúdo do instalador (NSIS, LZMA sólido): extraído pelo 7-Zip (só extrai; nada é executado). */
-function payloadLeaks() {
-  const exe = sevenZip()
-  if (!exe) {
-    if (process.env.GRAO_DIST_SEM_7ZIP !== '1') {
-      return { found: ['7-Zip não encontrado: sem ele o conteúdo do instalador não é conferido (para seguir sem, GRAO_DIST_SEM_7ZIP=1)'], checked: 0 }
+/**
+ * Onde começa o squashfs de um AppImage: logo depois do runtime, um ELF que termina na tabela de seções
+ * (`e_shoff + e_shentsize × e_shnum`, a mesma conta do runtime do AppImage). `null` se não é um ELF com squashfs ali.
+ */
+function appImageOffset(file) {
+  const b = readFileSync(file)
+  if (b.length < 64 || b.toString('latin1', 0, 4) !== '\x7fELF' || b[5] !== 1) return null
+  const is64 = b[4] === 2
+  const shoff = is64 ? Number(b.readBigUInt64LE(0x28)) : b.readUInt32LE(0x20)
+  const shentsize = b.readUInt16LE(is64 ? 0x3a : 0x2e)
+  const shnum = b.readUInt16LE(is64 ? 0x3c : 0x30)
+  const offset = shoff + shentsize * shnum
+  return offset + 4 <= b.length && b.toString('latin1', offset, offset + 4) === 'hsqs' ? offset : null
+}
+
+/**
+ * Extrai `pkg` numa pasta temporária com `extract(pasta)` (que devolve um erro em texto, ou `null`) e confere cada
+ * arquivo de dentro; `mustHave` é o caminho do executável lá dentro. `{ found, checked }`.
+ */
+function payloadLeaks(pkg, tool, extract, mustHave) {
+  const label = relative(root, pkg)
+  if (!tool) {
+    if (!skipExtract) {
+      return {
+        found: [`sem a ferramenta para extrair ${label}: sem ela o conteúdo do pacote não é conferido (para seguir sem, GRAO_DIST_SEM_EXTRAIR=1)`],
+        checked: 0
+      }
     }
-    console.warn('dist: AVISO: GRAO_DIST_SEM_7ZIP=1: o conteúdo comprimido do instalador não foi conferido (o grao.exe que vai dentro dele foi).')
+    console.warn(`dist: AVISO: GRAO_DIST_SEM_EXTRAIR=1: o conteúdo comprimido de ${label} não foi conferido (o executável que vai dentro dele foi).`)
     return { found: [], checked: 0 }
   }
   const dir = mkdtempSync(join(tmpdir(), 'grao-dist-'))
   try {
-    const run = spawnSync(exe, ['x', installer, `-o${dir}`, '-y', '-bso0', '-bsp0'], { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true })
-    if (run.error || run.status !== 0) {
-      return { found: [`o 7-Zip não extraiu ${relative(root, installer)} (${run.error?.message ?? `código ${run.status}`})`], checked: 0 }
+    const out = join(dir, 'x')
+    const problem = extract(out)
+    if (problem) return { found: [`não deu para extrair ${label} (${problem})`], checked: 0 }
+    const inside = files(out)
+    // O executável de dentro não é byte a byte o de target/release: o Tauri grava nele o tipo de pacote.
+    if (!existsSync(join(out, mustHave))) {
+      return { found: [`${label} não tem ${mustHave} (${inside.slice(0, 20).map((f) => relative(out, f)).join(', ')})`], checked: 0 }
     }
-    const inside = files(dir)
-    // O grao.exe de dentro não é byte a byte o de target/release: o Tauri grava nele o tipo de pacote ("nsis").
-    if (!inside.some((f) => dirname(f) === dir && basename(f).toLowerCase() === 'grao.exe')) {
-      return { found: [`o instalador não tem grao.exe na raiz (${inside.map((f) => relative(dir, f)).join(', ')})`], checked: 0 }
-    }
-    return { found: inside.flatMap((f) => leaks(f, `instalador › ${relative(dir, f)}`)), checked: inside.length }
+    return { found: inside.flatMap((f) => leaks(f, `${basename(pkg)} › ${relative(out, f)}`)), checked: inside.length }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 }
 
-const payload = payloadLeaks()
-const found = [...leaks(portable, relative(root, portable)), ...leaks(installer, relative(root, installer)), ...payload.found]
+/** Roda uma ferramenta de extração; devolve o erro em texto, ou `null`. */
+function run(command, args) {
+  const r = spawnSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true })
+  if (r.error) return r.error.message
+  return r.status === 0 ? null : `código ${r.status}`
+}
+
+// ---- O que cada sistema entrega ----
+
+const arch = { x64: { appimage: 'x86_64', deb: 'amd64', mac: 'x64' }, arm64: { appimage: 'aarch64', deb: 'arm64', mac: 'aarch64' } }[process.arch]
+if (!arch) fail(`arquitetura sem nome de pacote: ${process.arch}.`)
+
+/** `[origem, nome em dist/]` e a conferência do conteúdo. */
+let copies
+let payloads
+if (platform === 'win32') {
+  const installer = onePackage('nsis', '-setup.exe')
+  const zip = sevenZip()
+  copies = [
+    [installer, `Grao-${version}-instalador.exe`],
+    [exe, `Grao-${version}-portatil.exe`]
+  ]
+  payloads = [payloadLeaks(installer, zip, (out) => run(zip, ['x', installer, `-o${out}`, '-y', '-bso0', '-bsp0']), 'grao.exe')]
+} else if (platform === 'linux') {
+  const appImage = onePackage('appimage', '.AppImage')
+  const deb = onePackage('deb', '.deb')
+  copies = [
+    [appImage, `Grao-${version}-linux-${arch.appimage}.AppImage`],
+    [deb, `Grao-${version}-linux-${arch.deb}.deb`]
+  ]
+  const offset = appImageOffset(appImage)
+  const unsquashfs = onPath('unsquashfs', ['-help'])
+  payloads = [
+    payloadLeaks(deb, onPath('dpkg-deb', ['--version']), (out) => run('dpkg-deb', ['-x', deb, out]), join('usr', 'bin', 'grao')),
+    payloadLeaks(
+      appImage,
+      unsquashfs,
+      (out) => (offset === null ? 'o AppImage não tem um squashfs depois do ELF' : run('unsquashfs', ['-no-progress', '-o', String(offset), '-d', out, appImage])),
+      join('usr', 'bin', 'grao')
+    )
+  ]
+} else {
+  const dmg = onePackage('dmg', '.dmg')
+  copies = [[dmg, `Grao-${version}-macos-${arch.mac}.dmg`]]
+  console.warn(`dist: AVISO: o conteúdo de ${relative(root, dmg)} não é extraído no macOS (só os bytes crus e o executável são conferidos).`)
+  payloads = [{ found: [], checked: 0 }]
+}
+
+const found = [...leaks(exe, relative(root, exe)), ...copies.flatMap(([from]) => (from === exe ? [] : leaks(from, relative(root, from)))), ...payloads.flatMap((p) => p.found)]
 if (found.length > 0) {
   for (const line of found) console.error(`dist: ${line}`)
   fail('o que saiu do build não pode ser distribuído; nada foi copiado para dist/.')
 }
+const checked = payloads.reduce((n, p) => n + p.checked, 0)
 console.log(
-  `dist: bytes conferidos (UTF-8 e UTF-16LE): sem o caminho da pasta do usuário e sem ganchos de depuração no grao.exe, no instalador${payload.checked ? ` e nos ${payload.checked} arquivos de dentro dele` : ''}.`
+  `dist: bytes conferidos (UTF-8 e UTF-16LE): sem o caminho da pasta do usuário e sem ganchos de depuração no ${target.exe}, nos pacotes${checked ? ` e nos ${checked} arquivos de dentro deles` : ''}.`
 )
 
 // ---- Cópia ----
 
-const copies = [
-  [installer, `Grao-${version}-instalador.exe`],
-  [portable, `Grao-${version}-portatil.exe`]
-]
 mkdirSync(outDir, { recursive: true })
 for (const [from, name] of copies) {
   const to = join(outDir, name)
   copyFileSync(from, to)
+  if (platform !== 'win32' && name.endsWith('.AppImage')) chmodSync(to, 0o755)
   const mb = (statSync(to).size / 1048576).toFixed(1)
   console.log(`dist: ${relative(root, to)}  ${mb} MB  (de ${relative(root, from)})`)
 }

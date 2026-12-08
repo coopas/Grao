@@ -89,8 +89,22 @@ O `node:sqlite` lança `ERR_OUT_OF_RANGE` ao ler um inteiro fora de ±(2^53−1)
   - o nome final escolhido no diálogo é gravado como o Node gravaria.
 - **Renomeação.** Passa por `MoveFileExW` com o caminho no formato `\\?\` (o `toNamespacedPath` do Node), em
   `backup::files::os_rename`. É o único bloco `unsafe` do `grao-data`; a casca tem mais dois (`MessageBoxW` em
-  `shell/dialogs.rs` e `DwmSetWindowAttribute` em `shell/title_bar.rs`).
+  `shell/dialogs.rs` e `DwmSetWindowAttribute` em `shell/title_bar.rs`). Os três só existem no Windows
+  (`#[cfg(windows)]`); no Linux e no macOS a renomeação é o `std::fs::rename`, a barra fica a do sistema e a caixa
+  de erro da abertura vai só para o log.
 - **Novas tentativas.** Permissão negada ou arquivo ocupado: até 5 tentativas com 100 ms entre elas, como o TS.
+- **Testes que dependem do sistema.** Alguns testes provam comportamento do Windows (arquivo aberto que não se
+  renomeia, `share_mode`, caminho de 260+ unidades que o SQLite não abre, nomes sem diferença de maiúsculas) e só
+  rodam lá (`#[cfg(windows)]` ou um `if cfg!(windows)` com o desfecho de cada sistema).
+
+## 4a. Os pacotes do Linux
+
+- `src-tauri/tauri.linux.conf.json` troca o `productName` para `grao` só no Linux: o Tauri usa o `productName` em
+  caixa baixa como nome do pacote `.deb` (`Package:`), e o Debian não aceita `ã` ali. O nome que a pessoa vê vem
+  do modelo `src-tauri/linux/grao.desktop` (`Name=Grão`, categorias `Office;Finance;`), usado pelo `.deb` e pelo
+  AppImage. A pasta de dados não depende do `productName` (`shell/data_dir.rs`).
+- Os pacotes do Linux saem só da construção automática (`.github/workflows/release.yml`, Ubuntu 22.04). Nenhum
+  deles foi aberto à mão.
 
 ## 5. Riscos conhecidos
 
@@ -172,7 +186,7 @@ O app de release não tem console. As mensagens de diagnóstico (`grao_data::rep
 | Fixtures em `conformance/`, no repositório, refeitas em todo `cargo test` | 141 roteiros com 2 482 chamadas e 1 049 retratos; 6 fluxos de backup e recuperação (323 passos); 149 arquivos `.grao` (24 importam, 125 recusados com o motivo); 12 planilhas byte a byte; os vetores das regras puras |
 | Testes diferenciais contra o TypeScript de `f2fb951` (sequências aleatórias) | numa primeira rodada, 1 110 sequências, 86 304 chamadas, 42 488 retratos; na revisão final, 100 sequências, 5 038 chamadas; com `tools/diferencial` (`npm run diferencial`), 300 sequências, 15 812 chamadas, 5 203 retratos. Todos com 0 divergências |
 | Guardas de volume (`grao-data/tests/perf.rs`) | os mesmos comandos SQL com 531 ou 20 331 lançamentos e com 3 ou 300 contas fixas; as contagens do TS conferidas onde ele contava |
-| Sem evidência | o desempenho antes dessas guardas, o macOS e o Linux (nunca construídos), concorrência sob carga |
+| Sem evidência | o desempenho antes dessas guardas, o macOS (nunca construído), o Linux (só construído e testado na integração contínua, nunca aberto à mão), concorrência sob carga |
 
 ## 10. Casos sem fixture, cobertos por pontos de falha no Rust
 

@@ -393,7 +393,13 @@ fn arquivo_recusado_na_conferencia_nao_faz_nem_apaga_copia() {
         envelope(&e),
         json!({"ok": false, "error": refusal_text(RefusalReason::Ilegivel), "codes": ["ilegivel"]})
     );
-    let e = import_backup(&b.live, &b.s.join("GRAO.DB-wal"), &b.backups, &at(NOW)).unwrap_err();
+    // Maiúsculas só valem onde o sistema de arquivos não as diferencia (Windows e macOS).
+    let wal = if cfg!(any(windows, target_os = "macos")) {
+        "GRAO.DB-wal"
+    } else {
+        "grao.db-wal"
+    };
+    let e = import_backup(&b.live, &b.s.join(wal), &b.backups, &at(NOW)).unwrap_err();
     assert!(matches!(
         e,
         AppError::BackupRefused {
@@ -454,6 +460,9 @@ fn anexos_saem_do_caminho_antes_da_renomeacao() {
     );
 }
 
+/// Só no Windows: lá um arquivo aberto por outra conexão não pode ser renomeado por cima; no Linux e no macOS a
+/// renomeação passa e o desfecho é outro.
+#[cfg(windows)]
 #[test]
 fn importar_com_wal_pendente_no_banco_vivo() {
     // Outra conexão segura o banco vivo com commits só no `-wal` (sem checkpoint): a cópia de segurança leva esses

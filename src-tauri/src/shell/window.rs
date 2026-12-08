@@ -12,6 +12,7 @@ use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 pub const MAIN: &str = "main";
 
 /// A frase da caixa de erro quando falta o WebView2.
+#[cfg_attr(not(windows), allow(dead_code))]
 const NO_WEBVIEW2: &str = "O Grão precisa do WebView2 da Microsoft para abrir, e ele não foi encontrado neste computador. Instale o \"WebView2 Runtime\" (no Windows 11 ele já vem instalado) e abra o Grão de novo. Seus dados não foram alterados.";
 
 /// O sistema, para escolher a origem da página do app (o Tauri serve `http://tauri.localhost` no Windows, sem
@@ -83,7 +84,8 @@ pub fn dev_url(app: &AppHandle) -> Option<String> {
 }
 
 /// Frase para a caixa de erro quando o app não pode abrir (`tauri::webview_version()` com erro: sem o WebView2
-/// Runtime); `None` = pode.
+/// Runtime); `None` = pode. Só o Windows chama (nos outros sistemas o WebView é do sistema).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn startup_blocker(webview: Result<String, String>) -> Option<&'static str> {
     match webview {
         Ok(_) => None,

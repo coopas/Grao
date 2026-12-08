@@ -38,10 +38,13 @@ mod tests {
 
     #[test]
     fn data_dir_e_a_do_electron() {
-        assert_eq!(
-            data_dir(Path::new(r"C:\Users\x\AppData\Roaming"), None, false),
-            PathBuf::from(r"C:\Users\x\AppData\Roaming\grao")
-        );
+        // Um caminho com letra de unidade e `\` só é um caminho do Windows no Windows.
+        if cfg!(windows) {
+            assert_eq!(
+                data_dir(Path::new(r"C:\Users\x\AppData\Roaming"), None, false),
+                PathBuf::from(r"C:\Users\x\AppData\Roaming\grao")
+            );
+        }
         assert_eq!(
             data_dir(Path::new("/home/x/.config"), None, false),
             PathBuf::from("/home/x/.config/grao")
@@ -56,8 +59,8 @@ mod tests {
         );
         // Em depuração, sem a variável, também é a pasta de verdade (como `npm run dev` no Electron).
         assert_eq!(
-            data_dir(Path::new(r"C:\Users\x\AppData\Roaming"), None, true),
-            PathBuf::from(r"C:\Users\x\AppData\Roaming\grao")
+            data_dir(Path::new("/home/x/.config"), None, true),
+            PathBuf::from("/home/x/.config/grao")
         );
     }
 

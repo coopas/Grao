@@ -2,12 +2,15 @@
 // do terminal não enxergam a pasta):
 //   node scripts/with-cargo.mjs cargo <args>   cargo <args>, com cwd em src-tauri/
 //   node scripts/with-cargo.mjs tauri <args>   o tauri do @tauri-apps/cli local, com cwd na raiz
-// Sai com o código do comando.
+// Sai com o código do comando. Vale no Windows, no Linux e no macOS: o `cargo` vem de <CARGO_HOME>/bin (`cargo.exe`
+// no Windows) ou, se não estiver lá, do PATH.
 //
 // Build de release (`tauri build` sem `--debug`, ou `cargo ... --release`/`-r`/`--profile release`): o rustc recebe
-// `--remap-path-prefix=<CARGO_HOME>=/cargo`. Sem isso o executável leva o caminho das crates baixadas, com o nome
-// do usuário do Windows (`C:/Users/<nome>/.cargo/registry/src/...`), nos locais de pânico das dependências; o
-// `strip` não tira. O CARGO_HOME é lido na hora, então o nome nunca entra no repositório. Os builds de depuração
+// `--remap-path-prefix=<CARGO_HOME>=/cargo` e `--remap-path-prefix=<raiz do repositório>=/grao`. Sem isso o
+// executável leva o caminho das crates baixadas, com o nome do usuário (`C:/Users/<nome>/.cargo/registry/src/...`,
+// `/home/<nome>/.cargo/...`), nos locais de pânico das dependências, e o da pasta do projeto nos arquivos que os
+// `build.rs` geram em `target/` (um clone em `/home/<nome>/...` leva o nome junto); o `strip` não tira. Os dois
+// caminhos são lidos na hora, então o nome nunca entra no repositório. Os builds de depuração
 // (fumaça, testes) não mudam de flags: flags novas recompilariam tudo deles. O `scripts/dist.mjs` confere os bytes
 // do que saiu.
 
@@ -41,10 +44,10 @@ if (isReleaseBuild()) {
   // RUSTFLAGS, então as flags que já vinham numa ou noutra seguem junto. Atenção: ela também passa por cima de
   // qualquer `build.rustflags` da configuração do cargo de quem constrói (`~/.cargo/config.toml`, `.cargo/config.toml`)
   // nos builds de release; quem precisar de uma flag dessas a põe em RUSTFLAGS, que segue junto.
-  const remap = `--remap-path-prefix=${cargoHome}=/cargo`
+  const remap = [`--remap-path-prefix=${cargoHome}=/cargo`, `--remap-path-prefix=${root}=/grao`]
   const encoded = process.env.CARGO_ENCODED_RUSTFLAGS
   const before = encoded ? encoded.split('\x1f') : (process.env.RUSTFLAGS ?? '').split(/\s+/)
-  env.CARGO_ENCODED_RUSTFLAGS = [...before.filter(Boolean), remap].join('\x1f')
+  env.CARGO_ENCODED_RUSTFLAGS = [...before.filter(Boolean), ...remap].join('\x1f')
   delete env.RUSTFLAGS
 }
 

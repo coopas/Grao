@@ -11,9 +11,9 @@ use common::json_eq;
 use common::replay::{steps, transcript, SqlClock, TempDir};
 use grao_data::backup::auto::{list_auto_backups, prune_auto_backups, run_auto_backup, AUTO_KEEP};
 use grao_data::backup::export::export_backup;
-use grao_data::backup::files::{
-    free_path, is_inside, open_read_only, read_only_uri, same_path, touches_live, TEMP_PREFIX,
-};
+use grao_data::backup::files::{free_path, open_read_only, read_only_uri, TEMP_PREFIX};
+#[cfg(windows)]
+use grao_data::backup::files::{is_inside, same_path, touches_live};
 use grao_data::backup::inspect::inspect_backup;
 use grao_data::backup::kept::{count_kept_copies, list_kept_copies};
 use grao_data::clock::{FixedClock, LocalNow};
