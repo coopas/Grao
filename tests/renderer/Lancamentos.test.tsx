@@ -180,6 +180,22 @@ test('vindo de uma barra de Dia ou Semana: mostra só o período, como pílula q
   expect(screen.queryByRole('button', { name: /Período:/ })).not.toBeInTheDocument()
 })
 
+test('já na tela, uma conta clicada no menu troca o mês e os filtros', async () => {
+  listWith([tx({ date: '2026-12-08' })])
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Filtrar por tipo' }))
+  await userEvent.click(screen.getByRole('option', { name: 'Receitas' }))
+  await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'receita' })))
+
+  act(() => openLancamentosWith({ month: '2026-11-15', filters: { accountId: 2 } }))
+  await waitFor(() =>
+    expect(api.transactions.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ from: '2026-11-01', to: '2026-11-30', accountId: 2 })
+    )
+  )
+  expect(api.transactions.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ kind: 'receita' }))
+})
+
 test('rótulo do período', () => {
   expect(rangeLabel({ from: '2026-12-08', to: '2026-12-08' })).toBe('8 de dezembro')
   expect(rangeLabel({ from: '2026-12-06', to: '2026-12-12' })).toBe('6 a 12 de dezembro')

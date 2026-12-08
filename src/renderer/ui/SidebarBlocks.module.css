@@ -1,0 +1,217 @@
+/* Blocos do menu aberto. Largura fixa (a do menu aberto, menos o respiro): enquanto a barra
+   anima, o texto não quebra de novo, só é cortado pela borda. */
+
+/* Suas contas: um poço rebaixado com a lista, como o bloco de documentos da referência 1. */
+.accounts {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: var(--s-2);
+}
+
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 var(--s-1) 0 10px;
+}
+
+.headLabel {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.add:hover {
+  background: var(--pill-solid);
+  color: var(--ink);
+}
+
+.add:focus-visible,
+.account:focus-visible,
+.invite:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.list {
+  list-style: none;
+  margin: var(--s-1) 0 0;
+  padding: var(--s-1);
+  min-height: 0;
+  /* Até 6 contas sem rolar; com mais, o poço rola sozinho. */
+  max-height: calc(6 * var(--sidebar-row) + 2 * var(--s-1));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-md);
+  background: var(--well);
+  box-shadow:
+    inset 0 0 0 1px var(--well-edge),
+    var(--inset-field);
+}
+
+.list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: var(--sidebar-row);
+  padding: 0 var(--s-2) 0 6px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-label);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.account:hover {
+  background: var(--pill-solid);
+  box-shadow: var(--shadow-hairline);
+}
+
+.art {
+  flex: none;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.balance {
+  flex: none;
+  font-weight: var(--fw-amount-list);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-amount);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.balance[data-negative] {
+  color: var(--negative);
+}
+
+.invite {
+  margin-top: var(--s-1);
+  padding: var(--s-2) 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-label);
+  text-align: left;
+  cursor: pointer;
+}
+
+.invite:hover {
+  color: var(--ink);
+  background: var(--chip);
+}
+
+/* Este mês: cartão claro elevado logo acima de Configurações. */
+.month {
+  margin: 0 0 var(--s-2);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-sheet), var(--inset-top);
+}
+
+.monthHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--s-2);
+}
+
+.monthTitle {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.monthName {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.lines {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: var(--fs-small);
+}
+
+.line dt {
+  color: var(--muted);
+}
+
+.line dd {
+  margin: 0;
+  font-weight: var(--fw-amount-list);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-amount);
+  color: var(--ink-soft);
+}
+
+.net {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: var(--s-2) 0 0;
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
+}
+
+.net strong {
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-amount);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-amount);
+  color: var(--ink);
+}
+
+.line dd[data-tone='positive'] {
+  color: var(--positive);
+}
+
+.line dd[data-tone='negative'],
+.net[data-tone='negative'] strong {
+  color: var(--negative);
+}

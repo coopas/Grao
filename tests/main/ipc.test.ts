@@ -41,6 +41,13 @@ describe('cenário principal', () => {
     expect(d.expenseCents).toBe(8_640)
     expect(d.recent).toHaveLength(1)
   })
+  test('dashboard conta todos os pendentes, mesmo além dos 5 de "próximas"', async () => {
+    for (let i = 0; i < 7; i++) createTransaction(env.db, { ...env.despesa, status: 'pendente', date: `2026-12-1${i}`, amountCents: 1_000 })
+    createTransaction(env.db, { ...env.despesa, date: '2026-12-03', amountCents: 500 })
+    const d = await call('grao:dashboard.get', 'mes', '2026-12-07')
+    expect(d.upcoming).toHaveLength(5)
+    expect(d.pendingCount).toBe(7)
+  })
   test('accounts.list traz o saldo de hoje', async () => {
     const db = openDb(':memory:'); migrate(db)
     createAccount(db, { name: 'Conta', type: 'corrente', initialBalanceCents: 100_000 })

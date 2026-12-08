@@ -201,6 +201,8 @@
 
 .dayHeader span {
   font-size: var(--fs-label);
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }

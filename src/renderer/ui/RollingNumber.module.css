@@ -1,10 +1,11 @@
-/* Totais: grandes e finos. O tamanho vem do pai (font-size); o resto é proporcional. */
+/* Totais: grandes e firmes. O inteiro carrega o peso (--fw-amount); "R$" e centavos ficam mais
+   leves e menores. O tamanho vem do pai (font-size); o resto é proporcional. */
 .number {
   display: inline-block;
   font-size: var(--fs-total);
-  font-weight: var(--fw-light);
+  font-weight: var(--fw-amount);
   line-height: 1;
-  letter-spacing: var(--tracking-tight);
+  letter-spacing: var(--tracking-amount);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -21,7 +22,7 @@
 
 .currency {
   font-size: 0.36em;
-  font-weight: var(--fw-regular);
+  font-weight: var(--fw-amount-sub);
   letter-spacing: 0;
   color: var(--muted);
   margin-right: 0.3em;
@@ -30,7 +31,9 @@
 }
 
 .fraction {
-  font-size: 0.46em;
+  font-size: 0.44em;
+  font-weight: var(--fw-amount-sub);
   color: var(--muted);
   letter-spacing: 0;
+  margin-left: 0.04em;
 }

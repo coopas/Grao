@@ -1,32 +1,28 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react'
-import {
-  AnimatePresence,
-  animate,
-  motion,
-  useMotionValue,
-  useMotionValueEvent,
-  useTransform,
-  type Transition
-} from 'motion/react'
-import { PanelLeft, PanelLeftClose, Sprout } from 'lucide-react'
+import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react'
+import { AnimatePresence, animate, motion, useMotionValue, type Transition } from 'motion/react'
+import { PanelLeftClose, PanelLeftOpen, Sprout } from 'lucide-react'
 import { MENU_SECTIONS, SCREEN_INFO, useNav, type Screen } from '../nav'
 import { Art } from './Art'
 import { isAnyDialogOpen } from './dialog'
 import { reducedFade, spring, useReducedMotion } from './motion'
+import { AccountsBlock, MonthCard, usePendingCount } from './SidebarBlocks'
 import styles from './Sidebar.module.css'
 
-// Um só menu lateral com dois estados (referência 2): fechado é o trilho escuro só
-// com ícones; aberto é o painel claro com seções, rótulos e pílula ativa.
-//
-// A superfície tem duas camadas (grafite e clara) no mesmo elemento. A opacidade da
-// clara segue a largura e troca numa faixa estreita no meio do caminho, então nenhum
-// quadro fica num cinza intermediário; as cores de texto e ícone trocam nesse mesmo ponto.
+// Um só menu lateral claro com dois estados (referências 1 e 2). Fechado é a faixa estreita só
+// com ícones; aberto é o painel com marca, seções, contador, a lista de contas e o resumo do mês.
+// O botão de abrir e fechar mora no próprio menu: no aberto, no canto direito da linha da marca;
+// no fechado, logo abaixo do símbolo.
+// Decidido pelo dono em 2026-12-07, depois do primeiro uso (antes: faixa escura e botão na
+// barra de título).
 
 const STORAGE_KEY = 'grao.sidebar'
-const WIDTH_OPEN = 240
+const WIDTH_OPEN = 248 // igual a --sidebar-open
 const WIDTH_CLOSED = 64
-const CROSSOVER = (WIDTH_OPEN + WIDTH_CLOSED) / 2
-const CROSSFADE = 12 // meia faixa da troca de camadas, em px de largura
+/** Cabeçalho: só a linha da marca (aberto) ou marca + botão empilhados (fechado). */
+const HEADER_OPEN = 48
+const HEADER_CLOSED = 88
+const TOGGLE_TOP_OPEN = 8
+const TOGGLE_TOP_CLOSED = 52
 
 function readOpen(): boolean {
   try {
@@ -63,8 +59,11 @@ function useSidebarOpen(): [boolean, () => void] {
   return [open, toggle]
 }
 
+const revealIn = { delay: 0.09, duration: 0.24, ease: [0.22, 1, 0.36, 1] } as const
+const revealOut = { duration: 0.1, ease: 'easeIn' } as const
+
 /** Texto que entra depois de a largura começar a abrir e sai antes de ela fechar. */
-function Reveal({ show, className, children }: { show: boolean; className?: string; children: React.ReactNode }) {
+function Reveal({ show, className, children }: { show: boolean; className?: string; children: ReactNode }) {
   const reduced = useReducedMotion()
   return (
     <AnimatePresence initial={false}>
@@ -72,19 +71,34 @@ function Reveal({ show, className, children }: { show: boolean; className?: stri
         <motion.span
           className={className}
           initial={reduced ? { opacity: 0 } : { opacity: 0, x: -6, filter: 'blur(4px)' }}
-          animate={
-            reduced
-              ? { opacity: 1, transition: reducedFade }
-              : { opacity: 1, x: 0, filter: 'blur(0px)', transition: { delay: 0.09, duration: 0.24, ease: [0.22, 1, 0.36, 1] } }
-          }
-          exit={
-            reduced
-              ? { opacity: 0, transition: reducedFade }
-              : { opacity: 0, x: -4, filter: 'blur(3px)', transition: { duration: 0.1, ease: 'easeIn' } }
-          }
+          animate={reduced ? { opacity: 1, transition: reducedFade } : { opacity: 1, x: 0, filter: 'blur(0px)', transition: revealIn }}
+          exit={reduced ? { opacity: 0, transition: reducedFade } : { opacity: 0, x: -4, filter: 'blur(3px)', transition: revealOut }}
         >
           {children}
         </motion.span>
+      )}
+    </AnimatePresence>
+  )
+}
+
+/** Bloco do menu aberto (contas, resumo do mês): entra um pouco depois dos rótulos. */
+function Block({ show, className, children }: { show: boolean; className?: string; children: ReactNode }) {
+  const reduced = useReducedMotion()
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.div
+          className={className}
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4, filter: 'blur(4px)' }}
+          animate={
+            reduced
+              ? { opacity: 1, transition: reducedFade }
+              : { opacity: 1, y: 0, filter: 'blur(0px)', transitionEnd: { filter: 'none' }, transition: { ...revealIn, delay: 0.14 } }
+          }
+          exit={reduced ? { opacity: 0, transition: reducedFade } : { opacity: 0, filter: 'blur(3px)', transition: revealOut }}
+        >
+          {children}
+        </motion.div>
       )}
     </AnimatePresence>
   )
@@ -95,19 +109,30 @@ interface TipHandlers {
   onTipHide(): void
 }
 
-function NavItem({ screen, open, onTipShow, onTipHide }: { screen: Screen; open: boolean } & TipHandlers) {
+/** Dica no hover e no foco de teclado (foco vindo do mouse já tem a dica pelo hover). */
+function useTipEvents(label: string, { onTipShow, onTipHide }: TipHandlers) {
+  const pointerFocus = useRef(false)
+  return {
+    onMouseEnter: (e: MouseEvent<HTMLButtonElement>) => onTipShow(e.currentTarget, label),
+    onMouseLeave: onTipHide,
+    onPointerDown: () => {
+      pointerFocus.current = true
+    },
+    onFocus: (event: FocusEvent<HTMLButtonElement>) => {
+      if (!pointerFocus.current) onTipShow(event.currentTarget, label)
+      pointerFocus.current = false
+    },
+    onBlur: onTipHide
+  }
+}
+
+function NavItem({ screen, open, count = 0, tips }: { screen: Screen; open: boolean; count?: number; tips: TipHandlers }) {
   const nav = useNav()
   const reduced = useReducedMotion()
+  const countId = useId()
   const { label, icon: Icon } = SCREEN_INFO[screen]
   const active = nav.screen === screen
-
-  // Foco vindo do mouse já tem a dica pelo hover; o resto (teclado) mostra a dica.
-  const pointerFocus = useRef(false)
-
-  function onFocus(event: FocusEvent<HTMLButtonElement>): void {
-    if (!pointerFocus.current) onTipShow(event.currentTarget, label)
-    pointerFocus.current = false
-  }
+  const tipEvents = useTipEvents(label, tips)
 
   return (
     <button
@@ -116,14 +141,9 @@ function NavItem({ screen, open, onTipShow, onTipHide }: { screen: Screen; open:
       data-active={active || undefined}
       aria-current={active ? 'page' : undefined}
       aria-label={label}
+      aria-describedby={count > 0 ? countId : undefined}
       onClick={() => nav.go(screen)}
-      onMouseEnter={(e: MouseEvent<HTMLButtonElement>) => onTipShow(e.currentTarget, label)}
-      onMouseLeave={onTipHide}
-      onPointerDown={() => {
-        pointerFocus.current = true
-      }}
-      onFocus={onFocus}
-      onBlur={onTipHide}
+      {...tipEvents}
     >
       {active && (
         <motion.span
@@ -133,10 +153,33 @@ function NavItem({ screen, open, onTipShow, onTipHide }: { screen: Screen; open:
           aria-hidden
         />
       )}
-      <Icon className={styles.icon} size={20} strokeWidth={1.5} aria-hidden />
+      <span className={styles.iconBox}>
+        <Icon className={styles.icon} size={20} strokeWidth={1.5} aria-hidden />
+        <AnimatePresence initial={false}>
+          {!open && count > 0 && (
+            <motion.span
+              className={styles.dot}
+              initial={{ opacity: 0, scale: reduced ? 1 : 0.4 }}
+              animate={{ opacity: 1, scale: 1, transition: reduced ? reducedFade : { ...spring.snappy, delay: 0.12 } }}
+              exit={{ opacity: 0, transition: reduced ? reducedFade : revealOut }}
+              aria-hidden
+            />
+          )}
+        </AnimatePresence>
+      </span>
       <Reveal show={open} className={styles.label}>
         {label}
       </Reveal>
+      {count > 0 && (
+        <>
+          <Reveal show={open} className={styles.count}>
+            {count > 99 ? '99+' : count}
+          </Reveal>
+          <span id={countId} className="visually-hidden">
+            {count === 1 ? '1 pendente' : `${count} pendentes`}
+          </span>
+        </>
+      )}
     </button>
   )
 }
@@ -155,19 +198,40 @@ function SectionHead({ label, open }: { label?: string; open: boolean }) {
   )
 }
 
+function SidebarToggle({ open, onToggle, tips }: { open: boolean; onToggle(): void; tips: TipHandlers }) {
+  const reduced = useReducedMotion()
+  const label = open ? 'Recolher menu' : 'Expandir menu'
+  const tipEvents = useTipEvents(`${label} · Ctrl+B`, tips)
+  const Icon = open ? PanelLeftClose : PanelLeftOpen
+  return (
+    <motion.button
+      type="button"
+      className={styles.toggle}
+      aria-expanded={open}
+      aria-label={label}
+      initial={false}
+      animate={{ top: open ? TOGGLE_TOP_OPEN : TOGGLE_TOP_CLOSED }}
+      transition={reduced ? { duration: 0 } : spring.soft}
+      {...tipEvents}
+      onClick={() => {
+        tips.onTipHide()
+        onToggle()
+      }}
+    >
+      <Icon size={18} strokeWidth={1.5} aria-hidden />
+    </motion.button>
+  )
+}
+
 export function Sidebar() {
   const [open, toggle] = useSidebarOpen()
   const reduced = useReducedMotion()
+  const pendingCount = usePendingCount()
   const width = useMotionValue(open ? WIDTH_OPEN : WIDTH_CLOSED)
-  const lightOpacity = useTransform(width, [CROSSOVER - CROSSFADE, CROSSOVER + CROSSFADE], [0, 1])
-  const [lightSurface, setLightSurface] = useState(open)
-  // Estado em que a largura parou por último: dica e foco do estado fechado só valem
-  // depois que a barra terminou de fechar.
+  // Estado em que a largura parou por último: a dica dos itens só vale com a barra já fechada.
   const [settledOpen, setSettledOpen] = useState(open)
   const [tip, setTip] = useState<{ el: HTMLElement; label: string } | null>(null)
   const firstRun = useRef(true)
-
-  useMotionValueEvent(width, 'change', (w) => setLightSurface(w >= CROSSOVER))
 
   useEffect(() => {
     if (firstRun.current) {
@@ -187,54 +251,53 @@ export function Sidebar() {
     return () => controls.stop()
   }, [open, reduced, width])
 
-  const showTip = !open && !settledOpen && tip
+  // Itens: dica só com o menu fechado. Botão do menu: dica nos dois estados (diz o atalho).
+  const isToggleTip = tip?.el.hasAttribute('aria-expanded') ?? false
+  const showTip = tip && (isToggleTip || (!open && !settledOpen))
   const tipRect = showTip ? tip.el.getBoundingClientRect() : null
-  const tipHandlers: TipHandlers = {
+  const tips: TipHandlers = {
     onTipShow: (el, label) => setTip({ el, label }),
     onTipHide: () => setTip(null)
   }
 
   return (
     <div className={styles.wrap}>
-      <button
-        type="button"
-        className={styles.toggle}
-        aria-expanded={open}
-        aria-label={open ? 'Recolher menu' : 'Expandir menu'}
-        title={`${open ? 'Recolher menu' : 'Expandir menu'} (Ctrl+B)`}
-        onClick={toggle}
-      >
-        {open ? <PanelLeftClose size={18} strokeWidth={1.5} aria-hidden /> : <PanelLeft size={18} strokeWidth={1.5} aria-hidden />}
-      </button>
-
-      <motion.nav
-        className={styles.sidebar}
-        data-surface={lightSurface ? 'light' : 'dark'}
-        aria-label="Menu"
-        style={{ width }}
-      >
-        <span className={`${styles.surface} ${styles.surfaceDark}`} aria-hidden />
-        <motion.span className={`${styles.surface} ${styles.surfaceLight}`} style={{ opacity: lightOpacity }} aria-hidden />
-
-        <div className={styles.brand}>
-          <Art name="logo/simbolo" size={30} fallbackIcon={Sprout} label="Grão" className={styles.brandArt} />
-          <Reveal show={open} className={styles.brandName}>
-            Grão
-          </Reveal>
-        </div>
+      <motion.nav className={styles.sidebar} data-open={open || undefined} aria-label="Menu" style={{ width }}>
+        <motion.div
+          className={styles.header}
+          initial={false}
+          animate={{ height: open ? HEADER_OPEN : HEADER_CLOSED }}
+          transition={reduced ? { duration: 0 } : spring.soft}
+        >
+          <div className={styles.brand}>
+            <Art name="logo/simbolo" size={30} fallbackIcon={Sprout} label="Grão" className={styles.brandArt} />
+            <Reveal show={open} className={styles.brandName}>
+              Grão
+            </Reveal>
+          </div>
+          <SidebarToggle open={open} onToggle={toggle} tips={tips} />
+        </motion.div>
 
         {MENU_SECTIONS.map((section) => (
           <section key={section.label} className={styles.section} aria-label={section.label}>
             <SectionHead label={section.label} open={open} />
             {section.screens.map((screen) => (
-              <NavItem key={screen} screen={screen} open={open} {...tipHandlers} />
+              <NavItem key={screen} screen={screen} open={open} count={screen === 'lancamentos' ? pendingCount : 0} tips={tips} />
             ))}
           </section>
         ))}
 
+        <Block show={open} className={styles.block}>
+          <AccountsBlock />
+        </Block>
+
         <div className={styles.bottom}>
-          <SectionHead open={open} />
-          <NavItem screen="configuracoes" open={open} {...tipHandlers} />
+          <Block show={open} className={styles.monthBlock}>
+            <MonthCard />
+          </Block>
+          {/* Aberto, o cartão do mês já separa Configurações do resto: o divisor fica só no fechado. */}
+          {!open && <SectionHead open={open} />}
+          <NavItem screen="configuracoes" open={open} tips={tips} />
         </div>
       </motion.nav>
 

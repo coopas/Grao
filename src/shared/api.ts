@@ -11,6 +11,7 @@ export interface Dashboard {
   netWorth: { month: string; cents: number }[]      // 6 meses
   recent: Transaction[]                             // 6 últimos pagos
   upcoming: Transaction[]                           // até 5 pendentes
+  pendingCount: number                              // todos os pendentes (contador do menu)
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; codes?: string[] }

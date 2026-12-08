@@ -11,7 +11,7 @@ import { openQuickEntry, openTransactionEditor } from '../features/transaction-f
 import { accountOptions, archivedCategoryOptions, categoryOptions } from '../features/transaction-form/options'
 import { GONE_MESSAGE, isGone } from '../features/transaction-form/stale'
 import { dayLabel, groupByDay, monthLabel, rangeLabel } from '../features/transaction-list/days'
-import { clearListPreset, listPreset } from '../features/transaction-list/preset'
+import { clearListPreset, listPreset, onListPreset } from '../features/transaction-list/preset'
 import { MarkPaid, type Payment } from '../features/transaction-list/MarkPaid'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
 import { invalidateAll, keys, useAccounts, useCategories, useTransactions, useTransactionsRefreshing } from '../queries'
@@ -81,6 +81,19 @@ export function Lancamentos() {
   // Pedaço do mês vindo de uma barra do Início em Dia ou Semana; sem ele, o mês inteiro.
   const [range, setRange] = useState<{ from: ISODate; to: ISODate } | null>(() => listPreset()?.range ?? null)
   useEffect(clearListPreset, [])
+  const [searchText, setSearchText] = useState('')
+  // Já na tela, um preset novo (conta clicada no menu) troca mês, filtros e período.
+  useEffect(
+    () =>
+      onListPreset((preset) => {
+        setMonth(periodRange('mes', preset.month).from)
+        setFilters({ ...preset.filters })
+        setRange(preset.range ?? null)
+        setSearchText('')
+        clearListPreset()
+      }),
+    []
+  )
 
   // O dia virou: quem olhava o mês corrente passa para o novo mês corrente.
   const today = useToday()
@@ -91,7 +104,6 @@ export function Lancamentos() {
     const now = periodRange('mes', today).from
     if (now !== before) setMonth((m) => (m === before ? now : m))
   }, [today])
-  const [searchText, setSearchText] = useState('')
   const search = useDebounced(searchText.trim(), SEARCH_DELAY_MS)
 
   const shown = range ?? periodRange('mes', month)

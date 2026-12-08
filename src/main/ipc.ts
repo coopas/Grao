@@ -143,7 +143,8 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
         byCategory: spendingByCategory(txs, listCategories(db), range),
         netWorth: netWorthSeries(accounts, txs, 6, asOf),
         recent: txs.filter((t) => t.status === 'pago' && t.date <= asOf).slice(0, 6),
-        upcoming: upcoming(txs, asOf, 5)
+        upcoming: upcoming(txs, asOf, 5),
+        pendingCount: txs.filter((t) => t.status === 'pendente').length
       }
     }),
 

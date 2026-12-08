@@ -12,11 +12,22 @@ export interface ListPreset {
 }
 
 let pending: ListPreset | null = null
+const listeners = new Set<(preset: ListPreset) => void>()
 
-/** Abre Lançamentos já no mês e com os filtros dados (ex.: clique numa barra do Início). */
+/**
+ * Abre Lançamentos já no mês e com os filtros dados (ex.: clique numa barra do Início ou numa
+ * conta do menu). Com Lançamentos já na tela, ela recebe o preset por `onListPreset`.
+ */
 export function openLancamentosWith(preset: ListPreset): void {
   pending = preset
+  listeners.forEach((l) => l(preset))
   go('lancamentos')
+}
+
+/** Lançamentos montada escuta presets novos (o menu continua clicável com ela aberta). */
+export function onListPreset(listener: (preset: ListPreset) => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
 }
 
 /** Lido pelo estado inicial de Lançamentos; vale até `clearListPreset`. */

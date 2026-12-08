@@ -47,6 +47,7 @@ function dashboard(over: Partial<Dashboard> = {}): Dashboard {
     netWorth: ['07', '08', '09', '10', '11', '12'].map((m, i) => ({ month: `2026-${m}`, cents: 1000000 + i * 50000 })),
     recent: [],
     upcoming: [],
+    pendingCount: 0,
     ...over
   }
 }
@@ -135,7 +136,8 @@ test('só transferência: entradas e saídas ficam em R$ 0,00 e o gráfico avisa
     byCategory: spendingByCategory(txs, categories as never, range),
     netWorth: netWorthSeries(accounts, txs, 6, today),
     recent: txs,
-    upcoming: upcoming(txs, today, 5)
+    upcoming: upcoming(txs, today, 5),
+    pendingCount: 0
   } satisfies Dashboard)
 
   renderInicio()

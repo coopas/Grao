@@ -1,9 +1,26 @@
 import { expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClientProvider } from '@tanstack/react-query'
+
+// O menu lê contas e o painel do mês: uma ponte mínima, sem dados.
+vi.hoisted(() => {
+  ;(window as unknown as { grao: unknown }).grao = {
+    accounts: { list: async () => [] },
+    dashboard: { get: async () => ({ totalCents: 0, incomeCents: 0, expenseCents: 0, byCategory: [], netWorth: [], recent: [], upcoming: [], pendingCount: 0 }) }
+  }
+})
+
+import { queryClient } from '../../src/renderer/queries'
 import { Drawer } from '../../src/renderer/ui/Drawer'
 import { Modal } from '../../src/renderer/ui/Modal'
 import { Sidebar } from '../../src/renderer/ui/Sidebar'
+
+const SidebarWithData = () => (
+  <QueryClientProvider client={queryClient}>
+    <Sidebar />
+  </QueryClientProvider>
+)
 
 test('Esc com modal aberta sobre a gaveta fecha só a modal', async () => {
   const closeDrawer = vi.fn()
@@ -38,7 +55,7 @@ test('Ctrl+B não mexe no menu enquanto uma janela está aberta', async () => {
   localStorage.clear()
   const { rerender } = render(
     <>
-      <Sidebar />
+      <SidebarWithData />
       <Modal open onClose={() => {}} title="Excluir?">
         <button type="button">Excluir</button>
       </Modal>
@@ -50,7 +67,7 @@ test('Ctrl+B não mexe no menu enquanto uma janela está aberta', async () => {
 
   rerender(
     <>
-      <Sidebar />
+      <SidebarWithData />
       <Modal open={false} onClose={() => {}} title="Excluir?" />
     </>
   )

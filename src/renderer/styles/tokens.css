@@ -1,6 +1,6 @@
 /* Tokens do Grão. Toda cor, raio, sombra, espaço e tipo do app sai daqui.
    Referência: `referencia 1.jpg` e `referencia 2.jpg` — cinza neutro, painéis
-   claros e foscos em camadas, trilho grafite, números grandes e finos. */
+   claros e foscos em camadas, menu claro (estreito ou aberto), números grandes e firmes. */
 
 :root {
   /* Escala de cinzas (neutra, levemente fria) */
@@ -70,12 +70,9 @@
   --chip: rgba(28, 28, 31, 0.06);
   --nino-disc-fill: linear-gradient(180deg, #f7f7f9 0%, #ebebee 100%);
 
-  --rail: var(--grey-900);
-  --rail-hover: #303035;
-  --rail-active: #3d3d43;
-  --rail-icon: #b9b9bf;
-  --rail-icon-active: #f7f7f8;
-  --rail-line: rgba(255, 255, 255, 0.09);
+  /* Poço rebaixado dentro de um painel (lista de contas no menu). */
+  --well: rgba(28, 28, 31, 0.035);
+  --well-edge: rgba(28, 28, 31, 0.07);
 
   --scrim: rgba(28, 28, 31, 0.26);
   --scrim-reduced: rgba(28, 28, 31, 0.38);
@@ -107,7 +104,7 @@
   --inset-field: inset 0 1px 2px rgba(28, 28, 31, 0.06);
   --inset-art: inset 0 1px 0 var(--highlight), inset 0 -6px 14px -8px rgba(28, 28, 31, 0.12);
   --inset-on-accent: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  --shadow-rail-active: inset 0 1px 0 var(--rail-line), 0 6px 14px -6px rgba(0, 0, 0, 0.6);
+  --shadow-hairline: 0 1px 2px rgba(24, 24, 32, 0.08);
   --drop-float: drop-shadow(0 14px 18px rgba(24, 24, 32, 0.22));
 
   /* Espaços (base 4) */
@@ -135,6 +132,12 @@
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
+  /* Valores em dinheiro: o inteiro carrega o peso; "R$" e centavos ficam mais leves.
+     Decidido pelo dono em 2026-12-07, depois do primeiro uso (o peso 300 parecia fraco). */
+  --fw-amount: 500;
+  --fw-amount-sub: 400;
+  --fw-amount-list: 500;
+  --tracking-amount: -0.03em;
   --tracking-tight: -0.02em;
   --tracking-caps: 0.18em;
 
@@ -157,6 +160,9 @@
   --settings-w: 100%;
   /* Coluna do valor nas listas: largura fixa, números alinhados à direita. */
   --amount-w: 128px;
+  /* Menu lateral: largura aberta (igual a WIDTH_OPEN em ui/Sidebar.tsx) e linha de conta. */
+  --sidebar-open: 248px;
+  --sidebar-row: 36px;
 
   /* Foco */
   --focus-ring: 0 0 0 2px var(--grey-50), 0 0 0 4px var(--accent);
