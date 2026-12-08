@@ -1,15 +1,21 @@
 //! O executor dos roteiros de canais (`conformance/transcripts/*.json`, README "Replay conforme").
 //!
-//! Hoje (Tarefa 6) ele entende `load`, `dump` e `sql`, e atende os `call` dos canais cujos repositórios já
-//! existem em Rust (contas, categorias, etiquetas, configurações e cartões, sem as visões) por um despacho
-//! provisório ([`repo_calls`]), que confere `ok`, `value` e `codes` do envelope (a frase da tela é da Tarefa 10).
-//! Um `call` que ele não atende é pulado; como o gravador só escreve `dump` quando o banco mudou, um `dump` logo
-//! depois de um `call` pulado é carregado (o banco volta ao estado gravado) em vez de comparado. Assim cada
-//! roteiro roda inteiro e confere tudo o que os módulos portados até aqui fazem.
+//! Ele entende `load`, `dump` e `sql`, e atende os `call` de todos os canais de dados (repositórios e visões,
+//! Tarefas 6 a 9) por um despacho provisório ([`repo_calls`]), que confere `ok`, `value` e `codes` do envelope
+//! (a frase da tela é da Tarefa 10) e o resultado inteiro dos canais simples. Um `call` que ele não atende (hoje
+//! só os que a guarda do TS recusa) é pulado. Uma recusa da guarda não toca o banco no TS, então o `dump` seguinte
+//! é comparado; depois de um `call` pulado por outro motivo (canal fora do despacho ou de `only`), o `dump`
+//! seguinte é carregado (o banco volta ao estado gravado) em vez de comparado.
 //!
-//! Como cresce: as Tarefas 7–9 acrescentam canais a [`repo_calls`]; a Tarefa 10 troca [`repo_calls`] pelo
-//! `ipc::handlers::call_data` (envelope inteiro, `threw` dos canais simples, nenhum `call` pulado); a Tarefa 11
-//! acrescenta o passo `csv`.
+//! Duas conferências fecham o que pular poderia esconder:
+//! - antes de um `call` pulado que vem depois de `call` conferidos, o banco tem de estar igual ao último estado
+//!   gravado (`load` ou `dump`): o gravador não escreveu `dump`, então nenhum deles mudou o banco. Sem isso, o
+//!   `dump` carregado depois do pulado apagaria uma gravação a mais de um conferido;
+//! - um `call` pulado pela guarda tem de ter sido recusado pela guarda no TS (`threw`, ou `{ ok: false, error }`
+//!   sem `codes`, o `failure()` de um `GuardError`): uma guarda daqui mais estrita que a do TS vira divergência.
+//!
+//! Como cresce: a Tarefa 10 troca [`repo_calls`] pelo `ipc::handlers::call_data` (envelope inteiro, `threw` dos
+//! canais simples, nenhum `call` pulado); a Tarefa 11 acrescenta o passo `csv`.
 
 mod common;
 
@@ -34,6 +40,8 @@ pub struct ReplayReport {
     pub dumps: usize,
     /// `dump` carregados no lugar de comparados (logo depois de um `call` pulado).
     pub resynced: usize,
+    /// Conferências do banco com o último estado gravado antes de um `call` pulado (depois de conferidos).
+    pub verified_before_skip: usize,
     /// Passos `sql`.
     pub sql: usize,
     /// Passos que este executor ainda não entende (`csv`, Tarefa 11).
@@ -113,14 +121,40 @@ impl Replay {
         Replay::new().replay(steps, only)
     }
 
+    /// Confere o banco com o último estado gravado (`expected`); na diferença, anota e volta a ele.
+    fn verify_unchanged(
+        &self,
+        r: &mut ReplayReport,
+        expected: &Value,
+        context: String,
+    ) -> Result<(), String> {
+        let got = dump(self.db.conn(), false).map_err(|e| format!("{context}: dump: {e}"))?;
+        r.verified_before_skip += 1;
+        if let Some(d) = dump_difference(&got, expected) {
+            r.divergences.push(format!(
+                "{context}: o banco mudou sem `dump` gravado depois das chamadas conferidas: {d}"
+            ));
+            self.reload(expected)
+                .map_err(|e| format!("{context}: recarregar: {e}"))?;
+        }
+        Ok(())
+    }
+
     fn replay(&mut self, steps: &[Value], only: &[&str]) -> Result<ReplayReport, String> {
         let mut r = ReplayReport::default();
         let mut after_skipped_call = false;
+        // O último estado gravado (o banco novo, um `load` ou um `dump`); `None` depois de um `sql` até o próximo
+        // retrato. `unverified`: houve `call` conferido desde então.
+        let mut expected: Option<Value> =
+            Some(dump(self.db.conn(), false).map_err(|e| format!("banco novo: dump: {e}"))?);
+        let mut unverified = false;
         for (i, s) in steps.iter().enumerate() {
             let op = s["op"].as_str().unwrap_or("");
             match op {
                 "load" => {
-                    load(&self.db, &s["tables"]).map_err(|e| format!("passo {i}: load: {e}"))?
+                    load(&self.db, &s["tables"]).map_err(|e| format!("passo {i}: load: {e}"))?;
+                    expected = Some(s["tables"].clone());
+                    unverified = false;
                 }
                 "sql" => {
                     let (sql, now) = (text(s, "sql", i)?, text(s, "now", i)?);
@@ -128,11 +162,15 @@ impl Replay {
                         .during(now, || self.db.exec(sql))
                         .map_err(|e| format!("passo {i}: sql: {}", error_message(&e)))?;
                     r.sql += 1;
+                    expected = None;
+                    unverified = false;
                 }
                 "dump" if after_skipped_call => {
                     self.reload(&s["tables"])
                         .map_err(|e| format!("passo {i}: ressincronizar: {e}"))?;
                     r.resynced += 1;
+                    expected = Some(s["tables"].clone());
+                    unverified = false;
                 }
                 "dump" => {
                     let got =
@@ -144,6 +182,8 @@ impl Replay {
                             .map_err(|e| format!("passo {i}: recarregar: {e}"))?;
                     }
                     r.dumps += 1;
+                    expected = Some(s["tables"].clone());
+                    unverified = false;
                 }
                 "call" => {
                     r.calls += 1;
@@ -160,16 +200,41 @@ impl Replay {
                     } else {
                         Err("fora de `only`")
                     };
-                    after_skipped_call = got.is_err();
+                    // Uma recusa da guarda do TS não toca o banco (todo handler confere os argumentos antes de
+                    // abrir ou gerar): o `dump` seguinte é comparado, não carregado.
+                    after_skipped_call = match got {
+                        Err(reason) => reason != repo_calls::GUARD || !guard_refused(s),
+                        Ok(_) => false,
+                    };
                     r.tally(channel, got.is_ok());
                     match got {
                         Err(reason) => {
+                            // O banco ainda tem de ser o do último retrato: o `dump` que vem depois deste pulado
+                            // é carregado e esconderia uma gravação a mais dos conferidos.
+                            if unverified {
+                                if let Some(exp) = &expected {
+                                    self.verify_unchanged(
+                                        &mut r,
+                                        exp,
+                                        format!("passo {i} (antes de {channel}, pulada)"),
+                                    )?;
+                                }
+                                unverified = false;
+                            }
+                            if reason == repo_calls::GUARD && !guard_refused(s) {
+                                r.divergences.push(format!(
+                                    "passo {i} {channel} {}: a guarda daqui recusou o que o TS aceitou: {}",
+                                    Value::Array(args.clone()),
+                                    s["result"]
+                                ));
+                            }
                             r.skipped += 1;
                             r.skip_reason(channel, reason);
                         }
                         Ok(got) => {
+                            unverified = true;
                             r.checked += 1;
-                            let expected = repo_calls::comparable(channel, &s["result"]);
+                            let expected = repo_calls::comparable(&s["result"]);
                             if s.get("threw").is_some() || !json_eq(&got, &expected) {
                                 r.divergences.push(format!(
                                     "passo {i} {channel} {}:\n    esperado {}\n    obtido   {got}",
@@ -190,7 +255,29 @@ impl Replay {
             }
             after_skipped_call = false;
         }
+        // Os roteiros gravados terminam com um `dump`; um escrito à mão pode acabar numa chamada conferida.
+        if unverified {
+            if let Some(exp) = &expected {
+                self.verify_unchanged(&mut r, exp, "fim do roteiro".to_string())?;
+            }
+        }
         Ok(r)
+    }
+}
+
+/// O TS recusou na guarda: um canal simples rejeitou (`threw`), ou o envelope de um `GuardError`
+/// (`{ ok: false, error }`, sem `codes`, `ipc.ts:62`).
+fn guard_refused(step: &Value) -> bool {
+    if step.get("threw").is_some() {
+        return true;
+    }
+    match step["result"].as_object() {
+        Some(o) => {
+            o.get("ok") == Some(&Value::Bool(false))
+                && o.get("error").is_some_and(Value::is_string)
+                && !o.contains_key("codes")
+        }
+        None => false,
     }
 }
 
@@ -225,16 +312,15 @@ mod repo_calls {
     use grao_data::repo::accounts::{
         create_account, list_accounts, update_account, AccountInput, AccountPatch,
     };
-    use grao_data::repo::cards::{create_card, update_card};
+    use grao_data::repo::cards::{create_card, get_card, update_card};
     use grao_data::repo::categories::{
         category_usage, create_category, list_categories, remove_category, set_category_archived,
         update_category, CategoryInput, CategoryPatch,
     };
     use grao_data::repo::recurrences::{
         change_amount, create_recurrence, end_recurrence, from_transaction, generate_due,
-        list_recurrences, move_recurrence, prepare_archive, prepare_unarchive, remove_recurrence,
-        repair_recurrence, restore_recurrence, set_paused, settle_occurrence, update_recurrence,
-        ATTENTION_REASON,
+        move_recurrence, prepare_archive, prepare_unarchive, remove_recurrence, repair_recurrence,
+        restore_recurrence, set_paused, settle_occurrence, update_recurrence,
     };
     use grao_data::repo::settings::{get_setting, set_setting};
     use grao_data::repo::tags::{list_tags_with_usage, remove_tag, rename_tag};
@@ -245,7 +331,7 @@ mod repo_calls {
     };
     use grao_data::repo::{AppError, Res};
     use grao_data::shared::api::SETTING_KEYS;
-    use grao_data::shared::dates::{add_days, is_iso_date, is_tx_date};
+    use grao_data::shared::dates::{add_days, is_iso_date, is_tx_date, PeriodKind};
     use grao_data::shared::limits::{
         CALENDAR_SPAN_MAX, INSTALLMENTS_MAX, NOTES_MAX, RESTORE_ROWS_MAX, SEARCH_MAX,
         TAGS_PER_TX_MAX, TAG_MAX,
@@ -258,29 +344,39 @@ mod repo_calls {
         TxFilter, TxKind, TxStatus,
     };
     use grao_data::shared::validate::is_month_key;
+    use grao_data::views::{
+        calendar, card_invoices, card_payment_preview, card_summaries, dashboard, invoice_options,
+        recurrence_summaries,
+    };
     use serde::Serialize;
     use serde_json::{json, Map, Value};
 
     /// Motivo de uma chamada pulada: a guarda do TS recusou (a recusa e a frase são da Tarefa 10).
     pub const GUARD: &str = "guarda recusou (Tarefa 10)";
-    /// Motivo de uma chamada pulada: visão (`views.ts`, Tarefa 9).
-    pub const VIEW: &str = "visão (Tarefa 9)";
-    /// Motivo de uma chamada pulada: canal que nenhum repositório portado atende.
+    /// Motivo de uma chamada pulada: canal que este despacho não atende (os de backup, recuperação e casca, das
+    /// Tarefas 11 a 13, não aparecem nos roteiros de dados).
     pub const NOT_PORTED: &str = "canal não portado";
 
-    /// As visões da Tarefa 9. As que geram antes (`fresh()`) também gravam faturas (`cardInvoices`), então o
-    /// retrato seguinte é carregado, não comparado.
-    const VIEWS: [&str; 6] = [
+    /// As visões (Tarefa 9). As que geram antes (`fresh()`: todas menos `choices` e `previewPayment`) também
+    /// gravam as faturas que faltam (`cardInvoices`); o retrato seguinte é comparado.
+    pub const VIEWS: [&str; 7] = [
         "grao:cards.list",
         "grao:cards.invoices",
         "grao:cards.choices",
         "grao:cards.previewPayment",
         "grao:calendar.get",
         "grao:dashboard.get",
+        "grao:recurrences.list",
     ];
 
-    /// Os canais que este despacho atende.
-    pub const CHANNELS: [&str; 40] = [
+    /// Os canais que este despacho atende: todos os de dados.
+    pub const CHANNELS: [&str; 46] = [
+        "grao:cards.list",
+        "grao:cards.invoices",
+        "grao:cards.choices",
+        "grao:cards.previewPayment",
+        "grao:calendar.get",
+        "grao:dashboard.get",
         "grao:accounts.create",
         "grao:accounts.update",
         "grao:categories.list",
@@ -324,9 +420,9 @@ mod repo_calls {
     ];
 
     /// O que se compara do resultado gravado. Envelope: sem a frase (`error` é da Tarefa 10), menos a de
-    /// 'valor-data', que traz a primeira data aceita e é montada aqui como em `failure()`. `recurrences.list`:
-    /// sem `monthCents` (o total do mês é de `recurrenceSummaries`, Tarefa 9).
-    pub fn comparable(channel: &str, result: &Value) -> Value {
+    /// 'valor-data', que traz a primeira data aceita e é montada aqui como em `failure()`. Os canais simples
+    /// (listas e visões) se comparam inteiros.
+    pub fn comparable(result: &Value) -> Value {
         match result {
             Value::Object(o) if o.contains_key("ok") => {
                 let mut o = o.clone();
@@ -339,18 +435,6 @@ mod repo_calls {
                 }
                 Value::Object(o)
             }
-            Value::Array(items) if channel == "grao:recurrences.list" => Value::Array(
-                items
-                    .iter()
-                    .map(|i| {
-                        let mut i = i.clone();
-                        if let Some(o) = i.as_object_mut() {
-                            o.remove("monthCents");
-                        }
-                        i
-                    })
-                    .collect(),
-            ),
             other => other.clone(),
         }
     }
@@ -600,7 +684,7 @@ mod repo_calls {
         })
     }
 
-    /// `recurrenceRemoval`; o pacote grande demais (a recusa com frase própria) fica de fora.
+    /// `recurrenceRemoval`; o pacote grande demais (a recusa com frase própria) é tratado por quem chama.
     fn recurrence_removal(v: Option<&Value>) -> Option<RecurrenceRemoval> {
         let o = obj(v)?;
         let list = |k: &str| o.get(k)?.as_array().filter(|l| l.len() <= RESTORE_ROWS_MAX);
@@ -617,17 +701,24 @@ mod repo_calls {
         })
     }
 
-    /// `recurrences.list` sem o `monthCents` de `recurrenceSummaries` (Tarefa 9): a lista e `attention`.
-    fn recurrence_list(db: &Db, today: &str) -> Res<Value> {
-        let mut out = Vec::new();
-        for v in list_recurrences(db, today)? {
-            let attention = v.paused_reason.as_deref() == Some(ATTENTION_REASON);
-            let mut item =
-                serde_json::to_value(v).map_err(|e| AppError::Internal(e.to_string()))?;
-            item["attention"] = json!(attention);
-            out.push(item);
+    /// `calendarOptions`: ausente → sem os dias; senão um objeto só com `days` (ausente = falso, senão booleano).
+    fn calendar_options(v: Option<&Value>) -> Option<bool> {
+        let Some(v) = v else {
+            return Some(false);
+        };
+        let o = obj(Some(v))?;
+        if o.keys().any(|k| k != "days") {
+            return None;
         }
-        Ok(Value::Array(out))
+        match o.get("days") {
+            None => Some(false),
+            Some(d) => d.as_bool(),
+        }
+    }
+
+    /// `periodKind`: 'dia', 'semana' ou 'mes'.
+    fn period_kind(v: Option<&Value>) -> Option<PeriodKind> {
+        one_of::<PeriodKind>(v)
     }
 
     /// `accounts.list`: as contas com o saldo de hoje.
@@ -949,16 +1040,13 @@ mod repo_calls {
         })
     }
 
-    /// O resultado comparável do canal, ou o motivo de não atender ([`GUARD`], [`VIEW`], [`NOT_PORTED`]).
+    /// O resultado comparável do canal, ou o motivo de não atender ([`GUARD`], [`NOT_PORTED`]).
     pub fn call(
         db: &Db,
         today: &str,
         channel: &str,
         args: &[Value],
     ) -> Result<Value, &'static str> {
-        if VIEWS.contains(&channel) {
-            return Err(VIEW);
-        }
         if !CHANNELS.contains(&channel) {
             return Err(NOT_PORTED);
         }
@@ -966,11 +1054,11 @@ mod repo_calls {
     }
 
     /// O resultado comparável de um canal de [`CHANNELS`], ou `None` se a guarda do TS recusaria os argumentos.
+    /// Argumentos a mais são ignorados, como nos handlers do TS (funções JS).
     fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Option<Value> {
         let a = |k: usize| args.get(k);
-        let only = |n: usize| args.len() <= n;
         Some(match channel {
-            "grao:accounts.create" if only(1) => {
+            "grao:accounts.create" => {
                 let o = obj(a(0))?;
                 let i = AccountInput {
                     name: string(o.get("name"), 200)?,
@@ -979,16 +1067,14 @@ mod repo_calls {
                 };
                 envelope(create_account(db, &i))
             }
-            "grao:accounts.update" if only(2) => {
+            "grao:accounts.update" => {
                 let (id, p) = (id(a(0))?, account_patch(a(1))?);
                 envelope(archiving(db, today, p.archived, || {
                     update_account(db, id, &p)
                 }))
             }
-            "grao:categories.list" if only(0) => {
-                serde_json::to_value(list_categories(db).ok()?).ok()?
-            }
-            "grao:categories.create" if only(1) => {
+            "grao:categories.list" => serde_json::to_value(list_categories(db).ok()?).ok()?,
+            "grao:categories.create" => {
                 let o = obj(a(0))?;
                 let i = CategoryInput {
                     name: string(o.get("name"), 200)?,
@@ -1001,30 +1087,30 @@ mod repo_calls {
                 };
                 envelope(create_category(db, &i))
             }
-            "grao:categories.update" if only(2) => {
+            "grao:categories.update" => {
                 let (id, p) = (id(a(0))?, category_patch(a(1))?);
                 envelope(archiving(db, today, p.archived, || {
                     update_category(db, id, &p)
                 }))
             }
-            "grao:categories.setArchived" if only(2) => {
+            "grao:categories.setArchived" => {
                 let (id, archived) = (id(a(0))?, a(1)?.as_bool()?);
                 envelope(archiving(db, today, Some(archived), || {
                     set_category_archived(db, id, archived)
                 }))
             }
-            "grao:categories.usage" if only(1) => envelope(category_usage(db, id(a(0))?)),
-            "grao:categories.remove" if only(2) => {
+            "grao:categories.usage" => envelope(category_usage(db, id(a(0))?)),
+            "grao:categories.remove" => {
                 let move_to = match a(1) {
                     None => None,
                     v => Some(id(v)?),
                 };
                 envelope(remove_category(db, id(a(0))?, move_to))
             }
-            "grao:tags.listWithUsage" if only(0) => {
+            "grao:tags.listWithUsage" => {
                 serde_json::to_value(list_tags_with_usage(db).ok()?).ok()?
             }
-            "grao:tags.rename" if only(3) => {
+            "grao:tags.rename" => {
                 let (from, to) = (tag_name(a(0))?, tag_name(a(1))?);
                 let merge = match a(2) {
                     None => false,
@@ -1034,22 +1120,22 @@ mod repo_calls {
                     rename_tag(db, &from, &to, merge).map(|merged| json!({ "merged": merged })),
                 )
             }
-            "grao:tags.remove" if only(1) => {
+            "grao:tags.remove" => {
                 envelope(remove_tag(db, &tag_name(a(0))?).map(|count| json!({ "count": count })))
             }
-            "grao:settings.get" if only(1) => match get_setting(db, &setting_key(a(0))?) {
+            "grao:settings.get" => match get_setting(db, &setting_key(a(0))?) {
                 Ok(v) => json!(v),
                 Err(e) => json!({ "rust": e.to_string() }),
             },
-            "grao:settings.set" if only(2) => {
+            "grao:settings.set" => {
                 let (k, v) = (setting_key(a(0))?, string(a(1), 4000)?);
                 match set_setting(db, &k, &v) {
                     Ok(()) => Value::Null,
                     Err(e) => json!({ "rust": e.to_string() }),
                 }
             }
-            "grao:cards.create" if only(1) => envelope(create_card(db, &card_input(a(0))?)),
-            "grao:cards.update" if only(2) => {
+            "grao:cards.create" => envelope(create_card(db, &card_input(a(0))?)),
+            "grao:cards.update" => {
                 let (id, p) = (id(a(0))?, card_patch(a(1))?);
                 envelope(archiving(db, today, p.archived, || {
                     update_card(db, id, &p, today)
@@ -1067,7 +1153,32 @@ mod repo_calls {
             }
             "grao:accounts.list" => plain(account_list(fresh(db, today), today))?,
             // As das recorrências.
-            "grao:recurrences.list" => plain(recurrence_list(fresh(db, today), today))?,
+            "grao:recurrences.list" => plain(recurrence_summaries(fresh(db, today), today))?,
+            // As visões (`views.ts`), com as guardas e o `fresh()` de `ipc.ts:224-270`, na mesma ordem: guarda,
+            // geração, leitura. `choices` e `previewPayment` não geram.
+            "grao:cards.list" => plain(card_summaries(fresh(db, today), today))?,
+            "grao:cards.invoices" => {
+                let id = id(a(0))?;
+                let db = fresh(db, today);
+                envelope(get_card(db, id).and_then(|card| card_invoices(db, &card, today)))
+            }
+            "grao:cards.choices" => {
+                let (id, date) = (id(a(0))?, tx_date(a(1))?);
+                envelope(invoice_options(db, id, &date))
+            }
+            "grao:cards.previewPayment" => {
+                let (id, cents, date) = (id(a(0))?, safe_int(a(1)?)?, tx_date(a(2))?);
+                envelope(card_payment_preview(db, id, cents, &date, today))
+            }
+            "grao:calendar.get" => {
+                let (from, to) = calendar_range(a(0), a(1))?;
+                let days = calendar_options(a(2))?;
+                plain(calendar(fresh(db, today), &from, &to, today, days))?
+            }
+            "grao:dashboard.get" => {
+                let (kind, reference) = (period_kind(a(0))?, iso_date(a(1))?);
+                plain(dashboard(fresh(db, today), kind, &reference, today))?
+            }
             "grao:recurrences.create" => {
                 envelope(create_recurrence(db, &recurrence_input(a(0))?, today))
             }
@@ -1116,7 +1227,18 @@ mod repo_calls {
                 envelope(remove_recurrence(db, id, remove_unpaid))
             }
             "grao:recurrences.restore" => {
-                envelope(restore_recurrence(db, &recurrence_removal(a(0))?))
+                // `recurrenceRemoval`: pacote grande demais é um `ExpectedError(['desfazer-grande'])` da guarda.
+                let o = obj(a(0))?;
+                let too_big = ["removed", "unlinked"].iter().any(|k| {
+                    o.get(*k)
+                        .and_then(Value::as_array)
+                        .is_some_and(|l| l.len() > RESTORE_ROWS_MAX)
+                });
+                if too_big {
+                    json!({ "ok": false, "codes": ["desfazer-grande"] })
+                } else {
+                    envelope(restore_recurrence(db, &recurrence_removal(a(0))?))
+                }
             }
             "grao:tags.list" => plain(list_tags(db))?,
             "grao:transactions.create" => {
@@ -1468,4 +1590,162 @@ fn roteiros_nos_canais_de_recorrencias_e_da_geracao() {
     for name in ["contas-fixas", "geracao-e-relogio"] {
         assert!(checked(name) >= 20, "{name}: {per_file:?}");
     }
+}
+
+#[test]
+fn gravacao_a_mais_de_uma_chamada_conferida_aparece_antes_da_pulada() {
+    // `settings.set` (conferida) grava, mas o roteiro diz que o banco não mudou (nenhum `dump` depois dela): a
+    // chamada pulada seguinte confere o banco com o último retrato, antes que o `dump` carregado o esconda.
+    let dir = TempDir::new("t9-espuria");
+    let base = fresh_dump();
+    let changed = with_setting(&base, "k", "v");
+    let path = write_transcript(
+        &dir,
+        json!([
+            { "op": "load", "tables": base },
+            { "op": "call", "channel": "grao:settings.set", "args": ["ultimaConta", "1"], "now": "2026-12-09T10:00:00", "result": null },
+            { "op": "call", "channel": "grao:nao.portado", "args": [], "now": "2026-12-09T10:00:00", "result": null },
+            { "op": "dump", "tables": changed }
+        ]),
+    );
+    let r = Replay::run(&path, &[]).unwrap();
+    assert_eq!(
+        (r.checked, r.skipped, r.resynced, r.verified_before_skip),
+        (1, 1, 1, 1)
+    );
+    assert_eq!(r.divergences.len(), 1, "{:?}", r.divergences);
+    assert!(
+        r.divergences[0].contains("antes de grao:nao.portado")
+            && r.divergences[0].contains("settings"),
+        "{}",
+        r.divergences[0]
+    );
+    // Sem a gravação a mais (uma leitura conferida), a conferência passa.
+    let path = write_transcript(
+        &dir,
+        json!([
+            { "op": "load", "tables": base },
+            { "op": "call", "channel": "grao:settings.get", "args": ["ultimaConta"], "now": "2026-12-09T10:00:00", "result": null },
+            { "op": "call", "channel": "grao:nao.portado", "args": [], "now": "2026-12-09T10:00:00", "result": null },
+            { "op": "dump", "tables": changed }
+        ]),
+    );
+    let r = Replay::run(&path, &[]).unwrap();
+    assert_eq!(r.verified_before_skip, 1);
+    assert!(r.divergences.is_empty(), "{:?}", r.divergences);
+    // No fim do roteiro também.
+    let path = write_transcript(
+        &dir,
+        json!([
+            { "op": "call", "channel": "grao:settings.set", "args": ["ultimaConta", "1"], "now": "2026-12-09T10:00:00", "result": null }
+        ]),
+    );
+    let r = Replay::run(&path, &[]).unwrap();
+    assert_eq!(r.divergences.len(), 1, "{:?}", r.divergences);
+    assert!(
+        r.divergences[0].starts_with("fim do roteiro"),
+        "{}",
+        r.divergences[0]
+    );
+}
+
+#[test]
+fn pulada_pela_guarda_so_se_o_ts_tambem_recusou() {
+    let dir = TempDir::new("t9-guarda");
+    let path = write_transcript(
+        &dir,
+        json!([
+            // O TS recusou: `threw` num canal simples, `{ ok: false, error }` sem códigos num de envelope.
+            { "op": "call", "channel": "grao:calendar.get", "args": ["2026-12-01", "2026-12-31", { "dias": true }], "now": "2026-12-09T10:00:00", "threw": "Dados inválidos: opções do calendário." },
+            { "op": "call", "channel": "grao:cards.choices", "args": ["x", "2026-12-01"], "now": "2026-12-09T10:00:00", "result": { "ok": false, "error": "Dados inválidos: cartão." } },
+            // Aqui a guarda recusaria o que o TS aceitou.
+            { "op": "call", "channel": "grao:dashboard.get", "args": ["ano", "2026-12-09"], "now": "2026-12-09T10:00:00", "result": { "totalCents": 0 } },
+            { "op": "call", "channel": "grao:cards.previewPayment", "args": [1, 1.5, "2026-12-01"], "now": "2026-12-09T10:00:00", "result": { "ok": false, "error": "x", "codes": ["valor"] } }
+        ]),
+    );
+    let r = Replay::run(&path, &[]).unwrap();
+    assert_eq!((r.checked, r.skipped), (0, 4));
+    assert_eq!(r.divergences.len(), 2, "{:?}", r.divergences);
+    assert!(
+        r.divergences[0].contains("grao:dashboard.get"),
+        "{:?}",
+        r.divergences
+    );
+    assert!(
+        r.divergences[1].contains("grao:cards.previewPayment"),
+        "{:?}",
+        r.divergences
+    );
+}
+
+/// Os canais simples que se comparam inteiros e os de envelope das visões.
+#[test]
+fn roteiros_nas_visoes_e_tabela_por_canal() {
+    let mut per_channel: Vec<(String, usize, usize)> = Vec::new();
+    let mut reasons: Vec<(String, String, usize)> = Vec::new();
+    let mut divergences = Vec::new();
+    let mut total = ReplayReport::default();
+    for path in data_transcripts() {
+        let name = path.file_stem().unwrap().to_string_lossy().to_string();
+        let r = Replay::run(&path, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
+        divergences.extend(r.divergences.iter().map(|d| format!("{name}: {d}")));
+        total.calls += r.calls;
+        total.checked += r.checked;
+        total.skipped += r.skipped;
+        total.dumps += r.dumps;
+        total.resynced += r.resynced;
+        total.verified_before_skip += r.verified_before_skip;
+        for (c, ok, skip) in r.by_channel {
+            match per_channel.iter_mut().find(|(x, _, _)| *x == c) {
+                Some(e) => {
+                    e.1 += ok;
+                    e.2 += skip;
+                }
+                None => per_channel.push((c, ok, skip)),
+            }
+        }
+        for (c, why, n) in r.skip_reasons {
+            match reasons.iter_mut().find(|(x, y, _)| *x == c && *y == why) {
+                Some(e) => e.2 += n,
+                None => reasons.push((c, why, n)),
+            }
+        }
+    }
+    per_channel.sort();
+    eprintln!(
+        "roteiros: {} chamadas, {} conferidas, {} puladas; {} retratos conferidos, {} recarregados, {} conferências antes de pulada",
+        total.calls, total.checked, total.skipped, total.dumps, total.resynced, total.verified_before_skip
+    );
+    eprintln!("| canal | conferidas | puladas | motivo |");
+    for (c, ok, skip) in &per_channel {
+        let why: Vec<String> = reasons
+            .iter()
+            .filter(|(x, _, _)| x == c)
+            .map(|(_, y, n)| format!("{n} {y}"))
+            .collect();
+        eprintln!("| {c} | {ok} | {skip} | {} |", why.join("; "));
+    }
+    assert!(divergences.is_empty(), "{}", divergences.join("\n"));
+    // Todo canal atendido é conferido de verdade em algum roteiro; nenhum fica de fora do despacho.
+    for c in repo_calls::CHANNELS {
+        assert!(
+            per_channel.iter().any(|(x, ok, _)| x == c && *ok > 0),
+            "{c}: {per_channel:?}"
+        );
+    }
+    // Só a guarda (Tarefa 10) ainda pula: nenhum canal de dados fica sem despacho.
+    for (c, why, n) in &reasons {
+        assert_eq!(why, repo_calls::GUARD, "{c}: {n} puladas por {why}");
+    }
+    // As visões são conferidas em bom número.
+    for c in repo_calls::VIEWS {
+        let ok = per_channel
+            .iter()
+            .find(|(x, _, _)| x == c)
+            .map_or(0, |e| e.1);
+        assert!(ok >= 20, "{c}: {ok} conferidas");
+    }
+    assert!(total.checked >= 1500, "{}", total.checked);
+    // Só um canal fora do despacho (nenhum, hoje) faz carregar o retrato seguinte.
+    assert_eq!(total.resynced, 0);
 }
