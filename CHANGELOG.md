@@ -22,7 +22,8 @@ O mesmo Grão da 0.2, reconstruído sobre o Tauri 2 (notas completas em [`docs/n
 - Barra de título do sistema, com a cor do Grão no Windows 11.
 - Conferência dos dados na abertura: um valor que o Grão não consegue representar leva à tela de recuperação.
 - Diário de erros (`grao.log`) na pasta dos dados, sem dados financeiros nem caminhos completos.
-- Pacotes para Linux (AppImage e `.deb`), feitos pela construção automática e ainda não testados à mão.
+- Linux só como AppImage por enquanto (o `.deb` está nos planos), feito pela construção automática e ainda não
+  testado à mão.
 
 ## 0.2.0 — 2026-12-08
 

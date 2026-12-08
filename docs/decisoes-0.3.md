@@ -105,6 +105,10 @@ O `node:sqlite` lança `ERR_OUT_OF_RANGE` ao ler um inteiro fora de ±(2^53−1)
   AppImage. A pasta de dados não depende do `productName` (`shell/data_dir.rs`).
 - Os pacotes do Linux saem só da construção automática (`.github/workflows/release.yml`, Ubuntu 22.04). Nenhum
   deles foi aberto à mão.
+- O 0.3.0 sai para Linux só como AppImage. O empacotador do `.deb` do Tauri fixado aqui põe no pacote um plugin do
+  GStreamer baixado pronto (`libgsttauriasset.so`), construído no CI do tauri-apps, que traz caminhos da pasta do
+  usuário de lá: a conferência dos bytes do `scripts/dist.mjs` o acusa e o remapeamento não o alcança. O `.deb`
+  continua no `dist.mjs`, só com `GRAO_DIST_DEB=1`.
 
 ## 5. Riscos conhecidos
 
@@ -126,6 +130,14 @@ lá o banco não abre, o WAL é do arquivo estragado e vai de lado com ele, como
 segura**: interrompida depois de o WAL sair, deixaria `grao.db` sem o seu WAL, e a abertura o abriria calada. As
 variantes seguras (um arquivo marcador, ou casar um anexo órfão com o arquivo guardado mais novo sem ele) não
 foram feitas.
+
+**Importar no Linux com outro programa segurando o banco.** No Windows, se outro programa tem o `grao.db` aberto, a
+renomeação por cima é recusada e a importação termina sem trocar os dados; no Linux ela passa, a importação termina, e
+quem segurava o arquivo fica com o antigo, já sem nome (os dados de antes ficam na cópia `pre-importacao-*`, inclusive
+o que estava só no `-wal`, como provam os testes `#[cfg(unix)]` de `backup/import/tests.rs`). Risco que sobra, sem
+teste: ao fechar, o SQLite desse outro programa apaga `grao.db-wal` e `grao.db-shm` pelo nome, que já podem ser os do
+banco novo; os commits do Grão seguem no arquivo aberto e entram no banco no próximo checkpoint, mas uma queda do
+Grão antes disso os perderia.
 
 **Sem trava de arquivo.** A instância única é a única guarda. O 0.2 e o 0.3 nunca podem rodar juntos: cada um
 impede só uma segunda cópia de si mesmo e os dois gravariam no mesmo banco.
