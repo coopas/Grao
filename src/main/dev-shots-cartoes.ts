@@ -1,6 +1,7 @@
 import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { calendarioScreen } from './dev-shots-calendario'
 import { recorrentesScreen } from './dev-shots-recorrentes'
 
 // Roteiros escondidos desta entrega (cartões, recorrências, calendário), só em desenvolvimento:
@@ -8,7 +9,8 @@ import { recorrentesScreen } from './dev-shots-recorrentes'
 // `cartoes-api`: do próprio renderizador, pela ponte `window.grao`, cria uma conta, um cartão, uma compra em
 // 3x, paga parte da fatura, cria uma conta fixa no cartão e outra na conta e lê o painel e o calendário. Grava
 // tudo em `<pasta>/c-9-api.json` e fecha o app. `cartoes` (Tarefa 10), `cartoes-fatura` (Tarefa 11) e
-// `cartoes-lancar` (Tarefa 12): ver abaixo. `cartoes-recorrentes` (Tarefa 13): em `dev-shots-recorrentes.ts`.
+// `cartoes-lancar` (Tarefa 12): ver abaixo. `cartoes-recorrentes` (Tarefa 13): em `dev-shots-recorrentes.ts`;
+// `cartoes-calendario` (Tarefa 14): em `dev-shots-calendario.ts`.
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -590,6 +592,11 @@ async function lancarScreen(win: BrowserWindow, dir: string): Promise<void> {
 export async function runCartoesShots(win: BrowserWindow, dir: string, flow: string): Promise<void> {
   try {
     mkdirSync(dir, { recursive: true })
+    if (flow === 'cartoes-calendario') {
+      await wait(1500)
+      await calendarioScreen(win, dir)
+      return
+    }
     if (flow === 'cartoes-recorrentes') {
       await wait(1500)
       await recorrentesScreen(win, dir)
