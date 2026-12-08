@@ -1,5 +1,5 @@
 //! Apoio dos testes de conformidade: lê os vetores dourados de `conformance/golden/`, decodifica as
-//! codificações do gravador TS (`tests/conformance/record.ts`) e compara do jeito canônico.
+//! codificações do gravador TS (`conformance/generator/record.ts`) e compara do jeito canônico.
 //!
 //! Formato de um vetor: `{"fn": "modulo.funcao", "args": [...], "result": ...}` ou, quando a função lançou,
 //! `{"fn", "args", "threw": "RangeError: ..."}` (o `String(e)` do JavaScript). Codificações:

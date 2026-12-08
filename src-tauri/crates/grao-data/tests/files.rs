@@ -354,7 +354,7 @@ fn exportado_pelo_rust_tem_o_mesmo_retrato_do_roteiro() {
 }
 
 /// Grava `conformance/files/rust/rust-export-v2.grao` (o `rico-v2` exportado pelo Rust), que
-/// `tests/conformance/rust-export.test.ts` importa no TypeScript. Só com `GRAO_WRITE_RUST_EXPORT=1`.
+/// `conformance/generator/rust-export.test.ts` importa no TypeScript. Só com `GRAO_WRITE_RUST_EXPORT=1`.
 #[test]
 #[ignore]
 fn exporta_para_o_ts() {

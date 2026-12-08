@@ -1,5 +1,5 @@
-//! Porta do retrato canônico de `tests/conformance/canon.ts` (`dumpWith`) e do `load` do replay
-//! (`tests/conformance/replay.gen.test.ts`), no formato descrito em `conformance/README.md`:
+//! Porta do retrato canônico de `conformance/generator/canon.ts` (`dumpWith`) e do `load` do replay
+//! (`conformance/generator/replay.gen.test.ts`), no formato descrito em `conformance/README.md`:
 //!
 //! `{ "userVersion": n, "applicationId": n, "tables": { "<tabela>": { "columns": [...], "rows": [[...], ...] } } }`
 //!

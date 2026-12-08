@@ -1,19 +1,21 @@
 # Fixtures de conformidade
 
-Tudo aqui foi gravado do TypeScript (`src/main`, `src/core` e `src/shared`) pelo gerador em
-`tests/conformance/`. Para regravar, rode `npm run fixtures`. O `npm run fixtures:check` regrava, confere que nada
-mudou e refaz cada roteiro em TypeScript (`replay.gen.test.ts`). O código Rust tem de reproduzir estas fixtures
-exatamente: quando o Rust e uma fixture discordam, quem está errado é o Rust.
+Tudo aqui foi gravado do TypeScript (`src/main`, `src/core` e `src/shared`) pelo gerador, que hoje está em
+`generator/` só como documentação (veja `generator/README.txt`). **As fixtures estão congeladas:** o TypeScript
+de `src/main` saiu junto com o Electron e o gerador não roda mais. O código Rust tem de reproduzir estas fixtures
+exatamente: quando o Rust e uma fixture discordam, quem está errado é o Rust. A única exceção é o dono decidir mudar
+o produto; aí a fixture é editada à mão, com uma nota aqui dizendo o que mudou, por quê e em que commit.
 
-Os únicos arquivos escritos à mão são este `README.md` e `schema.snapshot.txt`. Fora eles, só `files/rust/` não sai
+Os únicos arquivos escritos à mão são este `README.md`, `schema.snapshot.txt` e a pasta `generator/`. Fora eles, só `files/rust/` não sai
 do gerador (veja abaixo). Todo o resto sai do gerador e não deve ser editado.
 
 **`files/rust/`:** `rust-export-v2.grao` é um backup exportado pelo código Rust: o estado final do roteiro
 `rico-v2`, gravado por `cargo test -p grao-data --test files exporta_para_o_ts -- --ignored` com
-`GRAO_WRITE_RUST_EXPORT=1`. Ele é versionado, e o `scripts/fixtures.mjs` o mantém intacto, byte a byte, ao regravar
-(é a única pasta de `files/` que ele não apaga). Quem o lê é `tests/conformance/rust-export.test.ts`: ele importa o
-arquivo no TypeScript e confere que as linhas são as do último retrato de `rico-v2`. É a conformidade no sentido
-contrário: o que o Rust grava, o TypeScript lê igual.
+`GRAO_WRITE_RUST_EXPORT=1`. Ele é versionado, e o gerador o mantinha intacto, byte a byte, ao regravar
+(era a única pasta de `files/` que ele não apagava). Quem o lia era `generator/rust-export.test.ts`: ele importava o
+arquivo no TypeScript e conferia que as linhas são as do último retrato de `rico-v2`. Era a conformidade no sentido
+contrário: o que o Rust grava, o TypeScript lê igual. Ela passou pela última vez no commit `f2fb951`; o sha256 do
+arquivo está em `generator/README.txt`.
 
 ## Pastas
 
@@ -94,7 +96,7 @@ texto. O replay pode rodar em qualquer fuso: um replay independente deu os mesmo
 ```
 
 `source` diz de onde o roteiro veio:
-- `"roteiro"`: escrito à mão (`tests/conformance/scenarios/`). Parte de um banco novo e só tem chamadas de canal,
+- `"roteiro"`: escrito à mão (`generator/scenarios/`). Parte de um banco novo e só tem chamadas de canal,
   sem `load`.
 - `"tests/main/<suíte>.test.ts > <describe> > <teste>"`: gravado das suítes `ipc` e `ipc-cards`, um por teste. Os
   `csv-<sha12>` vêm de `tests/main/backup/*` e só têm `load` + `csv`.
@@ -145,7 +147,7 @@ Para cada roteiro de dados:
 5. `dump`: o retrato do banco tem de ser igual ao do passo.
 6. `csv`: os bytes da planilha têm de ser iguais aos do arquivo.
 
-**CHECKs e `load`:** o carregador do replay em TypeScript (`load` em `tests/conformance/replay.gen.test.ts`) só
+**CHECKs e `load`:** o carregador do replay em TypeScript (`load` em `generator/replay.gen.test.ts`) só
 desliga as chaves estrangeiras; os CHECKs do esquema ficam ligados e `ignore_check_constraints` não é usado. Nenhum
 `load` de nenhum roteiro traz linha que quebre um CHECK (o replay em TypeScript insere todos assim e passa). As
 linhas fora dos CHECKs existem só em `geracao-e-relogio`, e entram por passos `sql` (56, 71 e 76: cursor `'lixo'`,
@@ -289,7 +291,8 @@ O replay em TypeScript (`replay.gen.test.ts`) faz exatamente isto para todas as 
     (`UNEXPECTED_DETAIL`), `GENERIC_ERROR` como resultado de canal e o `REPLACE_UNKNOWN`/`preparo` sem
     diagnóstico.
 
-  As Tarefas 12 e 13 cobrem esses casos com pontos de falha. A lista nomeada fica em `coverage.gen.test.ts`.
+  As Tarefas 12 e 13 cobrem esses casos com pontos de falha. A lista nomeada fica em
+  `generator/coverage.gen.test.ts`.
 - **Só da casca:** "Origem não autorizada." (a casca recusa a chamada pelo rótulo da janela ou pela URL da
   página, antes de qualquer canal). A Tarefa 13 cobre. A lista nomeada (`SHELL_ONLY`) fica em
-  `coverage.gen.test.ts`.
+  `generator/coverage.gen.test.ts`.
