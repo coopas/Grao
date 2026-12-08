@@ -16,6 +16,7 @@ export type RecurrenceError =
   | 'nome' | 'valor' | 'conta' | 'cartao' | 'destino' | 'categoria' | 'frequencia' | 'inicio' | 'fim'
   | 'valor-data'      // valor novo com data que não é depois da última cobrança já feita
   | 'frequencia-paga' // frequência mudada com uma ocorrência futura já paga antes do dia
+  | 'reparo'          // reparar uma recorrência que não pede atenção
 
 export const RECURRENCE_UNITS: readonly RecurrenceUnit[] = ['dia', 'semana', 'mes', 'ano']
 export const ACCOUNT_TYPES: readonly AccountType[] = ['corrente', 'poupanca', 'dinheiro', 'carteira', 'investimento']
@@ -30,6 +31,13 @@ export class ValidationError<C extends string = string> extends Error {
   constructor(public codes: C[]) {
     super(`Dados inválidos: ${codes.join(', ')}`)
     this.name = 'ValidationError'
+  }
+}
+
+/** 'valor-data' com a primeira data aceita para um valor novo (a mensagem diz "a partir de ..."). */
+export class AmountDateError extends ValidationError<RecurrenceError> {
+  constructor(public firstAllowed: ISODate, others: RecurrenceError[] = []) {
+    super(['valor-data', ...others])
   }
 }
 

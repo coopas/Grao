@@ -3,8 +3,11 @@ import type { Db } from '../../../src/main/db/connection'
 import { makeEnv } from './fixtures'
 import {
   ATTENTION_REASON, changeAmount, createRecurrence, endRecurrence, fromTransaction, generateDue, listRecurrences,
-  prepareUnarchive, removeRecurrence, restoreRecurrence, runGeneration, setPaused, settleOccurrence, updateRecurrence
+  prepareArchive, prepareUnarchive, removeRecurrence, repairRecurrence, restoreRecurrence, runGeneration, setPaused,
+  settleOccurrence, updateRecurrence
 } from '../../../src/main/repo/recurrences'
+import { getSetting, setSetting } from '../../../src/main/repo/settings'
+import { AmountDateError } from '../../../src/shared/validate'
 import { monthlyTotal } from '../../../src/core/recurrence'
 import { allTransactions, createTransaction, updateTransaction } from '../../../src/main/repo/transactions'
 import { updateAccount } from '../../../src/main/repo/accounts'
@@ -334,11 +337,23 @@ describe('editar, encerrar, valor', () => {
       { fromDate: '2026-12-05', amountCents: 9_990 }, { fromDate: '2026-12-11', amountCents: 100 }
     ])
   })
-  test('uma ocorrência paga antes do dia conta como já cobrada', () => {
-    const r = createRecurrence(db, { ...internet, auto: false }, '2026-12-10')
-    settleOccurrence(db, r.id, '2027-01-05', { date: '2026-12-10', accountId: conta.id }, '2026-12-10')
-    expect(codes(() => changeAmount(db, r.id, '2027-01-05', 100))).toEqual(['valor-data'])
-    expect(changeAmount(db, r.id, '2027-01-06', 100).amounts).toHaveLength(2)
+  test('junho pago antes em março: valor novo a partir de abril é aceito; abril e maio no preço novo, junho fica como foi pago', () => {
+    const r = createRecurrence(db, { ...internet, auto: false, startDate: '2027-03-05' }, '2027-03-10')
+    settleOccurrence(db, r.id, '2027-06-05', { date: '2027-03-10', accountId: conta.id }, '2027-03-10')
+    changeAmount(db, r.id, '2027-04-01', 12_000)
+    generateDue(db, '2027-06-10')
+    expect(rowsOf(r).map((t) => [t.recurrence!.date, t.amountCents])).toEqual([
+      ['2027-03-05', 9_990], ['2027-04-05', 12_000], ['2027-05-05', 12_000], ['2027-06-05', 9_990]
+    ])
+  })
+  test('recusa diz a partir de quando um valor novo é aceito', () => {
+    const r = createRecurrence(db, internet, '2026-12-10')
+    let err: unknown
+    try { changeAmount(db, r.id, '2026-12-10', 100) } catch (e) { err = e }
+    expect(err).toBeInstanceOf(AmountDateError)
+    expect(err).toBeInstanceOf(ValidationError)
+    expect(err).toMatchObject({ codes: ['valor-data'], firstAllowed: '2026-12-11' })
+    expect(codes(() => changeAmount(db, r.id, '2026-12-10', 0))).toEqual(['valor-data', 'valor'])
   })
   test('início ainda no futuro: o passo da data de início pode ser trocado', () => {
     const r = createRecurrence(db, { ...internet, startDate: '2027-02-05' }, '2026-12-10')
@@ -479,17 +494,61 @@ describe('desfazer repetido', () => {
     expect(generateDue(db, '2027-01-10')).toBe(1)
     expect(allTransactions(db).filter((t) => t.date === '2027-01-05')).toHaveLength(1)
   })
-  test('o primeiro desfazer teve de usar um id novo: o segundo devolve o mesmo, e a outra recorrência no id antigo fica intacta', () => {
+  test('duas contas parecidas com valores diferentes: excluir uma e desfazer devolve as duas, cada uma com as suas linhas', () => {
+    const twin = { ...internet, description: 'Celular', auto: false, startDate: '2026-11-05' }
+    const a = createRecurrence(db, { ...twin, amountCents: 4_990 }, '2026-12-10')
+    const b = createRecurrence(db, { ...twin, amountCents: 6_990 }, '2026-12-10')
+    const aRows = rowsOf(a).map((t) => t.id)
+    const removal = removeRecurrence(db, a.id, true)
+    expect(restoreRecurrence(db, removal).id).toBe(a.id)
+    expect(count()).toBe(2)
+    expect(rowsOf(a).map((t) => [t.id, t.amountCents])).toEqual(aRows.map((id) => [id, 4_990]))
+    expect(rowsOf(b).map((t) => t.amountCents)).toEqual([6_990, 6_990])
+    generateDue(db, '2027-01-10')
+    expect(rowsOf(a).map((t) => t.amountCents)).toEqual([4_990, 4_990, 4_990])
+    expect(rowsOf(b).map((t) => t.amountCents)).toEqual([6_990, 6_990, 6_990])
+  })
+  test('desfazer duas vezes mantendo as linhas: uma recorrência, as linhas religadas uma vez', () => {
     const r = createRecurrence(db, internet, '2026-12-10')
     const removal = removeRecurrence(db, r.id, false)
-    const other = createRecurrence(db, { ...internet, description: 'Celular', amountCents: 4_990 }, '2026-12-10')
-    expect(other.id).toBe(r.id) // o SQLite reaproveitou o id
-    const first = restoreRecurrence(db, removal)
-    expect(first.id).not.toBe(r.id)
-    expect(restoreRecurrence(db, removal).id).toBe(first.id)
+    restoreRecurrence(db, removal); restoreRecurrence(db, removal)
+    expect(count()).toBe(1)
+    expect(rowsOf(r).map((t) => t.id)).toEqual(removal.unlinked)
+  })
+  test('criar, excluir, criar: a nova nunca recebe o id de uma excluída', () => {
+    const r = createRecurrence(db, internet, '2026-12-10')
+    const removal = removeRecurrence(db, r.id, false)
+    const other = createRecurrence(db, { ...internet, description: 'Celular' }, '2026-12-10')
+    expect(other.id).toBeGreaterThan(r.id)
+    expect(restoreRecurrence(db, removal).id).toBe(r.id)
     expect(count()).toBe(2)
-    expect(view(other, '2026-12-10')).toMatchObject({ description: 'Celular', currentAmountCents: 4_990 })
-    expect(generateDue(db, '2027-01-10')).toBe(2) // uma de cada
+    const third = createRecurrence(db, { ...internet, description: 'Gás' }, '2026-12-10')
+    expect(third.id).toBeGreaterThan(other.id)
+  })
+  test('sem a chave do contador: começa depois do maior id em uso (recorrências e lançamentos)', () => {
+    const r = createRecurrence(db, internet, '2026-12-10')
+    db.run("DELETE FROM settings WHERE key = 'interno.proximaRecorrencia'")
+    expect(createRecurrence(db, { ...internet, description: 'B' }, '2026-12-10').id).toBe(r.id + 1)
+    expect(getSetting(db, 'interno.proximaRecorrencia')).toBe(String(r.id + 2))
+    setSetting(db, 'interno.proximaRecorrencia', 'lixo') // chave estragada: tratada como ausente
+    expect(createRecurrence(db, { ...internet, description: 'C' }, '2026-12-10').id).toBe(r.id + 2)
+  })
+  test('criação que falha desfaz o avanço do contador', () => {
+    createRecurrence(db, internet, '2026-12-10')
+    const before = getSetting(db, 'interno.proximaRecorrencia')
+    expect(() => createRecurrence(db, { ...internet, amountCents: 0 }, '2026-12-10')).toThrow(ValidationError)
+    db.exec(`CREATE TRIGGER falha_passo BEFORE INSERT ON recurrence_amounts BEGIN SELECT RAISE(ABORT, 'falha forçada'); END`)
+    expect(() => createRecurrence(db, { ...internet, description: 'B' }, '2026-12-10')).toThrow()
+    expect(getSetting(db, 'interno.proximaRecorrencia')).toBe(before)
+  })
+  test('restaurar num banco com o contador atrás empurra o contador para depois do id restaurado', () => {
+    createRecurrence(db, { ...internet, description: 'A' }, '2026-12-10')
+    const r = createRecurrence(db, internet, '2026-12-10')
+    const removal = removeRecurrence(db, r.id, false)
+    setSetting(db, 'interno.proximaRecorrencia', '1')
+    restoreRecurrence(db, removal)
+    expect(Number(getSetting(db, 'interno.proximaRecorrencia'))).toBe(r.id + 1)
+    expect(createRecurrence(db, { ...internet, description: 'C' }, '2026-12-10').id).toBe(r.id + 1)
   })
 })
 
@@ -561,5 +620,72 @@ describe('linha desligada de uma recorrência excluída', () => {
     expect(allTransactions(db).find((t) => t.id === nov.id)).toMatchObject({
       description: 'Internet de novembro', recurrence: { id: back.id, date: '2026-11-05' }
     })
+  })
+})
+
+describe('arquivar no dia de uma cobrança (prepareArchive)', () => {
+  test('prepareArchive antes de arquivar, sem geração no dia: a cobrança do dia entra uma vez; as seguintes não', () => {
+    const r = createRecurrence(db, internet, '2026-12-05') // nenhuma geração até 05/01
+    prepareArchive(db, '2027-01-05'); updateAccount(db, conta.id, { archived: true })
+    expect(generateDue(db, '2027-01-05')).toBe(0)
+    expect(generateDue(db, '2027-03-10')).toBe(0)
+    expect(rowsOf(r).map((t) => t.date)).toEqual(['2026-12-05', '2027-01-05'])
+  })
+})
+
+describe('recorrência que pede atenção', () => {
+  const broken = (r: Recurrence, cursor: string) => {
+    db.exec('PRAGMA ignore_check_constraints = ON')
+    db.run('UPDATE recurrences SET generated_through = ? WHERE id = ?', cursor, r.id)
+    db.exec('PRAGMA ignore_check_constraints = OFF')
+  }
+  test('cursor quebrado: avisado no log uma vez só e sem custo a mais nas leituras', () => {
+    for (let k = 0; k < 3; k++) createRecurrence(db, { ...internet, description: `R${k}` }, '2027-01-10')
+    const r = createRecurrence(db, { ...internet, description: 'Quebrada' }, '2027-01-10')
+    broken(r, 'quebrado-uma-vez')
+    let n = 0
+    const wrap: Db = { ...db, all: (sql, ...p) => { n++; return db.all(sql, ...p) }, get: (sql, ...p) => { n++; return db.get(sql, ...p) },
+      run: (sql, ...p) => { n++; return db.run(sql, ...p) } }
+    generateDue(wrap, '2027-01-10'); generateDue(wrap, '2027-01-10')
+    expect(n).toBe(4)
+    expect(vi.mocked(console.error).mock.calls.filter((c) => String(c[0]).includes('quebrado-uma-vez'))).toHaveLength(1)
+  })
+  test('cursor depois de hoje (relógio que já esteve adiantado): pede atenção, e reparar volta a cobrar de hoje em diante', () => {
+    const r = createRecurrence(db, internet, '2026-12-10')
+    broken(r, '2027-06-30')
+    expect(runGeneration(db, '2027-02-05').blocked).toEqual([{ id: r.id, reason: ATTENTION_REASON }])
+    expect(view(r, '2027-02-05')).toMatchObject({ state: 'pausada', pausedReason: ATTENTION_REASON })
+    expect(rowsOf(r)).toHaveLength(1)
+    repairRecurrence(db, r.id, '2027-02-05')
+    expect(cursorOf(r)).toBe('2027-02-05')
+    expect(rowsOf(r).map((t) => t.date)).toEqual(['2026-12-05', '2027-02-05']) // a de hoje entra; janeiro não
+    expect(view(r, '2027-02-05')).toMatchObject({ state: 'ativa', pausedReason: null })
+  })
+  test('reparar uma recorrência inválida volta a cobrar; reparar uma que está bem é recusado', () => {
+    const r = createRecurrence(db, internet, '2026-12-10')
+    expect(codes(() => repairRecurrence(db, r.id, '2026-12-10'))).toEqual(['reparo'])
+    broken(r, 'zzz-reparo')
+    repairRecurrence(db, r.id, '2027-01-20')
+    expect(cursorOf(r)).toBe('2027-01-20')
+    expect(rowsOf(r).map((t) => t.date)).toEqual(['2026-12-05'])
+    expect(generateDue(db, '2027-02-05')).toBe(1)
+  })
+  test('pausar, retomar, encerrar e excluir funcionam numa recorrência que pede atenção', () => {
+    const r = createRecurrence(db, internet, '2026-12-10')
+    broken(r, 'zzz-acoes')
+    expect(setPaused(db, r.id, true, '2027-01-10').paused).toBe(true)
+    expect(setPaused(db, r.id, false, '2027-01-10').paused).toBe(false)
+    expect(endRecurrence(db, r.id, '2027-01-10', '2027-01-10').endDate).toBe('2027-01-10')
+    expect(endRecurrence(db, r.id, null, '2027-01-10').endDate).toBe(null)
+    expect(cursorOf(r)).toBe('zzz-acoes')
+    expect(rowsOf(r)).toHaveLength(1)
+    expect(removeRecurrence(db, r.id, true).unlinked).toHaveLength(1)
+  })
+  test('encerrada não aparece entre as bloqueadas', () => {
+    const r = createRecurrence(db, internet, '2026-12-10')
+    endRecurrence(db, r.id, '2026-12-10', '2026-12-10')
+    updateAccount(db, conta.id, { archived: true })
+    expect(runGeneration(db, '2026-12-10').blocked).toEqual([{ id: r.id, reason: 'A conta Conta está arquivada.' }])
+    expect(runGeneration(db, '2026-12-11').blocked).toEqual([])
   })
 })
