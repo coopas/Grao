@@ -690,22 +690,31 @@ fn conexao_como_a_do_node_sem_aspas_duplas_para_texto_e_defensiva() {
 
 #[test]
 fn load_e_dump_fecham_o_ciclo() {
-    // Três retratos de riqueza diferente: o final de `rico-v2`, o `load` mais cheio das planilhas e um arquivo
-    // com real inteiro.
+    // Retratos de riqueza diferente: o final de `rico-v2`, o `load` de cada roteiro de planilha (os nomes têm o
+    // hash do conteúdo: achados pela pasta, não escritos aqui) e um arquivo com real inteiro.
     let rico = transcript("rico-v2");
     let last = steps(&rico)
         .iter()
         .rev()
         .find(|s| s["op"] == "dump")
-        .unwrap();
-    let csv = transcript("csv-bfee17b6e04b");
-    let csv_load = steps(&csv).iter().find(|s| s["op"] == "load").unwrap();
-    let real = named_dump("real-inteiro.dump.json");
-    for (name, d) in [
-        ("rico-v2", &last["tables"]),
-        ("csv-bfee17b6e04b", &csv_load["tables"]),
-        ("real-inteiro", &real),
-    ] {
+        .unwrap()["tables"]
+        .clone();
+    let mut csv_names: Vec<String> = std::fs::read_dir(conformance_dir().join("transcripts"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("csv-") && n.ends_with(".json"))
+        .map(|n| n.trim_end_matches(".json").to_string())
+        .collect();
+    csv_names.sort();
+    assert!(!csv_names.is_empty(), "nenhum roteiro csv-*");
+    let mut dumps: Vec<(String, Value)> = vec![("rico-v2".into(), last)];
+    for name in csv_names {
+        let t = transcript(&name);
+        let load_step = steps(&t).iter().find(|s| s["op"] == "load").unwrap()["tables"].clone();
+        dumps.push((name, load_step));
+    }
+    dumps.push(("real-inteiro".into(), named_dump("real-inteiro.dump.json")));
+    for (name, d) in &dumps {
         let (db, _clock) = fresh_db();
         load(&db, d).unwrap();
         assert_dump_eq(&dump(db.conn(), false).unwrap(), d, name);

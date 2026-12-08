@@ -31,7 +31,7 @@ use super::{conformance_dir, conformance_json, json_eq};
 /// O `current_timestamp` do replay fora de passo. Nenhuma comparação depende dele: os valores gravados fora de
 /// passo só chegam ao replay pelos retratos `load` e pelos bytes dos arquivos (README, "Relógio do SQLite").
 /// Num passo vale sempre o `now` dele ([`SqlClock::set_step`]).
-pub const IDLE_TIMESTAMP: &str = "2026-12-08 12:00:00";
+pub const IDLE_TIMESTAMP: &str = "2001-02-03 04:05:06";
 
 /// O relógio do SQLite do replay: o texto que `current_timestamp()` devolve. Clonar dá o mesmo relógio.
 #[derive(Clone, Default)]
