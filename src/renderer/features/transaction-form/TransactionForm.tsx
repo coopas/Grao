@@ -9,7 +9,7 @@ import { useNav } from '../../nav'
 import { invalidateAll, keys, queryClient, useAccounts, useCategories } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
-import { MoneyInput } from '../../ui/MoneyInput'
+import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { Picker } from '../../ui/Picker'
 import { Segmented } from '../../ui/Segmented'
 import { useToast } from '../../ui/Toast'
@@ -29,6 +29,8 @@ const FIELD_MESSAGES: Record<TxError, string> = {
   categoria: 'Escolha uma categoria',
   descricao: 'Descrição com até 140 caracteres'
 }
+/** Texto no campo de valor que não se lê como valor (diferente de campo vazio). */
+const UNREADABLE = 'Valor inválido'
 
 const KINDS: { value: TxKind; label: string }[] = [
   { value: 'despesa', label: 'Despesa' },
@@ -86,6 +88,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
 
   const [kind, setKind] = useState<TxKind>(start.kind ?? 'despesa')
   const [cents, setCents] = useState<number | null>(start.amountCents ?? null)
+  const [amountState, setAmountState] = useState<MoneyState>(start.amountCents ? 'ok' : 'vazio')
   const [description, setDescription] = useState(start.description ?? '')
   const [date, setDate] = useState<ISODate>(start.date ?? todayLocal())
   const [accountId, setAccountId] = useState<number | null>(start.accountId ?? null)
@@ -171,7 +174,9 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     }
     const local = validateTransaction(input, { accounts, categories, stored })
     if (local.length > 0) {
-      setErrors(Object.fromEntries(local.map((code) => [code, FIELD_MESSAGES[code]])))
+      const messages: Partial<Record<TxError, string>> = Object.fromEntries(local.map((code) => [code, FIELD_MESSAGES[code]]))
+      if (messages.valor && amountState === 'invalido') messages.valor = UNREADABLE
+      setErrors(messages)
       return
     }
 
@@ -264,7 +269,15 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
         <label className={styles.label} htmlFor={ids.amount}>
           Valor
         </label>
-        <MoneyInput id={ids.amount} valueCents={cents} onChange={edit(setCents, 'valor')} autoFocus />
+        <MoneyInput
+          id={ids.amount}
+          valueCents={cents}
+          onChange={(value, state) => {
+            edit(setCents, 'valor')(value)
+            setAmountState(state)
+          }}
+          autoFocus
+        />
         {error('valor')}
       </div>
 

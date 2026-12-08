@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import {
-  allTransactions, createTransaction, listTags, listTransactions, removeTransaction, updateTransaction
+  allTransactions, createTransaction, listTags, listTransactions, removeTransaction, restoreTransaction, updateTransaction
 } from '../../../src/main/repo/transactions'
 import { createCategory, updateCategory } from '../../../src/main/repo/categories'
 import { updateAccount } from '../../../src/main/repo/accounts'
@@ -144,3 +144,46 @@ test('remover e recriar com o devolvido restaura o lançamento', () => {
   expect(createTransaction(db, rest)).toMatchObject(rest)
 })
 test('remover inexistente lança', () => expect(() => removeTransaction(env.db, 999)).toThrow())
+
+describe('restaurar um lançamento excluído (Desfazer)', () => {
+  test('com a conta arquivada depois de excluir, volta igual e com o mesmo id', () => {
+    const { db, despesa, conta } = env
+    const t = createTransaction(db, { ...despesa, tags: ['Casa'] })
+    const removed = removeTransaction(db, t.id)
+    updateAccount(db, conta.id, { archived: true })
+    expect(restoreTransaction(db, removed)).toEqual(t)
+    expect(listTransactions(db).rows).toEqual([t])
+  })
+  test('com a categoria arquivada e a conta de destino arquivada', () => {
+    const { db, despesa, transf, mercado, destino } = env
+    const a = createTransaction(db, despesa)
+    const b = createTransaction(db, transf)
+    const ra = removeTransaction(db, a.id)
+    const rb = removeTransaction(db, b.id)
+    updateCategory(db, mercado.id, { archived: true })
+    updateAccount(db, destino.id, { archived: true })
+    expect(restoreTransaction(db, ra)).toEqual(a)
+    expect(restoreTransaction(db, rb)).toEqual(b)
+  })
+  test('id já ocupado: volta com um id novo', () => {
+    const { db, despesa } = env
+    const t = createTransaction(db, despesa)
+    const other = createTransaction(db, { ...despesa, description: 'Outro' })
+    const restored = restoreTransaction(db, { ...t, id: other.id, description: 'Volta' })
+    expect(restored.id).not.toBe(other.id)
+    expect(listTransactions(db).total).toBe(3)
+  })
+  test('conta que já não existe: recusa sem gravar', () => {
+    const { db, despesa } = env
+    const t = removeTransaction(db, createTransaction(db, despesa).id)
+    expect(() => restoreTransaction(db, { ...t, accountId: 99_999 })).toThrow(ValidationError)
+    expect(listTransactions(db).total).toBe(0)
+  })
+  test('o resto continua validado (arquivada só vale para a referência que o lançamento já tinha)', () => {
+    const { db, despesa } = env
+    const t = removeTransaction(db, createTransaction(db, despesa).id)
+    expect(() => restoreTransaction(db, { ...t, amountCents: 0 })).toThrow(ValidationError)
+    expect(() => restoreTransaction(db, { ...t, kind: 'receita' })).toThrow(ValidationError)
+    expect(listTransactions(db).total).toBe(0)
+  })
+})

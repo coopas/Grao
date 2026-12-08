@@ -1,6 +1,6 @@
 import { isISODate, type PeriodKind } from '@shared/dates'
 import { SETTING_KEYS, type AccountInput, type AccountPatch, type CategoryInput, type CategoryPatch, type SettingKey } from '@shared/api'
-import type { TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
+import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
 import { ACCOUNT_TYPES, CATEGORY_KINDS } from '@shared/validate'
 import { TITLE_BAR_STATES, type TitleBarState } from './title-bar'
 
@@ -118,6 +118,12 @@ export function transactionInput(v: unknown): TransactionInput {
     notes: str(o.notes ?? '', 'observações', LIMITS.notes),
     tags: tags(o.tags)
   }
+}
+
+/** Lançamento completo, com o id que tinha (para restaurar depois de excluir). */
+export function transaction(v: unknown): Transaction {
+  const o = obj(v)
+  return { id: id(o.id), ...transactionInput(o) }
 }
 
 function count(v: unknown, what: string, min: number): number {

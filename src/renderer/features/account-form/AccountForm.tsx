@@ -1,20 +1,24 @@
 import { useId, useState, type FormEvent } from 'react'
 import type { AccountType, Account } from '@shared/types'
 import type { AccountInput } from '@shared/api'
+import { validateAccount, type AccountError } from '@shared/validate'
 import { callApi, grao } from '../../api'
 import { invalidateAll } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
-import { MoneyInput } from '../../ui/MoneyInput'
+import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { useToast } from '../../ui/Toast'
 import { ACCOUNT_TYPE_INFO, ACCOUNT_TYPE_ORDER } from './accountTypes'
 import styles from './AccountForm.module.css'
 
-const FIELD_MESSAGES: Record<string, string> = {
+const FIELD_MESSAGES: Record<AccountError, string> = {
   nome: 'Dê um nome à conta (até 60 caracteres)',
   tipo: 'Escolha um tipo',
   saldo: 'Saldo fora do limite'
 }
+const UNREADABLE = 'Valor inválido'
+
+const isAccountError = (code: string): code is AccountError => code in FIELD_MESSAGES
 
 interface AccountFormProps {
   /** Sem conta: cria; com conta: edita. */
@@ -31,10 +35,11 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
   const [type, setType] = useState<AccountType | null>(account?.type ?? null)
   const [cents, setCents] = useState<number | null>(stored === 0 ? null : Math.abs(stored))
   const [negative, setNegative] = useState(stored < 0)
-  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [amountState, setAmountState] = useState<MoneyState>(stored === 0 ? 'vazio' : 'ok')
+  const [errors, setErrors] = useState<Partial<Record<AccountError, string>>>({})
   const [saving, setSaving] = useState(false)
 
-  function clear(field: string): void {
+  function clear(field: AccountError): void {
     setErrors((current) => {
       if (!(field in current)) return current
       const { [field]: _removed, ...rest } = current
@@ -45,12 +50,21 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
     if (saving) return
+    // Texto que não se lê como valor nunca vira R$ 0,00: o saldo de todas as contas mudaria.
     const amount = cents ?? 0
     const input = {
       name: name.trim(),
       type: type as AccountType,
       initialBalanceCents: negative && amount > 0 ? -amount : amount
     } satisfies AccountInput
+    const local: Partial<Record<AccountError, string>> = Object.fromEntries(
+      validateAccount({ ...input, type: type ?? '' }).map((code) => [code, FIELD_MESSAGES[code]])
+    )
+    if (amountState === 'invalido') local.saldo = UNREADABLE
+    if (Object.keys(local).length > 0) {
+      setErrors(local)
+      return
+    }
     setSaving(true)
     try {
       const result = await callApi(() => (account ? grao.accounts.update(account.id, input) : grao.accounts.create(input)))
@@ -60,7 +74,7 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
         onClose()
         return
       }
-      const known = (result.codes ?? []).filter((code) => code in FIELD_MESSAGES)
+      const known = (result.codes ?? []).filter(isAccountError)
       if (known.length > 0) setErrors(Object.fromEntries(known.map((code) => [code, FIELD_MESSAGES[code]])))
       else toast.show(result.error)
     } finally {
@@ -138,8 +152,9 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
           id={ids.balance}
           allowZero
           valueCents={cents}
-          onChange={(value) => {
+          onChange={(value, state) => {
             setCents(value)
+            setAmountState(state)
             clear('saldo')
           }}
         />

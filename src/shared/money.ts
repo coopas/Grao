@@ -13,7 +13,9 @@ export function parseBRL(input: string): number | null {
   if (commas === 1) {
     const [left, right] = text.split(',')
     if (!/^\d{1,2}$/.test(right)) return null
-    intPart = left === '' ? '0' : left.replace(/\./g, '')
+    const int = integerPart(left)
+    if (int === null) return null
+    intPart = int
     decPart = right
   } else {
     const m = /^(.*)\.(\d{1,2})$/.exec(text)
@@ -22,7 +24,9 @@ export function parseBRL(input: string): number | null {
       intPart = m[1] === '' ? '0' : m[1]
       decPart = m[2]
     } else {
-      intPart = text.replace(/\./g, '')
+      const int = integerPart(text)
+      if (int === null) return null
+      intPart = int
     }
   }
   if (!/^\d+$/.test(intPart) || intPart.length > 12) return null
@@ -30,6 +34,13 @@ export function parseBRL(input: string): number | null {
   const cents = Number(intPart) * 100 + Number(decPart.padEnd(2, '0') || '0')
   if (cents <= 0 || cents > MAX_CENTS) return null
   return cents
+}
+
+/** Parte inteira sem pontos; com pontos, eles só podem separar milhares ("1.234.567"). */
+function integerPart(text: string): string | null {
+  if (text === '') return '0'
+  if (!text.includes('.')) return text
+  return /^\d{1,3}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : null
 }
 
 /** Formata centavos como `R$ 1.234,56`, com espaço comum e sinal U+2212 para negativos. */

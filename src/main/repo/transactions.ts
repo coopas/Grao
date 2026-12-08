@@ -153,6 +153,29 @@ export function updateTransaction(db: Db, id: number, i: TransactionInput): Tran
   })
 }
 
+/**
+ * Põe de volta um lançamento excluído ("Desfazer"). Mantém o id se ele estiver livre. Conta, destino e
+ * categoria podem ter sido arquivados depois da exclusão: valem as mesmas que o lançamento já tinha,
+ * desde que ainda existam. Todo o resto é validado como num lançamento novo.
+ */
+export function restoreTransaction(db: Db, t: Transaction): Transaction {
+  return db.transaction(() => {
+    const { id: wanted, ...i } = t
+    assertValid(db, i, t)
+    const free = getTransaction(db, wanted) === undefined
+    const r = db.run(
+      `INSERT INTO transactions (${free ? 'id, ' : ''}kind, status, date, amount_cents, account_id, dest_account_id, category_id, description, notes)
+       VALUES (${free ? '?, ' : ''}?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ...(free ? [wanted] : []),
+      i.kind, i.status, i.date, i.amountCents, i.accountId, i.destAccountId ?? null, i.categoryId ?? null,
+      i.description.trim(), i.notes ?? ''
+    )
+    const id = free ? wanted : r.lastInsertRowid
+    replaceTags(db, id, cleanTags(i.tags))
+    return getTransaction(db, id)!
+  })
+}
+
 export function removeTransaction(db: Db, id: number): Transaction {
   return db.transaction(() => {
     const t = getTransaction(db, id)

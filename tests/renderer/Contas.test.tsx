@@ -126,3 +126,43 @@ test('falha da ponte ao arquivar mostra o aviso', async () => {
   await userEvent.click(within(modal).getByRole('button', { name: 'Arquivar' }))
   expect(await screen.findByText('Algo deu errado. Nada foi alterado.')).toBeInTheDocument()
 })
+
+test.each(['-500', '1.000,5a', '12,345'])('saldo inicial ilegível (%s) mostra "Valor inválido" e não grava', async (typed) => {
+  api.accounts.create.mockResolvedValue({ ok: true, value: { ...nubank } })
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  await userEvent.type(within(drawer).getByLabelText('Nome'), 'Caixa')
+  await userEvent.click(within(drawer).getByRole('radio', { name: /Dinheiro/ }))
+  await userEvent.type(within(drawer).getByLabelText('Saldo inicial'), typed)
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+
+  expect(await within(drawer).findByText('Valor inválido')).toBeInTheDocument()
+  expect(api.accounts.create).not.toHaveBeenCalled()
+})
+
+test('editar conta com saldo ilegível não zera o saldo inicial', async () => {
+  api.accounts.list.mockResolvedValue([nubank])
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Editar Nubank' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Editar conta' })
+  const field = within(drawer).getByLabelText('Saldo inicial')
+  await userEvent.clear(field)
+  await userEvent.type(field, '1.23,45')
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Salvar' }))
+
+  expect(await within(drawer).findByText('Valor inválido')).toBeInTheDocument()
+  expect(api.accounts.update).not.toHaveBeenCalled()
+})
+
+test('sem tipo escolhido o erro aparece no campo, sem chamar a ponte', async () => {
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  await userEvent.type(within(drawer).getByLabelText('Nome'), 'Caixa')
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+
+  expect(await within(drawer).findByText('Escolha um tipo')).toBeInTheDocument()
+  expect(screen.queryByText(/Dados inválidos/)).not.toBeInTheDocument()
+  expect(api.accounts.create).not.toHaveBeenCalled()
+})

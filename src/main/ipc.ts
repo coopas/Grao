@@ -21,7 +21,7 @@ import { CategoryInUseError, categoryUsage, createCategory, listCategories, remo
 import { InvalidDestinationError, NotFoundError } from './repo/errors'
 import { getSetting, setSetting } from './repo/settings'
 import {
-  allTransactions, createTransaction, listTags, listTransactions, removeTransaction, updateTransaction
+  allTransactions, createTransaction, listTags, listTransactions, removeTransaction, restoreTransaction, updateTransaction
 } from './repo/transactions'
 import * as guard from './ipc-guards'
 import { applyTitleBar } from './title-bar'
@@ -112,6 +112,7 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
     'grao:transactions.create': (i) => safe(() => createTransaction(getDb(), guard.transactionInput(i))),
     'grao:transactions.update': (id, i) => safe(() => updateTransaction(getDb(), guard.id(id), guard.transactionInput(i))),
     'grao:transactions.remove': (id) => safe(() => removeTransaction(getDb(), guard.id(id))),
+    'grao:transactions.restore': (t) => safe(() => restoreTransaction(getDb(), guard.transaction(t))),
 
     'grao:tags.list': () => plain(() => listTags(getDb())),
 

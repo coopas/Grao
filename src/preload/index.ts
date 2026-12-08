@@ -21,7 +21,8 @@ const api: GraoApi = {
     list: (f) => call('transactions.list', f),
     create: (i) => call('transactions.create', i),
     update: (id, i) => call('transactions.update', id, i),
-    remove: (id) => call('transactions.remove', id)
+    remove: (id) => call('transactions.remove', id),
+    restore: (t) => call('transactions.restore', t)
   },
   tags: { list: () => call('tags.list') },
   dashboard: { get: (kind, ref) => call('dashboard.get', kind, ref) },

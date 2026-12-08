@@ -100,6 +100,17 @@ describe('argumentos não confiáveis', () => {
     })
     expect(r).toMatchObject({ ok: true })
   })
+  test('transactions.restore: traz de volta com conta arquivada e recusa formas erradas', async () => {
+    const t = createTransaction(env.db, env.despesa)
+    await call('grao:transactions.remove', t.id)
+    await call('grao:accounts.update', env.conta.id, { archived: true })
+    expect(await call('grao:transactions.restore', t)).toEqual({ ok: true, value: t })
+    for (const bad of [null, 'x', { ...t, id: 0 }, { ...t, id: '1' }, { ...t, amountCents: '10' }]) {
+      await refused('grao:transactions.restore', bad)
+    }
+    const gone = await call('grao:transactions.restore', { ...t, id: 500, accountId: 99_999 })
+    expect(gone).toMatchObject({ ok: false, codes: ['conta'] })
+  })
   test('ids inválidos em update/remove', async () => {
     for (const bad of ['1', 0, -3, 1.2, null, undefined, {}]) {
       await refused('grao:transactions.update', bad, tx())

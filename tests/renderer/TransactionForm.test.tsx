@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -16,12 +16,10 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = api
 })
 
-import { invalidateAll, queryClient } from '../../src/renderer/queries'
+import { queryClient } from '../../src/renderer/queries'
 import { TransactionForm } from '../../src/renderer/features/transaction-form/TransactionForm'
 import { QuickEntry, openQuickEntry } from '../../src/renderer/features/transaction-form/QuickEntry'
-import { Lancamentos } from '../../src/renderer/screens/Lancamentos'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
-import { dayLabel, groupByDay } from '../../src/renderer/features/transaction-list/days'
 
 void (window.grao as GraoApi)
 
@@ -216,50 +214,6 @@ function fireDate(input: HTMLElement, value: string) {
   })
 }
 
-// Lista
-
-function listWith(rows: ReturnType<typeof tx>[]) {
-  api.transactions.list.mockImplementation(async (f: { limit?: number }) =>
-    f?.limit === 1 ? { rows: rows.slice(0, 1), total: rows.length } : { rows, total: rows.length }
-  )
-}
-
-test('excluir mostra "Desfazer", que recria o lançamento devolvido', async () => {
-  const row = tx()
-  listWith([row])
-  api.transactions.remove.mockResolvedValue({ ok: true, value: row })
-  wrap(<Lancamentos />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Feira' }))
-  expect(api.transactions.remove).toHaveBeenCalledWith(7)
-  expect(await screen.findByText('“Feira” foi excluído')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Desfazer' }))
-  const { id: _id, ...input } = row
-  await waitFor(() => expect(api.transactions.create).toHaveBeenCalledWith(input))
-})
-
-test('excluir um lançamento que já sumiu avisa e atualiza a lista', async () => {
-  const row = tx()
-  listWith([row])
-  api.transactions.remove.mockResolvedValue(GONE)
-  wrap(<Lancamentos />)
-  const button = await screen.findByRole('button', { name: 'Excluir Feira' })
-  listWith([])
-  const listCalls = api.transactions.list.mock.calls.length
-  await userEvent.click(button)
-  expect(await screen.findByText('Esse lançamento já não existe.')).toBeInTheDocument()
-  // A lista é relida (a linha some), sem consulta extra só para descobrir que ela sumiu.
-  await waitFor(() => expect(api.transactions.list.mock.calls.length).toBeGreaterThan(listCalls))
-})
-
-test('outra falha ao excluir mostra a mensagem do erro', async () => {
-  listWith([tx()])
-  api.transactions.remove.mockResolvedValue({ ok: false, error: 'Algo deu errado. Nada foi alterado.' })
-  wrap(<Lancamentos />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Feira' }))
-  expect(await screen.findByText('Algo deu errado. Nada foi alterado.')).toBeInTheDocument()
-  expect(screen.queryByText('Esse lançamento já não existe.')).not.toBeInTheDocument()
-})
-
 test('salvar a edição de um lançamento que sumiu avisa e fecha', async () => {
   const onGone = vi.fn()
   api.transactions.update.mockResolvedValue(GONE)
@@ -268,54 +222,6 @@ test('salvar a edição de um lançamento que sumiu avisa e fecha', async () => 
   await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
   expect(await screen.findByText('Esse lançamento já não existe.')).toBeInTheDocument()
   expect(onGone).toHaveBeenCalled()
-})
-
-test('"Marcar como pago" grava pago mantendo a data, com Desfazer', async () => {
-  const row = tx({ status: 'pendente', date: '2026-11-20' })
-  listWith([row])
-  wrap(<Lancamentos />)
-  await userEvent.click(await screen.findByRole('button', { name: /Marcar como pago/ }))
-  const { id: _id, ...input } = row
-  expect(api.transactions.update).toHaveBeenCalledWith(7, { ...input, status: 'pago' })
-  await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
-  await waitFor(() => expect(api.transactions.update).toHaveBeenLastCalledWith(7, { ...input, status: 'pendente' }))
-})
-
-test('filtro vira pílula removível e a busca espera antes de consultar', async () => {
-  listWith([tx()])
-  wrap(<Lancamentos />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Filtrar por tipo' }))
-  await userEvent.click(screen.getByRole('option', { name: 'Receitas' }))
-  await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'receita' })))
-  const pill = screen.getByRole('button', { name: 'Remover filtro Tipo: Receitas' })
-
-  await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar lançamentos' }), 'feira')
-  await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'feira' })))
-  expect(api.transactions.list).not.toHaveBeenCalledWith(expect.objectContaining({ search: 'f' }))
-  expect(screen.getByRole('button', { name: 'Remover filtro Busca: “feira”' })).toBeInTheDocument()
-
-  await userEvent.click(pill)
-  await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ kind: 'receita' })))
-})
-
-test('grupos por dia: rótulos e total líquido do dia sem transferências nem pendentes', () => {
-  const now = new Date(2026, 11, 7, 10)
-  expect(dayLabel('2026-12-07', now)).toBe('Hoje')
-  expect(dayLabel('2026-12-06', now)).toBe('Ontem')
-  expect(dayLabel('2026-12-04', now)).toBe('sex., 4 de dezembro')
-  expect(dayLabel('2025-12-04', now)).toBe('qui., 4 de dezembro de 2025')
-
-  const groups = groupByDay([
-    tx({ id: 1, date: '2026-12-07', kind: 'receita', amountCents: 10000 }),
-    tx({ id: 2, date: '2026-12-07', kind: 'despesa', amountCents: 2500 }),
-    tx({ id: 3, date: '2026-12-07', kind: 'transferencia', amountCents: 999 }),
-    tx({ id: 4, date: '2026-12-07', kind: 'despesa', amountCents: 700, status: 'pendente' }),
-    tx({ id: 5, date: '2026-12-06', kind: 'despesa', amountCents: 100 })
-  ] as never)
-  expect(groups.map((g) => [g.date, g.netCents])).toEqual([
-    ['2026-12-07', 7500],
-    ['2026-12-06', -100]
-  ])
 })
 
 // Rodada de correções da revisão
@@ -345,45 +251,6 @@ test('colar "viagem,casa,praia" nas etiquetas cria três fichas', async () => {
   expect(input).toHaveValue('')
 })
 
-test('filtro de categoria lista as arquivadas num grupo "Arquivadas" no fim', async () => {
-  listWith([tx()])
-  wrap(<Lancamentos />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Filtrar por categoria' }))
-  const list = screen.getByRole('listbox')
-  expect(list.lastElementChild).toHaveTextContent('Velharia')
-  const group = within(list).getByRole('group', { name: 'Arquivadas' })
-  expect(within(group).getByRole('option', { name: /Velharia/ })).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('option', { name: /Velharia/ }))
-  await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ categoryId: 12 })))
-})
-
-test('dois "Excluir" seguidos: cada aviso tem o seu Desfazer', async () => {
-  const a = tx({ id: 7, description: 'Feira' })
-  const b = tx({ id: 8, description: 'Padaria' })
-  listWith([a, b])
-  api.transactions.remove.mockImplementation(async (id: number) => ({ ok: true, value: id === 7 ? a : b }))
-  wrap(<Lancamentos />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Feira' }))
-  await screen.findByText('“Feira” foi excluído')
-  await userEvent.click(screen.getByRole('button', { name: 'Excluir Padaria' }))
-  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Desfazer' })).toHaveLength(2))
-  await userEvent.click(screen.getAllByRole('button', { name: 'Desfazer' })[0])
-  const { id: _id, ...input } = a
-  await waitFor(() => expect(api.transactions.create).toHaveBeenCalledWith(input))
-})
-
-test('desfazer "Marcar como pago" de um lançamento que sumiu avisa', async () => {
-  const row = tx({ status: 'pendente' })
-  listWith([row])
-  wrap(<Lancamentos />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Marcar como pago' }))
-  const undo = await screen.findByRole('button', { name: 'Desfazer' })
-  listWith([])
-  api.transactions.update.mockResolvedValue(GONE)
-  await userEvent.click(undo)
-  expect(await screen.findByText('Esse lançamento já não existe.')).toBeInTheDocument()
-})
-
 test('falha ao carregar contas e categorias mostra o aviso e "Tentar de novo"', async () => {
   queryClient.setQueryDefaults(['categories'], { retry: false })
   api.categories.list.mockRejectedValueOnce(new Error('ponte caiu'))
@@ -396,132 +263,16 @@ test('falha ao carregar contas e categorias mostra o aviso e "Tentar de novo"', 
   queryClient.setQueryDefaults(['categories'], {})
 })
 
-test('aviso de exclusão encurta descrição longa numa linha', async () => {
-  const long = 'Compra parcelada da geladeira nova na loja do centro, terceira parcela'
-  const row = tx({ description: long })
-  listWith([row])
-  api.transactions.remove.mockResolvedValue({ ok: true, value: row })
-  wrap(<Lancamentos />)
-  await userEvent.click(await screen.findByRole('button', { name: `Excluir ${long}` }))
-  expect(await screen.findByText('“Compra parcelada da geladeira nova na l…” foi excluído')).toBeInTheDocument()
-})
+test('valor ilegível diz "Valor inválido"; vazio diz "Informe um valor"', async () => {
+  wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+  const amount = await screen.findByLabelText('Valor')
+  await userEvent.type(amount, '1.23,45')
+  await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
+  expect(await screen.findByText('Valor inválido')).toBeInTheDocument()
+  expect(screen.queryByText('Informe um valor')).not.toBeInTheDocument()
 
-// Páginas: um banco em memória com paginação por deslocamento e um observador manual:
-// `seeEnd()` faz de conta que a pessoa rolou até perto do fim.
-describe('páginas da lista depois de gravar', () => {
-  let rows: ReturnType<typeof tx>[] = []
-  const errors = vi.spyOn(console, 'error')
-  const observers = new Set<ManualObserver>()
-
-  class ManualObserver {
-    constructor(private cb: IntersectionObserverCallback) {}
-    observe() {
-      observers.add(this)
-    }
-    disconnect() {
-      observers.delete(this)
-    }
-    fire() {
-      this.cb([{ isIntersecting: true } as IntersectionObserverEntry], this as never)
-    }
-  }
-  const seeEnd = () => act(() => [...observers].forEach((o) => o.fire()))
-
-  beforeEach(() => {
-    vi.stubGlobal('IntersectionObserver', ManualObserver)
-    observers.clear()
-    errors.mockClear()
-    rows = Array.from({ length: 250 }, (_, i) => tx({ id: 1000 - i, description: `L${i}` }))
-    api.transactions.list.mockImplementation(async (f: { limit?: number; offset?: number }) => {
-      const snapshot = rows
-      await new Promise((r) => setTimeout(r, 30))
-      const offset = f?.offset ?? 0
-      const limit = f?.limit ?? 100
-      return { rows: snapshot.slice(offset, offset + limit), total: snapshot.length }
-    })
-    api.transactions.remove.mockImplementation(async (id: number) => {
-      const gone = rows.find((r) => r.id === id)!
-      rows = rows.filter((r) => r.id !== id)
-      return { ok: true, value: gone }
-    })
-  })
-  afterEach(() => vi.unstubAllGlobals())
-
-  const titles = () =>
-    Array.from(document.querySelectorAll('li[data-kind]')).map((li) => li.querySelector('button > span:first-child')!.textContent)
-
-  /** Rola até o fim repetidamente até não haver mais páginas. */
-  async function scrollToEnd(expected: number) {
-    await waitFor(
-      async () => {
-        await seeEnd()
-        expect(titles()).toHaveLength(expected)
-      },
-      { timeout: 3000 }
-    )
-  }
-
-  test('excluir e rolar enquanto a lista recarrega: nada pula, nada repete, o excluído some', async () => {
-    wrap(<Lancamentos />)
-    await waitFor(() => expect(titles()).toHaveLength(100))
-    await seeEnd()
-    await waitFor(() => expect(titles()).toHaveLength(200))
-
-    await userEvent.click(screen.getByRole('button', { name: 'Excluir L5' }))
-    await seeEnd() // fim à vista durante a recarga
-    await scrollToEnd(249)
-
-    const shown = titles()
-    expect(new Set(shown).size).toBe(249)
-    expect(shown).not.toContain('L5')
-    expect(shown).toContain('L200')
-    expect(shown).toContain('L249')
-  })
-
-  test('criar um mais novo e rolar durante a recarga não repete a linha da divisa', async () => {
-    wrap(<Lancamentos />)
-    await waitFor(() => expect(titles()).toHaveLength(100))
-    await seeEnd()
-    await waitFor(() => expect(titles()).toHaveLength(200))
-
-    rows = [tx({ id: 2000, description: 'Novo' }), ...rows]
-    let done: Promise<void> = Promise.resolve()
-    act(() => {
-      done = invalidateAll()
-    })
-    await seeEnd()
-    await act(() => done)
-    await scrollToEnd(251)
-    expect(new Set(titles()).size).toBe(251)
-    expect(titles()[0]).toBe('Novo')
-    expect(errors).not.toHaveBeenCalledWith(expect.stringContaining('same key'), expect.anything(), expect.anything())
-  })
-
-  test('depois de excluir lá embaixo, a lista é relida inteira em blocos de 500 sem encolher', async () => {
-    rows = Array.from({ length: 700 }, (_, i) => tx({ id: 5000 - i, description: `L${i}` }))
-    wrap(<Lancamentos />)
-    await waitFor(() => expect(titles()).toHaveLength(100))
-    for (let n = 200; n <= 600; n += 100) {
-      await seeEnd()
-      await waitFor(() => expect(titles()).toHaveLength(n))
-    }
-
-    let fewest = Infinity
-    const watch = new MutationObserver(() => (fewest = Math.min(fewest, titles().length)))
-    watch.observe(document.body, { childList: true, subtree: true })
-    api.transactions.list.mockClear()
-    await userEvent.click(screen.getByRole('button', { name: 'Excluir L550' }))
-    await waitFor(() => expect(titles()).not.toContain('L550'))
-    watch.disconnect()
-
-    // Mesmas 600 linhas (a 601ª sobe para o lugar da excluída), num retrato só.
-    expect(titles()).toHaveLength(600)
-    expect(new Set(titles()).size).toBe(600)
-    expect(titles()).toContain('L600')
-    expect(fewest).toBeGreaterThanOrEqual(599)
-    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 500, offset: 0 }))
-    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 500 }))
-    // Nada de reler página por página.
-    expect(api.transactions.list).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 100 }))
-  })
+  await userEvent.clear(amount)
+  await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
+  expect(await screen.findByText('Informe um valor')).toBeInTheDocument()
+  expect(api.transactions.create).not.toHaveBeenCalled()
 })

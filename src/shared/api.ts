@@ -43,6 +43,8 @@ export interface GraoApi {
     create(i: TransactionInput): Promise<Result<Transaction>>
     update(id: number, i: TransactionInput): Promise<Result<Transaction>>
     remove(id: number): Promise<Result<Transaction>>
+    /** Põe de volta um lançamento devolvido por `remove` ("Desfazer"), aceitando a conta ou categoria arquivada que ele já tinha. */
+    restore(t: Transaction): Promise<Result<Transaction>>
   }
   tags: { list(): Promise<string[]> }
   dashboard: { get(kind: PeriodKind, ref: ISODate): Promise<Dashboard> }

@@ -16,9 +16,18 @@ function parseField(text: string, allowZero = false): number | null {
   return parseBRL(text)
 }
 
+/** Estado do texto do campo: vazio, um valor aceito ou algo que não dá para ler como valor. */
+export type MoneyState = 'vazio' | 'ok' | 'invalido'
+
+function fieldState(text: string, cents: number | null): MoneyState {
+  if (text.trim() === '') return 'vazio'
+  return cents === null ? 'invalido' : 'ok'
+}
+
 interface MoneyInputProps {
   valueCents: number | null
-  onChange(cents: number | null): void
+  /** `null` tanto para vazio quanto para ilegível; `state` separa os dois. */
+  onChange(cents: number | null, state: MoneyState): void
   /** Com `id`, o rótulo vem de um `<label htmlFor>` externo; sem ele, usa `label`. */
   id?: string
   label?: string
@@ -59,8 +68,10 @@ export function MoneyInput({ valueCents, onChange, id, label = 'Valor', autoFocu
         autoFocus={autoFocus}
         value={text}
         onChange={(event) => {
-          setText(event.target.value)
-          onChange(parseField(event.target.value, allowZero))
+          const next = event.target.value
+          const cents = parseField(next, allowZero)
+          setText(next)
+          onChange(cents, fieldState(next, cents))
         }}
         onBlur={() => {
           const cents = parseField(text, allowZero)

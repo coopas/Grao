@@ -11,9 +11,11 @@ import { accountOptions, archivedCategoryOptions, categoryOptions } from '../fea
 import { GONE_MESSAGE, isGone } from '../features/transaction-form/stale'
 import { dayLabel, groupByDay, monthLabel } from '../features/transaction-list/days'
 import { clearListPreset, listPreset } from '../features/transaction-list/preset'
+import { MarkPaid, type Payment } from '../features/transaction-list/MarkPaid'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
 import { invalidateAll, keys, useAccounts, useCategories, useTransactions, useTransactionsRefreshing } from '../queries'
 import { EmptyState } from '../ui/EmptyState'
+import { Modal } from '../ui/Modal'
 import { Picker, type PickerOption } from '../ui/Picker'
 import { useToast } from '../ui/Toast'
 import { ScreenHeader } from './ScreenHeader'
@@ -110,6 +112,9 @@ export function Lancamentos() {
   const toastRef = useRef(toast)
   toastRef.current = toast
 
+  const [paying, setPaying] = useState<Transaction | null>(null)
+  const [payBusy, setPayBusy] = useState(false)
+
   const failed = useCallback(async (result: Extract<Result<unknown>, { ok: false }>) => {
     if (isGone(result)) {
       await invalidateAll()
@@ -118,6 +123,34 @@ export function Lancamentos() {
       toastRef.current.show(result.error)
     }
   }, [])
+
+  /** Grava o pagamento; "Desfazer" volta a situação, a data e a conta de antes. */
+  async function confirmPaid(tx: Transaction, payment: Payment): Promise<void> {
+    if (busy.current.has(tx.id)) return
+    busy.current.add(tx.id)
+    setPayBusy(true)
+    try {
+      const result = await callApi(() =>
+        grao.transactions.update(tx.id, { ...toInput(tx), status: 'pago', date: payment.date, accountId: payment.accountId })
+      )
+      setPaying(null)
+      if (!result.ok) return void (await failed(result))
+      await invalidateAll()
+      toastRef.current.show('Marcado como pago', {
+        label: 'Desfazer',
+        async run() {
+          const back = await callApi(() =>
+            grao.transactions.update(tx.id, { ...toInput(result.value), status: tx.status, date: tx.date, accountId: tx.accountId })
+          )
+          if (!back.ok) return void (await failed(back))
+          await invalidateAll()
+        }
+      })
+    } finally {
+      busy.current.delete(tx.id)
+      setPayBusy(false)
+    }
+  }
 
   const actions = useMemo<RowActions>(
     () => ({
@@ -134,7 +167,7 @@ export function Lancamentos() {
           toastRef.current.show(removed.description ? `“${clamp(removed.description)}” foi excluído` : 'Lançamento excluído', {
             label: 'Desfazer',
             async run() {
-              const back = await callApi(() => grao.transactions.create(toInput(removed)))
+              const back = await callApi(() => grao.transactions.restore(removed))
               await invalidateAll()
               toastRef.current.show(back.ok ? 'Lançamento restaurado' : back.error)
             }
@@ -143,25 +176,8 @@ export function Lancamentos() {
           busy.current.delete(tx.id)
         }
       },
-      async markPaid(tx) {
-        if (busy.current.has(tx.id)) return
-        busy.current.add(tx.id)
-        try {
-          const result = await callApi(() => grao.transactions.update(tx.id, { ...toInput(tx), status: 'pago' }))
-          if (!result.ok) return void (await failed(result))
-          await invalidateAll()
-          toastRef.current.show('Marcado como pago', {
-            label: 'Desfazer',
-            async run() {
-              const back = await callApi(() => grao.transactions.update(tx.id, { ...toInput(result.value), status: 'pendente' }))
-              if (!back.ok) return void (await failed(back))
-              await invalidateAll()
-            }
-          })
-        } finally {
-          busy.current.delete(tx.id)
-        }
-      }
+      // Pede a data e a conta antes de gravar (modal abaixo).
+      markPaid: (tx) => setPaying(tx)
     }),
     [failed]
   )
@@ -379,6 +395,18 @@ export function Lancamentos() {
           )}
         </>
       )}
+
+      <Modal open={paying !== null} onClose={() => !payBusy && setPaying(null)} title="Marcar como pago">
+        {paying && (
+          <MarkPaid
+            tx={paying}
+            accounts={accounts ?? []}
+            busy={payBusy}
+            onConfirm={(payment) => void confirmPaid(paying, payment)}
+            onCancel={() => setPaying(null)}
+          />
+        )}
+      </Modal>
     </>
   )
 }
