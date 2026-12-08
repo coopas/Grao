@@ -24,7 +24,9 @@ export const keys = {
   cards: ['cards'] as const,
   recurrences: ['recurrences'] as const,
   invoices: (cardId: number) => ['invoices', cardId] as const,
-  calendar: (from: ISODate, to: ISODate) => ['calendar', from, to] as const
+  paymentPreview: (cardId: number, cents: number, date: ISODate) => ['invoices', cardId, 'preview', cents, date] as const,
+  calendar: (from: ISODate, to: ISODate) => ['calendar', from, to] as const,
+  daySums: (from: ISODate, to: ISODate) => ['daySums', from, to] as const
 }
 
 /**
@@ -56,6 +58,28 @@ export function useInvoices(cardId: number | null) {
     },
     enabled: cardId !== null
   })
+}
+
+/**
+ * Para onde iria um pagamento de `cents` no cartão, na data `date` (a regra das faturas, no processo principal).
+ * Só com um valor e uma data que servem; a resposta anterior fica à vista enquanto a nova chega.
+ */
+export function usePaymentPreview(cardId: number, cents: number | null, date: ISODate, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.paymentPreview(cardId, cents ?? 0, date),
+    queryFn: async () => {
+      const result = await grao.cards.previewPayment(cardId, cents as number, date)
+      if (!result.ok) throw new Error(result.error)
+      return result.value
+    },
+    enabled: enabled && cents !== null && cents > 0,
+    placeholderData: keepPreviousData
+  })
+}
+
+/** O total de cada dia de `from` a `to`, da API (o cabeçalho dos dias da lista sem filtro). */
+export function useDaySums(from: ISODate, to: ISODate, enabled: boolean) {
+  return useQuery({ queryKey: keys.daySums(from, to), queryFn: () => grao.transactions.daySums(from, to), enabled })
 }
 
 /** Todas as contas, arquivadas inclusive, cada uma com o saldo de hoje. */

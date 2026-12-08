@@ -26,11 +26,11 @@ import {
   changeAmount, createRecurrence, endRecurrence, fromTransaction, generateDue, moveRecurrence, prepareArchive, prepareUnarchive, removeRecurrence,
   repairRecurrence, restoreRecurrence, setPaused, settleOccurrence, updateRecurrence
 } from './repo/recurrences'
-import { calendar, cardInvoices, cardSummaries, dashboard, invoiceOptions, recurrenceSummaries } from './views'
+import { calendar, cardInvoices, cardPaymentPreview, cardSummaries, dashboard, invoiceOptions, recurrenceSummaries } from './views'
 import { getSetting, setSetting } from './repo/settings'
 import { listTagsWithUsage, removeTag, renameTag, TagExistsError } from './repo/tags'
 import {
-  allTransactions, createTransaction, listTags, listTransactions, moveToInvoice, payInvoice, removeGroup, removeTransaction, restoreMany,
+  allTransactions, createTransaction, daySums, listTags, listTransactions, moveToInvoice, payInvoice, removeGroup, removeTransaction, restoreMany,
   restoreTransaction, updateGroup, updateTransaction
 } from './repo/transactions'
 import * as guard from './ipc-guards'
@@ -209,6 +209,10 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
     'grao:transactions.updateGroup': (id, i) => safe(() => updateGroup(getDb(), guard.id(id), guard.transactionInput(i))),
     'grao:transactions.removeGroup': (id) => safe(() => removeGroup(getDb(), guard.id(id))),
     'grao:transactions.restoreMany': (rows) => safe(() => restoreMany(getDb(), guard.transactions(rows))),
+    'grao:transactions.daySums': (from, to) => plain(() => {
+      const range = guard.calendarRange(from, to)
+      return daySums(fresh(), range.from, range.to)
+    }),
     'grao:transactions.move': (id, direction) => safe(() => moveToInvoice(getDb(), guard.id(id), guard.direction(direction))),
 
     'grao:tags.list': () => plain(() => listTags(getDb())),
@@ -230,6 +234,8 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
       return cardInvoices(db, getCard(db, id), today())
     }),
     'grao:cards.choices': (cardId, date) => safe(() => invoiceOptions(getDb(), guard.id(cardId, 'cartão'), guard.day(date))),
+    'grao:cards.previewPayment': (cardId, cents, date) => safe(() =>
+      cardPaymentPreview(getDb(), guard.id(cardId, 'cartão'), guard.cents(cents), guard.day(date), today())),
     'grao:cards.pay': (p) => safe(() => payInvoice(getDb(), guard.paymentInput(p, today()), today())),
 
     'grao:recurrences.list': () => plain(() => recurrenceSummaries(fresh(), today())),
@@ -361,6 +367,21 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
     }, SAVE_UNKNOWN)
   }
 
+  /**
+   * Troca pelos dados de um backup com o banco aberto (Configurações › Backup). Uma recusa por dados ilegíveis
+   * acontece antes da troca: o banco em uso continua abrindo, e a mensagem diz isso (na recuperação não diria).
+   */
+  function importOpen(path: string): void {
+    try {
+      replaceData(() => importBackup({ livePath: host.livePath, backupPath: path, backupsDir: host.backupsDir, now: now() }))
+    } catch (e) {
+      if (e instanceof ExpectedError && e.codes.includes('dados-ilegiveis') && host.status() === null) {
+        throw new ExpectedError(`${e.message} Os dados que estão em uso continuam abrindo.`, e.codes)
+      }
+      throw e
+    }
+  }
+
   /** Diálogo de abrir; o caminho fica guardado aqui e só ele é aceito depois. */
   async function pick(): Promise<{ path: string; result: PickResult } | null> {
     picked = null
@@ -404,14 +425,14 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
       const path = guard.chosenPath(p, picked)
       picked = null
       assertImportable(path, host.livePath) // recusa sem fechar o banco
-      replaceData(() => importBackup({ livePath: host.livePath, backupPath: path, backupsDir: host.backupsDir, now: now() }))
+      importOpen(path)
     }, REPLACE_UNKNOWN),
     'grao:backup.listAuto': () => plain(() => listAutoBackups(host.backupsDir, now())),
     'grao:backup.restoreAuto': (p) => safe(() => {
       notWhileLocked('restaurar')
       const path = guard.listedPath(p, autoPaths())
       assertImportable(path, host.livePath)
-      replaceData(() => importBackup({ livePath: host.livePath, backupPath: path, backupsDir: host.backupsDir, now: now() }))
+      importOpen(path)
     }, REPLACE_UNKNOWN),
     /** Quantas cópias além das automáticas (de antes de importar, restaurar ou atualizar). */
     'grao:backup.otherCopies': () => plain(() => countKeptCopies(host.dataDir, host.backupsDir)),

@@ -70,7 +70,9 @@ export function createDataHost(dataDir: string, now: () => Date = () => new Date
         failure = null
         atRisk = null
       } else {
-        failure = { reason: s.reason, detail: s.detail, dataDir, ...(s.newerVersion ? { newerVersion: true } : {}) }
+        failure = {
+          reason: s.reason, detail: s.detail, dataDir, ...(s.newerVersion ? { newerVersion: true } : {}), ...(s.access ? { access: s.access } : {})
+        }
       }
     } catch (e) {
       // Último recurso: a tela de recuperação aparece mesmo com um erro que ninguém previu.

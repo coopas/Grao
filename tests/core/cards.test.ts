@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { cardPosition, cardsOwed, invoiceState, invoiceViews, isDue } from '@core/cards'
+import { cardPosition, cardsOwed, invoiceState, invoiceViews, isDue, previewPayment } from '@core/cards'
 import type { Card, CardFlow, Invoice, InvoiceSums } from '@shared/types'
 
 // Cartão: fechamento 10, vencimento 20, limite 500.000; faturas dez/26 a mar/27 (ids 1 a 4)
@@ -266,5 +266,31 @@ describe('para onde foi cada abatimento (allocations, settledOn)', () => {
     expect(without.map((v) => v.settledOn)).toEqual([null, null, null, null, null])
     const totals = (vs: typeof without) => vs.map((v) => [v.remainingCents, v.dueCents, v.ownRemainingCents, v.state])
     expect(totals(without)).toEqual(totals(withList))
+  })
+})
+
+describe('previewPayment: para onde iria um pagamento (a regra das faturas, sem gravar)', () => {
+  // Hoje 15/12: dez fechada (30.000), jan aberta (15.000), fev e mar futuras (10.000 cada).
+  const sums = [sum(1, 30_000), sum(2, 15_000), sum(3, 10_000), sum(4, 10_000)]
+  test('o que vence agora primeiro, depois as parcelas das seguintes, e só o resto é crédito', () => {
+    expect(previewPayment(invs, sums, '2026-12-15', [], { invoiceId: 1, date: '2026-12-15', cents: 70_000 })).toEqual({
+      movements: [{ toMonth: '2026-12', cents: 30_000 }, { toMonth: '2027-01', cents: 15_000 }, { toMonth: '2027-02', cents: 10_000 }, { toMonth: '2027-03', cents: 10_000 }],
+      unallocatedCents: 5_000
+    })
+  })
+  test('pagamentos que já existem vêm antes: o novo começa de onde eles pararam', () => {
+    const credits = [{ invoiceId: 1, kind: 'pagamento' as const, date: '2026-12-11', cents: 40_000, id: 7 }]
+    const paid = [sum(1, 30_000, 0, 40_000), sum(2, 15_000), sum(3, 10_000), sum(4, 10_000)]
+    expect(previewPayment(invs, paid, '2026-12-15', credits, { invoiceId: 2, date: '2026-12-15', cents: 20_000 })).toEqual({
+      movements: [{ toMonth: '2027-01', cents: 5_000 }, { toMonth: '2027-02', cents: 10_000 }, { toMonth: '2027-03', cents: 5_000 }],
+      unallocatedCents: 0
+    })
+  })
+  test('nada a abater: tudo fica de crédito; as faturas de verdade não mudam', () => {
+    const credits = [{ invoiceId: 1, kind: 'pagamento' as const, date: '2026-12-11', cents: 65_000, id: 7 }]
+    const paid = [sum(1, 30_000, 0, 65_000), sum(2, 15_000), sum(3, 10_000), sum(4, 10_000)]
+    const before = invoiceViews(invs, paid, '2026-12-15', credits)
+    expect(previewPayment(invs, paid, '2026-12-15', credits, { invoiceId: 2, date: '2026-12-15', cents: 1_000 })).toEqual({ movements: [], unallocatedCents: 1_000 })
+    expect(invoiceViews(invs, paid, '2026-12-15', credits)).toEqual(before)
   })
 })

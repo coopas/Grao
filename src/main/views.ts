@@ -1,8 +1,10 @@
 import { addDays, periodRange, type ISODate, type PeriodKind } from '@shared/dates'
+import { MAX_CENTS } from '@shared/money'
+import { ValidationError } from '@shared/validate'
 import type { CalendarEntry, CardSummary, Dashboard, InvoiceChoice, RecurrenceSummary } from '@shared/api'
 import type { Card, InvoiceView, MonthKey, Transaction } from '@shared/types'
 import { totalBalance } from '@core/balances'
-import { cardPosition, cardsOwed, invoiceViews, isDue } from '@core/cards'
+import { cardPosition, cardsOwed, invoiceViews, isDue, previewPayment, type PaymentPreview } from '@core/cards'
 import { addMonthsToKey, closingDate, dueDate, invoiceChoices, invoiceMonthFor } from '@core/cycle'
 import {
   agenda, byAgendaOrder, forecast, monthFigures, netWorthSeries, pendingShown, periodSummary, spendingByCategory
@@ -16,6 +18,24 @@ import { allTransactions, calendarRows, daySums } from './repo/transactions'
 
 // O que as telas leem de uma vez (painel, cartões, calendário, recorrências), montado de agregados SQL e das
 // regras puras de `core/`. Os totais de cartão vêm de `cardFlows`/`invoiceSums`, nunca das linhas.
+
+/**
+ * Para onde iria um pagamento de `cents` na data `date` (até hoje): a regra das faturas (`previewPayment`) com
+ * as faturas e os abatimentos do cartão como estão, lançado na aberta (ou na mais recente). Só leitura: nada é
+ * gravado (nem a fatura aberta que ainda não existe). Valor fora de 1..máximo → 'valor'; data depois de hoje → 'data'.
+ */
+export function cardPaymentPreview(db: Db, cardId: number, cents: number, date: ISODate, today: ISODate): PaymentPreview {
+  const card = getCard(db, cardId)
+  const errors: string[] = []
+  if (!Number.isInteger(cents) || cents < 1 || cents > MAX_CENTS) errors.push('valor')
+  if (date > today) errors.push('data')
+  if (errors.length) throw new ValidationError(errors)
+  const invoices = listInvoices(db, card.id)
+  const open = invoiceMonthFor(today, card.closingDay, invoices)
+  const into = invoices.find((i) => i.closeMonth === open) ?? invoices[invoices.length - 1]
+  if (!into) return { movements: [], unallocatedCents: cents }
+  return previewPayment(invoices, invoiceSums(db, card.id, today), today, invoiceCredits(db, card.id, today), { invoiceId: into.id, date, cents })
+}
 
 /**
  * Faturas do cartão, com saldo anterior, restante, o que pagar e estado de hoje. Cartão ativo garante uma
@@ -153,7 +173,9 @@ export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate, opt
   const hidden = new Set(listAccounts(db).filter((a) => a.archived).map((a) => a.id))
   for (const tx of calendarRows(db, from, to)) {
     if (tx.status === 'pendente' && !pendingShown(tx, hidden)) continue
-    items.push({ type: 'lancamento', date: tx.date, tx, amountCents: tx.amountCents })
+    // Paga antes do dia, com o pagamento fora da faixa: entra no dia da ocorrência ("paga em …").
+    const date = tx.date >= from && tx.date <= to ? tx.date : (tx.recurrence?.date ?? tx.date)
+    items.push({ type: 'lancamento', date, tx, amountCents: tx.amountCents })
   }
   if (options.days && from <= today) {
     for (const d of daySums(db, from, to < today ? to : today)) items.push({ type: 'dia', ...d, amountCents: d.spentCents })

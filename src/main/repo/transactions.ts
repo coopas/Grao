@@ -109,14 +109,17 @@ export function listTransactions(db: Db, f: TxFilter = {}): { rows: Transaction[
 
 /**
  * Lançamentos do calendário em [from, to]: os pendentes e os ligados a uma recorrência (pagos ou não), em
- * ordem de data. Só essas linhas são lidas (o resto do dia vai somado em `daySums`).
+ * ordem de data; e as cobranças de recorrência pagas antes do dia cuja ocorrência cai na faixa, mesmo com o
+ * pagamento fora dela (o dia da ocorrência mostra "paga em …"). Só essas linhas são lidas (o resto do dia vai
+ * somado em `daySums`).
  */
 export function calendarRows(db: Db, from: ISODate, to: ISODate): Transaction[] {
   return hydrate(db, db.all<TxRow>(
     `SELECT ${COLUMNS} FROM transactions
-     WHERE date BETWEEN ? AND ? AND (status = 'pendente' OR recurrence_id IS NOT NULL)
+     WHERE (date BETWEEN ? AND ? AND (status = 'pendente' OR recurrence_id IS NOT NULL))
+        OR (recurrence_id IS NOT NULL AND status = 'pago' AND recurrence_date BETWEEN ? AND ? AND date NOT BETWEEN ? AND ?)
      ORDER BY date, id`,
-    from, to
+    from, to, from, to, from, to
   ))
 }
 

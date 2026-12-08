@@ -55,7 +55,7 @@ export function RecurrenceDetail({ bill, overdue = null, accounts, cards, catego
       : bill.endDate >= today
         ? 'Nenhuma: a de hoje foi a última'
         : `Encerrada: sem cobranças desde ${dateWords(addDays(bill.endDate, 1), today)}`
-  else if (bill.attention) when = 'Parada até você conferir'
+  else if (bill.attention) when = 'Em espera até a data voltar ao normal'
   else if (blocked || userPaused) when = 'Pausada: nada é cobrado'
   else if (bill.startDate > today) when = `Começa em ${dateWords(bill.startDate, today)}`
   else if (bill.nextDate) when = capital(`${relativeDay(bill.nextDate, today)} · ${dateWords(bill.nextDate, today)}`)

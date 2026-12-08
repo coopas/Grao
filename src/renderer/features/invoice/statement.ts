@@ -1,6 +1,10 @@
 import type { ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { CreditAllocation, InvoiceView, MonthKey } from '@shared/types'
+import type { PaymentPreview } from '@shared/api'
+import { addMonthsToKey } from '@core/cycle'
+import { monthWords } from '../agenda/monthWords'
+import { dayMonth } from '../../dateWords'
 import { invoiceName, invoiceRole, type InvoiceRole } from './invoiceText'
 
 // Extrato de uma fatura montado só com os campos da API: a regra de quem quita o quê (dívida mais antiga
@@ -49,29 +53,58 @@ function group(list: CreditAllocation[], key: (a: CreditAllocation) => string): 
   return [...out.values()]
 }
 
-/** O verbo da sobra que já foi para uma fatura seguinte (no extrato e no modal de pagar). */
+/** O verbo da sobra que já foi para uma fatura seguinte (no extrato). */
 const ABATES = 'já abate'
 
 /**
- * Para onde vai um pagamento além do que vence agora, pela mesma regra das faturas (dívida mais antiga
- * primeiro): as faturas depois da aberta, cada uma até o que ela ainda deve, e o resto vira crédito. Em
- * palavras: ", que já abate a fatura de março", " de crédito para as próximas compras", ou a lista
- * (": R$ 200,00 já abate a fatura de fevereiro e R$ 100,00 fica de crédito para as próximas compras").
+ * Em palavras, para onde vai um pagamento além da fatura que se está pagando, a partir de `cards.previewPayment`
+ * (a regra das faturas roda no núcleo; aqui só se escolhem as palavras): o que ele quita antes numa fatura mais
+ * antiga, as compras da aberta, as parcelas das faturas seguintes (meses seguidos juntos: "de fevereiro a maio
+ * de 2027") e o crédito que sobra. Null quando ele só abate a própria fatura.
  */
-export function excessWords(extra: number, all: InvoiceView[], openMonth: MonthKey, today: ISODate): string {
-  let left = extra
-  const parts: { cents: number; text: string }[] = []
-  for (const v of [...all].sort((a, b) => (a.closeMonth < b.closeMonth ? -1 : 1))) {
-    if (left <= 0) break
-    if (v.closeMonth <= openMonth || v.ownRemainingCents <= 0) continue
-    const take = Math.min(left, v.ownRemainingCents)
-    parts.push({ cents: take, text: `${ABATES} a ${invoiceName(v, today)}` })
-    left -= take
+export function paymentWords(preview: PaymentPreview, paidMonth: MonthKey, openMonth: MonthKey, all: InvoiceView[], today: ISODate): string | null {
+  const byMonth = new Map(all.map((v) => [v.closeMonth, v]))
+  const name = (month: MonthKey) => {
+    const v = byMonth.get(month)
+    return v ? invoiceName(v, today) : 'outra fatura'
   }
-  if (parts.length === 0) return ' de crédito para as próximas compras'
-  if (left === 0 && parts.length === 1) return `, que ${parts[0].text}`
-  if (left > 0) parts.push({ cents: left, text: 'fica de crédito para as próximas compras' })
-  return `: ${joinNames(parts.map((p) => `${formatBRL(p.cents)} ${p.text}`))}`
+  const dueMonth = (month: MonthKey) => (byMonth.get(month)?.dueDate ?? `${month}-01`).slice(0, 7)
+  const sentences: string[] = []
+  const older = preview.movements.filter((m) => m.toMonth < paidMonth)
+  if (older.length) sentences.push(`Primeiro quita ${joinNames(older.map((m) => `${formatBRL(m.cents)} da ${name(m.toMonth)}`))}.`)
+
+  const parts: string[] = []
+  for (const m of preview.movements.filter((x) => x.toMonth > paidMonth && x.toMonth <= openMonth)) {
+    parts.push(`${formatBRL(m.cents)} abate também as compras da ${name(m.toMonth)}`)
+  }
+  // As seguintes, em grupos de meses seguidos.
+  const later = preview.movements.filter((m) => m.toMonth > paidMonth && m.toMonth > openMonth)
+  const runs: { first: MonthKey; last: MonthKey; cents: number }[] = []
+  for (const m of later) {
+    const run = runs[runs.length - 1]
+    if (run && addMonthsToKey(run.last, 1) === m.toMonth) (run.last = m.toMonth), (run.cents += m.cents)
+    else runs.push({ first: m.toMonth, last: m.toMonth, cents: m.cents })
+  }
+  for (const r of runs) {
+    const [a, b] = [dueMonth(r.first), dueMonth(r.last)]
+    const span = a === b ? monthWords(a, today) : a.slice(0, 4) === b.slice(0, 4) ? `${monthWords(a, `${a.slice(0, 4)}-01-01`)} a ${monthWords(b, today)}` : `${monthWords(a, today)} a ${monthWords(b, today)}`
+    parts.push(`${formatBRL(r.cents)} abate as parcelas de ${span}`)
+  }
+  if (preview.unallocatedCents > 0) parts.push(`${formatBRL(preview.unallocatedCents)} fica de crédito para as próximas compras`)
+  if (parts.length) sentences.push(`${joinNames(parts)}.`)
+  return sentences.length ? sentences.join(' ') : null
+}
+
+/**
+ * O saldo das fechadas anteriores que a fechada a pagar carrega, quando o vencimento de alguma delas já passou:
+ * esse dinheiro está em atraso (a fatura de agora segue "fechada" ou "vencida" pela própria data). `dueDate`: o
+ * vencimento mais antigo que passou. Null se não há saldo carregado em atraso.
+ */
+export function carriedOverdue(due: InvoiceView, all: InvoiceView[], today: ISODate): { cents: number; dueDate: ISODate } | null {
+  const older = all.filter((v) => v.closeMonth < due.closeMonth && v.ownRemainingCents > 0)
+  const late = older.filter((v) => v.dueDate < today)
+  if (late.length === 0) return null
+  return { cents: older.reduce((n, v) => n + v.ownRemainingCents, 0), dueDate: late[0].dueDate }
 }
 
 const joinNames = (names: string[]) =>
@@ -107,18 +140,24 @@ export function invoiceStatement(inv: InvoiceView, all: InvoiceView[], openMonth
     }
   }
 
-  // Na fechada mais recente, o que falta pagar traz o que ficou das fechadas anteriores.
+  // Na fechada mais recente, o que falta pagar traz o que ficou das fechadas anteriores ("em atraso" quando o
+  // vencimento delas já passou; só a fechada mais recente é "vencida").
   if (role === 'fechada') {
     const older = all.filter((v) => v.closeMonth < self && v.ownRemainingCents > 0)
     const carried = older.reduce((n, v) => n + v.ownRemainingCents, 0)
+    const late = carriedOverdue(inv, all, today)
     if (carried > 0) {
+      const lateSub = late ? ` · venceu em ${dayMonth(late.dueDate)}` : ''
       lines.push(
         older.length === 1
-          ? { key: 'anteriores', label: `Saldo que veio da ${name(older[0].closeMonth)}`, sub: 'o que faltou pagar dela', cents: carried }
+          ? {
+              key: 'anteriores', label: `Saldo ${late ? 'em atraso' : 'que veio'} da ${name(older[0].closeMonth)}`,
+              sub: `o que faltou pagar dela${lateSub}`, cents: carried
+            }
           : {
               key: 'anteriores',
-              label: 'Saldo das faturas anteriores',
-              sub: `o que faltou pagar das faturas de ${joinNames(older.map((v) => name(v.closeMonth).replace(/^fatura de /, '')))}`,
+              label: late ? 'Saldo em atraso das faturas anteriores' : 'Saldo das faturas anteriores',
+              sub: `o que faltou pagar das faturas de ${joinNames(older.map((v) => name(v.closeMonth).replace(/^fatura de /, '')))}${lateSub}`,
               cents: carried
             }
       )

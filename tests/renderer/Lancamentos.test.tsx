@@ -3,14 +3,15 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { GraoApi } from '../../src/shared/api'
-import { addMonths, todayLocal } from '../../src/shared/dates'
+import { addDays, addMonths, todayLocal } from '../../src/shared/dates'
+import { formatBRL } from '../../src/shared/money'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   transactions: {
     list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(), removeGroup: vi.fn(), restoreMany: vi.fn(),
-    move: vi.fn()
+    move: vi.fn(), daySums: vi.fn()
   },
   cards: { list: vi.fn(), invoices: vi.fn(), choices: vi.fn() },
   tags: { list: vi.fn() },
@@ -65,6 +66,7 @@ beforeEach(() => {
   api.settings.get.mockReset().mockResolvedValue(null)
   api.settings.set.mockReset().mockResolvedValue(undefined)
   api.transactions.list.mockReset().mockResolvedValue({ rows: [], total: 0 })
+  api.transactions.daySums.mockReset().mockResolvedValue([])
   api.transactions.create.mockReset().mockImplementation(async (i) => ({ ok: true, value: { id: 99, ...i } }))
   api.transactions.update.mockReset().mockImplementation(async (id, i) => ({ ok: true, value: { id, ...i } }))
   api.transactions.remove.mockReset()
@@ -312,6 +314,7 @@ test('linha de cartão: cartão, fatura curta, "2/6" e "movida"; estorno positiv
   const pagamento = tx({ id: 31, kind: 'transferencia', description: 'Pagamento da fatura', destCardId: 5, invoiceId: 31, categoryId: null })
   const conta = tx({ id: 32, description: 'Feira' })
   listWith([parcela, avista, estorno, pagamento, conta])
+  api.transactions.daySums.mockResolvedValue([{ date: conta.date, spentCents: 22_920, receivedCents: 0, count: 4 }])
   wrap(<Lancamentos />)
   const row = (name: string) => screen.getByText(name).closest('li') as HTMLElement
 
@@ -336,8 +339,9 @@ test('linha de cartão: cartão, fatura curta, "2/6" e "movida"; estorno positiv
   expect(screen.queryByRole('button', { name: 'Duplicar Pagamento da fatura' })).toBeNull()
   expect(screen.getByText('Pagamento da fatura').closest('button')).toBeNull()
   expect(screen.getByRole('button', { name: 'Excluir Pagamento da fatura' })).toBeInTheDocument()
-  // O dia conta a compra no cartão como despesa na própria data: −86,40 × 2 + 30,00 − 86,40 (Feira).
-  expect(screen.getByText('− R$ 229,20')).toBeInTheDocument()
+  // O total do dia, sem filtro, é o da API (o estorno já abate o gasto do dia lá): −229,20.
+  expect(api.transactions.daySums).toHaveBeenCalled()
+  expect(await screen.findByText('− R$ 229,20')).toBeInTheDocument()
 })
 
 describe('duplicar', () => {
@@ -678,6 +682,45 @@ describe('páginas da lista depois de gravar', () => {
     // Nada de reler página por página.
     expect(api.transactions.list).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 100 }))
   })
+
+  describe('total de um dia que passa da página 1 para a 2', () => {
+    const dayA = todayLocal()
+    const dayB = addDays(todayLocal(), -1)
+    const sectionOf = (date: string) => screen.getByRole('region', { name: dayLabel(date, new Date()) })
+    const dayTotal = (date: string) => sectionOf(date).querySelector('header [data-sign]')?.textContent ?? null
+
+    beforeEach(() => {
+      // 60 em A e 70 em B (de R$ 10,00 cada): a página 1 traz 60 de A e só 40 de B.
+      rows = [
+        ...Array.from({ length: 60 }, (_, i) => tx({ id: 5000 - i, date: dayA, amountCents: 1_000, description: `A${i}` })),
+        ...Array.from({ length: 70 }, (_, i) => tx({ id: 4000 - i, date: dayB, amountCents: 1_000, description: `B${i}` }))
+      ]
+      api.transactions.daySums.mockReset().mockResolvedValue([
+        { date: dayB, spentCents: 70_000, receivedCents: 0, count: 70 },
+        { date: dayA, spentCents: 60_000, receivedCents: 0, count: 60 }
+      ])
+    })
+
+    test('sem filtro: o dia leva o total da API desde a página 1', async () => {
+      wrap(<Lancamentos />)
+      await waitFor(() => expect(titles()).toHaveLength(100))
+      await waitFor(() => expect(dayTotal(dayB)).toBe(formatBRL(-70_000, { sign: true })))
+      expect(dayTotal(dayA)).toBe(formatBRL(-60_000, { sign: true }))
+      expect(api.transactions.daySums).toHaveBeenCalledWith(expect.any(String), expect.any(String))
+    })
+
+    test('com um filtro que a API não soma: o dia cortado fica sem total até chegar inteiro', async () => {
+      openLancamentosWith({ month: todayLocal(), filters: { accountId: 1 } })
+      wrap(<Lancamentos />)
+      await waitFor(() => expect(titles()).toHaveLength(100))
+      expect(dayTotal(dayA)).toBe(formatBRL(-60_000, { sign: true }))
+      expect(dayTotal(dayB)).toBeNull()
+      await seeEnd()
+      await waitFor(() => expect(titles()).toHaveLength(130))
+      expect(dayTotal(dayB)).toBe(formatBRL(-70_000, { sign: true }))
+      expect(api.transactions.daySums).not.toHaveBeenCalled()
+    })
+  })
 })
 
 test('receita pendente: "Marcar como recebido" no botão, no título do modal e no aviso', async () => {
@@ -699,9 +742,11 @@ test('cabeçalho do dia: o total só aparece com receita ou despesa paga (penden
     tx({ id: 2, date: d1, kind: 'transferencia', destAccountId: 2, categoryId: null, amountCents: 10_000, description: 'Guardar' }),
     tx({ id: 3, date: d2, amountCents: 8640, description: 'Feira' })
   ])
+  // Sem filtro, o total vem da API, que só soma os pagos sem transferências (o dia d1 não tem nenhum).
+  api.transactions.daySums.mockResolvedValue([{ date: d2, spentCents: 8640, receivedCents: 0, count: 1 }])
   wrap(<Lancamentos />)
   const days = await screen.findAllByRole('region')
   const [only, paid] = [days.find((s) => within(s).queryByText('Luz'))!, days.find((s) => within(s).queryByText('Feira'))!]
   expect(within(only).getByRole('heading').parentElement).not.toHaveTextContent('R$')
-  expect(within(paid).getByRole('heading').parentElement).toHaveTextContent('− R$ 86,40')
+  await waitFor(() => expect(within(paid).getByRole('heading').parentElement).toHaveTextContent('− R$ 86,40'))
 })

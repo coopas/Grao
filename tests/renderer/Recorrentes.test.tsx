@@ -191,14 +191,15 @@ test('pausada por conta arquivada mostra o motivo em texto', async () => {
 
 test('precisa de atenção: explica sem termos técnicos e volta a cobrar de hoje em diante', async () => {
   api.recurrences.list.mockResolvedValue([
-    bill({ state: 'pausada', attention: true, pausedReason: 'Esta recorrência precisa de atenção: a data de controle das cobranças está inválida ou depois de hoje.', generatedThrough: '2026-12-20' })
+    bill({ state: 'pausada', attention: true, pausedReason: 'O relógio do computador voltou no tempo. As cobranças ficam em espera até a data voltar ao normal.', generatedThrough: '2026-12-20' })
   ])
   renderScreen()
   const row = (await screen.findByRole('button', { name: 'Internet' })).closest('li') as HTMLElement
   expect(row).toHaveTextContent('Precisa de atenção')
   await userEvent.click(within(row).getByRole('button', { name: 'Internet' }))
   const drawer = await screen.findByRole('dialog', { name: 'Internet' })
-  expect(drawer).toHaveTextContent(/relógio/)
+  expect(drawer).toHaveTextContent('O relógio do computador voltou no tempo. As cobranças ficam em espera até a data voltar ao normal.')
+  expect(row).toHaveTextContent('O relógio voltou no tempo: as cobranças ficam em espera.')
   expect(drawer.textContent).not.toMatch(/controle|cursor|geração|recorrência/i)
   await userEvent.click(within(drawer).getByRole('button', { name: /Voltar a cobrar/ }))
   const confirm = await screen.findByRole('dialog', { name: 'Voltar a cobrar?' })

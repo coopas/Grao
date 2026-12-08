@@ -231,3 +231,14 @@ test('o texto diz "clique em", não "toque em"', () => {
   expect(document.body.textContent).toMatch(/clique em "Tentar de novo"/)
   expect(document.body.textContent).not.toMatch(/toque em/)
 })
+
+test('pasta que não aceita gravação e disco cheio: título e conselho próprios, sem falar de outro programa', () => {
+  const { unmount } = renderScreen(status({ reason: 'inacessivel', access: 'somente-leitura', detail: 'A pasta de dados não aceita gravação.', copies: [] }))
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('A pasta dos dados não aceita gravação')
+  expect(document.body).not.toHaveTextContent('outro programa')
+  expect(document.body).toHaveTextContent('Os dados que estão em uso continuam como estavam')
+  unmount()
+  renderScreen(status({ reason: 'inacessivel', access: 'disco-cheio', detail: 'O disco está cheio.', copies: [] }))
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('O disco está cheio')
+  expect(document.body).toHaveTextContent('Libere espaço')
+})

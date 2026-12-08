@@ -9,7 +9,7 @@ import type { InvoiceView, Transaction } from '../../src/shared/types'
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
-  cards: { list: vi.fn(), invoices: vi.fn(), pay: vi.fn() },
+  cards: { list: vi.fn(), invoices: vi.fn(), pay: vi.fn(), previewPayment: vi.fn() },
   transactions: {
     list: vi.fn(), remove: vi.fn(), restore: vi.fn(), removeGroup: vi.fn(), restoreMany: vi.fn(), move: vi.fn()
   }
@@ -125,6 +125,7 @@ beforeEach(() => {
   api.categories.list.mockReset().mockResolvedValue([])
   api.cards.invoices.mockReset().mockImplementation(async () => ({ ok: true, value: invoices }))
   api.cards.pay.mockReset()
+  api.cards.previewPayment.mockReset().mockImplementation(async () => ({ ok: true, value: { movements: [], unallocatedCents: 0 } }))
   api.transactions.list.mockReset().mockImplementation(async (f: { invoiceId?: number; cardId?: number; kind?: string }) => {
     const found = rows.filter(
       (r) => (f.invoiceId === undefined || r.invoiceId === f.invoiceId) && (f.cardId === undefined || r.cardId === f.cardId) &&
@@ -218,7 +219,8 @@ test('duas fechadas antigas devendo: um só "Saldo das faturas anteriores", com 
   invoices = duasDevendo
   renderDetail(card({ due: duasDevendo[2] }))
   const d = await panel('Fatura de dezembro')
-  expect(d).toHaveTextContent('Saldo das faturas anterioreso que faltou pagar das faturas de outubro e novembroR$ 300,00')
+  // Os vencimentos de outubro e novembro já passaram: o saldo está em atraso (o mais antigo é o que se diz).
+  expect(d).toHaveTextContent('Saldo em atraso das faturas anterioreso que faltou pagar das faturas de outubro e novembro · venceu em 20 de outubroR$ 300,00')
   expect(d).toHaveTextContent('Falta pagarR$ 752,30')
   await pick('Fatura de novembro, fechada')
   expect(await panel('Fatura de novembro')).toHaveTextContent('Passou para a fatura de dezembro · R$ 200,00')
@@ -333,7 +335,8 @@ test('antiga com o saldo passado adiante: "Passou para" em texto normal; a segui
   expect(within(p).queryByRole('button', { name: /Pagar/ })).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Próxima fatura' }))
   const d = await panel('Fatura de dezembro')
-  expect(d).toHaveTextContent('Saldo que veio da fatura de novembroo que faltou pagar delaR$ 200,00')
+  // O vencimento de novembro (20/11) já passou: o saldo que ela passou adiante está em atraso.
+  expect(d).toHaveTextContent('Saldo em atraso da fatura de novembroo que faltou pagar dela · venceu em 20 de novembroR$ 200,00')
   expect(d).toHaveTextContent('Falta pagarR$ 1.052,30')
 })
 
@@ -469,46 +472,54 @@ async function typeAmount(dialog: HTMLElement, text: string) {
   await userEvent.type(amount, text)
 }
 
-test('pagar a mais: o excedente abate primeiro as compras da aberta', async () => {
+// Para onde vai o pagamento: a regra das faturas roda no núcleo (`cards.previewPayment`); o modal só põe em palavras.
+const preview = (movements: [string, number][], unallocatedCents = 0) =>
+  api.cards.previewPayment.mockResolvedValue({ ok: true, value: { movements: movements.map(([toMonth, cents]) => ({ toMonth, cents })), unallocatedCents } })
+const mar = invoice({ id: 14, closeMonth: '2027-03', closingDate: '2027-03-10', dueDate: '2027-03-20', purchasesCents: 10_000, ownRemainingCents: 10_000 })
+const abr = invoice({ id: 15, closeMonth: '2027-04', closingDate: '2027-04-10', dueDate: '2027-04-20', purchasesCents: 10_000, ownRemainingCents: 10_000 })
+
+test('pagar a mais: a frase vem da regra das faturas (previewPayment), com os meses seguidos juntos', async () => {
+  invoices = [{ ...dez, remainingCents: 30_000, ownRemainingCents: 30_000, dueCents: 30_000 }, jan, fev, mar, abr]
+  preview([['2026-12', 30_000], ['2027-01', 28_990], ['2027-02', 20_000], ['2027-03', 10_000], ['2027-04', 10_000]], 43_240)
+  const dialog = await openPay()
+  await typeAmount(dialog, '1.442,30')
+  await waitFor(() => expect(api.cards.previewPayment).toHaveBeenLastCalledWith(1, 144_230, '2026-12-15'))
+  expect(
+    await within(dialog).findByText(
+      'R$ 289,90 abate também as compras da fatura de janeiro de 2027, R$ 400,00 abate as parcelas de fevereiro a abril de 2027 e R$ 432,40 fica de crédito para as próximas compras.'
+    )
+  ).toBeInTheDocument()
+})
+
+test('pagar só o que vence: nenhuma frase a mais; data antes de hoje pede a previsão com a data escolhida', async () => {
   invoices = [{ ...dez, remainingCents: 30_000, ownRemainingCents: 30_000, dueCents: 30_000 }, jan, fev]
+  preview([['2026-12', 30_000]])
   const dialog = await openPay()
-  await typeAmount(dialog, '400,00')
-  expect(within(dialog).getByText('R$ 100,00 abate também as compras da fatura de janeiro de 2027.')).toBeInTheDocument()
-  await typeAmount(dialog, '700,00')
-  expect(
-    within(dialog).getByText('R$ 289,90 abate também as compras da fatura de janeiro de 2027, e sobra R$ 110,10, que já abate a fatura de fevereiro de 2027.')
-  ).toBeInTheDocument()
   await typeAmount(dialog, '300,00')
-  expect(within(dialog).queryByText(/abate também|crédito/)).toBeNull()
-})
-
-test('pagar a mais sem compras na aberta: o excedente abate as parcelas da prevista e o resto vira crédito', async () => {
-  invoices = [{ ...dez, remainingCents: 30_000, dueCents: 30_000 }, { ...jan, purchasesCents: 0, ownRemainingCents: 0, dueCents: 0 }, fev]
-  const dialog = await openPay()
-  await typeAmount(dialog, '400,00')
-  // Fevereiro ainda deve R$ 200,00 em parcelas: o excedente vai para ela (a regra das faturas), não vira crédito.
-  expect(within(dialog).getByText('Vai sobrar R$ 100,00, que já abate a fatura de fevereiro de 2027.')).toBeInTheDocument()
-  await typeAmount(dialog, '600,00')
-  expect(
-    within(dialog).getByText('Vai sobrar R$ 300,00: R$ 200,00 já abate a fatura de fevereiro de 2027 e R$ 100,00 fica de crédito para as próximas compras.')
-  ).toBeInTheDocument()
-})
-
-test('pagar a mais com data antes de hoje: a frase não promete para onde vai a sobra (a ordem é pelas datas)', async () => {
-  invoices = [{ ...dez, remainingCents: 30_000, dueCents: 30_000 }, { ...jan, purchasesCents: 0, ownRemainingCents: 0, dueCents: 0 }, fev]
-  const dialog = await openPay()
-  await typeAmount(dialog, '400,00')
-  expect(within(dialog).getByText('Vai sobrar R$ 100,00, que já abate a fatura de fevereiro de 2027.')).toBeInTheDocument()
+  await waitFor(() => expect(api.cards.previewPayment).toHaveBeenCalledWith(1, 30_000, '2026-12-15'))
+  expect(within(dialog).queryByText(/abate|crédito/)).toBeNull()
+  preview([['2026-12', 30_000], ['2027-02', 10_000]])
   fireEvent.change(within(dialog).getByLabelText('Data do pagamento'), { target: { value: '2026-12-10' } })
-  expect(await within(dialog).findByText('Vai sobrar R$ 100,00.')).toBeInTheDocument()
-  expect(within(dialog).queryByText(/já abate|crédito/)).toBeNull()
+  await waitFor(() => expect(api.cards.previewPayment).toHaveBeenLastCalledWith(1, 30_000, '2026-12-10'))
+  expect(await within(dialog).findByText('R$ 100,00 abate as parcelas de fevereiro de 2027.')).toBeInTheDocument()
 })
 
 test('pagar a mais sem nenhuma fatura depois: o excedente vira crédito', async () => {
   invoices = [{ ...dez, remainingCents: 30_000, dueCents: 30_000 }, { ...jan, purchasesCents: 0, ownRemainingCents: 0, dueCents: 0 }]
+  preview([['2026-12', 30_000]], 10_000)
   const dialog = await openPay()
   await typeAmount(dialog, '400,00')
-  expect(within(dialog).getByText('Vai sobrar R$ 100,00 de crédito para as próximas compras.')).toBeInTheDocument()
+  expect(await within(dialog).findByText('R$ 100,00 fica de crédito para as próximas compras.')).toBeInTheDocument()
+})
+
+test('pagar a aberta com a fechada devendo: diz quanto quita primeiro da fechada (pela previsão)', async () => {
+  invoices = [{ ...dez, remainingCents: 30_000, ownRemainingCents: 30_000, dueCents: 30_000 }, jan, fev]
+  preview([['2026-12', 10_000]])
+  const first = await openPay()
+  await userEvent.click(within(first).getByRole('radio', { name: /^Janeiro de 2027/ }))
+  const dialog = await screen.findByRole('dialog', { name: 'Pagar fatura de janeiro de 2027' })
+  await typeAmount(dialog, '100,00')
+  expect(await within(dialog).findByText('Primeiro quita R$ 100,00 da fatura de dezembro.')).toBeInTheDocument()
 })
 
 test('fechada com o saldo passado e quitado depois, mas ainda devendo: "Falta pagar" vem antes de "Paga em"', () => {
@@ -689,4 +700,11 @@ test('o "Desfazer" aparece antes da releitura terminar (excluir)', async () => {
   api.cards.invoices.mockImplementation(() => new Promise(() => {}))
   await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$\s400,00/ }))
   expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
+})
+
+test('saldo carregado ainda não vencido (a anterior vence depois de hoje): "Saldo que veio", sem "em atraso"', () => {
+  const nov = out(10, '2026-11', '2026-12-20', { purchasesCents: 20_000, ownRemainingCents: 20_000, rolledOver: true, rolledToMonth: '2026-12' })
+  const all = [nov, { ...dez, dueCents: 65_230 }, jan]
+  const s = invoiceStatement(all[1], all, '2027-01', '2026-12-15')
+  expect(s.lines.find((l) => l.key === 'anteriores')).toMatchObject({ label: 'Saldo que veio da fatura de dezembro', sub: 'o que faltou pagar dela' })
 })

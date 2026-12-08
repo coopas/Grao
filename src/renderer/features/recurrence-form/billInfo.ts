@@ -37,9 +37,12 @@ export function modeWords(r: Pick<RecurrenceSummary, 'cardId' | 'auto'>): string
   return r.auto ? 'automática' : 'você confirma'
 }
 
-/** Texto do estado "precisa de atenção", sem termos técnicos. */
+/**
+ * Texto do estado "precisa de atenção", sem termos técnicos: ele some sozinho quando a data alcança a última
+ * cobrança feita; o botão "Voltar a cobrar a partir de hoje" sai antes.
+ */
 export const ATTENTION_TEXT =
-  'O relógio do computador voltou para antes das últimas cobranças, ou o registro do que já foi cobrado se perdeu. Por segurança, nada é cobrado até você mandar voltar a cobrar.'
+  'O relógio do computador voltou no tempo. As cobranças ficam em espera até a data voltar ao normal. Se preferir, volte a cobrar a partir de hoje.'
 
 /**
  * Já não cobra mais: encerrada, ou com a última cobrança hoje e nada pela frente (a api só a chama de

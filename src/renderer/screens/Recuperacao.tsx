@@ -14,6 +14,8 @@ import styles from './Recuperacao.module.css'
 
 function title(s: RecoveryStatus): string {
   if (s.newerVersion) return 'Atualize o Grão para abrir os seus dados'
+  if (s.access === 'somente-leitura') return 'A pasta dos dados não aceita gravação'
+  if (s.access === 'disco-cheio') return 'O disco está cheio'
   switch (s.reason) {
     case 'corrompido':
       return 'Os seus dados não abriram'
@@ -31,6 +33,10 @@ function title(s: RecoveryStatus): string {
 /** A segunda frase: o que continua a salvo. */
 function reassurance(s: RecoveryStatus): string {
   if (s.newerVersion) return 'Os seus dados estão bem; é esta versão do app que é mais antiga. Instale a versão mais recente do Grão e clique em "Tentar de novo".'
+  if (s.access === 'somente-leitura') {
+    return 'Os dados que estão em uso continuam como estavam. Libere a gravação na pasta dos dados (ou mova a pasta para um disco que aceite gravação) e clique em "Tentar de novo".'
+  }
+  if (s.access === 'disco-cheio') return 'Os dados que estão em uso continuam como estavam. Libere espaço no disco e clique em "Tentar de novo".'
   if (s.reason === 'inacessivel') return 'Nada foi mudado no arquivo. Feche o programa que pode estar usando o arquivo (um antivírus ou um programa de sincronização, por exemplo) e clique em "Tentar de novo".'
   if (s.reason === 'ausente') return 'Nada foi apagado pelo Grão. As cópias continuam guardadas na pasta dos dados.'
   return 'Nada foi apagado: o arquivo continua na pasta dos dados.'

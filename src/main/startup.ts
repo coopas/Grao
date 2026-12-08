@@ -13,9 +13,12 @@ import { todayLocal } from '@shared/dates'
 
 export type StartupFailure = 'corrompido' | 'ausente' | 'inacessivel' | 'migracao'
 
+/** Por que o arquivo não abriu, quando não é "ocupado": a pasta não aceita gravação, ou o disco está cheio. */
+export type AccessProblem = 'somente-leitura' | 'disco-cheio'
+
 export type Startup =
   | { ok: true; db: Db }
-  | { ok: false; reason: StartupFailure; detail: string; newerVersion?: boolean }
+  | { ok: false; reason: StartupFailure; detail: string; newerVersion?: boolean; access?: AccessProblem }
 
 export const DB_FILE = 'grao.db'
 export const BACKUPS_DIR = 'backups'
@@ -28,6 +31,9 @@ export const DETAIL = {
   missing: 'O arquivo de dados não foi encontrado na pasta dos dados, ou está vazio.',
   inaccessible:
     'O arquivo de dados não pôde ser aberto agora; talvez outro programa esteja usando o arquivo. Até onde o Grão consegue ver, não há nada de errado com os dados.',
+  readOnly:
+    'A pasta de dados não aceita gravação (sem permissão, ou num disco só de leitura). O Grão precisa gravar nela para abrir os dados; nada foi mudado.',
+  diskFull: 'O disco está cheio: o Grão não consegue gravar na pasta de dados. Nada foi mudado.',
   newer: 'O arquivo de dados foi feito por uma versão mais nova do Grão.',
   migration: 'Não foi possível atualizar os dados para esta versão do Grão. Eles continuam como estavam.',
   noSafetyCopy: 'Não foi possível guardar uma cópia dos dados antes de atualizá-los, então nada foi mudado.'
@@ -47,12 +53,28 @@ export function isDamage(e: unknown): boolean {
 type Probe =
   | { kind: 'novo' }
   | { kind: 'grao'; version: number }
-  | { kind: 'falha'; reason: StartupFailure; detail: string; newerVersion?: boolean }
+  | { kind: 'falha'; reason: StartupFailure; detail: string; newerVersion?: boolean; access?: AccessProblem }
+
+const SQLITE_READONLY = 8
+const SQLITE_FULL = 13
+const READ_ONLY_CODES = ['EACCES', 'EPERM', 'EROFS']
+
+/**
+ * Falha de acesso em palavras: a pasta que não aceita gravação (EACCES, EPERM, EROFS; SQLITE_READONLY) e o disco
+ * cheio (ENOSPC; SQLITE_FULL) têm frase própria; o resto (BUSY, LOCKED, CANTOPEN…) é "talvez outro programa".
+ */
+export function accessFailure(e: unknown): { detail: string; access?: AccessProblem } {
+  const { code, errcode } = (e ?? {}) as { code?: unknown; errcode?: unknown }
+  const primary = typeof errcode === 'number' ? errcode & 0xff : null
+  if (code === 'ENOSPC' || primary === SQLITE_FULL) return { detail: DETAIL.diskFull, access: 'disco-cheio' }
+  if ((typeof code === 'string' && READ_ONLY_CODES.includes(code)) || primary === SQLITE_READONLY) {
+    return { detail: DETAIL.readOnly, access: 'somente-leitura' }
+  }
+  return { detail: DETAIL.inaccessible }
+}
 
 const unreadable = (e: unknown): Probe =>
-  isDamage(e)
-    ? { kind: 'falha', reason: 'corrompido', detail: DETAIL.damaged }
-    : { kind: 'falha', reason: 'inacessivel', detail: DETAIL.inaccessible }
+  isDamage(e) ? { kind: 'falha', reason: 'corrompido', detail: DETAIL.damaged } : { kind: 'falha', reason: 'inacessivel', ...accessFailure(e) }
 
 /** Há cópias ou arquivos guardados de lado: um banco que some não é uma primeira abertura. */
 function hasKeptData(userDataDir: string, backupsDir: string): boolean {
@@ -166,9 +188,13 @@ export interface StartupOptions {
  */
 export function startup(userDataDir: string, now: Date, options: StartupOptions = {}): Startup {
   const migrations = options.migrations ?? MIGRATIONS
-  const fail = (reason: StartupFailure, detail: string, newerVersion?: boolean): Startup => ({
-    ok: false, reason, detail, ...(newerVersion ? { newerVersion } : {})
+  const fail = (reason: StartupFailure, detail: string, newerVersion?: boolean, access?: AccessProblem): Startup => ({
+    ok: false, reason, detail, ...(newerVersion ? { newerVersion } : {}), ...(access ? { access } : {})
   })
+  const inaccessible = (e: unknown): Startup => {
+    const why = accessFailure(e)
+    return fail('inacessivel', why.detail, undefined, why.access)
+  }
   // Lista de migrações inválida: recusada antes de escrever qualquer arquivo (nem a cópia de segurança).
   try {
     assertMigrationList(migrations)
@@ -176,7 +202,12 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
     console.error('abertura:', e)
     return fail('migracao', DETAIL.migration)
   }
-  mkdirSync(userDataDir, { recursive: true })
+  try {
+    mkdirSync(userDataDir, { recursive: true })
+  } catch (e) {
+    console.error('abertura: a pasta dos dados não pôde ser criada', e)
+    return inaccessible(e)
+  }
   const livePath = join(userDataDir, DB_FILE)
   const backupsDir = join(userDataDir, BACKUPS_DIR)
 
@@ -192,7 +223,7 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
   const latest = Math.max(...migrations.map((m) => m.version))
   const missingOk = options.allowFresh === true || !hasKeptData(userDataDir, backupsDir)
   const found = probe(livePath, migrations, missingOk)
-  if (found.kind === 'falha') return fail(found.reason, found.detail, found.newerVersion)
+  if (found.kind === 'falha') return fail(found.reason, found.detail, found.newerVersion, found.access)
 
   if (found.kind === 'grao' && found.version >= 1 && found.version < latest) {
     try {
@@ -208,7 +239,7 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
     db = openDb(livePath)
   } catch (e) {
     console.error('abertura: o banco não abriu', e)
-    return isDamage(e) ? fail('corrompido', DETAIL.damaged) : fail('inacessivel', DETAIL.inaccessible)
+    return isDamage(e) ? fail('corrompido', DETAIL.damaged) : inaccessible(e)
   }
   try {
     migrate(db, migrations)

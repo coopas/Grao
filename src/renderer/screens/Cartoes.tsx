@@ -9,8 +9,9 @@ import { cardBalanceNotes, owedToday, payableDue } from '../features/card-form/c
 import { dueText } from '../dueText'
 import { dayOf, invoiceTitle } from '../features/invoice/invoiceText'
 import { CardInvoices } from '../features/invoice/InvoiceView'
+import { carriedOverdue } from '../features/invoice/statement'
 import { closeCard, openCard, useCardFocus } from '../nav'
-import { invalidateAll, useCards } from '../queries'
+import { invalidateAll, useCards, useInvoices } from '../queries'
 import { useToday } from '../today'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
@@ -220,6 +221,9 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
   const due = payableDue(card)
   const dueSoon = due ? dueText(due.dueDate, today) : null
   const overdue = due?.state === 'vencida'
+  // O saldo de uma fechada anterior que já venceu, dentro do que pagar agora: "R$ X em atraso".
+  const { data: invoices } = useInvoices(due ? card.id : null)
+  const late = due && invoices ? carriedOverdue(due, invoices, today) : null
   // Sem fatura fechada a pagar, um saldo da anterior não é devido em lugar nenhum (`dueCents` da aberta
   // é só dela): nada de "mais R$ X da fatura anterior", que contaria duas vezes ou prometeria uma cobrança.
 
@@ -256,6 +260,7 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
               <small>
                 {overdue && <AlertCircle size={13} strokeWidth={1.75} aria-hidden />}
                 {overdue ? dueSoon?.text : `fechada · ${dueSoon?.text}`}
+                {late && ` · ${formatBRL(late.cents)} em atraso`}
               </small>
             </dt>
             <dd>{formatBRL(due.dueCents)}</dd>

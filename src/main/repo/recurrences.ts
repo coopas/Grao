@@ -94,10 +94,11 @@ function blockedReason(r: Recurrence, refs: Refs): string | null {
 
 /**
  * Motivo mostrado quando o cursor guardado não é uma data (arquivo mexido de fora) ou está depois de hoje
- * (um relógio que já esteve adiantado): a geração fica parada até `repairRecurrence`.
+ * (o relógio voltou no tempo depois de cobrar): a geração fica em espera, e o estado some sozinho quando a data
+ * de hoje alcança o cursor; `repairRecurrence` sai antes disso.
  */
 export const ATTENTION_REASON =
-  'Esta recorrência precisa de atenção: a data de controle das cobranças está inválida ou depois de hoje.'
+  'O relógio do computador voltou no tempo. As cobranças ficam em espera até a data voltar ao normal.'
 const badCursor = (c: unknown): boolean => c !== null && (typeof c !== 'string' || !isISODate(c))
 /** Cursor que pede atenção: inválido, ou válido mas depois de hoje. */
 const needsAttention = (c: unknown, today: ISODate): boolean => badCursor(c) || (typeof c === 'string' && c > today)

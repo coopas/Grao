@@ -4,6 +4,8 @@ import type {
   RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind
 } from './types'
 import type { spendingByCategory } from '../core/summary'
+import type { PaymentPreview } from '../core/cards'
+export type { PaymentPreview }
 import type { AutoBackup, PickResult, RecoveryStatus } from './backup'
 
 /** Cartão com a posição de hoje, a fatura aberta e a fatura a pagar. */
@@ -89,6 +91,8 @@ export interface DayItem {
   /** O gasto do dia (`spentCents`), para quem lê todo item pelo mesmo campo. */
   amountCents: number
 }
+/** O total de um dia (`transactions.daySums`): os campos de `DayItem` sem o tipo. */
+export type DaySum = Pick<DayItem, 'date' | 'spentCents' | 'receivedCents' | 'count'>
 export type CalendarItem = AgendaItem | ClosingItem
 /** O que o calendário devolve com `{ days: true }`: os itens e o total de cada dia. */
 export type CalendarEntry = CalendarItem | DayItem
@@ -189,6 +193,13 @@ export interface GraoApi {
     removeGroup(id: number): Promise<Result<Transaction[]>>
     /** Desfaz `removeGroup` (até 24 linhas); mesmo cuidado de `restore`: usar uma vez por ação. */
     restoreMany(rows: Transaction[]): Promise<Result<Transaction[]>>
+    /**
+     * O total de cada dia de `from` a `to` (até CALENDAR_SPAN_MAX dias), com os mesmos números de `DayItem` (pagos,
+     * sem transferências; o estorno no cartão abate o gasto), também nos dias depois de hoje. Um por dia com
+     * movimento. Para o cabeçalho dos dias da lista sem filtro: o total do dia inteiro, mesmo com o dia cortado
+     * entre duas páginas.
+     */
+    daySums(from: ISODate, to: ISODate): Promise<DaySum[]>
     /** Para a fatura anterior (-1) ou seguinte (1); parcela move o grupo inteiro. Devolve as linhas movidas. */
     move(id: number, direction: -1 | 1): Promise<Result<Transaction[]>>
   }
@@ -201,6 +212,11 @@ export interface GraoApi {
     invoices(cardId: number): Promise<Result<InvoiceView[]>>
     /** Fatura em que uma compra nessa data cai (`rule`) e as três escolhas: anterior, regra e seguinte. */
     choices(cardId: number, date: ISODate): Promise<Result<{ rule: MonthKey; options: InvoiceChoice[] }>>
+    /**
+     * Para onde iria um pagamento de `cents` na data `date` (até hoje), pela regra das faturas: as faturas que
+     * ele abateria, em ordem, e o crédito que sobraria. Só leitura (o modal de pagar formata isto).
+     */
+    previewPayment(cardId: number, cents: number, date: ISODate): Promise<Result<PaymentPreview>>
     /** Pagamento (data até hoje, conta ativa); pode ser parcial, adiantado e repetido. */
     pay(p: PaymentInput): Promise<Result<Transaction>>
   }

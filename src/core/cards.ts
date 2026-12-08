@@ -46,6 +46,29 @@ export function invoiceState(inv: Invoice, remainingCents: number, today: ISODat
  * é `rolledOver` (e ainda assim não é a pagar: `dueCents` 0 se não for a mais recente).
  */
 export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: ISODate, credits?: InvoiceCredit[]): InvoiceView[] {
+  return allocate(invoices, sums, today, credits).views
+}
+
+/** Para onde iria um pagamento ainda não feito: as faturas que ele abateria (em ordem de fatura) e o crédito que sobraria. */
+export interface PaymentPreview { movements: { toMonth: MonthKey; cents: number }[]; unallocatedCents: number }
+
+/**
+ * A mesma regra de `invoiceViews` (dívida mais antiga primeiro, abatimentos em ordem de data) com um pagamento a
+ * mais, de `payment.cents` na data `payment.date`, lançado na fatura `payment.invoiceId` (depois dos que já
+ * existem no mesmo dia): devolve só o que ESSE pagamento abateria e o que dele ficaria de crédito. Nada é gravado.
+ */
+export function previewPayment(
+  invoices: Invoice[], sums: InvoiceSums[], today: ISODate, credits: InvoiceCredit[], payment: { invoiceId: number; date: ISODate; cents: number }
+): PaymentPreview {
+  const extra: InvoiceCredit = { invoiceId: payment.invoiceId, kind: 'pagamento', date: payment.date, cents: payment.cents, id: Number.MAX_SAFE_INTEGER }
+  const { traced } = allocate(invoices, sums, today, [...credits, extra], extra)
+  return traced ?? { movements: [], unallocatedCents: payment.cents }
+}
+
+/** `invoiceViews` e, com `trace`, o caminho de um abatimento da lista (para `previewPayment`). */
+function allocate(
+  invoices: Invoice[], sums: InvoiceSums[], today: ISODate, credits?: InvoiceCredit[], trace?: InvoiceCredit
+): { views: InvoiceView[]; traced: PaymentPreview | null } {
   const byId = new Map(sums.map((s) => [s.invoiceId, s]))
   const ordered = [...invoices].sort((a, b) => (a.closeMonth < b.closeMonth ? -1 : a.closeMonth > b.closeMonth ? 1 : 0))
   const openIdx = ordered.findIndex((i) => today < i.closingDate)
@@ -61,7 +84,7 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
   // Abatimentos até hoje numa fila em ordem de data; no mesmo dia, estornos antes de pagamentos, depois a
   // fatura em que foram lançados (a mais antiga primeiro), depois o id. Sem a lista (`credits`), um estorno e
   // um pagamento somados por fatura, sem data, em ordem de fatura.
-  type Queued = { kind: CreditKind; fromMonth: MonthKey; date: ISODate | null; left: number; key: number }
+  type Queued = { kind: CreditKind; fromMonth: MonthKey; date: ISODate | null; left: number; key: number; takes?: { toMonth: MonthKey; cents: number }[] }
   const queue: Queued[] = []
   const position = new Map(ordered.map((inv, k) => [inv.id, k]))
   if (credits) {
@@ -70,7 +93,10 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
       .map((c, n) => ({ c, n }))
       .sort((a, b) => (a.c.date < b.c.date ? -1 : a.c.date > b.c.date ? 1 : 0) || KIND_ORDER[a.c.kind] - KIND_ORDER[b.c.kind] ||
         position.get(a.c.invoiceId)! - position.get(b.c.invoiceId)! || (a.c.id ?? 0) - (b.c.id ?? 0) || a.n - b.n)
-      .forEach(({ c }) => queue.push({ kind: c.kind, fromMonth: ordered[position.get(c.invoiceId)!].closeMonth, date: c.date, left: c.cents, key: c.id ?? 0 }))
+      .forEach(({ c }) => queue.push({
+        kind: c.kind, fromMonth: ordered[position.get(c.invoiceId)!].closeMonth, date: c.date, left: c.cents, key: c.id ?? 0,
+        takes: c === trace ? [] : undefined
+      }))
   } else {
     ordered.forEach((inv) => {
       for (const [kind, cents] of [['estorno', sumOf(inv).creditsCents], ['pagamento', sumOf(inv).paymentsCents]] as const) {
@@ -99,6 +125,7 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
       const same = movements.find((m) => m.kind === c.kind && m.fromMonth === c.fromMonth && m.toMonth === inv.closeMonth)
       if (same) same.cents += take
       else movements.push({ kind: c.kind, fromMonth: c.fromMonth, toMonth: inv.closeMonth, cents: take })
+      if (c.takes && take > 0) c.takes.push({ toMonth: inv.closeMonth, cents: take })
       if (c.left === 0) head++
     }
     // "Paga em" só nas fechadas: a aberta (ou uma futura) coberta agora pode voltar a dever com a próxima compra.
@@ -109,8 +136,11 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
   for (const c of queue) if (c.left > 0) unallocated.set(c.fromMonth, (unallocated.get(c.fromMonth) ?? 0) + c.left)
   const closedDue = own.slice(0, lastClosed + 1).reduce((n, c) => n + c, 0)
 
+  const tracedEntry = queue.find((c) => c.takes !== undefined)
+  const traced = tracedEntry ? { movements: tracedEntry.takes!, unallocatedCents: tracedEntry.left } : null
+
   let previousCents = 0
-  return ordered.map((inv, k) => {
+  const views = ordered.map((inv, k) => {
     const { purchasesCents, creditsCents, paymentsCents } = sumOf(inv)
     const totalCents = previousCents + purchasesCents - creditsCents
     const remainingCents = totalCents - paymentsCents
@@ -135,6 +165,7 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
     previousCents = remainingCents
     return view
   })
+  return { views, traced }
 }
 
 /**

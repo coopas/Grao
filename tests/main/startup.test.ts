@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { openDb, type Db } from '../../src/main/db/connection'
 import { MIGRATIONS, SCHEMA_VERSION, type Migration } from '../../src/main/db/migrate'
-import { DETAIL, startup } from '../../src/main/startup'
+import { accessFailure, DETAIL, startup } from '../../src/main/startup'
 import { copyLive } from '../../src/main/backup/import'
 import { listAutoBackups } from '../../src/main/backup/auto'
 import { hash, makeSandbox, newerSql, rawSqlite, seedGraoFile } from './backup/helpers'
@@ -364,5 +364,31 @@ describe('recorrências na abertura', () => {
     expect(again.ok).toBe(true)
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('recorrências'), expect.any(Error))
     if (again.ok) expect(dates(again.db)).toEqual(['2026-11-01', '2026-12-01'])
+  })
+})
+
+describe('arquivo que não abre: ocupado, pasta que não aceita gravação ou disco cheio', () => {
+  test('o motivo de cada falha de acesso, sem confundir com "outro programa usando"', () => {
+    const sqlite = (errcode: number) => Object.assign(new Error('x'), { code: 'ERR_SQLITE_ERROR', errcode })
+    const fs = (code: string) => Object.assign(new Error('x'), { code })
+    for (const e of [fs('EACCES'), fs('EPERM'), fs('EROFS'), sqlite(8), sqlite(8 | (1 << 8))]) {
+      expect(accessFailure(e)).toEqual({ detail: DETAIL.readOnly, access: 'somente-leitura' })
+    }
+    for (const e of [fs('ENOSPC'), sqlite(13)]) expect(accessFailure(e)).toEqual({ detail: DETAIL.diskFull, access: 'disco-cheio' })
+    for (const e of [sqlite(5), sqlite(6), sqlite(14), new Error('x')]) expect(accessFailure(e)).toEqual({ detail: DETAIL.inaccessible })
+    expect(DETAIL.readOnly).toMatch(/^A pasta de dados não aceita gravação/)
+    expect(DETAIL.diskFull).toMatch(/^O disco está cheio/)
+  })
+
+  test('pasta de dados que não dá para criar (sem permissão): recuperação com o motivo certo, sem lançar', () => {
+    const box = makeSandbox()
+    try {
+      const blocked = join(box.dir, 'arquivo-no-caminho')
+      writeFileSync(blocked, 'x') // um arquivo onde devia haver a pasta: mkdir falha
+      const s = startup(join(blocked, 'dados'), new Date(2026, 11, 8, 10))
+      expect(s).toMatchObject({ ok: false, reason: 'inacessivel' })
+    } finally {
+      box.cleanup()
+    }
   })
 })

@@ -102,6 +102,8 @@ export interface RecoveryStatus {
   detail: string
   /** O arquivo é de uma versão mais nova do Grão: os dados estão bem, o app é que está velho. */
   newerVersion?: boolean
+  /** Com `inacessivel`: não é "outro programa usando", e sim a pasta que não aceita gravação ou o disco cheio. */
+  access?: 'somente-leitura' | 'disco-cheio'
   /** Todas as cópias guardadas (de qualquer tipo), da mais nova para a mais antiga. */
   copies: KeptCopy[]
   /**

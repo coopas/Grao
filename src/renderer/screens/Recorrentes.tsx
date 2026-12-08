@@ -281,7 +281,7 @@ function BillRow({ bill, overdue, accounts, cards, categories, today, onOpen }: 
 
   const seal = stateSeal(bill, today)
   let status: React.ReactNode
-  if (bill.attention) status = 'Nada é cobrado até você conferir. Abra para ver o que houve.'
+  if (bill.attention) status = 'O relógio voltou no tempo: as cobranças ficam em espera.'
   else if (blocked) status = `${bill.pausedReason} Nada é cobrado enquanto isso.`
   else if (bill.state === 'pausada') status = 'Pausada por você: nada é cobrado até retomar.'
   else if (isEnded(bill, today))

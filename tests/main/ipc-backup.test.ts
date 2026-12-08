@@ -138,6 +138,16 @@ describe('importar', () => {
     expect(txCount()).toBe(3)
     expect(ui.reload).not.toHaveBeenCalled()
   })
+  test('backup com dados ilegíveis: a mensagem diz que os dados em uso continuam abrindo (e abrem)', async () => {
+    const file = await exported()
+    rawSqlite(file, "PRAGMA ignore_check_constraints = ON; UPDATE transactions SET amount_cents = 'abc' WHERE id = (SELECT MIN(id) FROM transactions);")
+    nextOpen = file
+    await call('grao:backup.pick')
+    const r = await call('grao:backup.import', file)
+    expect(r).toMatchObject({ ok: false, codes: ['dados-ilegiveis'] })
+    expect(r.error).toBe('Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados. Os dados que estão em uso continuam abrindo.')
+    expect(txCount()).toBe(3)
+  })
   test('escolher o próprio banco vivo é recusado como banco-atual', async () => {
     nextOpen = live()
     expect(await call('grao:backup.pick')).toEqual({ path: live(), result: { ok: false, reason: 'banco-atual' } })

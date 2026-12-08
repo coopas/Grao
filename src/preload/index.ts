@@ -30,7 +30,8 @@ const api: GraoApi = {
     updateGroup: (id, i) => call('transactions.updateGroup', id, i),
     removeGroup: (id) => call('transactions.removeGroup', id),
     restoreMany: (rows) => call('transactions.restoreMany', rows),
-    move: (id, direction) => call('transactions.move', id, direction)
+    move: (id, direction) => call('transactions.move', id, direction),
+    daySums: (from, to) => call('transactions.daySums', from, to)
   },
   cards: {
     list: () => call('cards.list'),
@@ -38,6 +39,7 @@ const api: GraoApi = {
     update: (id, patch) => call('cards.update', id, patch),
     invoices: (cardId) => call('cards.invoices', cardId),
     choices: (cardId, date) => call('cards.choices', cardId, date),
+    previewPayment: (cardId, cents, date) => call('cards.previewPayment', cardId, cents, date),
     pay: (p) => call('cards.pay', p)
   },
   recurrences: {

@@ -18,7 +18,7 @@ import { dayLabel, groupByDay, monthLabel, rangeLabel } from '../features/transa
 import { clearListPreset, listPreset, onListPreset } from '../features/transaction-list/preset'
 import { MarkPaid, type Payment } from '../features/transaction-list/MarkPaid'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
-import { invalidateAll, keys, useAccounts, useCards, useCategories, useTransactions, useTransactionsRefreshing } from '../queries'
+import { invalidateAll, keys, useAccounts, useCards, useCategories, useDaySums, useTransactions, useTransactionsRefreshing } from '../queries'
 import { EmptyState } from '../ui/EmptyState'
 import { Modal } from '../ui/Modal'
 import { Picker, type PickerOption } from '../ui/Picker'
@@ -153,6 +153,20 @@ export function Lancamentos() {
     return map
   }, [invoiceLists])
   const groups = useMemo(() => groupByDay(rows), [rows])
+  // O total de cada dia: sem filtro (só o período), o da API, mesmo com o dia cortado entre duas páginas. Com um
+  // filtro que a API não soma, o dos lançamentos do dia, só quando o dia chegou inteiro (o último dia carregado,
+  // com mais páginas por vir, pode estar cortado: fica sem total).
+  const plainList = Object.keys(filter).every((k) => k === 'from' || k === 'to')
+  const { data: apiDays } = useDaySums(shown.from, shown.to, plainList)
+  const apiDayMap = useMemo(() => new Map((apiDays ?? []).map((d) => [d.date, d])), [apiDays])
+  const dayTotal = (group: (typeof groups)[number], index: number): number | null => {
+    if (plainList) {
+      const d = apiDayMap.get(group.date)
+      return d && d.count > 0 ? d.receivedCents - d.spentCents : null
+    }
+    const whole = index < groups.length - 1 || !hasNextPage
+    return whole && group.counted ? group.netCents : null
+  }
 
   // Próxima página ao chegar perto do fim.
   const sentinel = useRef<HTMLDivElement>(null)
@@ -532,11 +546,13 @@ export function Lancamentos() {
                 {total === 1 ? '1 lançamento' : `${total.toLocaleString('pt-BR')} lançamentos`}
               </p>
               <div className={styles.days}>
-                {groups.map((group) => (
+                {groups.map((group, index) => {
+                  const net = dayTotal(group, index)
+                  return (
                   <section key={group.date} className={styles.day} aria-label={dayLabel(group.date, localDate(today))}>
                     <header className={styles.dayHeader}>
                       <h2>{dayLabel(group.date, localDate(today))}</h2>
-                      {group.counted && <span data-sign={Math.sign(group.netCents)}>{formatBRL(group.netCents, { sign: true })}</span>}
+                      {net !== null && <span data-sign={Math.sign(net)}>{formatBRL(net, { sign: true })}</span>}
                     </header>
                     <ul className={styles.rows}>
                       {group.rows.map((tx) => (
@@ -552,7 +568,8 @@ export function Lancamentos() {
                       ))}
                     </ul>
                   </section>
-                ))}
+                  )
+                })}
               </div>
               <div ref={sentinel} className={styles.more} aria-hidden={!isFetchingNextPage}>
                 {isFetchingNextPage ? 'Carregando mais…' : hasNextPage ? '' : rows.length > 20 ? 'Fim da lista' : ''}

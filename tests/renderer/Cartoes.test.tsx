@@ -143,6 +143,16 @@ test('cartão mostra devido da posição, comprometido e disponível', async () 
   expect(tile).toHaveTextContent('Disponível R$ 4.350,00 de R$ 5.000,00')
 })
 
+test('a fechada a pagar com o saldo de uma anterior já vencida: "R$ X em atraso" no cartão', async () => {
+  const out = invoice({ id: 9, closeMonth: '2026-10', closingDate: '2026-10-10', dueDate: '2026-10-20', purchasesCents: 20_000, ownRemainingCents: 20_000, rolledOver: true, rolledToMonth: '2026-11', state: 'fechada' })
+  const due = invoice({ id: 10, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-12-15', previousCents: 20_000, purchasesCents: 15_000, ownRemainingCents: 15_000, dueCents: 35_000, state: 'fechada' })
+  api.cards.list.mockResolvedValue([card({ due })])
+  api.cards.invoices.mockResolvedValue({ ok: true, value: [out, due] })
+  renderCartoes()
+  const tile = (await screen.findByRole('button', { name: 'Roxinho' })).closest('section') as HTMLElement
+  await waitFor(() => expect(tile).toHaveTextContent('fechada · vence em 7 dias · R$ 200,00 em atraso'))
+})
+
 test('sem fatura fechada a pagar, a parte da aberta é o devido inteiro (sem repetir o saldo anterior)', async () => {
   api.cards.list.mockResolvedValue([
     card({

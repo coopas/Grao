@@ -4,7 +4,7 @@ import { isTxDate, type ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { InvoiceView, Transaction } from '@shared/types'
 import { callApi, grao } from '../../api'
-import { invalidateAll, useAccounts } from '../../queries'
+import { invalidateAll, useAccounts, usePaymentPreview } from '../../queries'
 import { useToday } from '../../today'
 import { Button } from '../../ui/Button'
 import { DialogFooter } from '../../ui/DialogFooter'
@@ -16,7 +16,7 @@ import { DateField } from '../transaction-form/DateField'
 import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
 import { dayMonth } from '../../dateWords'
 import { invoiceName, invoiceRole, payableInvoices } from './invoiceText'
-import { excessWords } from './statement'
+import { paymentWords } from './statement'
 import styles from './PayInvoice.module.css'
 
 type Field = 'conta' | 'valor' | 'data'
@@ -59,6 +59,10 @@ export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone,
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // Para onde vai o dinheiro: a regra das faturas, no processo principal (nunca refeita aqui).
+  const datable = isTxDate(date) && date <= today
+  const { data: preview } = usePaymentPreview(card.id, cents, date, datable && amountState === 'ok')
+
   const options = useMemo<PickerOption<number>[]>(
     () =>
       active.map((a) => ({
@@ -74,11 +78,6 @@ export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone,
   if (!invoice) return null
   const paidInvoiceId = invoice.id
 
-  // O que vence agora no cartão: a fechada que deve mais a parte da aberta (nunca o saldo duas vezes).
-  const dueNow = payable.reduce((n, v) => n + v.dueCents, 0)
-  const role = invoiceRole(invoice, invoices, openMonth)
-  const closedDue = payable.find((v) => v.id !== invoice.id && invoiceRole(v, invoices, openMonth) === 'fechada')
-  const open = payable.find((v) => invoiceRole(v, invoices, openMonth) === 'aberta')
   const formId = `${id}-pagar`
 
   function clear(field: Field): void {
@@ -140,21 +139,7 @@ export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone,
   }
 
   const after = chosenAccount && cents ? chosenAccount.balanceCents - cents : null
-  const extra = cents ? cents - dueNow : 0
-  // Pagando a fechada além do que ela deve: o excedente abate primeiro as compras da aberta (até hoje).
-  const absorbed = role === 'fechada' && cents && open ? Math.min(cents, dueNow) - due : 0
-  const openName = open ? invoiceName(open, today) : ''
-  // A sobra além do que vence agora segue a regra das faturas: abate as parcelas das seguintes, e só o resto é crédito.
-  // Com data antes de hoje, outros abatimentos podem vir antes dele na ordem das datas: a frase não promete para onde.
-  const where = extra > 0 && date === today ? excessWords(extra, invoices, openMonth, today) : ''
-  const overpay =
-    absorbed > 0 && extra > 0
-      ? `${formatBRL(absorbed)} abate também as compras da ${openName}, e sobra ${formatBRL(extra)}${where}.`
-      : absorbed > 0
-        ? `${formatBRL(absorbed)} abate também as compras da ${openName}.`
-        : extra > 0
-          ? `Vai sobrar ${formatBRL(extra)}${where}.`
-          : null
+  const overpay = preview && cents && datable ? paymentWords(preview, invoice.closeMonth, openMonth, invoices, today) : null
 
   return (
     <form
@@ -222,12 +207,6 @@ export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone,
             {errors.valor}
           </p>
         )}
-        {role === 'aberta' && closedDue && cents ? (
-          <p className={styles.hint}>
-            Primeiro quita os {formatBRL(closedDue.dueCents)} da {invoiceName(closedDue, today)}; o resto
-            vai para esta.
-          </p>
-        ) : null}
         {overpay && <p className={styles.hint}>{overpay}</p>}
       </div>
 
