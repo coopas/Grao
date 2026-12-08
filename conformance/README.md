@@ -106,11 +106,11 @@ texto. O replay pode rodar em qualquer fuso: um replay independente deu os mesmo
   sem `load`.
 - `"tests/main/<suíte>.test.ts > <describe> > <teste>"`: gravado das suítes `ipc` e `ipc-cards`, um por teste. Os
   `csv-<sha12>` vêm de `tests/main/backup/*` e só têm `load` + `csv`.
-- `"fluxo de backup"`: os `backup-*.json` (Tarefa 12). `backup-caminho-longo` exporta a planilha para um destino
+- `"fluxo de backup"`: os `backup-*.json`. `backup-caminho-longo` exporta a planilha para um destino
   com mais de 260 caracteres (três pastas de 100 caracteres dentro de `{{OUT}}`, criadas pelo `fs copy` de um
   marcador; o `copy` cria as pastas que faltam).
 - `"casca"`: `casca-titlebar.json` (o canal `grao:window.titleBar`). Não é refeito pelo crate de dados: quem refaz
-  é a casca (Tarefa 13). Cada passo `call` tem `args: [state]`; o replay passa `state` pela guarda
+  é a casca. Cada passo `call` tem `args: [state]`; o replay passa `state` pela guarda
   `titleBarState` e, se ela aceitar, aplica numa janela falsa: `result: null`. Se a guarda recusar, `threw` é a
   mensagem dela ("Dados inválidos: …"). O roteiro não tem `dump`.
 
@@ -300,5 +300,5 @@ O replay em TypeScript (`replay.gen.test.ts`) faz exatamente isto para todas as 
   As Tarefas 12 e 13 cobrem esses casos com pontos de falha. A lista nomeada fica em
   `generator/coverage.gen.test.ts`.
 - **Só da casca:** "Origem não autorizada." (a casca recusa a chamada pelo rótulo da janela ou pela URL da
-  página, antes de qualquer canal). A Tarefa 13 cobre. A lista nomeada (`SHELL_ONLY`) fica em
+  página, antes de qualquer canal). Os testes da casca cobrem. A lista nomeada (`SHELL_ONLY`) fica em
   `generator/coverage.gen.test.ts`.

@@ -2,7 +2,7 @@
 // descartável, com uma BackupUi falsa). Cada fluxo vira conformance/transcripts/backup-*.json (fonte "fluxo de
 // backup"); a barra de título vira casca-titlebar.json (fonte "casca").
 //
-// Passos além dos de canal (o replay da Tarefa 12 repete cada um):
+// Passos além dos de canal (o replay do Rust repete cada um):
 //   { op: 'start' }                     cria o DataHost na pasta {{DATA}} e abre (a partida do app)
 //   { op: 'stop' }                      fecha o banco e esquece o DataHost (o app fechou)
 //   { op: 'restart' }                   stop + start (canais de backup novos: o arquivo escolhido é esquecido)

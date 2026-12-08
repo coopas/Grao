@@ -315,7 +315,7 @@ export function wrapModule<T extends Record<string, unknown>>(module: string, ex
 // ---------------------------------------------------------------------------------------------------------
 // Arquivos de backup: cada arquivo inspecionado ou importado nas suítes de backup vira uma fixture
 // (conformance/files/rec/<sha12>.grao), com o resultado da inspeção e o desfecho de importá-lo numa pasta de
-// dados nova (banco vazio migrado), como o Rust fará na Tarefa 12.
+// dados nova (banco vazio migrado), como o Rust faz.
 
 export interface ManifestEntry {
   file: string

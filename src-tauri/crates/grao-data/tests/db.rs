@@ -1,4 +1,4 @@
-//! A base do banco (Tarefa 5): conexão, migrações, forma do esquema e retrato canônico, provados contra as
+//! A base do banco: conexão, migrações, forma do esquema e retrato canônico, provados contra as
 //! fixtures gravadas do TypeScript (`conformance/schema.snapshot.txt`, `conformance/files/named/*` e os
 //! retratos dos roteiros).
 

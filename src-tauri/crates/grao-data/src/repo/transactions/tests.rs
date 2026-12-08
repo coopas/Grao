@@ -1,4 +1,4 @@
-//! Testes de `repo::transactions` (os 17 do plano e alguns a mais). Os valores esperados são os dos roteiros
+//! Testes de `repo::transactions` (os 17 casos de base e alguns a mais). Os valores esperados são os dos roteiros
 //! `lancamentos` e `cartao-compras-parcelas` e dos testes TS (`tests/main/repo/*transactions.test.ts`).
 
 use super::*;

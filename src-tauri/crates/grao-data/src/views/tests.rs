@@ -1,4 +1,4 @@
-//! Testes de `views` (os 10 do plano e alguns a mais). Os valores esperados são os de
+//! Testes de `views` (os 10 casos de base e alguns a mais). Os valores esperados são os de
 //! `tests/main/ipc-cards.test.ts` e `tests/main/ipc.test.ts` (o mesmo `makeEnv`, a conta com 100.000 e o
 //! `seed()`), e dos roteiros gravados deles.
 

@@ -15,7 +15,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-// O WebView2 carrega e roda a página com a janela escondida (conferido na Tarefa 1): `offscreen` só se isso mudar.
+// O WebView2 carrega e roda a página com a janela escondida (conferido no começo da troca para o Tauri): `offscreen` só se isso mudar.
 const windowMode = process.env.GRAO_SMOKE_WINDOW ?? 'hidden'
 // Acima do vigia do app (120 s + 15 s para sair à força): só vale se o próprio app travar de vez.
 const KILL_AFTER_MS = 180_000

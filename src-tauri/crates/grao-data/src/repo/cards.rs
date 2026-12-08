@@ -549,7 +549,7 @@ mod tests {
         Pagamento,
     }
 
-    /// Grava uma linha de cartão direto no banco (o fluxo de compra é da Tarefa 7). Devolve o id.
+    /// Grava uma linha de cartão direto no banco (sem passar pelo fluxo de compra). Devolve o id.
     fn row(
         e: &Env,
         card: &Card,

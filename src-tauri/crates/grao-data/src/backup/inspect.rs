@@ -1,5 +1,5 @@
 //! De `src/main/backup/import.ts`, só a conferência de um arquivo antes de importar (`inspectBackup` e o que ela
-//! usa: `looksLikeSqlite`, `hasPendingWal`, `integrityOf`, `summary`). A importação em si é da Tarefa 12.
+//! usa: `looksLikeSqlite`, `hasPendingWal`, `integrityOf`, `summary`). A importação em si fica em `backup::import`.
 
 use super::files::{open_read_only, side_files};
 use crate::db::connection::sqlite_codes;

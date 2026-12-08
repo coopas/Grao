@@ -3,7 +3,7 @@
 //! `card_flows`/`invoice_sums`, nunca das linhas.
 //!
 //! Nenhuma visão gera as cobranças: quem gera antes de ler (`fresh()` de `ipc.ts`: `cards.list`,
-//! `cards.invoices`, `recurrences.list`, `calendar.get` e `dashboard.get`) é o canal (Tarefa 10).
+//! `cards.invoices`, `recurrences.list`, `calendar.get` e `dashboard.get`) é o canal.
 //!
 //! Ordem como no JS:
 //! - toda lista sai na ordem em que o TS a monta: as consultas com o `ORDER BY` delas, os `map`/`filter` na

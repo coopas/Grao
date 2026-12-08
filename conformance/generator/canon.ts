@@ -1,4 +1,4 @@
-// Formato canônico das fixtures de conformidade (o mesmo que o Rust lê e escreve na Tarefa 5).
+// Formato canônico das fixtures de conformidade (o mesmo que o Rust lê e escreve).
 //
 // Retrato (`Dump`): todas as tabelas de `sqlite_master` que não começam com `sqlite_`, em ordem alfabética;
 // colunas na ordem de `PRAGMA table_xinfo` (sem as escondidas), precedidas de `rowid` nas tabelas sem

@@ -170,7 +170,7 @@ O app de release não tem console. As mensagens de diagnóstico (`grao_data::rep
 | Base | O que cobre |
 |---|---|
 | Fixtures em `conformance/`, no repositório, refeitas em todo `cargo test` | 141 roteiros com 2 482 chamadas e 1 049 retratos; 6 fluxos de backup e recuperação (323 passos); 149 arquivos `.grao` (24 importam, 125 recusados com o motivo); 12 planilhas byte a byte; os vetores das regras puras |
-| Testes diferenciais contra o TypeScript de `f2fb951` (sequências aleatórias) | na revisão da Tarefa 9, 1 110 sequências, 86 304 chamadas, 42 488 retratos; na revisão final, 100 sequências, 5 038 chamadas; com `tools/diferencial` (`npm run diferencial`), 300 sequências, 15 812 chamadas, 5 203 retratos. Todos com 0 divergências |
+| Testes diferenciais contra o TypeScript de `f2fb951` (sequências aleatórias) | numa primeira rodada, 1 110 sequências, 86 304 chamadas, 42 488 retratos; na revisão final, 100 sequências, 5 038 chamadas; com `tools/diferencial` (`npm run diferencial`), 300 sequências, 15 812 chamadas, 5 203 retratos. Todos com 0 divergências |
 | Guardas de volume (`grao-data/tests/perf.rs`) | os mesmos comandos SQL com 531 ou 20 331 lançamentos e com 3 ou 300 contas fixas; as contagens do TS conferidas onde ele contava |
 | Sem evidência | o desempenho antes dessas guardas, o macOS e o Linux (nunca construídos), concorrência sob carga |
 

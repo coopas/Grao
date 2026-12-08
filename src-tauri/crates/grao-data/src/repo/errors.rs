@@ -2,7 +2,7 @@
 //! `ValidationError`/`AmountDateError` de `src/shared/validate.ts`, `CategoryInUseError`, `TagExistsError`,
 //! `GuardError`, `MaintenanceError` e os erros de backup de `src/main/backup/import.ts`) e o que vem de baixo
 //! (SQLite, disco). `Display` é o `message` do erro TS correspondente; a tradução para o envelope da ponte
-//! (frase da tela e códigos) fica num lugar só, `ipc::envelope` (Tarefa 10).
+//! (frase da tela e códigos) fica num lugar só, `ipc::envelope`.
 
 use crate::db::connection::error_message;
 use crate::shared::backup::RefusalReason;

@@ -1,4 +1,4 @@
-//! Os arquivos de backup (Tarefa 11): a conferência de cada arquivo do manifesto, a exportação do `.grao`, as
+//! Os arquivos de backup: a conferência de cada arquivo do manifesto, a exportação do `.grao`, as
 //! cópias automáticas, a lista das cópias guardadas e os caminhos (URI e comparação) como o Node os vê.
 //!
 //! Os testes com ponto de falha (renomear, `fsync`, destino que aparece no meio) ficam em
@@ -1056,7 +1056,7 @@ fn caminhos_comparados_como_no_node() {
     }
 }
 
-// --- Importação (Tarefa 12) ---------------------------------------------------------------------------------
+// --- Importação ---------------------------------------------------------------------------------
 
 /// A hora da importação do manifesto (README, "Replay do manifesto").
 const IMPORT_NOW: &str = "2031-07-19T21:43:17";
@@ -1335,7 +1335,7 @@ fn pasta_de_dados_do_0_2_abre_igual() {
     ));
 }
 
-// --- Cada coluna fora do tipo, sem CHECK no arquivo (Tarefa 12, rodada 1) ----------------------------------------
+// --- Cada coluna fora do tipo, sem CHECK no arquivo ----------------------------------------
 
 /// O texto de um `CREATE TABLE` sem as cláusulas `CHECK(...)` (de coluna e de tabela, com a vírgula de antes), sem
 /// tocar em texto entre aspas nem em comentários `-- …`.
@@ -1433,7 +1433,7 @@ const MAX: i64 = 99_999_999_999;
 
 /// As sondas de cada coluna (menos as chaves `INTEGER PRIMARY KEY`, que não guardam outro tipo; ids além de 2^53 são
 /// `named/id-2a53`). Onde o tipo tem faixa ou lista: uma de classe errada e uma logo fora da faixa ou da lista.
-/// Todas recusam no TS (`importBackup` nos mesmos arquivos: ver o relatório da Tarefa 12, rodada 2) com
+/// Todas recusam no TS (`importBackup` nos mesmos arquivos) com
 /// `dados-ilegiveis` e a tabela da coluna.
 const PROBES: &[(&str, &str, &[Probe])] = {
     use Probe::*;

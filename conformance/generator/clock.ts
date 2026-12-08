@@ -1,7 +1,7 @@
 // O `CURRENT_TIMESTAMP` do SQLite durante a gravação e o replay em TypeScript. Sem isto, `created_at` e
 // `updated_at` levariam a hora real do computador para os retratos e para os bytes dos arquivos.
 //
-// Regra (a mesma que o replay da Tarefa 10 registra na sua conexão de teste, como função escalar sem
+// Regra (a mesma que o replay do Rust registra na sua conexão de teste, como função escalar sem
 // argumentos `current_timestamp`): durante um passo (`call`, `sql`, `start`/`restart` de um fluxo de backup)
 // vale o texto da hora LOCAL do `now` desse passo, `AAAA-MM-DD HH:MM:SS` (o `now` com espaço no lugar do `T`).
 // O SQLite de verdade usaria UTC; aqui é a hora de parede local, de propósito: um texto só, sem fuso.

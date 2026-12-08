@@ -220,7 +220,7 @@ describe('cobertura das fixtures', () => {
       'ipc.REPLACE_UNKNOWN': 'erro sem diagnóstico durante uma troca (as causas conhecidas têm frase própria)',
       'import.preparo': 'o backup passa na inspeção e falha ao ser copiado (disco cheio, leitura interrompida)'
     }
-    // Textos da casca (src/main/index.ts; a Tarefa 13 cobre): nenhum canal os envia, nem com falha injetada.
+    // Textos da casca (src/main/index.ts; os testes da casca cobrem): nenhum canal os envia, nem com falha injetada.
     const SHELL_ONLY: Record<string, string> = {
       'ipc.registerIpc.origem': 'origem da chamada recusada pela casca (rótulo da janela ou URL da página), antes de qualquer canal'
     }

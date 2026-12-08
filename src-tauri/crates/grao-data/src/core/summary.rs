@@ -192,7 +192,7 @@ pub fn taken_occurrences(txs: &[Transaction]) -> Taken {
 }
 
 /// A ordem de `byAgendaOrder`: vencidos (antes de `today`) primeiro, depois a data, a ordem do tipo e a chave.
-/// Cada lado é `(data, ordem do tipo, chave)`. Usada pela agenda e pelo calendário (Tarefa 9).
+/// Cada lado é `(data, ordem do tipo, chave)`. Usada pela agenda e pelo calendário.
 pub fn agenda_cmp(today: &str, a: (&str, i64, i64), b: (&str, i64, i64)) -> Ordering {
     let overdue = |d: &str| i64::from(d >= today);
     overdue(a.0)

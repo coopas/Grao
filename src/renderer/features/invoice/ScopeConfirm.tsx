@@ -4,7 +4,7 @@ import { Button } from '../../ui/Button'
 import { useGroupFollowing } from '../transaction-list/groupFollowing'
 import styles from './InvoiceView.module.css'
 
-/** Aviso antes de mexer numa compra de fatura que já fechou (a Tarefa 12 usa o mesmo). */
+/** Aviso antes de mexer numa compra de fatura que já fechou (outras telas usam o mesmo). */
 export const CLOSED_INVOICE_WARNING =
   'Esta compra está numa fatura já fechada. O total dela muda e ela pode voltar a ficar em aberto.'
 

@@ -146,7 +146,7 @@ pub const UNEXPECTED_TEXT: &str = "Algo inesperado aconteceu ao abrir o app. Seu
 
 /// A caixa de erro nativa (`dialog.showErrorBox`), que espera a pessoa fechar. Funciona sem janela e sem o laço de
 /// eventos do Tauri (a abertura falhou antes deles). No Windows é a `MessageBoxW`; no macOS e no Linux, por ora, só
-/// o log (ver o relatório da Tarefa 13).
+/// o log.
 pub fn error_box(title: &str, text: &str) {
     grao_data::report!("{title}: {text}");
     #[cfg(windows)]

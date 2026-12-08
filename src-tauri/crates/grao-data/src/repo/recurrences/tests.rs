@@ -1,4 +1,4 @@
-//! Testes de `repo::recurrences` (os 21 do plano e alguns a mais). Os valores esperados são os de
+//! Testes de `repo::recurrences` (os 21 casos de base e alguns a mais). Os valores esperados são os de
 //! `tests/main/repo/recurrences.test.ts` e dos roteiros `contas-fixas` e `geracao-e-relogio`.
 
 use super::*;
@@ -204,7 +204,7 @@ fn as_input(t: &Transaction) -> TransactionInput {
     }
 }
 
-// ---- Os 21 do plano ----
+// ---- Os 21 casos de base ----
 
 #[test]
 fn gerar_duas_vezes_no_mesmo_dia_nao_cria_nada_na_segunda() {

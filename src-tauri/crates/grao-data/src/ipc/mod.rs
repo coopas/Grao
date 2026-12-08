@@ -1,6 +1,6 @@
 //! A fronteira entre a tela e os dados (`src/main/ipc*.ts`): as guardas dos argumentos ([`guards`]), a tradução
 //! de erro em resposta ([`envelope`]), os canais de dados ([`handlers`]) e os de backup e recuperação
-//! ([`backup_handlers`]), todos atrás de uma entrada só, [`Api`], que a casca (Tarefa 13) chama.
+//! ([`backup_handlers`]), todos atrás de uma entrada só, [`Api`], que a casca chama.
 
 pub mod backup_handlers;
 pub mod envelope;

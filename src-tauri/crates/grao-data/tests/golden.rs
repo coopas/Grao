@@ -122,7 +122,7 @@ fn mensagens_fixas_iguais() {
     assert_eq!(m["GENERIC_ERROR"].as_str(), Some(GENERIC_ERROR));
 }
 
-// --- core (Tarefa 4) ---------------------------------------------------------------------------------
+// --- core ---------------------------------------------------------------------------------
 
 /// Todo vetor de balances.json cabe na assinatura Rust.
 const BALANCES_SKIPS: usize = 0;

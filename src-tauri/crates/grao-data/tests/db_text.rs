@@ -1,4 +1,4 @@
-//! A base do banco, parte 2 (correções da revisão da Tarefa 5): texto que não é UTF-8 lido como o
+//! A base do banco, parte 2: texto que não é UTF-8 lido como o
 //! `node:sqlite` lê, o texto guardado da migração 1, a lista de chaves quebradas cortada em cinco, o `BEGIN`
 //! adiado e o carimbo de versão dentro da transação da migração.
 //!

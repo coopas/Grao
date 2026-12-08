@@ -350,7 +350,7 @@ fn text<'a>(s: &'a Value, key: &str, i: usize) -> Result<&'a str, String> {
         .ok_or_else(|| format!("passo {i}: sem {key}"))
 }
 
-/// Os roteiros que não são de dados: os fluxos de backup (Tarefa 12) e a casca (Tarefa 13).
+/// Os roteiros que não são de dados: os fluxos de backup e a casca.
 const NOT_DATA_FILES: [&str; 7] = [
     "backup-arquivo-alheio-e-forma-errada",
     "backup-caminho-longo",

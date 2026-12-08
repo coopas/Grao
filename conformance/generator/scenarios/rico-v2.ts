@@ -2,7 +2,7 @@ import { bill, buy, tx, type Scenario } from '../scenario'
 
 /**
  * Tudo junto num banco só: o equivalente, pelos canais, de `seedCardsDb` (tests/main/backup/helpers.ts:66-127).
- * É o banco que o Rust exporta na Tarefa 11; termina com o retrato e a planilha rico-v2.csv.
+ * É o banco que o Rust exporta nos testes de backup; termina com o retrato e a planilha rico-v2.csv.
  */
 export default function run(s: Scenario): void {
   const conta = s.ok('accounts.create', { name: 'Conta', type: 'corrente', initialBalanceCents: 250_000 })

@@ -404,7 +404,7 @@ fn todo_canal_da_api_menos_os_da_casca_e_refeito_em_rust() {
         .chain(BACKUP_CHANNELS.iter())
         .map(|c| c.to_string())
         .collect();
-    rust.push("grao:window.titleBar".to_string()); // da casca (Tarefa 13)
+    rust.push("grao:window.titleBar".to_string()); // da casca
     rust.sort();
     assert_eq!(bridge_channels(), rust);
     // A entrada única atende todos menos o da casca.

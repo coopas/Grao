@@ -1,5 +1,5 @@
 //! Porta da regra de `src/main/day-watch.ts`: avisar uma vez por mudança da data local, também se o relógio pular
-//! dias ou voltar. O fio que confere (e quando) é da casca (Tarefa 13); aqui ficam a data corrente e a espera.
+//! dias ou voltar. O fio que confere (e quando) é da casca; aqui ficam a data corrente e a espera.
 
 /// A data corrente, para saber quando ela muda.
 #[derive(Debug, Clone)]
@@ -8,7 +8,7 @@ pub struct DayWatch {
 }
 
 /// A espera máxima entre duas conferências: o Tauri não tem o `powerMonitor` do Electron, e o tique curto cobre o
-/// computador que acordou (desvio declarado (c) do plano: o TS esperava até uma hora).
+/// computador que acordou (diferença de propósito: o TS esperava até uma hora).
 pub const MAX_WAIT_MS: u64 = 60_000;
 
 impl DayWatch {

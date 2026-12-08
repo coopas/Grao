@@ -1,5 +1,5 @@
 // Manifesto das artes do app. Cada chave `pasta/nome` aponta para o arquivo
-// em `assets/art/`. A lista é a mesma de docs/assets/grao-prompts-de-imagem.md.
+// em `assets/art/`. Os nomes têm de ser exatamente estes.
 // Arquivo ausente não é erro: quem exibe a arte mostra um substituto.
 
 export const ART_KEYS = [

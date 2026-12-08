@@ -1,4 +1,4 @@
-//! Testes da abertura (`tests/main/startup.test.ts` e os casos nomeados da Tarefa 12).
+//! Testes da abertura (`tests/main/startup.test.ts` e os casos nomeados da importação).
 
 use super::*;
 use crate::backup::files::failpoint;

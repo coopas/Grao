@@ -2,7 +2,7 @@
 //! preparar o arquivo que entra, trocar o banco vivo com uma cópia de segurança conferida antes, voltar essa cópia
 //! se algo falhar depois de começar a troca, e a rotação das cópias de antes de importar.
 //!
-//! A ordem de `importBackup` é a do TS, passo a passo (ver o relatório da Tarefa 12): confere → cópia de segurança
+//! A ordem de `importBackup` é a do TS, passo a passo: confere → cópia de segurança
 //! conferida → prepara → troca → confere o vivo; uma falha depois da troca volta a cópia de segurança **sem
 //! reconstruir**; a rotação roda no fim, dê certo ou não, menos quando os dados ficaram em risco.
 

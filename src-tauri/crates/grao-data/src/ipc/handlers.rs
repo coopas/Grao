@@ -101,7 +101,7 @@ pub const DATA_CHANNELS: [&str; 46] = [
 ];
 
 /// Um canal de `buildHandlers`. `db` `None` = manutenção: todo canal recusa antes de conferir os argumentos
-/// (desvio declarado (a) do plano). `Ok(valor)` é o que a promessa resolve (o envelope, nos canais `safe`);
+/// (diferença de propósito). `Ok(valor)` é o que a promessa resolve (o envelope, nos canais `safe`);
 /// `Err(mensagem)` é a rejeição dos canais simples (e de um canal que não é de dados).
 pub fn call_data(
     db: Option<&Db>,
