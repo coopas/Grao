@@ -194,6 +194,16 @@ fn open(
 ) -> Result<(), String> {
     let config_dir = app.path().config_dir().map_err(|e| e.to_string())?;
     let data = data_dir::data_dir(&config_dir, user_data, cfg!(debug_assertions));
+    // A fumaça só abre o banco na pasta descartável que ela conferiu (`smoke::throwaway`).
+    #[cfg(debug_assertions)]
+    if let Some(smoke) = smoke {
+        if data != smoke.config().user_data() {
+            return Err(format!(
+                "fumaça: a pasta de dados resolvida ({}) não é a descartável",
+                data.display()
+            ));
+        }
+    }
 
     #[cfg(debug_assertions)]
     let ui: Arc<dyn BackupUi> = match smoke {

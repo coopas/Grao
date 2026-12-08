@@ -1,7 +1,9 @@
 // A fumaça: constrói o app em depuração e o roda numa janela que nunca aparece, com pastas
-// descartáveis em os.tmpdir(). O roteiro que roda na página é src-tauri/smoke/smoke.js.
-// Sai com o código do app (0 só com a fumaça verde; 4 se um processo do app sobrou depois da saída).
-// Nunca abre uma janela à vista.
+// descartáveis numa pasta própria (os.tmpdir()/grao-smoke-*: duas fumaças ao mesmo tempo não se cruzam). O roteiro
+// que roda na página é src-tauri/smoke/smoke.js; a conferência do fim, src-tauri/src/shell/smoke.rs.
+// Sai com o código do app: 0 só com a fumaça verde (os 12 passos presentes e ok); 1 um passo falhou; 2 o vigia do
+// app encerrou por tempo; 3 variáveis ou pasta recusadas; 4 se um processo do app sobrou depois da saída; 5 se a
+// pasta descartável não pôde ser apagada. Em todos os casos a pasta é apagada. Nunca abre uma janela à vista.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -12,7 +14,10 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 // O WebView2 carrega e roda a página com a janela escondida (conferido na Tarefa 1): `offscreen` só se isso mudar.
 const windowMode = process.env.GRAO_SMOKE_WINDOW ?? 'hidden'
+// Acima do vigia do app (120 s + 15 s para sair à força): só vale se o próprio app travar de vez.
 const KILL_AFTER_MS = 180_000
+/** Os passos do roteiro, em ordem; o último é a conferência do Rust. */
+const STEPS = ['pagina', 'recuperacao', 'conta', 'cartao', 'compra', 'conta-fixa', 'fatura', 'exportar', 'apagar', 'importar', 'depois', 'smoke_done']
 
 const tmp = mkdtempSync(join(tmpdir(), 'grao-smoke-'))
 const userData = join(tmp, 'dados')
@@ -21,15 +26,35 @@ const resultFile = join(tmp, 'resultado.json')
 mkdirSync(userData)
 mkdirSync(outDir)
 
-/** Apaga a pasta descartável (o WebView2 pode segurar arquivos por um instante depois de sair). */
+/** Apaga a pasta descartável (o WebView2 pode segurar arquivos por um instante depois de sair). Devolve se sumiu. */
 function cleanup() {
-  rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  try {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  } catch (error) {
+    console.error(`fumaça: não deu para apagar ${tmp}: ${error.message}`)
+  }
+  return !existsSync(tmp)
 }
 
+/** Apaga a pasta e sai; a última linha é a mensagem (ou a falha da limpeza, que também reprova). */
 function finish(code, message) {
+  if (!cleanup()) {
+    console.log(message)
+    console.log(`fumaça: falhou (a pasta descartável ${tmp} ficou)`)
+    process.exit(code === 0 ? 5 : code)
+  }
   console.log(message)
-  cleanup()
   process.exit(code)
+}
+
+/** Os 12 passos, nesta ordem e todos ok; senão, o que faltou ou falhou. */
+function stepsProblem(steps) {
+  if (!Array.isArray(steps)) return 'sem passos no resultado'
+  const failed = steps.find((s) => s.ok !== true)
+  if (failed) return `o passo "${failed.name}" falhou: ${failed.error ?? '(sem mensagem)'}`
+  const names = steps.map((s) => s.name)
+  if (JSON.stringify(names) !== JSON.stringify(STEPS)) return `passos ${JSON.stringify(names)}; esperado ${JSON.stringify(STEPS)}`
+  return null
 }
 
 // = npm run tauri -- build --debug --no-bundle (sem passar pelo shell do npm).
@@ -109,8 +134,15 @@ const killer = setTimeout(() => {
   killTree(app.pid)
 }, KILL_AFTER_MS)
 
-// Interrompida, a fumaça não deixa o app para trás.
+// Interrompida, ou com um erro do próprio script, a fumaça não deixa o app nem a pasta para trás.
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => killTree(app.pid))
+function crash(error) {
+  clearTimeout(killer)
+  if (app.pid !== undefined) killTree(app.pid)
+  finish(1, `fumaça: erro no script: ${error?.stack ?? error}`)
+}
+process.on('uncaughtException', crash)
+process.on('unhandledRejection', crash)
 
 app.on('error', (error) => {
   clearTimeout(killer)
@@ -131,11 +163,15 @@ app.on('exit', async (code, signal) => {
     // vai como texto na falha
   }
   const exitCode = code ?? 1
-  if (exitCode === 0 && parsed?.ok === true) {
+  const problem = parsed === null ? null : stepsProblem(parsed.steps)
+  if (exitCode === 0 && parsed?.ok === true && problem === null) {
     console.log(JSON.stringify(parsed, null, 2))
     console.log(`fumaça: o app saiu em ${seconds} s`)
     finish(0, `fumaça: ok (${parsed.steps.length} passos, janela ${parsed.window ?? windowMode})`)
   }
   const failure = parsed ?? { ok: false, error: result === null ? 'sem arquivo de resultado' : `resultado ilegível: ${result}` }
-  finish(exitCode === 0 ? 1 : exitCode, `fumaça: falhou (código ${code ?? signal}, ${seconds} s)\n${JSON.stringify(failure, null, 2)}`)
+  // O passo que falhou, se houver; senão o erro do app (tempo esgotado, abertura) ou o passo que faltou.
+  const failedStep = Array.isArray(parsed?.steps) ? parsed.steps.find((s) => s.ok !== true) : undefined
+  const why = (failedStep ? problem : failure.error) ?? problem ?? 'sem mensagem'
+  finish(exitCode === 0 ? 1 : exitCode, `${JSON.stringify(failure, null, 2)}\nfumaça: falhou (código ${code ?? signal}, ${seconds} s): ${why}`)
 })
