@@ -11,7 +11,6 @@ use grao_data::db::dump::{dump, load};
 use grao_data::db::migrate::{
     assert_migration_list, migrate, migrations, MigrateError, Migration, APP_ID, SCHEMA_VERSION,
 };
-use grao_data::db::migrations::{m001_init, m002_cartoes};
 use grao_data::db::schema::{
     reference_schema, reference_structure, schema_problem, structure_of, structure_problem,
 };
@@ -169,86 +168,6 @@ fn o_texto_guardado_no_sqlite_master_e_o_mesmo_do_banco_feito_pelo_ts() {
     // E o banco que sai do Rust passa nas duas conferências.
     assert_eq!(schema_problem(db.conn()).unwrap(), None);
     assert_eq!(structure_problem(db.conn(), migrations()).unwrap(), None);
-}
-
-/// Os textos das migrações TS, tirados das fontes enquanto elas existem (`src/main` sai na Tarefa 15): o SQL
-/// do `db.exec` da 001 e cada item de `STEPS` da 002, com `int()`, `date()` e `month()` expandidos.
-#[test]
-fn texto_das_migracoes_igual_ao_das_fontes_ts() {
-    let root = conformance_dir().join("../src/main/db/migrations");
-    let (Ok(m001), Ok(m002)) = (
-        std::fs::read_to_string(root.join("001-init.ts")),
-        std::fs::read_to_string(root.join("002-cartoes.ts")),
-    ) else {
-        eprintln!("fontes TS das migrações ausentes: conferência pulada");
-        return;
-    };
-    let m001 = m001.replace("\r\n", "\n");
-    let m002 = m002.replace("\r\n", "\n");
-    let start = m001.find("db.exec(`").unwrap() + "db.exec(`".len();
-    let end = start + m001[start..].find('`').unwrap();
-    assert_eq!(m001_init::SCHEMA, &m001[start..end]);
-
-    let start = m002.find("const STEPS: readonly string[] = [").unwrap();
-    let ts_steps = ts_string_list(&m002[start..]);
-    assert_eq!(ts_steps.len(), m002_cartoes::STEPS.len());
-    for (i, (ts, rs)) in ts_steps.iter().zip(m002_cartoes::STEPS).enumerate() {
-        assert_eq!(rs, ts, "passo {i} da migração 2");
-    }
-}
-
-/// Lê a lista `[ 'a', `b ${int('x')}`, // comentário ... ]` do TS, expandindo as interpolações.
-fn ts_string_list(src: &str) -> Vec<String> {
-    let body = &src[src.find("= [").unwrap() + 3..];
-    let chars: Vec<char> = body.chars().collect();
-    let mut out = Vec::new();
-    let mut i = 0;
-    loop {
-        match chars[i] {
-            ']' => return out,
-            '/' if chars[i + 1] == '/' => {
-                while chars[i] != '\n' {
-                    i += 1;
-                }
-            }
-            '\'' => {
-                let end = i + 1 + chars[i + 1..].iter().position(|&c| c == '\'').unwrap();
-                out.push(chars[i + 1..end].iter().collect());
-                i = end + 1;
-            }
-            '`' => {
-                let mut s = String::new();
-                i += 1;
-                while chars[i] != '`' {
-                    if chars[i] == '$' && chars[i + 1] == '{' {
-                        let end = i + chars[i..].iter().position(|&c| c == '}').unwrap();
-                        let expr: String = chars[i + 2..end].iter().collect();
-                        s.push_str(&expand(&expr));
-                        i = end + 1;
-                    } else {
-                        s.push(chars[i]);
-                        i += 1;
-                    }
-                }
-                out.push(s);
-                i += 1;
-            }
-            c if c.is_whitespace() || c == ',' => i += 1,
-            c => panic!("caractere inesperado na lista STEPS: {c:?}"),
-        }
-    }
-}
-
-/// `int('c')`, `date('c')` e `month('c')` de `002-cartoes.ts:15-20`.
-fn expand(expr: &str) -> String {
-    let (f, rest) = expr.split_once("('").unwrap();
-    let col = rest.strip_suffix("')").unwrap();
-    match f {
-        "int" => format!("typeof({col}) = 'integer'"),
-        "date" => format!("date({col}) IS {col}"),
-        "month" => format!("length({col}) = 7 AND date({col} || '-01') IS {col} || '-01'"),
-        other => panic!("interpolação desconhecida: {other}"),
-    }
 }
 
 #[test]

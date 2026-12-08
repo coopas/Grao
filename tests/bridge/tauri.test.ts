@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { blockBrowserShortcuts, fitTitleBar, inTauri, isWindows, wireArgs } from '../../src/bridge/tauri'
 import channelsText from '../../src/bridge/channels.json?raw'
+import apiText from '../../src/shared/api.ts?raw'
 
 // Dentro do Tauri: o `__TAURI_INTERNALS__` existe antes de qualquer script da página (antes dos imports daqui).
 vi.hoisted(() => {
@@ -40,7 +41,7 @@ test('window.grao tem todos os grupos e métodos da GraoApi', async () => {
   expect(Object.keys(api.recovery)).toHaveLength(7)
 })
 
-test('cada método chama grao_call com o canal do preload', async () => {
+test('cada método chama grao_call com o seu canal', async () => {
   await window.grao.recovery.importBackup('x')
   expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:recovery.import', args: JSON.stringify(['x']) })
   await window.grao.categories.remove(3) // moveToId ausente não vira null
@@ -153,25 +154,43 @@ test('cada método da ponte chama o canal de channels.json, e só o onDayChange 
   }
 })
 
-// O preload sai na Tarefa 15 enquanto channels.json fica: enquanto ele existir, os dois têm de dizer o mesmo.
-const preload = import.meta.glob('../../src/preload/index.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const preloadText = Object.values(preload)[0]
-
-test.skipIf(preloadText === undefined)('channels.json é o mapa do preload do Electron', () => {
-  const found: Record<string, string> = {}
+/**
+ * Os grupos e métodos da `GraoApi`, lidos do texto de `src/shared/api.ts` (o contrato do renderizador): cada grupo
+ * é uma linha `  nome: {`; cada método, uma linha `    nome(` dentro dele ou um `{ nome(`/`; nome(` na mesma linha
+ * (`dashboard`, `settings`). As duas assinaturas de `calendar.get` contam uma vez.
+ */
+function graoApiMethods(source: string): { groups: string[]; methods: string[] } {
+  const body = source.slice(source.indexOf('export interface GraoApi {'))
+  const lines = body.slice(0, body.search(/\r?\n\}/)).split(/\r?\n/).slice(1)
+  const groups: string[] = []
+  const methods = new Set<string>()
   let group: string | null = null
-  for (const line of preloadText!.slice(preloadText!.indexOf('const api: GraoApi')).split(/\r?\n/)) {
+  for (const line of lines) {
     const open = line.match(/^ {2}(\w+): \{(.*)$/)
     if (open) {
       group = open[1]
-      for (const m of open[2].matchAll(/(\w+): .*?call\('([\w.]+)'/g)) found[`${group}.${m[1]}`] = `grao:${m[2]}`
+      groups.push(group)
+      // Grupo numa linha só: `{ get(...): ... }` ou `{ get(...): ...; set(...): ... }`.
+      for (const m of open[2].matchAll(/(?:^\s*|;\s*)(\w+)\(/g)) methods.add(`${group}.${m[1]}`)
+      if (open[2].trimEnd().endsWith('}')) group = null
       continue
     }
-    const inner = line.match(/^ {4}(\w+): .*call\('([\w.]+)'/)
-    if (inner && group) found[`${group}.${inner[1]}`] = `grao:${inner[2]}`
+    const method = line.match(/^ {4}(\w+)\(/)
+    if (method && group) methods.add(`${group}.${method[1]}`)
   }
-  expect(found).toEqual(CHANNELS)
-  expect(preloadText).toContain("ipcRenderer.on(DAY_CHANGED, handler)")
+  return { groups, methods: [...methods] }
+}
+
+test('a ponte implementa toda a GraoApi de src/shared/api.ts, e todo método menos o onDayChange tem canal em channels.json', async () => {
+  const contract = graoApiMethods(apiText)
+  expect(contract.groups).toHaveLength(13)
+  expect(contract.methods).toHaveLength(64) // 63 canais + events.onDayChange
+  const api = window.grao as unknown as Record<string, Record<string, unknown>>
+  expect(Object.keys(api).sort()).toEqual([...contract.groups].sort())
+  expect(methodsOf(api).sort()).toEqual([...contract.methods].sort())
+  for (const m of contract.methods) expect(typeof api[m.split('.')[0]][m.split('.')[1]], m).toBe('function')
+  expect(contract.methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange'])
+  expect(Object.keys(CHANNELS).filter((m) => !contract.methods.includes(m))).toEqual([])
 })
 
 test('argumentos vão como texto JSON: undefined do meio vira null, os do fim somem', async () => {
@@ -211,7 +230,7 @@ test('no Windows a faixa do topo encolhe para 5px; nos outros fica como está', 
   }
 })
 
-test('fora do Tauri (o Electron, até a Tarefa 15) a ponte não mexe em nada', async () => {
+test('fora do Tauri (num navegador, como no `npm run dev:web`) a ponte não mexe em nada', async () => {
   expect(inTauri(window)).toBe(true)
   const internals = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__

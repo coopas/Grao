@@ -10,8 +10,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@shared': resolve('src/shared'),
-      '@core': resolve('src/core'),
-      '@main': resolve('src/main')
+      '@core': resolve('src/core')
     }
   },
   test: {

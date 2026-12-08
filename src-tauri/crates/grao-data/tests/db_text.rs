@@ -8,7 +8,6 @@
 use grao_data::db::connection::{error_message, node_defaults, Db};
 use grao_data::db::dump::dump;
 use grao_data::db::migrate::{migrate, migrations, MigrateError, Migration};
-use grao_data::db::migrations::{m001_init, m002_cartoes};
 use grao_data::db::schema::{schema_problem, structure_problem};
 use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
@@ -182,88 +181,6 @@ fn o_texto_guardado_pela_migracao_1_e_o_do_v1_feito_pelo_ts() {
     let ts = read_only(&conformance_dir().join("files/named/v1-com-etiquetas.grao"));
     assert_eq!(int(&ts, "PRAGMA user_version"), 1);
     assert_eq!(master_sql(db.conn()), master_sql(&ts));
-}
-
-/// Pula só se `src/main` não existe mais (Tarefa 15). Com a pasta presente, um arquivo ilegível é falha.
-/// Substitui `texto_das_migracoes_igual_ao_das_fontes_ts` de `tests/db.rs`, que pula com qualquer falha de
-/// leitura.
-#[test]
-fn texto_das_migracoes_igual_ao_das_fontes_ts_estrito() {
-    let main = conformance_dir().join("../src/main");
-    if !main.exists() {
-        eprintln!("src/main ausente: conferência com as fontes TS pulada");
-        return;
-    }
-    let read = |f: &str| {
-        std::fs::read_to_string(main.join("db/migrations").join(f))
-            .unwrap_or_else(|e| panic!("src/main existe, mas {f} não deu para ler: {e}"))
-            .replace("\r\n", "\n")
-    };
-    let m001 = read("001-init.ts");
-    let m002 = read("002-cartoes.ts");
-    let start = m001.find("db.exec(`").unwrap() + "db.exec(`".len();
-    let end = start + m001[start..].find('`').unwrap();
-    assert_eq!(m001_init::SCHEMA, &m001[start..end]);
-    let start = m002.find("const STEPS: readonly string[] = [").unwrap();
-    let ts_steps = ts_string_list(&m002[start..]);
-    assert_eq!(ts_steps.len(), m002_cartoes::STEPS.len());
-    for (i, (ts, rs)) in ts_steps.iter().zip(m002_cartoes::STEPS).enumerate() {
-        assert_eq!(rs, ts, "passo {i} da migração 2");
-    }
-}
-
-/// Lê a lista `[ 'a', `b ${int('x')}`, // comentário ... ]` do TS, expandindo as interpolações.
-fn ts_string_list(src: &str) -> Vec<String> {
-    let body = &src[src.find("= [").unwrap() + 3..];
-    let chars: Vec<char> = body.chars().collect();
-    let mut out = Vec::new();
-    let mut i = 0;
-    loop {
-        match chars[i] {
-            ']' => return out,
-            '/' if chars[i + 1] == '/' => {
-                while chars[i] != '\n' {
-                    i += 1;
-                }
-            }
-            '\'' => {
-                let end = i + 1 + chars[i + 1..].iter().position(|&c| c == '\'').unwrap();
-                out.push(chars[i + 1..end].iter().collect());
-                i = end + 1;
-            }
-            '`' => {
-                let mut s = String::new();
-                i += 1;
-                while chars[i] != '`' {
-                    if chars[i] == '$' && chars[i + 1] == '{' {
-                        let end = i + chars[i..].iter().position(|&c| c == '}').unwrap();
-                        let expr: String = chars[i + 2..end].iter().collect();
-                        s.push_str(&expand(&expr));
-                        i = end + 1;
-                    } else {
-                        s.push(chars[i]);
-                        i += 1;
-                    }
-                }
-                out.push(s);
-                i += 1;
-            }
-            c if c.is_whitespace() || c == ',' => i += 1,
-            c => panic!("caractere inesperado na lista STEPS: {c:?}"),
-        }
-    }
-}
-
-/// `int('c')`, `date('c')` e `month('c')` de `002-cartoes.ts:15-20`.
-fn expand(expr: &str) -> String {
-    let (f, rest) = expr.split_once("('").unwrap();
-    let col = rest.strip_suffix("')").unwrap();
-    match f {
-        "int" => format!("typeof({col}) = 'integer'"),
-        "date" => format!("date({col}) IS {col}"),
-        "month" => format!("length({col}) = 7 AND date({col} || '-01') IS {col} || '-01'"),
-        other => panic!("interpolação desconhecida: {other}"),
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------

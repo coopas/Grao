@@ -11,16 +11,12 @@
     "types": ["node"],
     "paths": {
       "@shared/*": ["./src/shared/*"],
-      "@core/*": ["./src/core/*"],
-      "@main/*": ["./src/main/*"]
+      "@core/*": ["./src/core/*"]
     }
   },
   "include": [
-    "electron.vite.config.ts",
     "vite.config.ts",
     "vitest.config.ts",
-    "src/main/**/*",
-    "src/preload/**/*",
     "src/shared/**/*",
     "src/core/**/*",
     "tests/**/*"

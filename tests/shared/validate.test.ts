@@ -1,14 +1,50 @@
 import { describe, expect, test } from 'vitest'
 import { validateAccount, validateCard, validatePayment, validateTransaction } from '../../src/shared/validate'
 import { MAX_CENTS } from '../../src/shared/money'
-import { createCard, updateCard } from '../../src/main/repo/cards'
-import type { Card, CardInput, Invoice, PaymentInput, Transaction } from '../../src/shared/types'
-import { makeEnv } from '../main/repo/fixtures'
+import type { Account, Card, CardInput, Category, Invoice, PaymentInput, Transaction, TransactionInput } from '../../src/shared/types'
 
-const { db, conta, arquivadaId, despesa, transf, compra, cartao, reembolso, salarioId, ctx: mkCtx } = makeEnv()
-const arquivado = updateCard(db, createCard(db, { name: 'Velho', limitCents: 0, closingDay: 5, dueDay: 15, payAccountId: null, artKey: null }).id,
-  { archived: true }, '2026-12-07')
-const ctx = mkCtx()
+// As contas, categorias e cartões que o banco de teste do TypeScript (`makeEnv` de tests/main/repo/fixtures.ts,
+// mais o cartão "Velho" arquivado) dava a estes testes, copiados dele antes de o processo principal sair: as 32
+// categorias da migração 1, três contas (a terceira arquivada) e dois cartões (o segundo arquivado).
+const CATEGORIES: [string, Category['kind'], string][] = [
+  ['Mercado', 'despesa', 'mercado'], ['Restaurante', 'despesa', 'restaurante'], ['Delivery', 'despesa', 'delivery'],
+  ['Transporte', 'despesa', 'transporte'], ['Combustível', 'despesa', 'combustivel'], ['Carro', 'despesa', 'carro'],
+  ['Moradia', 'despesa', 'moradia'], ['Aluguel', 'despesa', 'aluguel'], ['Contas de casa', 'despesa', 'contas-de-casa'],
+  ['Internet e telefone', 'despesa', 'internet-telefone'], ['Saúde', 'despesa', 'saude'], ['Farmácia', 'despesa', 'farmacia'],
+  ['Educação', 'despesa', 'educacao'], ['Lazer', 'despesa', 'lazer'], ['Viagem', 'despesa', 'viagem'],
+  ['Assinaturas', 'despesa', 'assinaturas'], ['Compras', 'despesa', 'compras'], ['Roupas', 'despesa', 'roupas'],
+  ['Pets', 'despesa', 'pets'], ['Presentes', 'despesa', 'presentes'], ['Cuidados pessoais', 'despesa', 'cuidados-pessoais'],
+  ['Academia', 'despesa', 'academia'], ['Impostos e taxas', 'despesa', 'impostos-taxas'], ['Outros', 'despesa', 'outros-despesa'],
+  ['Salário', 'receita', 'salario'], ['Freelance', 'receita', 'freelance'], ['Rendimentos', 'receita', 'rendimentos'],
+  ['Presente recebido', 'receita', 'presente-recebido'], ['Reembolso', 'receita', 'reembolso'], ['Venda', 'receita', 'venda'],
+  ['Aluguel recebido', 'receita', 'aluguel-recebido'], ['Outros', 'receita', 'outros-receita']
+]
+const categories: Category[] = CATEGORIES.map(([name, kind, art], i) => ({
+  id: i + 1, name, kind, parentId: null, artKey: `categorias/${art}`, archived: false
+}))
+const conta: Account = { id: 1, name: 'Conta', type: 'corrente', initialBalanceCents: 0, archived: false }
+const destino: Account = { id: 2, name: 'Poupança', type: 'poupanca', initialBalanceCents: 0, archived: false }
+const arquivadaId = 3
+const accounts: Account[] = [conta, destino, { id: arquivadaId, name: 'Antiga', type: 'dinheiro', initialBalanceCents: 0, archived: true }]
+const cartao: Card = { id: 1, name: 'Nubank', limitCents: 500_000, closingDay: 10, dueDay: 20, payAccountId: conta.id, artKey: null, archived: false }
+const arquivado: Card = { id: 2, name: 'Velho', limitCents: 0, closingDay: 5, dueDay: 15, payAccountId: null, artKey: null, archived: true }
+const byName = (name: string, kind: Category['kind']) => categories.find((c) => c.name === name && c.kind === kind)!
+const mercado = byName('Mercado', 'despesa')
+const salarioId = byName('Salário', 'receita').id
+const reembolso = byName('Reembolso', 'receita')
+const despesa: TransactionInput = {
+  kind: 'despesa', status: 'pago', date: '2026-12-01', amountCents: 1500, accountId: conta.id, cardId: null,
+  destAccountId: null, categoryId: mercado.id, description: 'Padaria do bairro', notes: '', tags: []
+}
+const transf: TransactionInput = {
+  kind: 'transferencia', status: 'pago', date: '2026-12-02', amountCents: 5000, accountId: conta.id, cardId: null,
+  destAccountId: destino.id, categoryId: null, description: 'Reserva', notes: '', tags: []
+}
+const compra: TransactionInput = {
+  kind: 'despesa', status: 'pago', date: '2026-12-01', amountCents: 30_000, accountId: null, cardId: cartao.id,
+  destAccountId: null, categoryId: mercado.id, description: 'Fone de ouvido', notes: '', tags: []
+}
+const ctx = { accounts, categories, cards: [cartao, arquivado] }
 const cartaoInput: CardInput = { name: 'Nubank', limitCents: 500_000, closingDay: 10, dueDay: 20, payAccountId: conta.id, artKey: null }
 const gravada: Transaction = {
   ...compra, id: 1, destCardId: null, invoiceId: 1, invoiceMoved: false, installment: null, recurrence: null

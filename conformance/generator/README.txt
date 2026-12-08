@@ -33,9 +33,9 @@ De onde veio
              planilha com TAB e CR, caminho longo, cada coluna fora do tipo)
     b6c5e19  reativar depois de apagar a cobrança de hoje, fromTransaction com dois códigos, teto de 26 MB
 - Última gravação conferida: o commit f2fb951. Nele, `npm run fixtures:check` passou três vezes seguidas sem
-  diferença (805 testes de gravação, 7 de fluxos, 6 de cobertura e 299 de replay em cada rodada). O commit de
-  congelamento, o que trouxe este arquivo, só mudou pastas de lugar: o conteúdo de conformance/ é o mesmo de
-  f2fb951.
+  diferença (805 testes de gravação, 7 de fluxos, 6 de cobertura e 299 de replay em cada rodada).
+- Commit de congelamento: 5027eda (o que trouxe este arquivo). Ele só mudou pastas de lugar: as fixtures de
+  conformance/ são as mesmas de f2fb951. O commit seguinte tirou o Electron e o TypeScript de src/main.
 - Gravado com Node 24.22.1 (node:sqlite com SQLite 3.53.4), Vitest 5.1.2 e TypeScript 7.0.2, no Windows 11,
   com TZ=America/Sao_Paulo. Nada nas fixtures depende do fuso (veja conformance/README.md, "Relógio do SQLite").
 
