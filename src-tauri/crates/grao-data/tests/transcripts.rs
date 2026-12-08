@@ -42,9 +42,24 @@ pub struct ReplayReport {
     pub divergences: Vec<String>,
     /// Por canal, na ordem da primeira chamada: (canal, conferidas, puladas).
     pub by_channel: Vec<(String, usize, usize)>,
+    /// Por canal e motivo, as puladas: (canal, motivo, quantas).
+    pub skip_reasons: Vec<(String, String, usize)>,
 }
 
 impl ReplayReport {
+    fn skip_reason(&mut self, channel: &str, reason: &str) {
+        match self
+            .skip_reasons
+            .iter_mut()
+            .find(|(c, r, _)| c == channel && r == reason)
+        {
+            Some(e) => e.2 += 1,
+            None => self
+                .skip_reasons
+                .push((channel.to_string(), reason.to_string(), 1)),
+        }
+    }
+
     fn tally(&mut self, channel: &str, checked: bool) {
         let i = match self.by_channel.iter().position(|(c, _, _)| c == channel) {
             Some(i) => i,
@@ -143,15 +158,18 @@ impl Replay {
                         self.sql_clock
                             .during(now, || repo_calls::call(&self.db, &today, channel, args))
                     } else {
-                        None
+                        Err("fora de `only`")
                     };
-                    after_skipped_call = got.is_none();
-                    r.tally(channel, got.is_some());
+                    after_skipped_call = got.is_err();
+                    r.tally(channel, got.is_ok());
                     match got {
-                        None => r.skipped += 1,
-                        Some(got) => {
+                        Err(reason) => {
+                            r.skipped += 1;
+                            r.skip_reason(channel, reason);
+                        }
+                        Ok(got) => {
                             r.checked += 1;
-                            let expected = repo_calls::comparable(&s["result"]);
+                            let expected = repo_calls::comparable(channel, &s["result"]);
                             if s.get("threw").is_some() || !json_eq(&got, &expected) {
                                 r.divergences.push(format!(
                                     "passo {i} {channel} {}:\n    esperado {}\n    obtido   {got}",
@@ -198,41 +216,71 @@ fn text<'a>(s: &'a Value, key: &str, i: usize) -> Result<&'a str, String> {
 }
 
 /// Despacho provisório dos canais cujos repositórios já estão em Rust (até a Tarefa 10 trazer `call_data`).
-/// Só atende argumentos que a guarda do TS deixaria passar sem mudar nada; o resto devolve `None` (pulado).
-/// Canais que em `ipc.ts` geram as cobranças antes (`fresh()`) não são atendidos; os que arquivam
-/// (`archiving`) só são quando não há recorrência, porque aí a geração não faz nada.
+/// Só atende argumentos que a guarda do TS deixaria passar sem mudar nada; o resto devolve `Err(motivo)`
+/// (pulado). Os canais que em `ipc.ts` geram as cobranças antes (`fresh()`) geram aqui também, depois da guarda,
+/// como no TS; os que arquivam passam por [`archiving`] (`prepareArchive`/`prepareUnarchive`).
 mod repo_calls {
+    use grao_data::core::balances::account_balance;
     use grao_data::db::connection::Db;
-    use grao_data::repo::accounts::{create_account, update_account, AccountInput, AccountPatch};
+    use grao_data::repo::accounts::{
+        create_account, list_accounts, update_account, AccountInput, AccountPatch,
+    };
     use grao_data::repo::cards::{create_card, update_card};
     use grao_data::repo::categories::{
         category_usage, create_category, list_categories, remove_category, set_category_archived,
         update_category, CategoryInput, CategoryPatch,
     };
+    use grao_data::repo::recurrences::{
+        change_amount, create_recurrence, end_recurrence, from_transaction, generate_due,
+        list_recurrences, move_recurrence, prepare_archive, prepare_unarchive, remove_recurrence,
+        repair_recurrence, restore_recurrence, set_paused, settle_occurrence, update_recurrence,
+        ATTENTION_REASON,
+    };
     use grao_data::repo::settings::{get_setting, set_setting};
     use grao_data::repo::tags::{list_tags_with_usage, remove_tag, rename_tag};
     use grao_data::repo::transactions::{
-        create_transaction, day_sums, list_tags, list_transactions, move_to_invoice, pay_invoice,
-        remove_group, remove_transaction, restore_many, restore_transaction, update_group,
-        update_transaction,
+        all_transactions, create_transaction, day_sums, list_tags, list_transactions,
+        move_to_invoice, pay_invoice, remove_group, remove_transaction, restore_many,
+        restore_transaction, update_group, update_transaction,
     };
     use grao_data::repo::{AppError, Res};
     use grao_data::shared::api::SETTING_KEYS;
     use grao_data::shared::dates::{add_days, is_iso_date, is_tx_date};
     use grao_data::shared::limits::{
-        CALENDAR_SPAN_MAX, INSTALLMENTS_MAX, NOTES_MAX, SEARCH_MAX, TAGS_PER_TX_MAX, TAG_MAX,
+        CALENDAR_SPAN_MAX, INSTALLMENTS_MAX, NOTES_MAX, RESTORE_ROWS_MAX, SEARCH_MAX,
+        TAGS_PER_TX_MAX, TAG_MAX,
     };
     use grao_data::shared::text::{js_len, js_trim};
     use grao_data::shared::types::{
-        AccountType, CardInput, CardPatch, CategoryKind, Installment, PaymentInput, RecurrenceLink,
-        Transaction, TransactionInput, TxFilter, TxKind, TxStatus,
+        AccountType, AmountStep, CardInput, CardPatch, CategoryKind, Installment, PaymentInput,
+        Recurrence, RecurrenceInput, RecurrenceLink, RecurrenceMove, RecurrenceMoveInput,
+        RecurrencePatch, RecurrenceRemoval, RecurrenceUnit, Transaction, TransactionInput,
+        TxFilter, TxKind, TxStatus,
     };
     use grao_data::shared::validate::is_month_key;
     use serde::Serialize;
     use serde_json::{json, Map, Value};
 
+    /// Motivo de uma chamada pulada: a guarda do TS recusou (a recusa e a frase são da Tarefa 10).
+    pub const GUARD: &str = "guarda recusou (Tarefa 10)";
+    /// Motivo de uma chamada pulada: visão (`views.ts`, Tarefa 9).
+    pub const VIEW: &str = "visão (Tarefa 9)";
+    /// Motivo de uma chamada pulada: canal que nenhum repositório portado atende.
+    pub const NOT_PORTED: &str = "canal não portado";
+
+    /// As visões da Tarefa 9. As que geram antes (`fresh()`) também gravam faturas (`cardInvoices`), então o
+    /// retrato seguinte é carregado, não comparado.
+    const VIEWS: [&str; 6] = [
+        "grao:cards.list",
+        "grao:cards.invoices",
+        "grao:cards.choices",
+        "grao:cards.previewPayment",
+        "grao:calendar.get",
+        "grao:dashboard.get",
+    ];
+
     /// Os canais que este despacho atende.
-    pub const CHANNELS: [&str; 27] = [
+    pub const CHANNELS: [&str; 40] = [
         "grao:accounts.create",
         "grao:accounts.update",
         "grao:categories.list",
@@ -260,16 +308,49 @@ mod repo_calls {
         "grao:transactions.move",
         "grao:tags.list",
         "grao:cards.pay",
+        "grao:accounts.list",
+        "grao:recurrences.list",
+        "grao:recurrences.create",
+        "grao:recurrences.update",
+        "grao:recurrences.setPaused",
+        "grao:recurrences.end",
+        "grao:recurrences.changeAmount",
+        "grao:recurrences.move",
+        "grao:recurrences.repair",
+        "grao:recurrences.settle",
+        "grao:recurrences.fromTransaction",
+        "grao:recurrences.remove",
+        "grao:recurrences.restore",
     ];
 
-    /// O envelope sem a frase (`error` é da Tarefa 10).
-    pub fn comparable(result: &Value) -> Value {
+    /// O que se compara do resultado gravado. Envelope: sem a frase (`error` é da Tarefa 10), menos a de
+    /// 'valor-data', que traz a primeira data aceita e é montada aqui como em `failure()`. `recurrences.list`:
+    /// sem `monthCents` (o total do mês é de `recurrenceSummaries`, Tarefa 9).
+    pub fn comparable(channel: &str, result: &Value) -> Value {
         match result {
             Value::Object(o) if o.contains_key("ok") => {
                 let mut o = o.clone();
-                o.remove("error");
+                let amount_date = o
+                    .get("codes")
+                    .and_then(Value::as_array)
+                    .is_some_and(|c| c.iter().any(|x| x == "valor-data"));
+                if !amount_date {
+                    o.remove("error");
+                }
                 Value::Object(o)
             }
+            Value::Array(items) if channel == "grao:recurrences.list" => Value::Array(
+                items
+                    .iter()
+                    .map(|i| {
+                        let mut i = i.clone();
+                        if let Some(o) = i.as_object_mut() {
+                            o.remove("monthCents");
+                        }
+                        i
+                    })
+                    .collect(),
+            ),
             other => other.clone(),
         }
     }
@@ -282,8 +363,31 @@ mod repo_calls {
                 Err(e) => json!({ "ok": true, "serde": e.to_string() }),
             },
             Err(e) => {
+                if let AppError::AmountDate {
+                    first_allowed,
+                    codes,
+                } = &e
+                {
+                    // `failure()` de `ipc.ts`.
+                    let (y, m, d) = (
+                        &first_allowed[0..4],
+                        &first_allowed[5..7],
+                        &first_allowed[8..10],
+                    );
+                    let extra = if codes.iter().any(|c| c == "valor") {
+                        " E o valor precisa ser maior que zero."
+                    } else {
+                        ""
+                    };
+                    return json!({
+                        "ok": false,
+                        "error": format!("O novo valor só vale para cobranças ainda não feitas: ele pode valer a partir de {d}/{m}/{y}.{extra}"),
+                        "codes": codes
+                    });
+                }
                 let codes: Option<Vec<String>> = match &e {
                     AppError::Validation(c) => Some(c.clone()),
+                    AppError::Expected { codes, .. } => Some(codes.clone()),
                     AppError::NotFound(_) => Some(vec!["nao-encontrado".into()]),
                     AppError::TagExists(_) => Some(vec!["existe".into()]),
                     AppError::InvalidDestination => Some(vec!["destino".into()]),
@@ -353,17 +457,191 @@ mod repo_calls {
         (!k.starts_with("interno.") && SETTING_KEYS.contains(&k.as_str())).then_some(k)
     }
 
-    fn no_recurrences(db: &Db) -> bool {
-        db.conn()
-            .query_row("SELECT COUNT(*) FROM recurrences", [], |r| {
-                r.get::<_, i64>(0)
-            })
-            .is_ok_and(|n| n == 0)
+    /// `archiving(archived, apply)` de `ipc.ts`: antes de arquivar, a geração com a referência ativa; antes de
+    /// desarquivar, a geração com ela ainda bloqueada; depois de desarquivar (se `apply` deu certo), a normal.
+    fn archiving<T>(
+        db: &Db,
+        today: &str,
+        archived: Option<bool>,
+        apply: impl FnOnce() -> Res<T>,
+    ) -> Res<T> {
+        match archived {
+            Some(true) => prepare_archive(db, today),
+            Some(false) => prepare_unarchive(db, today),
+            None => {}
+        }
+        let result = apply()?;
+        if archived == Some(false) {
+            generate_due(db, today);
+        }
+        Ok(result)
     }
 
-    /// `archiving(archived, ...)` sem efeito: `archived` ausente ou nenhuma recorrência.
-    fn archiving_is_noop(db: &Db, archived: Option<bool>) -> bool {
-        archived.is_none() || no_recurrences(db)
+    /// `fresh()` de `ipc.ts`: as cobranças em dia antes de ler.
+    fn fresh<'a>(db: &'a Db, today: &str) -> &'a Db {
+        generate_due(db, today);
+        db
+    }
+
+    // As guardas das recorrências (`recurrencePatch`, `recurrenceInput`, `recurrenceMove`, `recurrenceRemoval`,
+    // `settlement`...), só o caminho que aceita.
+
+    /// `nullableDate`: ausente ou `null` → `None`; senão data na faixa dos lançamentos.
+    fn nullable_tx_date(v: Option<&Value>) -> Option<Option<String>> {
+        match v {
+            None | Some(Value::Null) => Some(None),
+            v => tx_date(v).map(Some),
+        }
+    }
+
+    fn recurrence_patch(v: Option<&Value>) -> Option<RecurrencePatch> {
+        let o = obj(v)?;
+        Some(RecurrencePatch {
+            kind: one_of::<TxKind>(o.get("kind"))?,
+            account_id: nullable_id(o.get("accountId"))?,
+            card_id: nullable_id(o.get("cardId"))?,
+            dest_account_id: nullable_id(o.get("destAccountId"))?,
+            category_id: nullable_id(o.get("categoryId"))?,
+            description: string(o.get("description"), 200)?,
+            notes: text_or_empty(o.get("notes"), NOTES_MAX)?,
+            unit: one_of::<RecurrenceUnit>(o.get("unit"))?,
+            every: safe_int(o.get("every")?)?,
+            start_date: tx_date(o.get("startDate"))?,
+            end_date: nullable_tx_date(o.get("endDate"))?,
+            auto: o.get("auto")?.as_bool()?,
+        })
+    }
+
+    fn recurrence_input(v: Option<&Value>) -> Option<RecurrenceInput> {
+        let p = recurrence_patch(v)?;
+        let amount_cents = safe_int(obj(v)?.get("amountCents")?)?;
+        Some(RecurrenceInput {
+            kind: p.kind,
+            account_id: p.account_id,
+            card_id: p.card_id,
+            dest_account_id: p.dest_account_id,
+            category_id: p.category_id,
+            description: p.description,
+            notes: p.notes,
+            unit: p.unit,
+            every: p.every,
+            start_date: p.start_date,
+            end_date: p.end_date,
+            auto: p.auto,
+            amount_cents,
+        })
+    }
+
+    fn amount_steps(v: Option<&Value>, min: usize) -> Option<Vec<AmountStep>> {
+        let list = v?
+            .as_array()
+            .filter(|l| (min..=RESTORE_ROWS_MAX).contains(&l.len()))?;
+        list.iter()
+            .map(|s| {
+                let o = obj(Some(s))?;
+                Some(AmountStep {
+                    from_date: tx_date(o.get("fromDate"))?,
+                    amount_cents: safe_int(o.get("amountCents")?)?,
+                })
+            })
+            .collect()
+    }
+
+    /// `recurrenceMove`: a nova vem sem data final (`{ ...input, endDate: null }`).
+    fn recurrence_move(v: Option<&Value>) -> Option<RecurrenceMove> {
+        let o = obj(v)?;
+        let mut input = obj(o.get("input"))?.clone();
+        input.insert("endDate".into(), Value::Null);
+        let i = recurrence_input(Some(&Value::Object(input)))?;
+        Some(RecurrenceMove {
+            last_date: tx_date(o.get("lastDate"))?,
+            input: RecurrenceMoveInput {
+                kind: i.kind,
+                account_id: i.account_id,
+                card_id: i.card_id,
+                dest_account_id: i.dest_account_id,
+                category_id: i.category_id,
+                description: i.description,
+                notes: i.notes,
+                unit: i.unit,
+                every: i.every,
+                start_date: i.start_date,
+                auto: i.auto,
+                amount_cents: i.amount_cents,
+            },
+            steps: amount_steps(o.get("steps"), 0)?,
+        })
+    }
+
+    fn recurrence(v: Option<&Value>) -> Option<Recurrence> {
+        let o = obj(v)?;
+        let id = id(o.get("id"))?;
+        let p = recurrence_patch(v)?;
+        Some(Recurrence {
+            id,
+            kind: p.kind,
+            account_id: p.account_id,
+            card_id: p.card_id,
+            dest_account_id: p.dest_account_id,
+            category_id: p.category_id,
+            description: p.description,
+            notes: p.notes,
+            unit: p.unit,
+            every: p.every,
+            start_date: p.start_date,
+            end_date: p.end_date,
+            auto: p.auto,
+            paused: o.get("paused")?.as_bool()?,
+            generated_through: match o.get("generatedThrough") {
+                None | Some(Value::Null) => None,
+                g => Some(iso_date(g)?),
+            },
+            amounts: amount_steps(o.get("amounts"), 1)?,
+        })
+    }
+
+    /// `recurrenceRemoval`; o pacote grande demais (a recusa com frase própria) fica de fora.
+    fn recurrence_removal(v: Option<&Value>) -> Option<RecurrenceRemoval> {
+        let o = obj(v)?;
+        let list = |k: &str| o.get(k)?.as_array().filter(|l| l.len() <= RESTORE_ROWS_MAX);
+        Some(RecurrenceRemoval {
+            recurrence: recurrence(o.get("recurrence"))?,
+            removed: list("removed")?
+                .iter()
+                .map(|t| transaction(Some(t)))
+                .collect::<Option<_>>()?,
+            unlinked: list("unlinked")?
+                .iter()
+                .map(|x| id(Some(x)))
+                .collect::<Option<_>>()?,
+        })
+    }
+
+    /// `recurrences.list` sem o `monthCents` de `recurrenceSummaries` (Tarefa 9): a lista e `attention`.
+    fn recurrence_list(db: &Db, today: &str) -> Res<Value> {
+        let mut out = Vec::new();
+        for v in list_recurrences(db, today)? {
+            let attention = v.paused_reason.as_deref() == Some(ATTENTION_REASON);
+            let mut item =
+                serde_json::to_value(v).map_err(|e| AppError::Internal(e.to_string()))?;
+            item["attention"] = json!(attention);
+            out.push(item);
+        }
+        Ok(Value::Array(out))
+    }
+
+    /// `accounts.list`: as contas com o saldo de hoje.
+    fn account_list(db: &Db, today: &str) -> Res<Value> {
+        let txs = all_transactions(db)?;
+        let mut out = Vec::new();
+        for a in list_accounts(db)? {
+            let balance = account_balance(&a, &txs, today);
+            let mut item =
+                serde_json::to_value(a).map_err(|e| AppError::Internal(e.to_string()))?;
+            item["balanceCents"] = json!(balance);
+            out.push(item);
+        }
+        Ok(Value::Array(out))
     }
 
     fn account_patch(v: Option<&Value>) -> Option<AccountPatch> {
@@ -671,8 +949,24 @@ mod repo_calls {
         })
     }
 
-    /// O resultado comparável do canal, ou `None` se este despacho não o atende com esses argumentos.
-    pub fn call(db: &Db, today: &str, channel: &str, args: &[Value]) -> Option<Value> {
+    /// O resultado comparável do canal, ou o motivo de não atender ([`GUARD`], [`VIEW`], [`NOT_PORTED`]).
+    pub fn call(
+        db: &Db,
+        today: &str,
+        channel: &str,
+        args: &[Value],
+    ) -> Result<Value, &'static str> {
+        if VIEWS.contains(&channel) {
+            return Err(VIEW);
+        }
+        if !CHANNELS.contains(&channel) {
+            return Err(NOT_PORTED);
+        }
+        serve(db, today, channel, args).ok_or(GUARD)
+    }
+
+    /// O resultado comparável de um canal de [`CHANNELS`], ou `None` se a guarda do TS recusaria os argumentos.
+    fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Option<Value> {
         let a = |k: usize| args.get(k);
         let only = |n: usize| args.len() <= n;
         Some(match channel {
@@ -687,10 +981,9 @@ mod repo_calls {
             }
             "grao:accounts.update" if only(2) => {
                 let (id, p) = (id(a(0))?, account_patch(a(1))?);
-                if !archiving_is_noop(db, p.archived) {
-                    return None;
-                }
-                envelope(update_account(db, id, &p))
+                envelope(archiving(db, today, p.archived, || {
+                    update_account(db, id, &p)
+                }))
             }
             "grao:categories.list" if only(0) => {
                 serde_json::to_value(list_categories(db).ok()?).ok()?
@@ -710,17 +1003,15 @@ mod repo_calls {
             }
             "grao:categories.update" if only(2) => {
                 let (id, p) = (id(a(0))?, category_patch(a(1))?);
-                if !archiving_is_noop(db, p.archived) {
-                    return None;
-                }
-                envelope(update_category(db, id, &p))
+                envelope(archiving(db, today, p.archived, || {
+                    update_category(db, id, &p)
+                }))
             }
             "grao:categories.setArchived" if only(2) => {
                 let (id, archived) = (id(a(0))?, a(1)?.as_bool()?);
-                if !no_recurrences(db) {
-                    return None;
-                }
-                envelope(set_category_archived(db, id, archived))
+                envelope(archiving(db, today, Some(archived), || {
+                    set_category_archived(db, id, archived)
+                }))
             }
             "grao:categories.usage" if only(1) => envelope(category_usage(db, id(a(0))?)),
             "grao:categories.remove" if only(2) => {
@@ -760,19 +1051,72 @@ mod repo_calls {
             "grao:cards.create" if only(1) => envelope(create_card(db, &card_input(a(0))?)),
             "grao:cards.update" if only(2) => {
                 let (id, p) = (id(a(0))?, card_patch(a(1))?);
-                if !archiving_is_noop(db, p.archived) {
-                    return None;
-                }
-                envelope(update_card(db, id, &p, today))
+                envelope(archiving(db, today, p.archived, || {
+                    update_card(db, id, &p, today)
+                }))
             }
             // Os dos lançamentos: o handler TS ignora argumentos a mais. `list` e `daySums` geram as cobranças antes
-            // (`fresh()`): só sem recorrência, quando a geração não faz nada.
-            "grao:transactions.list" if no_recurrences(db) => {
-                plain(list_transactions(db, &tx_filter(a(0))?))?
+            // (`fresh()`), depois da guarda.
+            "grao:transactions.list" => {
+                let filter = tx_filter(a(0))?;
+                plain(list_transactions(fresh(db, today), &filter))?
             }
-            "grao:transactions.daySums" if no_recurrences(db) => {
+            "grao:transactions.daySums" => {
                 let (from, to) = calendar_range(a(0), a(1))?;
-                plain(day_sums(db, &from, &to))?
+                plain(day_sums(fresh(db, today), &from, &to))?
+            }
+            "grao:accounts.list" => plain(account_list(fresh(db, today), today))?,
+            // As das recorrências.
+            "grao:recurrences.list" => plain(recurrence_list(fresh(db, today), today))?,
+            "grao:recurrences.create" => {
+                envelope(create_recurrence(db, &recurrence_input(a(0))?, today))
+            }
+            "grao:recurrences.update" => {
+                let (id, p) = (id(a(0))?, recurrence_patch(a(1))?);
+                envelope(update_recurrence(db, id, &p, today))
+            }
+            "grao:recurrences.setPaused" => {
+                let (id, paused) = (id(a(0))?, a(1)?.as_bool()?);
+                envelope(set_paused(db, id, paused, today))
+            }
+            "grao:recurrences.end" => {
+                let (id, last) = (id(a(0))?, nullable_tx_date(a(1))?);
+                envelope(end_recurrence(db, id, last.as_deref(), today))
+            }
+            "grao:recurrences.changeAmount" => {
+                let (id, from) = (id(a(0))?, tx_date(a(1))?);
+                let cents = safe_int(a(2)?)?;
+                envelope(change_amount(db, id, &from, cents))
+            }
+            "grao:recurrences.move" => {
+                let (id, m) = (id(a(0))?, recurrence_move(a(1))?);
+                envelope(move_recurrence(db, id, &m, today))
+            }
+            "grao:recurrences.repair" => envelope(repair_recurrence(db, id(a(0))?, today)),
+            "grao:recurrences.settle" => {
+                // `settlement`: `{ date, accountId }`.
+                let pay = obj(a(2))?;
+                let (date, account) = (tx_date(pay.get("date"))?, id(pay.get("accountId"))?);
+                let (id, occurrence) = (id(a(0))?, tx_date(a(1))?);
+                envelope(settle_occurrence(
+                    db,
+                    id,
+                    &occurrence,
+                    &date,
+                    account,
+                    today,
+                ))
+            }
+            "grao:recurrences.fromTransaction" => {
+                let (id, auto) = (id(a(0))?, a(1)?.as_bool()?);
+                envelope(from_transaction(db, id, auto, today))
+            }
+            "grao:recurrences.remove" => {
+                let (id, remove_unpaid) = (id(a(0))?, a(1)?.as_bool()?);
+                envelope(remove_recurrence(db, id, remove_unpaid))
+            }
+            "grao:recurrences.restore" => {
+                envelope(restore_recurrence(db, &recurrence_removal(a(0))?))
             }
             "grao:tags.list" => plain(list_tags(db))?,
             "grao:transactions.create" => {
@@ -1035,5 +1379,93 @@ fn roteiros_nos_canais_de_lancamentos() {
             per_channel.iter().any(|(x, ok, _)| x == c && *ok > 0),
             "{c}: {per_channel:?}"
         );
+    }
+}
+
+/// Os canais do repositório de recorrências (Tarefa 8).
+const RECURRENCE_CHANNELS: [&str; 12] = [
+    "grao:recurrences.list",
+    "grao:recurrences.create",
+    "grao:recurrences.update",
+    "grao:recurrences.setPaused",
+    "grao:recurrences.end",
+    "grao:recurrences.changeAmount",
+    "grao:recurrences.move",
+    "grao:recurrences.repair",
+    "grao:recurrences.settle",
+    "grao:recurrences.fromTransaction",
+    "grao:recurrences.remove",
+    "grao:recurrences.restore",
+];
+
+/// Os canais de dados que passam pela geração das cobranças (`fresh()` ou `archiving`) e não são visões.
+const GENERATION_CHANNELS: [&str; 7] = [
+    "grao:transactions.list",
+    "grao:transactions.daySums",
+    "grao:accounts.list",
+    "grao:accounts.update",
+    "grao:categories.update",
+    "grao:categories.setArchived",
+    "grao:cards.update",
+];
+
+#[test]
+fn roteiros_nos_canais_de_recorrencias_e_da_geracao() {
+    let mut per_channel: Vec<(String, usize, usize)> = Vec::new();
+    let mut reasons: Vec<(String, String, usize)> = Vec::new();
+    let mut per_file = Vec::new();
+    let mut divergences = Vec::new();
+    for path in data_transcripts() {
+        let name = path.file_stem().unwrap().to_string_lossy().to_string();
+        let r = Replay::run(&path, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
+        divergences.extend(r.divergences.iter().map(|d| format!("{name}: {d}")));
+        let mut checked = 0;
+        for (c, ok, skip) in r.by_channel {
+            if RECURRENCE_CHANNELS.contains(&c.as_str()) {
+                checked += ok;
+            }
+            match per_channel.iter_mut().find(|(x, _, _)| *x == c) {
+                Some(e) => {
+                    e.1 += ok;
+                    e.2 += skip;
+                }
+                None => per_channel.push((c, ok, skip)),
+            }
+        }
+        for (c, why, n) in r.skip_reasons {
+            match reasons.iter_mut().find(|(x, y, _)| *x == c && *y == why) {
+                Some(e) => e.2 += n,
+                None => reasons.push((c, why, n)),
+            }
+        }
+        per_file.push((name, checked));
+    }
+    per_channel.sort();
+    reasons.sort();
+    eprintln!("por canal (conferidas, puladas):");
+    for (c, x, y) in &per_channel {
+        eprintln!("  {c}: {x} conferidas, {y} puladas");
+    }
+    eprintln!("puladas por motivo:");
+    for (c, why, n) in &reasons {
+        eprintln!("  {c}: {n} ({why})");
+    }
+    assert!(divergences.is_empty(), "{}", divergences.join("\n"));
+    // Todo canal de recorrência é conferido de verdade em algum roteiro.
+    for c in RECURRENCE_CHANNELS {
+        assert!(
+            per_channel.iter().any(|(x, ok, _)| x == c && *ok > 0),
+            "{c}: {per_channel:?}"
+        );
+    }
+    // Nos canais de recorrência e nos que geram, só a guarda (Tarefa 10) ainda pula.
+    for (c, why, n) in &reasons {
+        if RECURRENCE_CHANNELS.contains(&c.as_str()) || GENERATION_CHANNELS.contains(&c.as_str()) {
+            assert_eq!(why, repo_calls::GUARD, "{c}: {n} puladas por {why}");
+        }
+    }
+    let checked = |n: &str| per_file.iter().find(|(f, _)| f == n).map_or(0, |(_, c)| *c);
+    for name in ["contas-fixas", "geracao-e-relogio"] {
+        assert!(checked(name) >= 20, "{name}: {per_file:?}");
     }
 }

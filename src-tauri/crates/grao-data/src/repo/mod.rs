@@ -6,6 +6,7 @@ pub mod accounts;
 pub mod cards;
 pub mod categories;
 pub mod errors;
+pub mod recurrences;
 pub mod sequence;
 pub mod settings;
 pub mod tags;
