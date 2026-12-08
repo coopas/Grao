@@ -14,3 +14,8 @@ export const GENERIC_ERROR = 'Algo deu errado. Nada foi alterado.'
 
 /** Parcelas de uma compra no cartão. */
 export const INSTALLMENTS_MAX = 24
+
+/** Maior valor de "a cada N" numa recorrência. */
+export const RECURRENCE_EVERY_MAX = 99
+/** Quanto a data de início pode ficar no passado (evita criar centenas de lançamentos de uma vez). */
+export const RECURRENCE_BACKFILL_DAYS = 366

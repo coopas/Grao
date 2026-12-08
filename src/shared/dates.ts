@@ -56,7 +56,8 @@ export function addMonths(d: ISODate, n: number): ISODate {
   return fmt(ny, nm, Math.min(day, daysInMonth(ny, nm)))
 }
 
-function addDays(d: ISODate, n: number): ISODate {
+/** Soma dias a uma data de calendário (texto, sem fuso). */
+export function addDays(d: ISODate, n: number): ISODate {
   const [y, m, day] = parts(d)
   const t = new Date(Date.UTC(y, m - 1, day + n))
   return fmt(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate())
