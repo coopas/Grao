@@ -1039,3 +1039,282 @@ fn caminhos_comparados_como_no_node() {
         ));
     }
 }
+
+// --- Importação (Tarefa 12) ---------------------------------------------------------------------------------
+
+/// A hora da importação do manifesto (README, "Replay do manifesto").
+const IMPORT_NOW: &str = "2031-07-19T21:43:17";
+
+/// O desfecho de uma importação como o `failure()` de `ipc.ts` montaria (o manifesto grava assim).
+fn import_outcome(r: &Result<PathBuf, grao_data::repo::AppError>, dump_rel: &Value) -> Value {
+    match r {
+        Ok(_) => json!({ "ok": true, "dump": dump_rel.clone() }),
+        Err(e) => {
+            grao_data::ipc::envelope::failure(e, grao_data::ipc::backup_handlers::REPLACE_UNKNOWN)
+        }
+    }
+}
+
+/// Uma pasta de dados nova, com `grao.db` vazio e migrado (os dados atuais) e sem `backups`.
+fn fresh_box(tag: &str) -> (TempDir, PathBuf) {
+    let dir = TempDir::new(tag);
+    let live = dir.path().join("grao.db");
+    let db = Db::open(&live).unwrap();
+    migrate(&db, migrations()).unwrap();
+    db.close().unwrap();
+    (dir, live)
+}
+
+/// O retrato do banco num arquivo (fechado depois).
+fn dump_file(path: &Path) -> Value {
+    let db = Db::open(path).unwrap();
+    let d = dump(db.conn(), false).unwrap();
+    db.close().unwrap();
+    d
+}
+
+/// Importa uma entrada do manifesto numa pasta nova e devolve as divergências (vazia: igual ao TS).
+fn replay_import(e: &Value) -> Vec<String> {
+    use grao_data::backup::import::import_backup;
+    let file = e["file"].as_str().unwrap();
+    let mut problems = Vec::new();
+    let src = TempDir::new("t12-origem");
+    let target = copy_entry(&src, e);
+    let (dir, live) = fresh_box("t12-manifesto");
+    let backups = dir.path().join("backups");
+    let before = fs::read(&live).unwrap();
+    let r = common::replay::thread_clock_during(IMPORT_NOW, || {
+        import_backup(&live, &target, &backups, &now(IMPORT_NOW))
+    });
+    let got = import_outcome(&r, &e["import"]["dump"]);
+    if !json_eq(&got, &e["import"]) {
+        problems.push(format!("{file}: esperado {} obtido {got}", e["import"]));
+        return problems;
+    }
+    let copies: Vec<String> = names(&backups)
+        .into_iter()
+        .filter(|n| n.starts_with("pre-importacao-"))
+        .collect();
+    match &r {
+        Ok(safety) => {
+            let expected = common::conformance_json(&format!(
+                "files/{}",
+                e["import"]["dump"].as_str().unwrap()
+            ));
+            if let Some(d) = common::replay::dump_difference(&dump_file(&live), &expected) {
+                problems.push(format!("{file}: retrato: {d}"));
+            }
+            let db = Db::open(&live).unwrap();
+            let shape = grao_data::db::schema::schema_problem(db.conn()).unwrap();
+            db.close().unwrap();
+            if shape.is_some() {
+                problems.push(format!("{file}: o esquema não é o do app: {shape:?}"));
+            }
+            if copies != [safety.file_name().unwrap().to_string_lossy()] {
+                problems.push(format!("{file}: cópias {copies:?}"));
+            }
+        }
+        Err(_) => {
+            // Recusado: o banco vivo com os mesmos bytes; sem cópia nova quando a conferência já recusa.
+            if fs::read(&live).unwrap() != before {
+                problems.push(format!("{file}: o banco vivo mudou"));
+            }
+            let refused_at_check = e["inspect"]["ok"] == false;
+            let want = usize::from(!refused_at_check);
+            if copies.len() != want {
+                problems.push(format!(
+                    "{file}: {} cópias de antes de importar",
+                    copies.len()
+                ));
+            }
+            if names(dir.path()).iter().any(|n| n.starts_with(TEMP_PREFIX)) {
+                problems.push(format!("{file}: sobrou temporário"));
+            }
+        }
+    }
+    problems
+}
+
+/// A entrada do manifesto de um arquivo nomeado.
+fn entry(file: &str) -> Value {
+    manifest()
+        .into_iter()
+        .find(|e| e["file"] == file)
+        .unwrap_or_else(|| panic!("{file} não está no manifesto"))
+}
+
+#[test]
+fn arquivos_importam_ou_recusam_como_no_ts() {
+    let entries = manifest();
+    let mut divergences = Vec::new();
+    let (mut ok, mut refused) = (0, 0);
+    for e in &entries {
+        divergences.extend(replay_import(e));
+        if e["import"]["ok"] == true {
+            ok += 1;
+        } else {
+            refused += 1;
+        }
+    }
+    eprintln!(
+        "arquivos: {} do manifesto ({ok} importam, {refused} recusados), {} divergências",
+        entries.len(),
+        divergences.len()
+    );
+    assert!(divergences.is_empty(), "{}", divergences.join("\n"));
+    assert_eq!(entries.len(), 86);
+}
+
+#[test]
+fn v1_e_v2_nomeados_importam() {
+    for file in ["named/v1-com-etiquetas.grao", "named/v2-rico.grao"] {
+        let e = entry(file);
+        assert_eq!(e["import"]["ok"], true, "{file}");
+        assert_eq!(replay_import(&e), Vec::<String>::new(), "{file}");
+    }
+}
+
+#[test]
+fn real_inteiro_passa_e_inteiro_gigante_recusa_como_no_ts() {
+    let real = entry("named/real-inteiro.grao");
+    assert_eq!(real["import"]["ok"], true);
+    assert_eq!(replay_import(&real), Vec::<String>::new());
+    let giant = entry("named/inteiro-gigante.grao");
+    assert_eq!(giant["import"]["codes"], json!(["dados-ilegiveis"]));
+    assert_eq!(replay_import(&giant), Vec::<String>::new());
+    for file in [
+        "named/inteiro-2a53.grao",
+        "named/id-2a53.grao",
+        "named/rowid-settings-2a53.grao",
+        "named/rowid-transaction-tags-2a53.grao",
+        "named/rowid-recurrence-amounts-2a53.grao",
+        "named/limites-aceitos.grao",
+        "named/inteiro-2a53-menos-1.grao",
+    ] {
+        assert_eq!(replay_import(&entry(file)), Vec::<String>::new(), "{file}");
+    }
+}
+
+#[test]
+fn texto_com_bytes_invalidos_entra_com_o_caractere_de_substituicao() {
+    use grao_data::backup::import::import_backup;
+    use rusqlite::types::ValueRef;
+    let e = entry("named/texto-nao-utf8.grao");
+    assert_eq!(replay_import(&e), Vec::<String>::new());
+    // E no banco que entrou, todo texto é UTF-8 válido, com pelo menos um U+FFFD.
+    let src = TempDir::new("t12-utf8");
+    let target = copy_entry(&src, &e);
+    let (dir, live) = fresh_box("t12-utf8-box");
+    common::replay::thread_clock_during(IMPORT_NOW, || {
+        import_backup(
+            &live,
+            &target,
+            &dir.path().join("backups"),
+            &now(IMPORT_NOW),
+        )
+    })
+    .unwrap();
+    let db = Db::open(&live).unwrap();
+    let mut replaced = 0;
+    for table in [
+        "accounts",
+        "categories",
+        "tags",
+        "transactions",
+        "recurrences",
+        "cards",
+        "settings",
+    ] {
+        let mut stmt = db
+            .conn()
+            .prepare(&format!("SELECT * FROM {table}"))
+            .unwrap();
+        let n = stmt.column_count();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            for i in 0..n {
+                if let ValueRef::Text(t) = row.get_ref(i).unwrap() {
+                    let s =
+                        std::str::from_utf8(t).expect("texto que não é UTF-8 no banco importado");
+                    replaced += s.matches('\u{FFFD}').count();
+                }
+            }
+        }
+    }
+    drop(db);
+    assert!(replaced > 0, "nenhum U+FFFD no banco importado");
+}
+
+#[test]
+fn toda_coluna_de_toda_tabela_tem_tipo_declarado_e_nada_sobra() {
+    use grao_data::backup::columns::COLUMN_SPEC;
+    let db = Db::open_memory().unwrap();
+    migrate(&db, migrations()).unwrap();
+    let mut tables: Vec<String> = db
+        .conn()
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    let mut declared: Vec<String> = COLUMN_SPEC.iter().map(|(t, _)| t.to_string()).collect();
+    tables.sort();
+    declared.sort();
+    assert_eq!(tables, declared);
+    for (table, spec) in COLUMN_SPEC {
+        let mut cols: Vec<String> = db
+            .conn()
+            .prepare(&format!("PRAGMA table_xinfo({table})"))
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get::<_, String>("name")?, r.get::<_, i64>("hidden")?))
+            })
+            .unwrap()
+            .map(|r| r.unwrap())
+            .filter(|(_, hidden)| *hidden == 0)
+            .map(|(n, _)| n)
+            .collect();
+        let mut names: Vec<String> = spec.iter().map(|(c, _)| c.to_string()).collect();
+        cols.sort();
+        names.sort();
+        assert_eq!(cols, names, "{table}");
+    }
+}
+
+#[test]
+fn pasta_de_dados_do_0_2_abre_igual() {
+    use grao_data::startup::{startup, Startup};
+    let dir = TempDir::new("t12-datadir");
+    let data = dir.path().join("grao");
+    fs::create_dir_all(data.join("backups")).unwrap();
+    for f in [
+        "grao.db",
+        "grao.db-wal",
+        "grao.db-shm",
+        "backups/auto-2026-12-07.db",
+    ] {
+        fs::copy(files_dir().join("datadir-0.2").join(f), data.join(f)).unwrap();
+    }
+    assert!(
+        fs::metadata(data.join("grao.db-wal")).unwrap().len() > 0,
+        "o -wal pendente faz parte do caso"
+    );
+    let s = common::replay::thread_clock_during("2026-12-08T12:00:00", || {
+        startup(&data, &now("2026-12-08T12:00:00"), false, migrations())
+    });
+    let Startup::Ok(db) = s else {
+        panic!("não abriu: {s:?}");
+    };
+    let expected = common::conformance_json("files/datadir-0.2.dump.json");
+    common::replay::assert_dump_eq(&dump(db.conn(), false).unwrap(), &expected, "datadir-0.2");
+    db.close().unwrap();
+    assert_eq!(
+        names(&data.join("backups")),
+        ["auto-2026-12-07.db", "auto-2026-12-08.db"]
+    );
+    assert!(matches!(
+        inspect_backup(&data.join("backups/auto-2026-12-08.db")),
+        InspectResult::Ok(ref i) if i.transactions > 0
+    ));
+}

@@ -89,6 +89,61 @@ impl SqlClock {
     }
 }
 
+thread_local! {
+    /// O relógio do SQLite do fio (ver [`install_thread_clock`]): o texto do passo, ou `None` fora de passo.
+    static THREAD_CLOCK: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+fn thread_now() -> String {
+    THREAD_CLOCK
+        .with(|c| c.borrow().clone())
+        .unwrap_or_else(|| IDLE_TIMESTAMP.to_string())
+}
+
+fn register_thread_clock(c: Connection) -> rusqlite::Result<()> {
+    c.create_scalar_function("current_timestamp", 0, FunctionFlags::SQLITE_UTF8, |_| {
+        Ok(thread_now())
+    })
+}
+
+/// O `current_timestamp` do replay em TODA conexão que o processo abrir daqui em diante, inclusive as que a
+/// biblioteca abre sozinha (a abertura, o temporário da importação, o banco novo da reconstrução): o equivalente
+/// do `vi.mock` do `DatabaseSync` do gravador. Registrado uma vez por processo (`sqlite3_auto_extension`), com só
+/// `SQLITE_UTF8` (nem inócua nem só direta, como a do gravador: com `trusted_schema = OFF` as duas recusam o
+/// `DEFAULT CURRENT_TIMESTAMP`). O valor vem do fio que roda o SQL ([`thread_clock_during`]); os testes rodam em
+/// fios separados.
+pub fn install_thread_clock() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        unsafe extern "C" fn init(
+            db: *mut rusqlite::ffi::sqlite3,
+            err: *mut *mut std::ffi::c_char,
+            _api: *const rusqlite::ffi::sqlite3_api_routines,
+        ) -> std::ffi::c_int {
+            // SAFETY: chamado pelo SQLite com a conexão que acabou de abrir; a função só registra uma função nela.
+            unsafe { rusqlite::auto_extension::init_auto_extension(db, err, register_thread_clock) }
+        }
+        // SAFETY: `init` não abre conexão nem mexe na lista de extensões.
+        unsafe { rusqlite::auto_extension::register_auto_extension(init) }
+            .expect("registrar o relógio do SQLite do fio");
+    });
+}
+
+/// Roda `f` com o relógio do SQLite do fio no `now` do passo (`AAAA-MM-DDTHH:MM:SS` ou já com espaço) e volta ao
+/// de fora de passo, mesmo se `f` falhar.
+pub fn thread_clock_during<T>(now: &str, f: impl FnOnce() -> T) -> T {
+    struct Back;
+    impl Drop for Back {
+        fn drop(&mut self) {
+            THREAD_CLOCK.with(|c| *c.borrow_mut() = None);
+        }
+    }
+    install_thread_clock();
+    THREAD_CLOCK.with(|c| *c.borrow_mut() = Some(now.replacen('T', " ", 1)));
+    let _back = Back;
+    f()
+}
+
 /// O banco de partida do replay: `:memory:` migrado (32 categorias, `user_version` 2, carimbo do Grão) com o
 /// `current_timestamp` do relógio devolvido.
 pub fn fresh_db() -> (Db, SqlClock) {

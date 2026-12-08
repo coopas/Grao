@@ -83,6 +83,21 @@ impl Db {
         })
     }
 
+    /// Uma conexão crua, aberta e configurada por quem chama (as da importação: sem WAL, com `trusted_schema`
+    /// desligado), com o `transaction` e o `exec` daqui: o `asDb` de `src/main/backup/rebuild.ts`.
+    pub fn from_connection(conn: Connection) -> Db {
+        Db {
+            conn,
+            depth: Cell::new(0),
+        }
+    }
+
+    /// Abre como o `new DatabaseSync(path)` do `node:sqlite`, sem nenhum PRAGMA do app (nem WAL nem
+    /// `foreign_keys`): leitura e escrita, cria se faltar, com as opções padrão dele ([`node_defaults`]).
+    pub fn open_plain(path: &Path) -> rusqlite::Result<Connection> {
+        open_raw(path)
+    }
+
     pub fn conn(&self) -> &Connection {
         &self.conn
     }

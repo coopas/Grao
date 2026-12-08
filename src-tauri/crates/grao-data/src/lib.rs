@@ -3,10 +3,13 @@
 pub mod backup;
 pub mod clock;
 pub mod core;
+pub mod data_host;
+pub mod day_watch;
 pub mod db;
 pub mod ipc;
 pub mod repo;
 pub mod shared;
+pub mod startup;
 pub mod views;
 
 /// Versão do pacote, a mesma do app.
