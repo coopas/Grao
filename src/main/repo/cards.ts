@@ -151,7 +151,8 @@ export function ensureInvoice(db: Db, cardId: number, closeMonth: MonthKey): Inv
 /**
  * Compras, estornos e pagamentos de cada fatura com movimento, em ordem de fechamento. Uma consulta. Com
  * `asOf`, como em `cardFlows`: estorno ou pagamento com data depois de `asOf` ainda não abate, e as compras com data
- * depois de `asOf` vêm também à parte (`laterPurchasesCents`). Sem `asOf`, tudo conta.
+ * depois de `asOf` vêm também à parte (`laterPurchasesCents`), como os estornos e pagamentos ignorados
+ * (`laterCreditsCents`). Sem `asOf`, tudo conta.
  */
 export function invoiceSums(db: Db, cardId: number, asOf: ISODate = '9999-12-31'): InvoiceSums[] {
   return db.all<InvoiceSums>(
@@ -159,12 +160,13 @@ export function invoiceSums(db: Db, cardId: number, asOf: ISODate = '9999-12-31'
        SUM(CASE WHEN t.kind = 'despesa' THEN t.amount_cents ELSE 0 END) AS purchasesCents,
        SUM(CASE WHEN t.kind = 'despesa' AND t.date > ? THEN t.amount_cents ELSE 0 END) AS laterPurchasesCents,
        SUM(CASE WHEN t.kind = 'receita' AND t.date <= ? THEN t.amount_cents ELSE 0 END) AS creditsCents,
-       SUM(CASE WHEN t.kind = 'transferencia' AND t.date <= ? THEN t.amount_cents ELSE 0 END) AS paymentsCents
+       SUM(CASE WHEN t.kind = 'transferencia' AND t.date <= ? THEN t.amount_cents ELSE 0 END) AS paymentsCents,
+       SUM(CASE WHEN t.kind IN ('receita', 'transferencia') AND t.date > ? THEN t.amount_cents ELSE 0 END) AS laterCreditsCents
      FROM transactions t JOIN invoices i ON i.id = t.invoice_id
      WHERE i.card_id = ?
      GROUP BY t.invoice_id
      ORDER BY i.close_month`,
-    asOf, asOf, asOf, cardId
+    asOf, asOf, asOf, asOf, cardId
   )
 }
 
@@ -174,7 +176,7 @@ export function invoiceSums(db: Db, cardId: number, asOf: ISODate = '9999-12-31'
  */
 export function invoiceCredits(db: Db, cardId: number, asOf: ISODate): InvoiceCredit[] {
   return db.all<InvoiceCredit>(
-    `SELECT t.invoice_id AS invoiceId, CASE WHEN t.kind = 'receita' THEN 'estorno' ELSE 'pagamento' END AS kind,
+    `SELECT t.id AS id, t.invoice_id AS invoiceId, CASE WHEN t.kind = 'receita' THEN 'estorno' ELSE 'pagamento' END AS kind,
        t.date AS date, t.amount_cents AS cents
      FROM transactions t JOIN invoices i ON i.id = t.invoice_id
      WHERE i.card_id = ? AND t.kind IN ('receita', 'transferencia') AND t.date <= ?

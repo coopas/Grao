@@ -168,7 +168,7 @@ function card(events: Ev[], today: string) {
   })
   const flows: CardFlow[] = events.map((e) => ({ cardId: 1, closeMonth: e.month, upToAsOf: e.date <= today, cents: e.kind === 'compra' ? e.cents : -e.cents }))
   const credits = events.filter((e) => e.kind !== 'compra' && e.date <= today)
-    .map((e) => ({ invoiceId: id(e.month), kind: e.kind as 'pagamento' | 'estorno', date: e.date, cents: e.cents }))
+    .map((e, n) => ({ invoiceId: id(e.month), kind: e.kind as 'pagamento' | 'estorno', date: e.date, cents: e.cents, id: n + 1 }))
   const views = invoiceViews(INVOICES, sums, today, credits)
   const plainViews = invoiceViews(INVOICES, sums, today)
   const owed = cardPosition(CARD, INVOICES, flows, today).owedCents
@@ -299,7 +299,30 @@ test('sequências aleatórias: o que pagar soma o devido, nada negativo, no máx
           if (v.settledOn !== null && (v.ownRemainingCents !== 0 || v.countedPurchasesCents === 0)) fail(`${v.closeMonth}: paga em sem estar paga`)
           const p = c.plainViews[k]
           if (p.remainingCents !== v.remainingCents || p.dueCents !== v.dueCents || p.state !== v.state) fail(`${v.closeMonth}: totais mudaram`)
+          // Lançado até hoje = o que saiu dela (inclusive para ela mesma) + o que ficou de crédito.
+          if (c.sums[k].creditsCents + c.sums[k].paymentsCents !== out + v.unallocatedCents!) fail(`${v.closeMonth}: crédito não fecha`)
+          // Quitada ⇔ "paga em": fechada, com compras contadas e nada faltando.
+          const covered = today >= v.closingDate && v.countedPurchasesCents! > 0 && v.ownRemainingCents === 0
+          if (covered !== (v.settledOn !== null)) fail(`${v.closeMonth}: quitada ${covered}, paga em ${v.settledOn}`)
+          // Limite garantido: "paga em" é a data de um abatimento que entrou nela, nunca depois de hoje.
+          if (v.settledOn) {
+            const sources = new Set(v.allocations!.filter((m) => m.toMonth === v.closeMonth).map((m) => m.fromMonth))
+            if (v.settledOn > today) fail(`${v.closeMonth}: paga em ${v.settledOn} depois de hoje`)
+            if (!events.some((e) => e.kind !== 'compra' && e.date === v.settledOn && sources.has(e.month))) fail(`${v.closeMonth}: paga em sem abatimento dessa data`)
+          }
         })
+        // Um abatimento novo, com data depois de todos os outros, não reescreve as faturas já quitadas antes dele.
+        const lastCredit = events.filter((e) => e.kind !== 'compra' && e.date <= today).reduce((d, e) => (e.date > d ? e.date : d), '')
+        if (lastCredit && lastCredit < today) {
+          const extra: Ev = { kind: rand() < 0.5 ? 'pagamento' : 'estorno', date: today, month: ruleMonth(today), cents: 100 + Math.floor(rand() * 30_000) }
+          const more = card([...events, extra], today)
+          c.views.forEach((v, k) => {
+            if (!v.settledOn || v.settledOn >= extra.date) return
+            const w = more.views[k]
+            const into = (x: typeof v) => JSON.stringify(x.allocations!.filter((m) => m.toMonth === x.closeMonth))
+            if (w.settledOn !== v.settledOn || into(w) !== into(v)) fail(`${v.closeMonth}: um abatimento posterior mudou a história`)
+          })
+        }
       }
     }
   }

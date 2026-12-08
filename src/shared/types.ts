@@ -22,17 +22,19 @@ export interface InvoiceSums {
   paymentsCents: number
   /** Parte de `purchasesCents` com data depois do dia da leitura (ainda não é devida: é comprometido). */
   laterPurchasesCents?: number
+  /** Estornos e pagamentos lançados na fatura com data depois do dia da leitura (ainda não abatem nada). */
+  laterCreditsCents?: number
 }
 /** Abatimento lançado numa fatura (estorno ou pagamento), com a data, para a conta de para onde ele foi. */
 export type CreditKind = 'pagamento' | 'estorno'
-export interface InvoiceCredit { invoiceId: number; kind: CreditKind; date: ISODate; cents: number }
+export interface InvoiceCredit { invoiceId: number; kind: CreditKind; date: ISODate; cents: number; /** desempate estável */ id?: number }
 /** Parte de um abatimento lançado na fatura `fromMonth` que a regra (dívida mais antiga primeiro) usou na fatura `toMonth`. */
 export interface CreditAllocation { kind: CreditKind; fromMonth: MonthKey; toMonth: MonthKey; cents: number }
 /**
  * Fatura como as telas leem. As telas NÃO refazem a conta de para onde foi cada abatimento: usam
  * `allocations`, `countedPurchasesCents`, `laterPurchasesCents`, `settledOn`, `ownRemainingCents` e `dueCents`.
  */
-export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId' | 'laterPurchasesCents'> {
+export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId' | 'laterPurchasesCents' | 'laterCreditsCents'> {
   previousCents: number      // saldo anterior (negativo = crédito)
   totalCents: number         // previous + purchases − credits
   remainingCents: number     // total − payments
@@ -57,12 +59,28 @@ export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId' | 'l
    */
   allocations?: CreditAllocation[]
   /**
-   * Tela: "Paga em <data>" — data do último abatimento que entrou nesta fatura quando as compras dela
-   * ficaram quitadas (mesmo um pagamento lançado em outra fatura); null se ainda falta ou se não teve
-   * compras. Sempre presente vindo da API.
+   * Tela: "Paga em <data>" — só em fatura fechada: a data do abatimento (em ordem de data) com que as compras
+   * contadas dela ficaram cobertas, mesmo que lançado em outra fatura. Null se ainda falta, se não teve
+   * compras, ou se está aberta/futura (essas podem voltar a dever). Nunca muda por um lançamento de data
+   * posterior. Sempre presente vindo da API.
    */
   settledOn?: ISODate | null
-  /** Tela: "saldo levado para a fatura de <rolledToMonth>" em vez de "falta pagar" (o resto já está na seguinte; nunca vencida). */
+  /**
+   * Tela: "Crédito de R$ X" nesta fatura — estornos e pagamentos lançados nela (até hoje) que a regra não usou
+   * em fatura nenhuma (o crédito do cartão). Lançado até hoje = Σ `allocations` que saem dela + isto.
+   * Sempre presente vindo da API.
+   */
+  unallocatedCents?: number
+  /**
+   * Tela: "Estorno (ou pagamento) com data depois de hoje: R$ X, ainda não abate" — lançados nesta fatura com
+   * data futura, que a regra ignora até o dia deles. Sempre presente vindo da API.
+   */
+  laterCreditsCents?: number
+  /**
+   * Tela: enquanto `settledOn` for null, "passou para a fatura de <rolledToMonth>" em vez de "falta pagar" (o
+   * resto está na seguinte; nunca vencida). Com `settledOn`, mostra como paga, com a data — as duas marcas
+   * podem vir juntas (o resto passou adiante e depois foi pago).
+   */
   rolledOver: boolean
   /** Mês da fatura que carrega o saldo desta, quando `rolledOver`; senão null. */
   rolledToMonth: MonthKey | null

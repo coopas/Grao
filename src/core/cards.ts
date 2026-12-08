@@ -32,11 +32,14 @@ export function invoiceState(inv: Invoice, remainingCents: number, today: ISODat
  * Assim `dueCents(L) + dueCents(O)` é o devido do cartão (quando ele é positivo), sem contar nada duas vezes.
  * L com `dueCents` 0 lê `paga` (um pagamento feito na aberta quita primeiro o saldo da fechada).
  *
- * A mesma conta diz para onde foi cada abatimento (`allocations`): a fila de abatimentos segue a fatura em
- * que foram lançados (a mais antiga primeiro) e, em cada fatura, estornos antes de pagamentos e depois a
- * data; cada pedaço quita a fatura mais antiga que ainda deve. `settledOn` é a data do último abatimento
- * que entrou numa fatura quitada (só com `credits`, a lista com datas). Lista vazia ou ausente → por fatura,
- * um estorno e um pagamento somados, sem data.
+ * A mesma conta diz para onde foi cada abatimento (`allocations`): os abatimentos entram em ordem de DATA
+ * (o mais antigo primeiro; no mesmo dia, estornos antes de pagamentos, depois a fatura em que foram lançados,
+ * a mais antiga primeiro, depois o id), e cada pedaço quita a fatura mais antiga que ainda deve. Assim um
+ * lançamento de data posterior nunca tira de uma fatura o abatimento que a quitou: a história não muda.
+ * `settledOn` (só nas fechadas) é a data do abatimento com que as compras contadas dela ficaram cobertas;
+ * `unallocatedCents`, na fatura em que o abatimento foi lançado, o que a regra não usou em fatura nenhuma
+ * (crédito do cartão). Sem `credits` (a lista com datas): por fatura, um estorno e um pagamento somados,
+ * sem data, em ordem de fatura; `settledOn` fica null.
  *
  * Uma fechada que não é a mais recente e cuja seguinte (guardada) já fechou, com saldo no extrato, fica
  * `rolledOver`: o resto está no saldo anterior da seguinte; nunca `vencida`. Sem a seguinte guardada, não
@@ -55,18 +58,26 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
     }
   }
 
-  // Abatimentos até hoje numa fila: pela fatura em que foram lançados (a mais antiga primeiro) e, em cada
-  // fatura, estornos antes de pagamentos, depois por data. Sem a lista (`credits`), um estorno e um
-  // pagamento somados por fatura, sem data.
-  const queue: { kind: CreditKind; fromMonth: MonthKey; date: ISODate | null; left: number }[] = []
-  ordered.forEach((inv) => {
-    const own = credits
-      ? credits.filter((c) => c.invoiceId === inv.id && c.cents > 0)
-        .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-        .map((c) => ({ kind: c.kind, date: c.date, cents: c.cents }))
-      : [{ kind: 'estorno' as const, date: null, cents: sumOf(inv).creditsCents }, { kind: 'pagamento' as const, date: null, cents: sumOf(inv).paymentsCents }]
-    for (const c of own) if (c.cents > 0) queue.push({ kind: c.kind, fromMonth: inv.closeMonth, date: c.date, left: c.cents })
-  })
+  // Abatimentos até hoje numa fila em ordem de data; no mesmo dia, estornos antes de pagamentos, depois a
+  // fatura em que foram lançados (a mais antiga primeiro), depois o id. Sem a lista (`credits`), um estorno e
+  // um pagamento somados por fatura, sem data, em ordem de fatura.
+  type Queued = { kind: CreditKind; fromMonth: MonthKey; date: ISODate | null; left: number; key: number }
+  const queue: Queued[] = []
+  const position = new Map(ordered.map((inv, k) => [inv.id, k]))
+  if (credits) {
+    credits
+      .filter((c) => c.cents > 0 && position.has(c.invoiceId))
+      .map((c, n) => ({ c, n }))
+      .sort((a, b) => (a.c.date < b.c.date ? -1 : a.c.date > b.c.date ? 1 : 0) || KIND_ORDER[a.c.kind] - KIND_ORDER[b.c.kind] ||
+        position.get(a.c.invoiceId)! - position.get(b.c.invoiceId)! || (a.c.id ?? 0) - (b.c.id ?? 0) || a.n - b.n)
+      .forEach(({ c }) => queue.push({ kind: c.kind, fromMonth: ordered[position.get(c.invoiceId)!].closeMonth, date: c.date, left: c.cents, key: c.id ?? 0 }))
+  } else {
+    ordered.forEach((inv) => {
+      for (const [kind, cents] of [['estorno', sumOf(inv).creditsCents], ['pagamento', sumOf(inv).paymentsCents]] as const) {
+        if (cents > 0) queue.push({ kind, fromMonth: inv.closeMonth, date: null, left: cents, key: 0 })
+      }
+    })
+  }
 
   // Aplicados da fatura mais antiga para a mais nova (as fechadas e a aberta contam só as compras até hoje).
   const movements: CreditAllocation[] = []
@@ -84,15 +95,18 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
       const take = Math.min(need, c.left)
       need -= take
       c.left -= take
-      if (c.date !== null && (last === null || c.date > last)) last = c.date
+      last = c.date // em ordem de data: o último pedaço é o que completou a cobertura
       const same = movements.find((m) => m.kind === c.kind && m.fromMonth === c.fromMonth && m.toMonth === inv.closeMonth)
       if (same) same.cents += take
       else movements.push({ kind: c.kind, fromMonth: c.fromMonth, toMonth: inv.closeMonth, cents: take })
       if (c.left === 0) head++
     }
-    settled.push(counted[k] > 0 && need === 0 ? last : null)
+    // "Paga em" só nas fechadas: a aberta (ou uma futura) coberta agora pode voltar a dever com a próxima compra.
+    settled.push(counted[k] > 0 && need === 0 && today >= inv.closingDate ? last : null)
     return Math.max(0, need)
   })
+  const unallocated = new Map<MonthKey, number>()
+  for (const c of queue) if (c.left > 0) unallocated.set(c.fromMonth, (unallocated.get(c.fromMonth) ?? 0) + c.left)
   const closedDue = own.slice(0, lastClosed + 1).reduce((n, c) => n + c, 0)
 
   let previousCents = 0
@@ -113,6 +127,8 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
       laterPurchasesCents: purchasesCents - counted[k],
       allocations: movements.filter((m) => m.fromMonth === inv.closeMonth || m.toMonth === inv.closeMonth).map((m) => ({ ...m })),
       settledOn: settled[k],
+      unallocatedCents: unallocated.get(inv.closeMonth) ?? 0,
+      laterCreditsCents: byId.get(inv.id)?.laterCreditsCents ?? 0,
       rolledOver, rolledToMonth: rolledOver ? next.closeMonth : null,
       state
     }

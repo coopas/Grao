@@ -162,7 +162,7 @@ describe('para onde foi cada abatimento (allocations, settledOn)', () => {
     const v = invoiceViews(I, [s('2027-01', 30_000, 10_000, 0, 25_000), s('2027-02', 20_000)], '2027-01-05',
       [c('2027-01', 'pagamento', '2027-01-05', 25_000)])
     expect(of(v, '2027-01')).toMatchObject({
-      countedPurchasesCents: 20_000, laterPurchasesCents: 10_000, ownRemainingCents: 0, settledOn: '2027-01-05',
+      countedPurchasesCents: 20_000, laterPurchasesCents: 10_000, ownRemainingCents: 0, settledOn: null, // aberta: sem "paga em"
       allocations: [
         { kind: 'pagamento', fromMonth: '2027-01', toMonth: '2027-01', cents: 20_000 },
         { kind: 'pagamento', fromMonth: '2027-01', toMonth: '2027-02', cents: 5_000 }
@@ -196,20 +196,66 @@ describe('para onde foi cada abatimento (allocations, settledOn)', () => {
     expect(v.map((x) => x.ownRemainingCents)).toEqual([0, 0, 0, 0, 0])
   })
 
-  test('na mesma fatura, estornos antes de pagamentos; estorno lançado numa fatura futura quita a mais antiga', () => {
+  test('em ordem de data: estorno lançado numa fatura futura quita a mais antiga que ainda deve', () => {
     const v = invoiceViews(I, [s('2026-11', 4_000), s('2026-12', 9_000, 0, 3_000, 5_000), s('2027-02', 0, 0, 2_000)], '2026-12-15', [
-      c('2026-12', 'pagamento', '2026-12-11', 5_000), c('2026-12', 'estorno', '2026-12-12', 3_000), c('2027-02', 'estorno', '2026-12-14', 2_000)
+      c('2026-12', 'estorno', '2026-12-12', 3_000), c('2026-12', 'pagamento', '2026-12-11', 5_000), c('2027-02', 'estorno', '2026-12-14', 2_000)
     ])
-    expect(of(v, '2026-11').allocations).toEqual([
-      { kind: 'estorno', fromMonth: '2026-12', toMonth: '2026-11', cents: 3_000 },
-      { kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-11', cents: 1_000 }
-    ])
-    expect(of(v, '2026-11').settledOn).toBe('2026-12-12') // o último abatimento que entrou nela, pela data
-    expect(of(v, '2026-12')).toMatchObject({ ownRemainingCents: 3_000, allocations: expect.arrayContaining([
-      { kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-12', cents: 4_000 },
+    expect(of(v, '2026-11')).toMatchObject({
+      settledOn: '2026-12-11', allocations: [{ kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-11', cents: 4_000 }]
+    })
+    expect(of(v, '2026-12')).toMatchObject({ ownRemainingCents: 3_000, settledOn: null, allocations: [
+      { kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-11', cents: 4_000 },
+      { kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-12', cents: 1_000 },
+      { kind: 'estorno', fromMonth: '2026-12', toMonth: '2026-12', cents: 3_000 },
       { kind: 'estorno', fromMonth: '2027-02', toMonth: '2026-12', cents: 2_000 }
-    ]) })
+    ] })
     expect(of(v, '2027-02').allocations).toEqual([{ kind: 'estorno', fromMonth: '2027-02', toMonth: '2026-12', cents: 2_000 }])
+  })
+
+  test('exemplo da revisão: um estorno de data posterior não reescreve o "paga em" nem o extrato de antes', () => {
+    const I2: Invoice[] = ['2026-10', '2026-11', '2026-12', '2027-01'].map((m, k) => ({ id: k + 1, cardId: 1, closeMonth: m, closingDate: `${m}-10`, dueDate: `${m}-20` }))
+    const sums = (refund: number) => [
+      { invoiceId: 1, purchasesCents: 4_000, creditsCents: 0, paymentsCents: 0 },
+      { invoiceId: 2, purchasesCents: 0, creditsCents: refund, paymentsCents: 0 },
+      { invoiceId: 3, purchasesCents: 0, creditsCents: 0, paymentsCents: 4_000 }
+    ]
+    const pay = { invoiceId: 3, kind: 'pagamento' as const, date: '2026-11-05', cents: 4_000, id: 10 }
+    const before = invoiceViews(I2, sums(0), '2026-12-11', [pay])
+    const after = invoiceViews(I2, sums(3_000), '2026-12-15', [pay, { invoiceId: 2, kind: 'estorno', date: '2026-12-12', cents: 3_000, id: 11 }])
+    for (const v of [before, after]) {
+      expect(v[0]).toMatchObject({ settledOn: '2026-11-05', allocations: [{ kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-10', cents: 4_000 }] })
+    }
+    expect(after[1]).toMatchObject({ unallocatedCents: 3_000, allocations: [] }) // sem outra dívida: fica de crédito
+    expect(after.map((x) => [x.ownRemainingCents, x.dueCents, x.remainingCents]))
+      .toEqual(invoiceViews(I2, sums(3_000), '2026-12-15').map((x) => [x.ownRemainingCents, x.dueCents, x.remainingCents]))
+  })
+
+  test('pagamento extra numa fatura já quitada não muda o "paga em"', () => {
+    const base = [c('2026-12', 'pagamento', '2026-12-12', 10_000)]
+    const sums = (extra: number) => [s('2026-11', 10_000), s('2026-12', 0, 0, 0, 10_000 + extra)]
+    const one = invoiceViews(I, sums(0), '2026-12-15', base)
+    const two = invoiceViews(I, sums(5_000), '2026-12-15', [...base, c('2026-12', 'pagamento', '2026-12-14', 5_000)])
+    expect(of(one, '2026-11').settledOn).toBe('2026-12-12')
+    expect(of(two, '2026-11').settledOn).toBe('2026-12-12')
+    expect(of(two, '2026-12')).toMatchObject({ unallocatedCents: 5_000 })
+  })
+
+  test('estorno e pagamento no mesmo dia: a ordem em que chegam não muda nada (estorno primeiro)', () => {
+    const list = [c('2026-12', 'pagamento', '2026-12-12', 6_000), c('2026-12', 'estorno', '2026-12-12', 3_000)]
+    const sums = [s('2026-11', 5_000), s('2026-12', 2_000, 0, 3_000, 6_000)]
+    const a = invoiceViews(I, sums, '2026-12-15', list)
+    const b = invoiceViews(I, sums, '2026-12-15', [...list].reverse())
+    expect(a).toEqual(b)
+    expect(of(a, '2026-11').allocations).toEqual([
+      { kind: 'estorno', fromMonth: '2026-12', toMonth: '2026-11', cents: 3_000 },
+      { kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-11', cents: 2_000 }
+    ])
+    expect(of(a, '2026-12')).toMatchObject({ unallocatedCents: 2_000, settledOn: '2026-12-12' })
+  })
+
+  test('estorno ou pagamento com data depois de hoje aparece à parte e não abate', () => {
+    const v = invoiceViews(I, [{ ...s('2026-12', 5_000), laterCreditsCents: 1_000 }], '2026-12-15', [])
+    expect(of(v, '2026-12')).toMatchObject({ laterCreditsCents: 1_000, ownRemainingCents: 5_000, unallocatedCents: 0 })
   })
 
   test('sem a lista de abatimentos: mesma conta, sem datas; totais iguais com ou sem a lista', () => {

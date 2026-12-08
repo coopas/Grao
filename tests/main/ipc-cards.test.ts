@@ -763,3 +763,31 @@ describe('para onde foi cada abatimento (pelos canais)', () => {
     expect(views.find((v: any) => v.closeMonth === '2026-12')).toMatchObject({ ownRemainingCents: 20_000, settledOn: null })
   })
 })
+
+describe('a história de uma fatura paga não muda (pelos canais)', () => {
+  const at = (y: number, m: number, d: number) => buildHandlers(() => env.db, () => new Date(y, m - 1, d, 12))
+  const view = async (h: ReturnType<typeof at>, month: string) =>
+    (((await h['grao:cards.invoices'](cardId)) as any).value as any[]).find((v) => v.closeMonth === month)
+
+  test('out pago em 05/11 por um pagamento lançado em dez continua "paga em 05/11" depois de um estorno posterior', async () => {
+    createTransaction(env.db, { ...compra, date: '2026-09-20', amountCents: 4_000 }) // fatura de outubro
+    const dez = ensureInvoice(env.db, cardId, '2026-12')
+    payInvoice(env.db, { cardId, invoiceId: dez.id, accountId: contaId, amountCents: 4_000, date: '2026-11-05' }, '2026-11-05')
+    const toOut = { kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-10', cents: 4_000 }
+    expect(await view(at(2026, 12, 11), '2026-10')).toMatchObject({ settledOn: '2026-11-05', allocations: [toOut] })
+    const nov = ensureInvoice(env.db, cardId, '2026-11')
+    const refund = createTransaction(env.db, { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-12', amountCents: 3_000 })
+    env.db.run('UPDATE transactions SET invoice_id = ?, invoice_moved = 1 WHERE id = ?', nov.id, refund.id) // lançado na fatura de novembro
+    const h15 = at(2026, 12, 15)
+    expect(await view(h15, '2026-10')).toMatchObject({ settledOn: '2026-11-05', allocations: [toOut] })
+    const all = ((await h15['grao:cards.invoices'](cardId)) as any).value as any[]
+    expect(all.reduce((n, v) => n + v.unallocatedCents, 0)).toBe(3_000) // sem outra dívida, o estorno fica de crédito
+  })
+
+  test('estorno com data depois de hoje aparece à parte em laterCreditsCents', async () => {
+    createTransaction(env.db, { ...compra, date: '2026-11-20', amountCents: 30_000 })
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-20', amountCents: 10_000 })
+    const jan = await view(at(2026, 12, 15), '2027-01')
+    expect(jan).toMatchObject({ laterCreditsCents: 10_000, unallocatedCents: 0, allocations: [] })
+  })
+})
