@@ -128,10 +128,10 @@ fn mensagens_fixas_iguais() {
 const BALANCES_SKIPS: usize = 0;
 /// Todo vetor de cycle.json cabe (inclusive `cycleRange`, que só os testes usam no TS, portado para não pular).
 const CYCLE_SKIPS: usize = 0;
-/// installments.json: 1 vetor com o número de parcelas quebrado, `splitInstallments(100, 1.5)` → `null`; o
+/// installments.json (pulado pela chave estável, [`vector_key`]): 1 vetor com o número de parcelas quebrado, `splitInstallments(100, 1.5)` → `null`; o
 /// Rust recebe `count: i64` (a guarda da ponte e `validateTransaction` recusam antes: `installments` inteiro).
-const INSTALLMENTS_SKIPS: usize = 1;
-/// recurrence.json: 25 vetores de agenda que o tipo Rust não representa, todos com o resultado de "agenda
+const INSTALLMENTS_SKIPPED: [&str; 1] = ["installments.splitInstallments#a11ebba870ee2922"];
+/// recurrence.json (pulados pela chave estável): 25 vetores de agenda que o tipo Rust não representa, todos com o resultado de "agenda
 /// inválida" (`[]`, `null`, `{create: [], through: today}` ou total 0). Cinco agendas, cada uma em 2
 /// `nextOccurrence`, 2 `dueForGeneration` e 1 `monthlyTotal`:
 /// - `every` NaN, 1,5 e Infinity (o Rust tem `every: i64`);
@@ -141,7 +141,38 @@ const INSTALLMENTS_SKIPS: usize = 1;
 /// Nenhum desses valores chega a uma linha gravada: `recurrences` tem `CHECK(unit IN(...))`,
 /// `CHECK(typeof(every) = 'integer' AND every BETWEEN 1 AND 99)` e `start_date TEXT NOT NULL CHECK(date(start_date)
 /// IS start_date)` (conformance/schema.snapshot.txt).
-const RECURRENCE_SKIPS: usize = 25;
+const RECURRENCE_SKIPPED: [&str; 25] = [
+    // every NaN
+    "recurrence.nextOccurrence#68a003fe8e9a05a7",
+    "recurrence.nextOccurrence#8a11ef0f0cad914f",
+    "recurrence.dueForGeneration#4ad9d9932aa20134",
+    "recurrence.dueForGeneration#86d43436b560da4a",
+    "recurrence.monthlyTotal#13c55f07728a2478",
+    // every 1.5
+    "recurrence.nextOccurrence#41bb1596df798ac8",
+    "recurrence.nextOccurrence#25ff7ec0d1d561c4",
+    "recurrence.dueForGeneration#305460edb5f36dcb",
+    "recurrence.dueForGeneration#5f6a86449264ecad",
+    "recurrence.monthlyTotal#d2fbf32430b099d1",
+    // every Infinity
+    "recurrence.nextOccurrence#fa678097fd482b0a",
+    "recurrence.nextOccurrence#224532dd8e0de022",
+    "recurrence.dueForGeneration#19a8967de5ceb5dd",
+    "recurrence.dueForGeneration#61b5b2f0eeae1d0b",
+    "recurrence.monthlyTotal#dfc9acfaf285d46b",
+    // unit 'quinzena'
+    "recurrence.nextOccurrence#bf38deb6578d623c",
+    "recurrence.nextOccurrence#b770b556dd3910e0",
+    "recurrence.dueForGeneration#8fed08f926cef4a9",
+    "recurrence.dueForGeneration#8df15761afe47c97",
+    "recurrence.monthlyTotal#7bfa1ea3b25bac85",
+    // startDate ausente
+    "recurrence.nextOccurrence#adf36afddd89e31f",
+    "recurrence.nextOccurrence#672ac78085f1c2a7",
+    "recurrence.dueForGeneration#72e3095332dd9bfc",
+    "recurrence.dueForGeneration#c69170f8d94db65a",
+    "recurrence.monthlyTotal#fd98fc0e73ab6528",
+];
 /// Todo vetor de cards.json cabe.
 const CARDS_SKIPS: usize = 0;
 /// Todo vetor de summary.json cabe (inclusive `monthToPay`, pelo `month_figures`, e `calendarMonthTotals`).
@@ -168,19 +199,15 @@ fn golden_cycle() {
 #[test]
 fn golden_installments() {
     let file = "installments.json";
-    assert_eq!(
-        report(file, run_golden(file, installments_fn)),
-        INSTALLMENTS_SKIPS
-    );
+    run_golden_skipping(file, &INSTALLMENTS_SKIPPED, installments_fn);
+    report(file, INSTALLMENTS_SKIPPED.len());
 }
 
 #[test]
 fn golden_recurrence() {
     let file = "recurrence.json";
-    assert_eq!(
-        report(file, run_golden(file, recurrence_fn)),
-        RECURRENCE_SKIPS
-    );
+    run_golden_skipping(file, &RECURRENCE_SKIPPED, recurrence_fn);
+    report(file, RECURRENCE_SKIPPED.len());
 }
 
 #[test]
