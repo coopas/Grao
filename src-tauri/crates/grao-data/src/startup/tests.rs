@@ -93,7 +93,16 @@ fn run_with(
             detail,
             newer_version,
             access,
-        } => Err((reason, detail, newer_version, access)),
+        } => Err((
+            reason,
+            // As frases fixas voltam como estão; a da conferência de tipos (feita na hora) é conferida à parte.
+            match detail {
+                Cow::Borrowed(s) => s,
+                Cow::Owned(s) => Box::leak(s.into_boxed_str()),
+            },
+            newer_version,
+            access,
+        )),
     }
 }
 

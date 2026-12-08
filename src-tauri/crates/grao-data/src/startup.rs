@@ -7,6 +7,7 @@ use crate::backup::files::{clean_temp, free_path};
 use crate::backup::import::copy_live;
 use crate::clock::LocalNow;
 use crate::data_host::UNEXPECTED_DETAIL;
+use crate::db::audit::{type_audit, unreadable_detail};
 use crate::db::connection::{sqlite_codes, Db};
 use crate::db::migrate::{assert_migration_list, migrate, MigrateError, Migration, APP_ID};
 use crate::db::read::js_string;
@@ -14,6 +15,7 @@ use crate::db::schema::structure_problem;
 use crate::repo::recurrences::generate_due;
 use crate::repo::{AppError, Res};
 use crate::shared::backup::{RecoveryAccess, RecoveryReason};
+use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -57,7 +59,9 @@ pub enum Startup {
     Ok(Db),
     Failed {
         reason: RecoveryReason,
-        detail: &'static str,
+        /// O texto da tela de recuperação: uma das frases fixas, ou a da conferência de tipos (que nomeia a tabela
+        /// e as linhas).
+        detail: Cow<'static, str>,
         newer_version: bool,
         access: Option<AccessProblem>,
     },
@@ -86,7 +90,7 @@ impl std::fmt::Debug for Startup {
 fn fail(reason: RecoveryReason, detail: &'static str) -> Startup {
     Startup::Failed {
         reason,
-        detail,
+        detail: Cow::Borrowed(detail),
         newer_version: false,
         access: None,
     }
@@ -161,7 +165,7 @@ fn inaccessible(e: &AppError) -> Startup {
     let (detail, access) = access_failure(e);
     Startup::Failed {
         reason: RecoveryReason::Inacessivel,
-        detail,
+        detail: Cow::Borrowed(detail),
         newer_version: false,
         access,
     }
@@ -246,7 +250,7 @@ fn probe_open(live: &Path, list: &[Migration], missing_ok: bool, latest: i64) ->
     if version > latest {
         return Ok(Probe::Failed(Startup::Failed {
             reason: RecoveryReason::Migracao,
-            detail: DETAIL.newer,
+            detail: Cow::Borrowed(DETAIL.newer),
             newer_version: true,
             access: None,
         }));
@@ -445,7 +449,7 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
         return match e {
             MigrateError::Newer(_) => Startup::Failed {
                 reason: RecoveryReason::Migracao,
-                detail: DETAIL.newer,
+                detail: Cow::Borrowed(DETAIL.newer),
                 newer_version: true,
                 access: None,
             },
@@ -469,6 +473,32 @@ pub fn startup(data_dir: &Path, now: &LocalNow, allow_fresh: bool, list: &[Migra
             eprintln!("abertura: o banco não tem a forma do Grão: {problem}");
             close(db);
             return fail(RecoveryReason::Corrompido, DETAIL.wrong_shape);
+        }
+        Err(e) => {
+            eprintln!("abertura: falha inesperada: {e}");
+            close(db);
+            return fail(RecoveryReason::Erro, UNEXPECTED_DETAIL);
+        }
+    }
+    // A forma certa ainda não basta: um valor gravado por fora que os leitores recusam (um valor quebrado em
+    // centavos, um blob numa descrição) deixaria toda tela com "Algo deu errado". Vai para a recuperação, com a
+    // tabela e as linhas no texto (diferença declarada do 0.2, que abria). Ver `db::audit`.
+    match type_audit(db.conn()) {
+        Ok(found) if found.is_empty() => {}
+        Ok(found) => {
+            for u in &found {
+                eprintln!(
+                    "abertura: valores que os leitores recusam em {} (linhas {:?})",
+                    u.table, u.rows
+                );
+            }
+            close(db);
+            return Startup::Failed {
+                reason: RecoveryReason::Corrompido,
+                detail: Cow::Owned(unreadable_detail(&found)),
+                newer_version: false,
+                access: None,
+            };
         }
         Err(e) => {
             eprintln!("abertura: falha inesperada: {e}");

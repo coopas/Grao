@@ -119,7 +119,7 @@ impl DataHost {
             }) => {
                 self.failure = Some(Failure {
                     reason,
-                    detail: detail.to_string(),
+                    detail: detail.into_owned(),
                     newer_version: newer_version.then_some(true),
                     access,
                 });

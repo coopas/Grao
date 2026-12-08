@@ -801,3 +801,22 @@ fn importar_50_000_lancamentos_linha_por_linha() {
     // O TS pedia < 10 s (com o build otimizado do node:sqlite); aqui o build de teste não é otimizado.
     assert!(big < Duration::from_secs(120), "{big:?}");
 }
+
+/// A conferência de tipos da abertura (`db::audit`): um comando por tabela conferida (9), com 531 ou com 20.331
+/// lançamentos, e nada achado num banco legível.
+#[test]
+fn conferencia_de_tipos_da_abertura_com_531_ou_20_331_lancamentos() {
+    use grao_data::db::audit::type_audit;
+    let measure = |env: &Env| {
+        let t0 = Instant::now();
+        let (found, s) = env.counter.measure(|| type_audit(env.db.conn()).unwrap());
+        assert!(found.is_empty(), "{found:?}");
+        (s.all(), t0.elapsed())
+    };
+    let (few, t_few) = measure(&perf_env(100));
+    let (many, t_many) = measure(&perf_env(1));
+    eprintln!("conferência de tipos: {few} comandos em {t_few:?}; {many} comandos em {t_many:?}");
+    assert_eq!((few, many), (9, 9));
+    // Folgado: medido em milissegundos.
+    assert!(t_many < Duration::from_secs(10), "{t_many:?}");
+}

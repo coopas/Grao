@@ -689,3 +689,70 @@ fn quem_tem_envelope_e_o_que_os_canais_fazem() {
     assert!(!has_envelope("grao:window.titleBar"));
     api.close();
 }
+
+/// Conferência de tipos da abertura (`db::audit`): um valor gravado por fora que os leitores recusam leva à
+/// recuperação com a tabela e as linhas no texto; a cópia automática da abertura anterior volta os dados; um banco
+/// limpo abre.
+#[test]
+fn valor_que_os_leitores_recusam_vai_para_a_recuperacao_e_a_copia_volta() {
+    for (sql, word, row) in [
+        (
+            "UPDATE transactions SET amount_cents = 10.5 WHERE id = 2",
+            "lançamentos",
+            2,
+        ),
+        (
+            "UPDATE transactions SET description = X'00' WHERE id = 2",
+            "lançamentos",
+            2,
+        ),
+        (
+            "UPDATE accounts SET initial_balance_cents = 'abc' WHERE id = 1",
+            "contas",
+            1,
+        ),
+    ] {
+        let a = app("tipos");
+        // A abertura limpa abriu e fez a cópia do dia (com os 2 lançamentos).
+        assert!(a.status().is_none());
+        assert_eq!(a.count(), 2);
+        a.api.close();
+        {
+            let db = Db::open(&a.s.join("grao.db")).unwrap();
+            db.exec(sql).unwrap();
+            db.close().unwrap();
+        }
+        a.api.start();
+        let st = a.status().expect("não abre: vai para a recuperação");
+        assert_eq!(st.reason, RecoveryReason::Corrompido);
+        assert!(
+            st.detail
+                .contains(&format!("não consegue ler em {word} (linha {row})")),
+            "{sql}: {}",
+            st.detail
+        );
+        assert!(st
+            .detail
+            .contains("restaure uma cópia ou importe um backup"));
+        // As ações da recuperação valem como estão: a cópia automática do dia volta os dados.
+        let auto = st
+            .copies
+            .iter()
+            .find(|c| c.kind == CopyKind::Auto)
+            .unwrap()
+            .backup
+            .path
+            .clone();
+        assert_eq!(
+            a.call("grao:recovery.restore", &[json!(auto)]),
+            json!({"ok": true}),
+            "{sql}"
+        );
+        assert!(a.status().is_none());
+        assert_eq!(a.count(), 2);
+        assert!(a
+            .call("grao:transactions.list", &[json!({})])
+            .get("rows")
+            .is_some());
+    }
+}
