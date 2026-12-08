@@ -15,6 +15,8 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
 })
 
+import { dueDate } from '../../src/core/cycle'
+import { cycleChange, cycleText, shortMonthText } from '../../src/renderer/features/card-form/cardText'
 import { closeCard } from '../../src/renderer/nav'
 import { queryClient } from '../../src/renderer/queries'
 import { Cartoes } from '../../src/renderer/screens/Cartoes'
@@ -108,21 +110,51 @@ test('criar cartão envia centavos e dias', async () => {
   expect(await screen.findByText('Cartão criado')).toBeInTheDocument()
 })
 
+/** Os valores das partes do devido mostradas no cartão, em centavos. */
+function partsCents(tile: HTMLElement): number[] {
+  const parts = within(within(tile).getByLabelText('De onde vem o devido')).getAllByRole('definition')
+  return parts.map((dd) => Number((dd.textContent ?? '').replace(/[^\d]/g, '')))
+}
+
 test('cartão mostra devido da posição, comprometido e disponível', async () => {
-  // As faturas somadas dariam outro número (o saldo anterior se repete): o devido vem da posição.
+  // Somar os restantes das faturas daria 600,00 (o saldo anterior da aberta repete a fechada): o devido
+  // vem da posição, e as partes mostradas são a fechada a pagar e só a parte da aberta (`dueCents`).
   api.cards.list.mockResolvedValue([
-    card({ due: invoice({ id: 10, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20', remainingCents: 15_000, state: 'fechada' }) })
+    card({
+      current: invoice({ previousCents: 15_000, purchasesCents: 30_000, totalCents: 45_000, remainingCents: 45_000, ownRemainingCents: 30_000, dueCents: 30_000 }),
+      due: invoice({ id: 10, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-12-15', purchasesCents: 15_000, totalCents: 15_000, remainingCents: 15_000, dueCents: 15_000, state: 'fechada' })
+    })
   ])
   renderCartoes()
   const tile = (await screen.findByRole('button', { name: 'Roxinho' })).closest('section') as HTMLElement
   expect(within(tile).getByText('Devido hoje')).toBeInTheDocument()
   expect(tile).toHaveTextContent('R$ 450,00')
+  expect(tile).not.toHaveTextContent('R$ 600,00')
+  expect(tile).toHaveTextContent('fechada · vence em 7 dias')
+  expect(tile).toHaveTextContent('aberta · fecha dia 10 · vence dia 20')
+  expect(tile).not.toHaveTextContent('da fatura anterior')
+  // As partes somam à vista o devido: 150,00 + 300,00 = 450,00.
+  expect(partsCents(tile)).toEqual([15_000, 30_000])
   expect(tile).toHaveTextContent('Comprometido')
   expect(tile).toHaveTextContent('R$ 200,00')
   expect(tile).toHaveTextContent('Disponível R$ 4.350,00 de R$ 5.000,00')
-  expect(tile).toHaveTextContent('Fatura aberta')
-  expect(tile).toHaveTextContent('fecha dia 10 · vence dia 20')
-  expect(tile).not.toHaveTextContent('R$ 750,00')
+})
+
+test('sem fatura fechada a pagar, a parte da aberta é o devido inteiro (sem repetir o saldo anterior)', async () => {
+  api.cards.list.mockResolvedValue([
+    card({
+      position: { owedCents: 30_000, committedCents: 0, availableCents: 470_000, openMonth: '2026-12' },
+      // Saldo anterior já quitado por um pagamento lançado na aberta: ele não é devido em lugar nenhum.
+      current: invoice({ previousCents: 12_000, purchasesCents: 30_000, paymentsCents: 12_000, totalCents: 42_000, remainingCents: 30_000, ownRemainingCents: 30_000, dueCents: 30_000 }),
+      due: null
+    })
+  ])
+  renderCartoes()
+  const tile = (await screen.findByRole('button', { name: 'Roxinho' })).closest('section') as HTMLElement
+  expect(partsCents(tile)).toEqual([30_000])
+  expect(tile).toHaveTextContent('R$ 300,00')
+  expect(tile).not.toHaveTextContent('da fatura anterior')
+  expect(tile).not.toHaveTextContent('R$ 420,00')
 })
 
 test('comprometido negativo ou zero aparece como R$ 0,00; sem limite, "Limite não informado"', async () => {
@@ -131,9 +163,9 @@ test('comprometido negativo ou zero aparece como R$ 0,00; sem limite, "Limite n�
   ])
   renderCartoes()
   const tile = (await screen.findByRole('button', { name: 'Roxinho' })).closest('section') as HTMLElement
-  const committed = within(tile).getByText('Comprometido').closest('div') as HTMLElement
+  const committed = within(tile).getByText('Comprometido').closest('p') as HTMLElement
   expect(committed).toHaveTextContent('R$ 0,00')
-  expect(tile).not.toHaveTextContent('−R$ 30,00')
+  expect(tile).not.toHaveTextContent('R$ 30,00')
   expect(tile).toHaveTextContent('Limite não informado')
 })
 
@@ -144,9 +176,10 @@ test('fatura vencida aparece em palavras, na cor dos valores negativos', async (
     })
   ])
   renderCartoes()
-  const line = await screen.findByText(/Fatura de dezembro vencida há 3 dias/)
-  expect(line.closest('p')).toHaveAttribute('data-overdue')
-  expect(line).toHaveTextContent('falta R$ 200,00')
+  const words = await screen.findByText('venceu há 3 dias')
+  const part = words.closest('[data-overdue]') as HTMLElement
+  expect(part).toHaveTextContent('Fatura de dezembro')
+  expect(part).toHaveTextContent('R$ 200,00')
 })
 
 test('fatura com o saldo levado adiante nunca aparece como vencida', async () => {
@@ -221,7 +254,44 @@ test('explicação dos dias, ao vivo, com o aviso dos meses curtos', async () =>
   expect(
     within(drawer).getByText('Compras até o dia 29 entram na fatura que vence no dia 20 do mês seguinte; a partir do dia 30, na seguinte.')
   ).toBeInTheDocument()
-  expect(within(drawer).getByText('Em meses mais curtos, o fechamento passa para o último dia do mês.')).toBeInTheDocument()
+  expect(within(drawer).getByText('Em meses sem o dia 30, o fechamento passa para o último dia do mês.')).toBeInTheDocument()
+})
+
+test.each([
+  [
+    29, 30,
+    'Compras até o dia 28 entram na fatura que vence no dia 30; a partir do dia 29, na seguinte.',
+    'Em meses sem o dia 29 ou o 30, a data que falta passa para o último dia do mês. Em fevereiro, o vencimento cairia no dia do fechamento ou antes, então a fatura que fecha nele vence um mês mais tarde que nos outros.'
+  ],
+  [
+    30, 31,
+    'Compras até o dia 29 entram na fatura que vence no dia 31; a partir do dia 30, na seguinte.',
+    'Em meses sem o dia 30 ou o 31, a data que falta passa para o último dia do mês. Em fevereiro, abril, junho, setembro e novembro, o vencimento cairia no dia do fechamento ou antes, então a fatura que fecha neles vence um mês mais tarde que nos outros.'
+  ],
+  [
+    28, 29,
+    'Compras até o dia 27 entram na fatura que vence no dia 29; a partir do dia 28, na seguinte.',
+    'Em meses sem o dia 29, o vencimento passa para o último dia do mês. Em fevereiro (fora dos anos bissextos), o vencimento cairia no dia do fechamento ou antes, então a fatura que fecha nele vence um mês mais tarde que nos outros.'
+  ],
+  [31, 30, 'Compras até o dia 30 entram na fatura que vence no dia 30 do mês seguinte; a partir do dia 31, na seguinte.',
+    'Em meses sem o dia 31 ou o 30, a data que falta passa para o último dia do mês.']
+])('fechamento %i e vencimento %i: o texto segue as datas presas ao fim do mês', (closing, due, main, short) => {
+  expect(cycleText(closing, due)).toBe(main)
+  expect(shortMonthText(closing, due)).toBe(short)
+  // Conferência com a regra: a fatura que fecha em fevereiro de 2027 vence em março quando o texto diz
+  // que fevereiro é a exceção (ou que todas vencem no mês seguinte).
+  const febDue = dueDate('2027-02', { closingDay: closing, dueDay: due }).slice(0, 7)
+  expect(febDue).toBe(short.includes('Em fevereiro') || main.includes('do mês seguinte') ? '2027-03' : '2027-02')
+})
+
+test('mudança de dias num cartão arquivado ou sem fatura aberta diz o que o repositório faz', () => {
+  const archived = cycleChange({ closingDay: 10, dueDay: 20, archived: true }, null, 15, 20, '2026-12-08')
+  expect(archived?.note).toBe(
+    'As faturas já fechadas não mudam. As que ainda não fecharam (inclusive as de parcelas futuras) passam para os dias novos; a deste mês, só se o novo fechamento ainda não chegou.'
+  )
+  const noOpen = cycleChange({ closingDay: 10, dueDay: 20, archived: false }, null, 15, 20, '2026-12-08')
+  expect(noOpen?.note).toBe('As faturas já fechadas não mudam. Ainda não há fatura aberta: a próxima e as de parcelas futuras já seguem os dias novos.')
+  expect(cycleChange({ closingDay: 10, dueDay: 20, archived: true }, null, 10, 20, '2026-12-08')).toBeNull()
 })
 
 test('mudar o fechamento para um dia que ainda vem: a fatura aberta passa a fechar nele', async () => {
@@ -313,4 +383,38 @@ test('clicar no cartão abre o detalhe com a faixa das faturas por nome e estado
   expect(screen.getByRole('region', { name: 'Fatura de dezembro' })).toHaveTextContent('Falta pagarR$ 300,00')
   await userEvent.click(screen.getByRole('button', { name: 'Cartões' }))
   expect(await screen.findByRole('heading', { name: 'Cartões' })).toBeInTheDocument()
+})
+
+test('com todos os cartões arquivados, "Novo cartão" continua no cabeçalho', async () => {
+  api.cards.list.mockResolvedValue([
+    card({ archived: true, current: null, due: null, position: { owedCents: 0, committedCents: 0, availableCents: 500_000, openMonth: '2026-12' } })
+  ])
+  renderCartoes()
+  expect(await screen.findByText('Todos os cartões estão arquivados.')).toBeInTheDocument()
+  const header = screen.getByRole('heading', { name: 'Cartões' }).closest('header') as HTMLElement
+  await userEvent.click(within(header).getByRole('button', { name: 'Novo cartão' }))
+  expect(await screen.findByRole('dialog', { name: 'Novo cartão' })).toBeInTheDocument()
+})
+
+test('recusa sem código de campo vai para o aviso e a gaveta fica aberta', async () => {
+  api.cards.list.mockResolvedValue([card()])
+  api.cards.update.mockResolvedValue({ ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] })
+  renderCartoes()
+  await userEvent.click(await screen.findByRole('button', { name: 'Editar Roxinho' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Editar cartão' })
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Salvar' }))
+  expect(await screen.findByText('Esse item já não existe.')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Editar cartão' })).toBeInTheDocument()
+  expect(within(drawer).queryByRole('alert')).toBeNull()
+})
+
+test('as ações da gaveta ficam no rodapé fixo, fora do corpo que rola', async () => {
+  renderCartoes()
+  const drawer = await openNewDrawer()
+  const submit = within(drawer).getByRole('button', { name: 'Criar cartão' })
+  expect(submit.closest('[data-dialog-footer]')).not.toBeNull()
+  expect(submit.closest('[data-dialog-body]')).toBeNull()
+  // E ainda envia o formulário que está no corpo.
+  await userEvent.click(submit)
+  expect(await within(drawer).findByText('Dê um nome ao cartão (até 60 caracteres)')).toBeInTheDocument()
 })

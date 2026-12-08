@@ -1,8 +1,9 @@
-import { useId, useRef, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { X } from 'lucide-react'
 import { useDialogBehavior } from './dialog'
+import { DialogFooterProvider, useScrollEdges } from './DialogFooter'
 import { reducedFade, spring, useReducedMotion } from './motion'
 import styles from './Overlay.module.css'
 
@@ -11,13 +12,20 @@ interface ModalProps {
   onClose(): void
   title: string
   children?: ReactNode
+  /** Ações fixas embaixo (o conteúdo também pode mandar as suas com `<DialogFooter>`). */
+  footer?: ReactNode
 }
 
-/** Janela central sobre fundo escurecido e desfocado. */
-export function Modal({ open, onClose, title, children }: ModalProps) {
+/**
+ * Janela central sobre fundo escurecido e desfocado. Com conteúdo longo numa janela baixa, só o corpo
+ * rola: o cabeçalho e o rodapé (quando há) ficam à vista, como na gaveta.
+ */
+export function Modal({ open, onClose, title, children, footer }: ModalProps) {
   const reduced = useReducedMotion()
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const [footerEl, setFooterEl] = useState<HTMLDivElement | null>(null)
+  const edges = useScrollEdges(open)
   useDialogBehavior(open, onClose, panelRef)
 
   return createPortal(
@@ -45,7 +53,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
             exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
             transition={reduced ? reducedFade : spring.soft}
           >
-            <header className={styles.header}>
+            <header className={styles.header} data-scrolled={edges.top || undefined}>
               <h2 id={titleId} className={styles.title}>
                 {title}
               </h2>
@@ -53,7 +61,12 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
                 <X size={18} strokeWidth={1.75} aria-hidden />
               </button>
             </header>
-            <div className={styles.body}>{children}</div>
+            <div ref={edges.ref} className={styles.body} onScroll={edges.onScroll} data-dialog-body="true">
+              <DialogFooterProvider value={footerEl}>{children}</DialogFooterProvider>
+            </div>
+            <div ref={setFooterEl} className={styles.footer} data-raised={edges.bottom || undefined} data-dialog-footer="true">
+              {footer}
+            </div>
           </motion.div>
         </div>
       )}

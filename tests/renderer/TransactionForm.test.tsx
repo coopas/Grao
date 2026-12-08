@@ -206,6 +206,20 @@ test('Esc com algo digitado pergunta antes de descartar', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
+test('no lançamento rápido, atalhos e botões ficam no rodapé fixo e "Lançar" envia o formulário', async () => {
+  wrap(<QuickEntry />)
+  act(() => openQuickEntry())
+  const drawer = await screen.findByRole('dialog', { name: 'Novo lançamento' })
+  const submit = await within(drawer).findByRole('button', { name: 'Lançar' })
+  const footer = submit.closest('[data-dialog-footer]') as HTMLElement
+  expect(footer).not.toBeNull()
+  expect(submit.closest('[data-dialog-body]')).toBeNull()
+  expect(footer).toHaveTextContent('Enter salva')
+  await waitFor(() => expect(submit).toBeEnabled())
+  await userEvent.click(submit)
+  expect(await within(drawer).findByText('Informe um valor')).toBeInTheDocument()
+})
+
 function fireDate(input: HTMLElement, value: string) {
   act(() => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!

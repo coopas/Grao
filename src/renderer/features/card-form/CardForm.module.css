@@ -16,7 +16,7 @@
 }
 
 .text {
-  height: 48px;
+  height: var(--field-h);
   padding: 0 var(--s-4);
   border-radius: var(--r-md);
   background: var(--field);
@@ -69,9 +69,9 @@
 
 .stepper {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  grid-template-columns: var(--step-size) minmax(0, 1fr) var(--step-size);
   align-items: center;
-  height: 48px;
+  height: var(--field-h);
   padding: 0 var(--s-1);
   border-radius: var(--r-md);
   background: var(--field);
@@ -97,8 +97,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: var(--step-size);
+  height: var(--step-size);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -197,5 +197,4 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--s-2);
-  margin-top: var(--s-2);
 }

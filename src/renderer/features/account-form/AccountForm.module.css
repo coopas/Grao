@@ -16,7 +16,7 @@
 }
 
 .text {
-  height: 48px;
+  height: var(--field-h);
   padding: 0 var(--s-4);
   border-radius: var(--r-md);
   background: var(--field);
@@ -133,5 +133,4 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--s-2);
-  margin-top: var(--s-2);
 }

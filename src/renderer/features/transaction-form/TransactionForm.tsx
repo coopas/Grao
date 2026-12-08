@@ -10,6 +10,7 @@ import { useNav } from '../../nav'
 import { invalidateAll, keys, queryClient, useAccounts, useCategories } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
+import { DialogFooter } from '../../ui/DialogFooter'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { Picker } from '../../ui/Picker'
 import { Segmented } from '../../ui/Segmented'
@@ -86,7 +87,8 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     dest: `${id}-destino`,
     category: `${id}-categoria`,
     tags: `${id}-etiquetas`,
-    notes: `${id}-obs`
+    notes: `${id}-obs`,
+    form: `${id}-form`
   }
 
   const [kind, setKind] = useState<TxKind>(start.kind ?? 'despesa')
@@ -264,7 +266,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   const describedBy = (field: TxError) => (errors[field] ? `${id}-${field}-erro` : undefined)
 
   return (
-    <form className={styles.form} onSubmit={submit} onKeyDown={onKeyDown} noValidate>
+    <form id={ids.form} className={styles.form} onSubmit={submit} onKeyDown={onKeyDown} noValidate>
       <div className={styles.kind}>
         <Segmented options={KINDS} value={kind} onChange={(v) => changeKind(v as TxKind)} label="Tipo de lançamento" />
       </div>
@@ -412,26 +414,28 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
         </p>
       )}
 
-      <div className={styles.footer}>
-        <p className={styles.keys}>
-          <span>
-            <kbd>Enter</kbd> salva
-          </span>
-          {!stored && (
+      <DialogFooter>
+        <div className={styles.footer}>
+          <p className={styles.keys}>
             <span>
-              <kbd>Ctrl</kbd> <kbd>Enter</kbd> salva e abre outro
+              <kbd>Enter</kbd> salva
             </span>
-          )}
-        </p>
-        <div className={styles.actions}>
-          <Button variant="ghost" onClick={onCancel}>
-            Cancelar
-          </Button>
-          <Button variant="primary" type="submit" disabled={saving || !accounts || !categories}>
-            {stored ? 'Salvar' : 'Lançar'}
-          </Button>
+            {!stored && (
+              <span>
+                <kbd>Ctrl</kbd> <kbd>Enter</kbd> salva e abre outro
+              </span>
+            )}
+          </p>
+          <div className={styles.actions}>
+            <Button variant="ghost" onClick={onCancel}>
+              Cancelar
+            </Button>
+            <Button variant="primary" type="submit" form={ids.form} disabled={saving || !accounts || !categories}>
+              {stored ? 'Salvar' : 'Lançar'}
+            </Button>
+          </div>
         </div>
-      </div>
+      </DialogFooter>
     </form>
   )
 }

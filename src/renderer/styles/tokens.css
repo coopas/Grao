@@ -99,6 +99,7 @@
   --shadow-float: 0 40px 90px -20px rgba(20, 20, 28, 0.4), 0 16px 32px -12px rgba(20, 20, 28, 0.2);
   --shadow-button: 0 10px 20px -10px rgba(14, 116, 144, 0.6), 0 1px 2px rgba(20, 20, 28, 0.12);
   --shadow-header-scrolled: 0 10px 16px -14px rgba(24, 24, 32, 0.35);
+  --shadow-footer-raised: 0 -10px 16px -14px rgba(24, 24, 32, 0.35);
   --inset-top: inset 0 1px 0 var(--highlight);
   --inset-field: inset 0 1px 2px rgba(28, 28, 31, 0.06);
   --inset-art: inset 0 1px 0 var(--highlight), inset 0 -6px 14px -8px rgba(28, 28, 31, 0.12);
@@ -126,6 +127,8 @@
   --fs-lead: 16px;
   --fs-title: 30px;
   --fs-figure: 40px;
+  /* Número em destaque de um cartão da grade (saldo da conta, devido do cartão). */
+  --fs-figure-tile: 34px;
   --fs-total: 60px;
   --fw-light: 300;
   --fw-regular: 400;
@@ -157,6 +160,14 @@
   /* Menu lateral: largura aberta (igual a WIDTH_OPEN em ui/Sidebar.tsx) e linha de conta. */
   --sidebar-open: 248px;
   --sidebar-row: 36px;
+  /* Controles: altura de um campo de formulário, botão de ícone de um cartão da grade, botão de um
+     seletor numérico, trilho de um medidor (uso do limite) e largura mínima de um cartão da grade. */
+  --field-h: 48px;
+  --tool-size: 34px;
+  --step-size: 40px;
+  --meter-h: 6px;
+  --tile-min: 260px;
+  --tile-min-wide: 290px;
 
   /* Foco */
   --focus-ring: 0 0 0 2px var(--grey-50), 0 0 0 4px var(--accent);

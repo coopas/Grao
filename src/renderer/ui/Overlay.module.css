@@ -97,6 +97,30 @@
 
 .body {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: var(--s-2) var(--s-6) var(--s-6);
+}
+
+/* Rodapé fixo: as ações sempre à vista; com mais conteúdo abaixo, ganha a sombra (como o cabeçalho rolado). */
+.footer {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  padding: var(--s-4) var(--s-6) var(--s-5);
+  border-top: 1px solid var(--line);
+  transition: box-shadow 0.2s;
+}
+
+.footer:empty {
+  display: none;
+}
+
+.footer[data-raised] {
+  box-shadow: var(--shadow-footer-raised);
+}
+
+/* Corpo seguido do rodapé: o respiro de baixo fica por conta do rodapé. */
+.body:has(+ .footer:not(:empty)) {
+  padding-bottom: var(--s-4);
 }

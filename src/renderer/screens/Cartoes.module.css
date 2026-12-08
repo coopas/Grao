@@ -1,17 +1,27 @@
+/* Cada cartão ocupa 5 linhas da grade (subgrid): topo, nome, devido, partes e o resto. Assim as linhas
+   de cartões lado a lado ficam alinhadas mesmo quando um texto quebra num deles. */
 .grid {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile-min-wide), 1fr));
   gap: var(--s-4);
 }
 
+.grid > li {
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+}
+
 .tile {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: var(--s-5) var(--s-6) var(--s-5);
+  display: grid;
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  padding: var(--s-5) var(--s-6);
 }
 
 .top {
@@ -33,8 +43,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: var(--tool-size);
+  height: var(--tool-size);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -95,53 +105,30 @@
 }
 
 .figure {
-  font-size: 34px;
+  font-size: var(--fs-figure-tile);
 }
 
 .positive {
   color: var(--positive);
 }
 
-.due {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-2);
-  margin-top: var(--s-3);
-  font-size: var(--fs-label);
-  line-height: 1.4;
-  color: var(--ink-soft);
-}
-
-.nowrap {
-  white-space: nowrap;
-}
-
-.due[data-overdue] {
-  color: var(--negative);
-}
-
-.due svg {
-  flex: none;
-  margin-top: 1px;
-}
-
-.facts {
+/* As partes do devido: a fechada a pagar e a aberta, cada uma com o seu valor à direita. */
+.parts {
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
-  margin: var(--s-5) 0 0;
-  padding-top: var(--s-4);
-  border-top: 1px solid var(--line);
+  margin: var(--s-4) 0 0;
+  align-self: start;
 }
 
-.fact {
-  display: flex;
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s-3);
+  column-gap: var(--s-3);
 }
 
-.fact dt {
+.part dt {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -149,12 +136,19 @@
   color: var(--ink-soft);
 }
 
-.fact dt small {
+.part dt small {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
   font-size: var(--fs-small);
   color: var(--muted);
 }
 
-.fact dd,
+.part dt small svg {
+  flex: none;
+}
+
+.part dd,
 .amount {
   margin: 0;
   font-size: var(--fs-body);
@@ -163,6 +157,37 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--ink);
+}
+
+.part[data-overdue] dt small,
+.part[data-overdue] dd {
+  color: var(--negative);
+}
+
+/* O resto, mais quieto: comprometido e limite. */
+.extras {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  align-self: start;
+  margin-top: var(--s-5);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
+}
+
+.extraLine {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.extraLine .amount,
+.limitText .amount {
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
 }
 
 .limit {
@@ -179,7 +204,7 @@
 /* Uso do limite: devido + comprometido, até 100%. */
 .bar {
   display: block;
-  height: 6px;
+  height: var(--meter-h);
   border-radius: var(--r-full);
   background: var(--chip);
   box-shadow: var(--inset-field);

@@ -337,9 +337,95 @@ async function faturaScreen(win: BrowserWindow, dir: string): Promise<void> {
   })
 }
 
+/**
+ * Revisão da Tarefa 10 (`c-10b-*`): a grade com dois cartões, as gavetas (cartão novo, edição, conta e
+ * lançamento rápido) com o corpo rolado e o rodapé fixo, a confirmação de arquivar e, por último, tudo
+ * arquivado com o "Novo cartão" no cabeçalho, nos dois tamanhos.
+ */
+async function revisaoScreen(win: BrowserWindow, dir: string): Promise<void> {
+  const { js, log, clickText, clickLabel, fill, fillLabel, key, shot, sidebar, go, each } = tools(win, dir)
+  const scrollBody = (to: 'middle' | 'end') =>
+    js(`(() => {
+      const b = [...document.querySelectorAll('[data-dialog-body]')].pop()
+      if (b) b.scrollTop = ${to === 'end' ? 'b.scrollHeight' : 'Math.round((b.scrollHeight - b.clientHeight) / 2)'}
+    })()`)
+  const closeDrawer = async () => {
+    key('Escape')
+    await wait(700)
+  }
+
+  await js(`window.grao.settings.set('reduzirMovimento', 'false')`)
+  log('dados:', JSON.stringify(await js(SEED, 20000)))
+  await sidebar('open')
+
+  await each(async (w) => {
+    await go()
+    await shot(`c-10b-cartoes-${w}`, 1400)
+
+    await clickText('main button', 'Novo cartão')
+    await wait(700)
+    await fillLabel('Nome', 'Viagens')
+    await fill('[role="dialog"] input[inputmode="decimal"]', '2.500,00')
+    await fillLabel('Fecha no dia', '30')
+    await fillLabel('Vence no dia', '31')
+    await js(`document.activeElement?.blur()`)
+    await scrollBody('middle')
+    await shot(`c-10b-novo-${w}`, 700)
+    await closeDrawer()
+
+    await clickLabel('Editar Roxinho')
+    await wait(700)
+    await fillLabel('Fecha no dia', '20')
+    await js(`document.activeElement?.blur()`)
+    await scrollBody('middle')
+    await shot(`c-10b-editar-${w}`, 700)
+    await closeDrawer()
+
+    await clickLabel('Arquivar Laranjinha')
+    await shot(`c-10b-arquivar-${w}`, 700)
+    await closeDrawer()
+
+    await clickLabel('Contas')
+    await wait(900)
+    await clickText('main button', 'Nova conta')
+    await wait(700)
+    await fillLabel('Nome', 'Viagem')
+    await scrollBody('middle')
+    await shot(`c-10b-conta-${w}`, 700)
+    await closeDrawer()
+
+    await clickText('main button', 'Lançar')
+    await wait(900)
+    await fill('[role="dialog"] input[inputmode="decimal"]', '42,90')
+    await js(`document.activeElement?.blur()`)
+    await scrollBody('middle')
+    await shot(`c-10b-lancar-${w}`, 700)
+    key('Escape')
+    await wait(400)
+    await clickText('[role="dialog"] button', 'Descartar')
+    await wait(700)
+  })
+
+  // Tudo arquivado: o "Novo cartão" fica no cabeçalho.
+  log('arquivar:', JSON.stringify(await js(`(async () => {
+    for (const c of await window.grao.cards.list()) await window.grao.cards.update(c.id, { archived: true })
+    return (await window.grao.cards.list()).map((c) => [c.name, c.archived])
+  })()`, 10000)))
+  await sidebar('open')
+  await each(async (w) => {
+    await go()
+    await shot(`c-10b-arquivados-${w}`, 1200)
+  })
+}
+
 export async function runCartoesShots(win: BrowserWindow, dir: string, flow: string): Promise<void> {
   try {
     mkdirSync(dir, { recursive: true })
+    if (flow === 'cartoes-revisao') {
+      await wait(1500)
+      await revisaoScreen(win, dir)
+      return
+    }
     if (flow === 'cartoes-fatura') {
       await wait(1500)
       await faturaScreen(win, dir)

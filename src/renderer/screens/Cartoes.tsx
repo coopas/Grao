@@ -5,7 +5,8 @@ import type { CardSummary } from '@shared/api'
 import { formatBRL } from '@shared/money'
 import { callApi, grao } from '../api'
 import { cardArt, CardForm } from '../features/card-form/CardForm'
-import { dayOf, dueWords, invoiceTitle } from '../features/invoice/invoiceText'
+import { dueText } from '../dueText'
+import { dayOf, invoiceTitle } from '../features/invoice/invoiceText'
 import { CardInvoices } from '../features/invoice/InvoiceView'
 import { closeCard, openCard, useCardFocus } from '../nav'
 import { invalidateAll, useCards } from '../queries'
@@ -84,7 +85,8 @@ export function Cartoes() {
           <ScreenHeader
             title="Cartões"
             subtitle="O que você deve em cada cartão"
-            actions={cards && active.length > 0 ? newButton : undefined}
+            // Sempre que a lista chegou; só no vazio total o botão fica no convite do centro (um só).
+            actions={cards && cards.length > 0 ? newButton : undefined}
           />
 
           {isError && <p className={styles.notice}>Não foi possível carregar os cartões.</p>}
@@ -211,6 +213,10 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
   const over = availableCents !== null && availableCents < 0
   // Só `due` diz o que está a pagar; uma fatura com o saldo levado adiante nunca é cobrada.
   const due = card.due && !card.due.rolledOver && card.due.dueCents > 0 ? card.due : null
+  const dueSoon = due ? dueText(due.dueDate, today) : null
+  const overdue = due?.state === 'vencida'
+  // Sem fatura fechada a pagar, um saldo da anterior não é devido em lugar nenhum (`dueCents` da aberta
+  // é só dela): nada de "mais R$ X da fatura anterior", que contaria duas vezes ou prometeria uma cobrança.
 
   return (
     <Card className={styles.tile}>
@@ -239,37 +245,38 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
         />
       </div>
 
-      {due && (
-        <p className={styles.due} data-overdue={due.state === 'vencida' || undefined}>
-          {due.state === 'vencida' && <AlertCircle size={15} strokeWidth={1.75} aria-hidden />}
-          <span>
-            {invoiceTitle(due, today)} {due.state === 'vencida' ? '' : 'fechada · '}
-            {dueWords(due.dueDate, today)} · falta <span className={styles.nowrap}>{formatBRL(due.dueCents)}</span>
-          </span>
-        </p>
-      )}
-
-      <dl className={styles.facts}>
-        {open && (
-          <div className={styles.fact}>
+      {/* As partes do devido, que somam à vista o número de cima: a fechada a pagar e a parte da aberta. */}
+      <dl className={styles.parts} aria-label="De onde vem o devido">
+        {due && (
+          <div className={styles.part} data-overdue={overdue || undefined}>
             <dt>
-              Fatura aberta
+              {invoiceTitle(due, today)}
               <small>
-                fecha dia {dayOf(open.closingDate)} · vence dia {dayOf(open.dueDate)}
+                {overdue && <AlertCircle size={13} strokeWidth={1.75} aria-hidden />}
+                {overdue ? dueSoon?.text : `fechada · ${dueSoon?.text}`}
               </small>
-              {open.previousCents > 0 && <small>mais {formatBRL(open.previousCents)} da fatura anterior</small>}
             </dt>
-            {/* Só o que entrou nela: o saldo anterior já está no devido (e na linha da fatura fechada). */}
-            <dd>{formatBRL(open.purchasesCents - open.creditsCents)}</dd>
+            <dd>{formatBRL(due.dueCents)}</dd>
           </div>
         )}
-        <div className={styles.fact}>
-          <dt>
-            Comprometido
-            <small>parcelas das próximas faturas</small>
-          </dt>
-          <dd>{formatBRL(Math.max(0, committedCents))}</dd>
-        </div>
+        {open && (
+          <div className={styles.part}>
+            <dt>
+              {invoiceTitle(open, today)}
+              <small>
+                aberta · fecha dia {dayOf(open.closingDate)} · vence dia {dayOf(open.dueDate)}
+              </small>
+            </dt>
+            <dd>{formatBRL(open.dueCents)}</dd>
+          </div>
+        )}
+      </dl>
+
+      <div className={styles.extras}>
+        <p className={styles.extraLine}>
+          <span title="Parcelas que caem nas próximas faturas">Comprometido</span>
+          <span className={styles.amount}>{formatBRL(Math.max(0, committedCents))}</span>
+        </p>
         <div className={styles.limit}>
           {availableCents === null ? (
             <p className={styles.limitText}>Limite não informado</p>
@@ -302,7 +309,7 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
             </>
           )}
         </div>
-      </dl>
+      </div>
     </Card>
   )
 }

@@ -166,3 +166,21 @@ test('sem tipo escolhido o erro aparece no campo, sem chamar a ponte', async () 
   expect(screen.queryByText(/Dados inválidos/)).not.toBeInTheDocument()
   expect(api.accounts.create).not.toHaveBeenCalled()
 })
+
+test('com todas as contas arquivadas, "Nova conta" continua no cabeçalho', async () => {
+  api.accounts.list.mockResolvedValue([carteira])
+  renderContas()
+  expect(await screen.findByText('Todas as contas estão arquivadas.')).toBeInTheDocument()
+  const header = screen.getByRole('heading', { name: 'Contas' }).closest('header') as HTMLElement
+  await userEvent.click(within(header).getByRole('button', { name: 'Nova conta' }))
+  expect(await screen.findByRole('dialog', { name: 'Nova conta' })).toBeInTheDocument()
+})
+
+test('as ações da gaveta ficam no rodapé fixo, fora do corpo que rola', async () => {
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  const submit = within(drawer).getByRole('button', { name: 'Criar conta' })
+  expect(submit.closest('[data-dialog-footer]')).not.toBeNull()
+  expect(submit.closest('[data-dialog-body]')).toBeNull()
+})

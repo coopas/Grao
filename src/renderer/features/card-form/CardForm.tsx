@@ -9,6 +9,7 @@ import { invalidateAll, useAccounts } from '../../queries'
 import { useToday } from '../../today'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
+import { DialogFooter } from '../../ui/DialogFooter'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { Picker, type PickerOption } from '../../ui/Picker'
 import { useToast } from '../../ui/Toast'
@@ -56,7 +57,8 @@ export function CardForm({ card, onClose }: CardFormProps) {
   const today = useToday()
   const { data: accounts = [] } = useAccounts()
   const ids = {
-    name: useId(), limit: useId(), closing: useId(), due: useId(), days: useId(), account: useId(), art: useId(), error: useId()
+    name: useId(), limit: useId(), closing: useId(), due: useId(), days: useId(), account: useId(), art: useId(), error: useId(),
+    form: useId()
   }
 
   const [name, setName] = useState(card?.name ?? '')
@@ -138,7 +140,7 @@ export function CardForm({ card, onClose }: CardFormProps) {
   const shortNote = daysOk ? shortMonthText(closingDay, dueDay) : null
 
   return (
-    <form className={styles.form} onSubmit={submit} noValidate>
+    <form id={ids.form} className={styles.form} onSubmit={submit} noValidate>
       <div className={styles.field}>
         <label className={styles.label} htmlFor={ids.name}>
           Nome
@@ -273,14 +275,16 @@ export function CardForm({ card, onClose }: CardFormProps) {
         {fieldError('arte')}
       </div>
 
-      <div className={styles.actions}>
-        <Button variant="ghost" onClick={onClose}>
-          Cancelar
-        </Button>
-        <Button variant="primary" type="submit" disabled={saving}>
-          {card ? 'Salvar' : 'Criar cartão'}
-        </Button>
-      </div>
+      <DialogFooter>
+        <div className={styles.actions}>
+          <Button variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant="primary" type="submit" form={ids.form} disabled={saving}>
+            {card ? 'Salvar' : 'Criar cartão'}
+          </Button>
+        </div>
+      </DialogFooter>
     </form>
   )
 }

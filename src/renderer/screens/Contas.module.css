@@ -3,7 +3,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile-min), 1fr));
   gap: var(--s-4);
 }
 
@@ -30,8 +30,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: var(--tool-size);
+  height: var(--tool-size);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -61,7 +61,7 @@
 
 .balance {
   margin-top: auto;
-  font-size: 34px;
+  font-size: var(--fs-figure-tile);
 }
 
 .negative {

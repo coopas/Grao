@@ -6,6 +6,7 @@ import { callApi, grao } from '../../api'
 import { invalidateAll } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
+import { DialogFooter } from '../../ui/DialogFooter'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { useToast } from '../../ui/Toast'
 import { ACCOUNT_TYPE_INFO, ACCOUNT_TYPE_ORDER } from './accountTypes'
@@ -28,7 +29,7 @@ interface AccountFormProps {
 
 export function AccountForm({ account, onClose }: AccountFormProps) {
   const toast = useToast()
-  const ids = { name: useId(), balance: useId(), nameError: useId() }
+  const ids = { name: useId(), balance: useId(), nameError: useId(), form: useId() }
   const stored = account?.initialBalanceCents ?? 0
 
   const [name, setName] = useState(account?.name ?? '')
@@ -83,7 +84,7 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
   }
 
   return (
-    <form className={styles.form} onSubmit={submit} noValidate>
+    <form id={ids.form} className={styles.form} onSubmit={submit} noValidate>
       <div className={styles.field}>
         <label className={styles.label} htmlFor={ids.name}>
           Nome
@@ -180,14 +181,16 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
         )}
       </div>
 
-      <div className={styles.actions}>
-        <Button variant="ghost" onClick={onClose}>
-          Cancelar
-        </Button>
-        <Button variant="primary" type="submit" disabled={saving}>
-          {account ? 'Salvar' : 'Criar conta'}
-        </Button>
-      </div>
+      <DialogFooter>
+        <div className={styles.actions}>
+          <Button variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant="primary" type="submit" form={ids.form} disabled={saving}>
+            {account ? 'Salvar' : 'Criar conta'}
+          </Button>
+        </div>
+      </DialogFooter>
     </form>
   )
 }

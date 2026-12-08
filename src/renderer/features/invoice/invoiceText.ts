@@ -1,6 +1,7 @@
 import { localDate, type ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { Invoice, InvoiceState, InvoiceView, MonthKey } from '@shared/types'
+import { dueText } from '../../dueText'
 
 const MONTH_LONG = new Intl.DateTimeFormat('pt-BR', { month: 'long' })
 
@@ -18,20 +19,9 @@ export const STATE_TEXT: Record<InvoiceState, string> = {
   vencida: 'Vencida'
 }
 
-/** Dias de `from` até `to` (negativo se `to` vem antes). */
-export function daysBetween(from: ISODate, to: ISODate): number {
-  const utc = (d: ISODate) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)))
-  return Math.round((utc(to) - utc(from)) / 86_400_000)
-}
-
-/** "vence hoje", "vence em 3 dias", "vencida há 3 dias"… */
+/** "vence hoje", "vence em 3 dias", "venceu há 3 dias"… (a mesma forma do Início, de `dueText`). */
 export function dueWords(dueDate: ISODate, today: ISODate): string {
-  const days = daysBetween(today, dueDate)
-  if (days === 0) return 'vence hoje'
-  if (days === 1) return 'vence amanhã'
-  if (days > 1) return `vence em ${days} dias`
-  if (days === -1) return 'vencida desde ontem'
-  return `vencida há ${-days} dias`
+  return dueText(dueDate, today).text
 }
 
 /** Dia do mês de uma data, sem zero à esquerda. */

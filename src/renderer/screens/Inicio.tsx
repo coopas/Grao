@@ -20,6 +20,7 @@ import { AreaChart } from '../ui/charts/AreaChart'
 import { BarChart, type BarDatum } from '../ui/charts/BarChart'
 import { RollingNumber } from '../ui/RollingNumber'
 import { Segmented } from '../ui/Segmented'
+import { dueText } from '../dueText'
 import { useToday } from '../today'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Inicio.module.css'
@@ -52,21 +53,6 @@ function periodHint(kind: PeriodKind, today: ISODate): string {
   return a.getMonth() === b.getMonth()
     ? `${a.getDate()} a ${b.getDate()} de ${shortMonth(b)}`
     : `${a.getDate()} de ${shortMonth(a)} a ${b.getDate()} de ${shortMonth(b)}`
-}
-
-/** Dias de `from` até `to` (negativo se `to` vem antes). */
-function daysBetween(from: ISODate, to: ISODate): number {
-  const utc = (d: ISODate) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)))
-  return Math.round((utc(to) - utc(from)) / 86_400_000)
-}
-
-function dueText(date: ISODate, today: ISODate): { text: string; overdue: boolean } {
-  const days = daysBetween(today, date)
-  if (days === 0) return { text: 'vence hoje', overdue: false }
-  if (days === 1) return { text: 'vence amanhã', overdue: false }
-  if (days > 1) return { text: `vence em ${days} dias`, overdue: false }
-  if (days === -1) return { text: 'venceu ontem', overdue: true }
-  return { text: `venceu há ${-days} dias`, overdue: true }
 }
 
 /**

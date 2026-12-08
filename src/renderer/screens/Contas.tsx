@@ -57,7 +57,7 @@ export function Contas() {
 
   return (
     <>
-      <ScreenHeader title="Contas" subtitle="Onde o seu dinheiro está" actions={accounts && active.length > 0 ? newButton : undefined} />
+      <ScreenHeader title="Contas" subtitle="Onde o seu dinheiro está" actions={accounts && accounts.length > 0 ? newButton : undefined} />
 
       {isError && <p className={styles.notice}>Não foi possível carregar as contas.</p>}
 
