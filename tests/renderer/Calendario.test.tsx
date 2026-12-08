@@ -74,7 +74,7 @@ function card(over: Partial<CardSummary>): CardSummary {
   return {
     id: 2, name: 'Roxinho', limitCents: 500_000, closingDay: 3, dueDay: 15, payAccountId: 1, artKey: null, archived: false,
     position: { owedCents: 71_220, committedCents: 0, availableCents: 428_780, openMonth: '2027-01' },
-    current: roxJan, due: roxDez,
+    current: roxJan, due: roxDez, unallocatedCents: 0, advanceCents: 0,
     ...over
   }
 }
@@ -103,7 +103,7 @@ const PAID = [feira, agua, academia]
 
 const lanc = (t: Transaction, date = t.date): CalendarItem => ({ type: 'lancamento', date, tx: t, amountCents: t.amountCents })
 const fatura = (date: string, cardId: number, cardName: string, invoiceId: number, cents: number, state: InvoiceView['state']): CalendarItem =>
-  ({ type: 'fatura', date, cardId, cardName, invoiceId, remainingCents: cents, amountCents: cents, state })
+  ({ type: 'fatura', date, cardId, cardName, invoiceId, amountCents: cents, state })
 const dia = (date: string, spentCents: number, receivedCents = 0): CalendarEntry =>
   ({ type: 'dia', date, spentCents, receivedCents, count: 1, amountCents: spentCents })
 const previsto = (
@@ -149,7 +149,7 @@ function dashboard(over: Partial<Dashboard> = {}): Dashboard {
     agenda: [lanc(internetNov) as AgendaItem, ITEMS[1] as AgendaItem],
     monthToPayCents: calendarMonthTotals(DEC, '2026-12').toPayCents + before, overdueBeforeMonthCents: before,
     monthToReceiveCents: calendarMonthTotals(DEC, '2026-12').toReceiveCents, receiveOverdueBeforeMonthCents: 0,
-    byCategory: [], netWorth: [], recent: [], upcoming: [], pendingCount: 2,
+    byCategory: [], netWorth: [], recent: [], pendingCount: 2,
     ...over
   }
 }
@@ -240,8 +240,6 @@ test('o valor de cada item vem de um lugar só (amountCents)', () => {
   expect(itemCents(previsto(7, '2027-01-05', 'Internet', 9_990))).toBe(9_990)
   // Fechamento não é conta a pagar.
   expect(itemCents(ITEMS[15] as CalendarItem)).toBeNull()
-  // A fatura lê `amountCents`, não o campo antigo.
-  expect(itemCents({ ...(ITEMS[1] as Extract<CalendarItem, { type: 'fatura' }>), remainingCents: 1 })).toBe(20_000)
 })
 
 test('dezembro tem 5 semanas a partir do domingo 29/11, janeiro tem 6, e cada mês pede a sua faixa com os totais', async () => {

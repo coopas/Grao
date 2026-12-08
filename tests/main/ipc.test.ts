@@ -41,12 +41,19 @@ describe('cenário principal', () => {
     expect(d.expenseCents).toBe(8_640)
     expect(d.recent).toHaveLength(1)
   })
-  test('dashboard conta todos os pendentes, mesmo além dos 5 de "próximas"', async () => {
+  test('dashboard conta todos os pendentes, mesmo além dos 6 da agenda', async () => {
     for (let i = 0; i < 7; i++) createTransaction(env.db, { ...env.despesa, status: 'pendente', date: `2026-12-1${i}`, amountCents: 1_000 })
     createTransaction(env.db, { ...env.despesa, date: '2026-12-03', amountCents: 500 })
     const d = await call('grao:dashboard.get', 'mes', '2026-12-07')
-    expect(d.upcoming).toHaveLength(5)
+    expect(d.agenda).toHaveLength(6)
     expect(d.pendingCount).toBe(7)
+  })
+  test('dashboard não tem mais "upcoming"', async () => expect(await call('grao:dashboard.get', 'mes', '2026-12-07')).not.toHaveProperty('upcoming'))
+  test('itens da agenda e do calendário sem "remainingCents": o valor é amountCents', async () => {
+    createTransaction(env.db, { ...env.despesa, status: 'pendente', date: '2026-12-10', amountCents: 1_000 })
+    const d = await call('grao:dashboard.get', 'mes', '2026-12-07')
+    expect(d.agenda[0]).toMatchObject({ type: 'lancamento', amountCents: 1_000 })
+    for (const i of [...d.agenda, ...(await call('grao:calendar.get', '2026-12-01', '2026-12-31'))]) expect(i).not.toHaveProperty('remainingCents')
   })
   test('accounts.list traz o saldo de hoje', async () => {
     const db = openDb(':memory:'); migrate(db)

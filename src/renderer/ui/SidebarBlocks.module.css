@@ -1,12 +1,16 @@
 /* Blocos do menu aberto. Largura fixa (a do menu aberto, menos o respiro): enquanto a barra
-   anima, o texto não quebra de novo, só é cortado pela borda. */
+   anima, o texto não quebra de novo, só é cortado pela borda.
+   Margens internas iguais dos dois lados: o rótulo, a arte das linhas, o "+" e os valores ficam a 10px da
+   borda do bloco (22px da borda do menu, como os ícones e o contador da navegação). As alturas somam o que
+   `ui/sidebarFit.ts` conta: cabeçalho --sidebar-head, respiro --s-1, poço com acolchoado --s-1 e linhas de
+   --sidebar-row e --sidebar-group (o total fora das linhas é --sidebar-chrome). Nada aqui rola: só entram
+   as linhas que cabem inteiras, e "ver todas" fica no cabeçalho do grupo. */
 
 /* Suas contas: um poço rebaixado com a lista, como o bloco de documentos da referência 1. */
 .accounts {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  margin-top: var(--s-2);
 }
 
 .head {
@@ -14,8 +18,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 28px;
-  padding: 0 var(--s-1) 0 10px;
+  height: var(--sidebar-head);
+  padding: 0 10px;
 }
 
 .headLabel {
@@ -46,6 +50,7 @@
 
 .add:focus-visible,
 .account:focus-visible,
+.more:focus-visible,
 .invite:focus-visible {
   box-shadow: var(--focus-ring);
 }
@@ -54,20 +59,13 @@
   list-style: none;
   margin: var(--s-1) 0 0;
   padding: var(--s-1);
-  min-height: 0;
-  /* Até 6 contas sem rolar; com mais, o poço rola sozinho. */
-  max-height: calc(6 * var(--sidebar-row) + 2 * var(--s-1));
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /* Nunca rola: o menu só manda as linhas que cabem inteiras (ver `sidebarFit`). */
+  overflow: hidden;
   border-radius: var(--r-md);
   background: var(--well);
   box-shadow:
     inset 0 0 0 1px var(--well-edge),
     var(--inset-field);
-}
-
-.list::-webkit-scrollbar {
-  width: 8px;
 }
 
 .account {
@@ -76,7 +74,7 @@
   gap: var(--s-2);
   width: 100%;
   height: var(--sidebar-row);
-  padding: 0 var(--s-2) 0 6px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
@@ -119,7 +117,9 @@
 
 .invite {
   margin-top: var(--s-1);
-  padding: var(--s-2) 10px;
+  /* Do tamanho de uma linha no poço (o menu conta o convite como uma linha). */
+  height: calc(var(--sidebar-row) + 2 * var(--s-1));
+  padding: 0 10px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-md);
   background: transparent;
@@ -132,6 +132,46 @@
 .invite:hover {
   color: var(--ink);
   background: var(--chip);
+}
+
+/* "ver todas (N)" no cabeçalho do grupo, quando falta alguma linha: leva à tela delas. */
+.more {
+  margin-left: auto;
+  padding: 2px var(--s-2);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.more:hover {
+  background: var(--pill-solid);
+  color: var(--ink);
+}
+
+.head .more {
+  margin-right: var(--s-1);
+}
+
+/* Rótulo "Cartões" dentro do poço, entre as contas e os cartões (com "ver todos" ao lado, se faltar algum). */
+.group {
+  display: flex;
+  align-items: center;
+  height: var(--sidebar-group);
+  padding: 0 0 0 6px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.group .more {
+  margin-right: -2px;
 }
 
 /* Este mês: cartão claro elevado logo acima de Configurações. */
@@ -213,5 +253,40 @@
 
 .line dd[data-tone='negative'],
 .net[data-tone='negative'] strong {
+  color: var(--negative);
+}
+
+/* "A pagar" embaixo do que sobrou: o que ainda falta no mês. */
+.net + .lines {
+  margin-top: var(--s-1);
+}
+
+/* Compacto (menu baixo): "Este mês" com o que sobrou ao lado, e o que falta pagar. */
+.month[data-compact] {
+  padding: var(--s-2) var(--s-3);
+}
+
+.month[data-compact] .monthHead {
+  align-items: baseline;
+  margin-bottom: 2px;
+}
+
+.compactNet {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-1);
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.compactNet strong {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-amount);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-amount);
+  color: var(--ink);
+}
+
+.compactNet[data-tone='negative'] strong {
   color: var(--negative);
 }

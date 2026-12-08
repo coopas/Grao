@@ -16,6 +16,7 @@ vi.hoisted(() => {
 })
 
 import { dueDate } from '../../src/core/cycle'
+import { cardBalanceNotes } from '../../src/renderer/features/card-form/cardBalance'
 import { cycleChange, cycleText, shortMonthText } from '../../src/renderer/features/card-form/cardText'
 import { closeCard } from '../../src/renderer/nav'
 import { queryClient } from '../../src/renderer/queries'
@@ -46,7 +47,7 @@ function card(over: Partial<CardSummary> = {}): CardSummary {
     id: 1, name: 'Roxinho', limitCents: 500_000, closingDay: 10, dueDay: 20, payAccountId: 1, artKey: null, archived: false,
     position: { owedCents: 45_000, committedCents: 20_000, availableCents: 435_000, openMonth: '2026-12' },
     current: invoice({ totalCents: 30_000, remainingCents: 30_000, purchasesCents: 30_000 }),
-    due: null,
+    due: null, unallocatedCents: 0, advanceCents: 0,
     ...over
   }
 }
@@ -169,6 +170,45 @@ test('comprometido negativo ou zero aparece como R$ 0,00; sem limite, "Limite n�
   expect(committed).toHaveTextContent('R$ 0,00')
   expect(tile).not.toHaveTextContent('R$ 30,00')
   expect(tile).toHaveTextContent('Limite não informado')
+})
+
+test('pago a mais só adiantado: "Devido hoje R$ 0,00" e "Adiantado", nunca "Crédito"', async () => {
+  api.cards.list.mockResolvedValue([
+    card({
+      position: { owedCents: -6_666, committedCents: 0, availableCents: 500_000, openMonth: '2026-12' },
+      current: invoice({}), advanceCents: 6_666, unallocatedCents: 0
+    })
+  ])
+  renderCartoes()
+  const tile = (await screen.findByRole('button', { name: 'Roxinho' })).closest('section') as HTMLElement
+  expect(within(tile).getByText('Devido hoje')).toBeInTheDocument()
+  expect(within(tile).getByText('Devido hoje').parentElement).toHaveTextContent('R$ 0,00')
+  const advance = within(tile).getByText('Adiantado').closest('p') as HTMLElement
+  expect(advance).toHaveTextContent('R$ 66,66')
+  expect(advance).toHaveTextContent('já abate as próximas faturas')
+  expect(tile).not.toHaveTextContent(/Crédito/)
+})
+
+test('crédito no cartão só com sobra que não abateu nada; com adiantado junto, as duas linhas', async () => {
+  api.cards.list.mockResolvedValue([
+    card({
+      position: { owedCents: -11_666, committedCents: 0, availableCents: 500_000, openMonth: '2026-12' },
+      current: invoice({}), advanceCents: 6_666, unallocatedCents: 5_000
+    })
+  ])
+  renderCartoes()
+  const tile = (await screen.findByRole('button', { name: 'Roxinho' })).closest('section') as HTMLElement
+  expect(within(tile).getByText('Devido hoje').parentElement).toHaveTextContent('R$ 0,00')
+  expect(within(tile).getByText('Crédito no cartão').closest('p')).toHaveTextContent('R$ 50,00')
+  expect(within(tile).getByText('Adiantado').closest('p')).toHaveTextContent('R$ 66,66')
+})
+
+test('textos do saldo do cartão: um só lugar para o Início e o cartão', () => {
+  expect(cardBalanceNotes({ advanceCents: 0, unallocatedCents: 0 })).toEqual([])
+  expect(cardBalanceNotes({ advanceCents: 6_666, unallocatedCents: 5_000 })).toEqual([
+    { key: 'adiantado', label: 'Adiantado', short: 'Adiantado', hint: 'já abate as próximas faturas', cents: 6_666 },
+    { key: 'credito', label: 'Crédito no cartão', short: 'Crédito', hint: null, cents: 5_000 }
+  ])
 })
 
 test('fatura vencida aparece em palavras, na cor dos valores negativos', async () => {

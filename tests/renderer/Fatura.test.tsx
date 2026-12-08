@@ -87,7 +87,7 @@ function card(over: Partial<CardSummary> = {}): CardSummary {
   return {
     id: 1, name: 'Roxinho', limitCents: 500_000, closingDay: 10, dueDay: 20, payAccountId: 1, artKey: null, archived: false,
     position: { owedCents: 74_220, committedCents: 20_000, availableCents: 405_780, openMonth: '2027-01' },
-    current: jan, due: dez,
+    current: jan, due: dez, unallocatedCents: 0, advanceCents: 0,
     ...over
   }
 }

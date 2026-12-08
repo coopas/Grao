@@ -17,11 +17,9 @@ import { dayMonth } from '../invoice/invoiceText'
 export function itemCents(i: CalendarItem): number | null {
   switch (i.type) {
     case 'lancamento':
-      return i.amountCents ?? i.tx.amountCents
     case 'previsto':
-      return i.amountCents
     case 'fatura':
-      return i.amountCents ?? 0
+      return i.amountCents
     case 'fechamento':
       return null
   }

@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest'
-import { agenda, calendarMonthTotals, monthFigures, monthToPay, netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
+import { agenda, calendarMonthTotals, monthFigures, monthToPay, netWorthSeries, periodSummary, spendingByCategory } from '@core/summary'
 import type { AgendaItem, CalendarEntry } from '@shared/api'
 import type { CardFlow, InvoiceView } from '@shared/types'
 import { invoiceViews, isDue } from '@core/cards'
-import { A, B, C, cats, dez, pend, tx, txs, txs2 } from './fixtures'
+import { A, B, C, cats, dez, tx, txs, txs2 } from './fixtures'
 
 test('transferência não é receita nem despesa', () => expect(periodSummary(txs, dez)).toEqual({ incomeCents: 620_000, expenseCents: 8_640 }))
 test('resumo ignora pendente e conta as bordas do intervalo', () => {
@@ -70,20 +70,6 @@ test('patrimônio sem contas ou sem lançamentos', () => {
   expect(netWorthSeries([A], [], 1, '2026-12-07')).toEqual([{ month: '2026-12', cents: 100_000 }])
 })
 
-test('próximas: vencidos primeiro', () => expect(upcoming(pend, '2026-12-07', 5).map(t => t.date)).toEqual(['2026-12-01', '2026-12-10', '2026-12-20']))
-test('próximas respeita o limite e só traz pendentes', () => {
-  expect(upcoming(pend, '2026-12-07', 2).map(t => t.date)).toEqual(['2026-12-01', '2026-12-10'])
-  expect(upcoming(pend, '2026-12-07', 0)).toEqual([])
-  expect(upcoming(pend, '2026-12-07', 10).every(t => t.status === 'pendente')).toBe(true)
-})
-test('próximas: pendente com data igual a asOf não é vencido, mas ordena por data', () => {
-  const lista = [
-    tx({ kind: 'despesa', date: '2026-12-07', amountCents: 1, accountId: A.id, status: 'pendente' }),
-    tx({ kind: 'despesa', date: '2026-12-06', amountCents: 1, accountId: A.id, status: 'pendente' })
-  ]
-  expect(upcoming(lista, '2026-12-07', 5).map(t => t.date)).toEqual(['2026-12-06', '2026-12-07'])
-})
-test('próximas vazio', () => expect(upcoming([], '2026-12-07', 5)).toEqual([]))
 
 // --- cartões ---
 import { cardPosition } from '@core/cards'
@@ -205,8 +191,8 @@ describe('passeio de um cartão mês a mês', () => {
   test.each(walk)('%s', (today, owed, items, toPay, payDefault) => {
     const c = card(events, today)
     expect(c.owed).toBe(owed)
-    expect(c.items.map((i) => [i.date, i.remainingCents])).toEqual(items)
-    expect(c.items.reduce((n, i) => n + i.remainingCents, 0)).toBe(owed)
+    expect(c.items.map((i) => [i.date, i.amountCents])).toEqual(items)
+    expect(c.items.reduce((n, i) => n + i.amountCents, 0)).toBe(owed)
     expect(c.toPay).toBe(toPay)
     expect(c.payDefault).toBe(payDefault)
     expect(c.views.filter(isDue).length).toBeLessThanOrEqual(1)
@@ -238,7 +224,7 @@ describe('passeio de um cartão mês a mês', () => {
       { kind: 'compra', date: '2026-12-05', month: '2026-12', cents: 10_000 }
     ], '2026-12-15')
     expect(c.owed).toBe(25_000)
-    expect(c.items.map((i) => [i.date, i.remainingCents])).toEqual([['2026-12-20', 25_000]])
+    expect(c.items.map((i) => [i.date, i.amountCents])).toEqual([['2026-12-20', 25_000]])
   })
 
   test('estorno com data futura não abate o que pagar hoje', () => {
@@ -248,9 +234,9 @@ describe('passeio de um cartão mês a mês', () => {
     ]
     const c = card(events, '2026-12-15')
     expect(c.owed).toBe(30_000)
-    expect(c.items.map((i) => i.remainingCents)).toEqual([30_000])
+    expect(c.items.map((i) => i.amountCents)).toEqual([30_000])
     expect(card(events, '2026-12-20').owed).toBe(20_000)
-    expect(card(events, '2026-12-20').items.map((i) => i.remainingCents)).toEqual([20_000])
+    expect(card(events, '2026-12-20').items.map((i) => i.amountCents)).toEqual([20_000])
   })
 })
 
@@ -279,9 +265,9 @@ test('sequências aleatórias: o que pagar soma o devido, nada negativo, no máx
       for (const d of [1, 9, 10, 15, 20, 21, 28]) {
         const today = day(m, d)
         const c = card(events, today)
-        const sum = c.items.reduce((n, i) => n + i.remainingCents, 0)
-        if (sum !== Math.max(0, c.owed) || c.items.some((i) => i.remainingCents <= 0) || c.views.filter(isDue).length > 1) {
-          throw new Error(`run ${run}, ${today}: soma ${sum}, devido ${c.owed}, itens ${JSON.stringify(c.items.map((i) => [i.date, i.remainingCents]))}`)
+        const sum = c.items.reduce((n, i) => n + i.amountCents, 0)
+        if (sum !== Math.max(0, c.owed) || c.items.some((i) => i.amountCents <= 0) || c.views.filter(isDue).length > 1) {
+          throw new Error(`run ${run}, ${today}: soma ${sum}, devido ${c.owed}, itens ${JSON.stringify(c.items.map((i) => [i.date, i.amountCents]))}`)
         }
         // Crédito do cartão e adiantado: juntos são o devido negativo (e zero quando há o que pagar).
         const unalloc = c.views.reduce((n, v) => n + v.unallocatedCents!, 0)
@@ -348,15 +334,15 @@ test('mês de hoje: a pagar e a receber com a parte de antes do mês; outro mês
     toPayCents: 1_000 + 200 + 3_000, payOverdueBeforeMonthCents: 1_000 + 3_000, toReceiveCents: 9_500, receiveOverdueBeforeMonthCents: 9_000
   })
   const items: CalendarEntry[] = [
-    { type: 'lancamento', date: '2027-01-05', tx: tx({ kind: 'despesa', status: 'pendente', date: '2027-01-05', amountCents: 100, accountId: A.id }) },
-    { type: 'lancamento', date: '2027-01-06', tx: tx({ kind: 'despesa', status: 'pago', date: '2027-01-06', amountCents: 999, accountId: A.id }) },
+    { type: 'lancamento', date: '2027-01-05', tx: tx({ kind: 'despesa', status: 'pendente', date: '2027-01-05', amountCents: 100, accountId: A.id }), amountCents: 100 },
+    { type: 'lancamento', date: '2027-01-06', tx: tx({ kind: 'despesa', status: 'pago', date: '2027-01-06', amountCents: 999, accountId: A.id }), amountCents: 999 },
     { type: 'previsto', date: '2027-01-07', recurrenceId: 1, kind: 'despesa', description: 'x', amountCents: 50, accountId: A.id, cardId: null, destAccountId: null, categoryId: null, auto: false },
     { type: 'previsto', date: '2027-01-08', recurrenceId: 2, kind: 'despesa', description: 'x', amountCents: 70, accountId: null, cardId: 1, destAccountId: null, categoryId: null, auto: true },
     { type: 'previsto', date: '2027-01-09', recurrenceId: 3, kind: 'receita', description: 'x', amountCents: 400, accountId: A.id, cardId: null, destAccountId: null, categoryId: null, auto: true },
-    { type: 'fatura', date: '2027-01-20', cardId: 1, cardName: 'N', invoiceId: 1, remainingCents: 3_000, amountCents: 3_000, state: 'aberta' },
-    { type: 'fatura', date: '2027-01-21', cardId: 1, cardName: 'N', invoiceId: 2, remainingCents: 0, amountCents: 0, state: 'paga' },
+    { type: 'fatura', date: '2027-01-20', cardId: 1, cardName: 'N', invoiceId: 1, amountCents: 3_000, state: 'aberta' },
+    { type: 'fatura', date: '2027-01-21', cardId: 1, cardName: 'N', invoiceId: 2, amountCents: 0, state: 'paga' },
     { type: 'dia', date: '2027-01-06', spentCents: 999, receivedCents: 0, count: 1, amountCents: 999 },
-    { type: 'lancamento', date: '2027-02-01', tx: tx({ kind: 'despesa', status: 'pendente', date: '2027-02-01', amountCents: 8, accountId: A.id }) }
+    { type: 'lancamento', date: '2027-02-01', tx: tx({ kind: 'despesa', status: 'pendente', date: '2027-02-01', amountCents: 8, accountId: A.id }), amountCents: 8 }
   ]
   expect(calendarMonthTotals(items, '2027-01')).toEqual({ toPayCents: 100 + 50 + 3_000, toReceiveCents: 400 })
 })

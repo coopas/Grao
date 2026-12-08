@@ -7,7 +7,8 @@ import { QueryClientProvider } from '@tanstack/react-query'
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {
     accounts: { list: async () => [] },
-    dashboard: { get: async () => ({ totalCents: 0, incomeCents: 0, expenseCents: 0, byCategory: [], netWorth: [], recent: [], upcoming: [], pendingCount: 0 }) }
+    cards: { list: async () => [] },
+    dashboard: { get: async () => ({ totalCents: 0, incomeCents: 0, expenseCents: 0, byCategory: [], netWorth: [], recent: [], pendingCount: 0, agenda: [], accountsCents: 0, cardsOwedCents: 0, cardsCommittedCents: 0, monthToPayCents: 0, overdueBeforeMonthCents: 0, monthToReceiveCents: 0, receiveOverdueBeforeMonthCents: 0 }) }
   }
 })
 

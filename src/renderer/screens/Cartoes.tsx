@@ -5,6 +5,7 @@ import type { CardSummary } from '@shared/api'
 import { formatBRL } from '@shared/money'
 import { callApi, grao } from '../api'
 import { cardArt, CardForm } from '../features/card-form/CardForm'
+import { cardBalanceNotes, owedToday, payableDue } from '../features/card-form/cardBalance'
 import { dueText } from '../dueText'
 import { dayOf, invoiceTitle } from '../features/invoice/invoiceText'
 import { CardInvoices } from '../features/invoice/InvoiceView'
@@ -207,12 +208,13 @@ interface CardTileProps {
 function CardTile({ card, onEdit, onArchive }: CardTileProps) {
   const today = useToday()
   const { owedCents, committedCents, availableCents } = card.position
-  const credit = owedCents < 0
+  // Pago a mais: o devido fica em zero e o que passou vai para "Adiantado" e "Crédito no cartão" (da API).
+  const notes = cardBalanceNotes(card)
   const open = card.current
   const used = Math.max(0, owedCents) + Math.max(0, committedCents)
   const over = availableCents !== null && availableCents < 0
   // Só `due` diz o que está a pagar; uma fatura com o saldo levado adiante nunca é cobrada.
-  const due = card.due && !card.due.rolledOver && card.due.dueCents > 0 ? card.due : null
+  const due = payableDue(card)
   const dueSoon = due ? dueText(due.dueDate, today) : null
   const overdue = due?.state === 'vencida'
   // Sem fatura fechada a pagar, um saldo da anterior não é devido em lugar nenhum (`dueCents` da aberta
@@ -238,11 +240,8 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
         </button>
       </h2>
       <div className={styles.owed}>
-        <span className={styles.owedLabel}>{credit ? 'Crédito no cartão' : 'Devido hoje'}</span>
-        <RollingNumber
-          cents={Math.abs(owedCents)}
-          className={`${styles.figure} ${credit ? styles.positive : ''}`}
-        />
+        <span className={styles.owedLabel}>Devido hoje</span>
+        <RollingNumber cents={owedToday(card)} className={styles.figure} />
       </div>
 
       {/* As partes do devido, que somam à vista o número de cima: a fechada a pagar e a parte da aberta. */}
@@ -273,6 +272,15 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
       </dl>
 
       <div className={styles.extras}>
+        {notes.map((note) => (
+          <p key={note.key} className={styles.extraLine}>
+            <span className={styles.noteLabel}>
+              <span>{note.label}</span>
+              {note.hint && <small>{note.hint}</small>}
+            </span>
+            <span className={`${styles.amount} ${styles.positive}`}>{formatBRL(note.cents)}</span>
+          </p>
+        ))}
         <p className={styles.extraLine}>
           <span title="Parcelas que caem nas próximas faturas">Comprometido</span>
           <span className={styles.amount}>{formatBRL(Math.max(0, committedCents))}</span>

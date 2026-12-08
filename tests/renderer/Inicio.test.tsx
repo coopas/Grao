@@ -1,18 +1,20 @@
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
-import type { Dashboard, GraoApi } from '../../src/shared/api'
-import { periodRange, todayLocal } from '../../src/shared/dates'
-import type { Account, Transaction } from '../../src/shared/types'
-import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '../../src/core/summary'
+import type { AgendaItem, CardSummary, Dashboard, GraoApi, RecurrenceSummary } from '../../src/shared/api'
+import { periodRange } from '../../src/shared/dates'
+import type { Account, InvoiceView, Transaction } from '../../src/shared/types'
+import { netWorthSeries, periodSummary, spendingByCategory } from '../../src/core/summary'
 import { totalBalance } from '../../src/core/balances'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
-  cards: { list: vi.fn() },
+  cards: { list: vi.fn(), invoices: vi.fn(), pay: vi.fn() },
+  recurrences: { list: vi.fn(), settle: vi.fn() },
+  transactions: { update: vi.fn(), remove: vi.fn() },
   settings: { get: vi.fn(), set: vi.fn() }
 }))
 vi.hoisted(() => {
@@ -20,106 +22,406 @@ vi.hoisted(() => {
 })
 
 import { listPreset, clearListPreset } from '../../src/renderer/features/transaction-list/preset'
-import { useNav } from '../../src/renderer/nav'
+import { beforeMonthNote } from '../../src/renderer/monthNote'
+import { clearBillFocus, closeCard, go, useBillFocus, useCardFocus, useNav } from '../../src/renderer/nav'
 import { queryClient } from '../../src/renderer/queries'
 import { Inicio } from '../../src/renderer/screens/Inicio'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, api)
 
-const today = todayLocal()
+// Hoje é terça, 15/12/2026.
+const today = '2026-12-15'
 const nubank: Account = { id: 1, name: 'Nubank', type: 'corrente', initialBalanceCents: 100000, archived: false }
 const carteira: Account = { id: 2, name: 'Carteira', type: 'dinheiro', initialBalanceCents: 5000, archived: false }
 const categories = [
   { id: 10, name: 'Mercado', kind: 'despesa', parentId: null, artKey: 'categorias/mercado', archived: false },
   { id: 11, name: 'Restaurante', kind: 'despesa', parentId: null, artKey: 'categorias/restaurante', archived: false }
 ]
+const ok = <T,>(value: T) => ({ ok: true as const, value })
+
+function invoice(over: Partial<InvoiceView>): InvoiceView {
+  return {
+    id: 21, cardId: 2, closeMonth: '2026-12', closingDate: '2026-12-03', dueDate: '2026-12-15',
+    purchasesCents: 0, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 0, remainingCents: 0,
+    ownRemainingCents: 0, dueCents: 0, state: 'aberta', rolledOver: false, rolledToMonth: null,
+    countedPurchasesCents: over.purchasesCents ?? 0, laterPurchasesCents: 0, allocations: [], settledOn: null,
+    unallocatedCents: 0, laterCreditsCents: 0,
+    ...over
+  }
+}
+
+// Roxinho: dezembro fechou dia 3 e vence hoje; janeiro aberta. Laranjinha: dezembro venceu dia 5.
+// Azul: pagou a mais; a sobra já abate as próximas faturas (adiantado).
+const roxDez = invoice({ id: 21, purchasesCents: 42_230, totalCents: 42_230, remainingCents: 42_230, ownRemainingCents: 42_230, dueCents: 42_230, state: 'fechada' })
+const roxJan = invoice({ id: 22, closeMonth: '2027-01', closingDate: '2027-01-03', dueDate: '2027-01-15', purchasesCents: 28_990, totalCents: 28_990, remainingCents: 28_990, ownRemainingCents: 28_990, dueCents: 28_990 })
+const larDez = invoice({ id: 31, cardId: 3, closingDate: '2026-12-01', dueDate: '2026-12-05', purchasesCents: 20_000, totalCents: 20_000, remainingCents: 20_000, ownRemainingCents: 20_000, dueCents: 20_000, state: 'vencida' })
+const larJan = invoice({ id: 32, cardId: 3, closeMonth: '2027-01', closingDate: '2027-01-01', dueDate: '2027-01-05' })
+const azulJan = invoice({ id: 41, cardId: 4, closeMonth: '2027-01', closingDate: '2027-01-03', dueDate: '2027-01-15' })
+const INVOICES: Record<number, InvoiceView[]> = { 2: [roxDez, roxJan], 3: [larDez, larJan], 4: [azulJan] }
+
+function card(over: Partial<CardSummary>): CardSummary {
+  return {
+    id: 2, name: 'Roxinho', limitCents: 500_000, closingDay: 3, dueDay: 15, payAccountId: 1, artKey: null, archived: false,
+    position: { owedCents: 71_220, committedCents: 6_666, availableCents: 422_114, openMonth: '2027-01' },
+    current: roxJan, due: roxDez, unallocatedCents: 0, advanceCents: 0,
+    ...over
+  }
+}
+const roxinho = card({})
+const laranja = card({
+  id: 3, name: 'Laranjinha', limitCents: 300_000, closingDay: 1, dueDay: 5, current: larJan, due: larDez,
+  position: { owedCents: 20_000, committedCents: 0, availableCents: 280_000, openMonth: '2027-01' }
+})
+const azul = card({
+  id: 4, name: 'Azul', limitCents: 0, current: azulJan, due: null, advanceCents: 6_666, unallocatedCents: 0,
+  position: { owedCents: -6_666, committedCents: 0, availableCents: null, openMonth: '2027-01' }
+})
+const guardado = card({ id: 5, name: 'Guardado', archived: true, current: null, due: null })
+
+function tx(over: Partial<Transaction>): Transaction {
+  return {
+    id: 1, kind: 'despesa', status: 'pendente', date: today, amountCents: 18_000, accountId: 1, cardId: null,
+    destAccountId: null, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null,
+    categoryId: 10, description: 'Luz', notes: '', tags: [],
+    ...over
+  }
+}
+const internetNov = tx({ id: 40, date: '2026-11-06', amountCents: 9_990, description: 'Internet', recurrence: { id: 7, date: '2026-11-06' } })
+const luz = tx({ id: 42, date: '2026-12-20', amountCents: 18_000, description: 'Luz' })
+
+const lanc = (t: Transaction): AgendaItem => ({ type: 'lancamento', date: t.date, tx: t, amountCents: t.amountCents })
+const fatura = (date: string, c: CardSummary, invoiceId: number, cents: number, state: InvoiceView['state']): AgendaItem =>
+  ({ type: 'fatura', date, cardId: c.id, cardName: c.name, invoiceId, amountCents: cents, state })
+const celular: AgendaItem = {
+  type: 'previsto', date: '2026-12-20', recurrenceId: 9, kind: 'despesa', description: 'Celular', amountCents: 4_990,
+  accountId: 1, cardId: null, destAccountId: null, categoryId: null, auto: true
+}
+
+const AGENDA: AgendaItem[] = [
+  lanc(internetNov),
+  fatura('2026-12-05', laranja, 31, 20_000, 'vencida'),
+  fatura('2026-12-15', roxinho, 21, 42_230, 'fechada'),
+  lanc(luz),
+  celular,
+  // A aberta não é conta a vencer: fica no bloco dos cartões.
+  fatura('2027-01-15', roxinho, 22, 28_990, 'aberta')
+]
 
 function dashboard(over: Partial<Dashboard> = {}): Dashboard {
   return {
-    totalCents: 1248000,
-    accountsCents: 1248000, cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [], monthToPayCents: 0,
-    incomeCents: 620000,
-    expenseCents: 391000,
+    totalCents: 1_248_000,
+    accountsCents: 1_248_000, cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [],
+    monthToPayCents: 0, overdueBeforeMonthCents: 0, monthToReceiveCents: 0, receiveOverdueBeforeMonthCents: 0,
+    incomeCents: 620_000,
+    expenseCents: 391_000,
     byCategory: [
-      { categoryId: 10, name: 'Mercado', artKey: 'categorias/mercado', cents: 250000 },
-      { categoryId: 11, name: 'Restaurante', artKey: 'categorias/restaurante', cents: 141000 }
+      { categoryId: 10, name: 'Mercado', artKey: 'categorias/mercado', cents: 250_000 },
+      { categoryId: 11, name: 'Restaurante', artKey: 'categorias/restaurante', cents: 141_000 }
     ],
-    netWorth: ['07', '08', '09', '10', '11', '12'].map((m, i) => ({ month: `2026-${m}`, cents: 1000000 + i * 50000 })),
+    netWorth: ['07', '08', '09', '10', '11', '12'].map((m, i) => ({ month: `2026-${m}`, cents: 1_000_000 + i * 50_000 })),
     recent: [],
-    upcoming: [],
     pendingCount: 0,
     ...over
   }
 }
 
-function Screen() {
-  const { screen: current } = useNav()
-  return (
-    <>
-      <span data-testid="screen">{current}</span>
-      <Inicio />
-    </>
-  )
+function bill(over: Partial<RecurrenceSummary>): RecurrenceSummary {
+  return {
+    id: 1, kind: 'despesa', accountId: 1, cardId: null, destAccountId: null, categoryId: null, description: 'Internet', notes: '',
+    unit: 'mes', every: 1, startDate: '2026-10-06', endDate: null, auto: false, paused: false, generatedThrough: null,
+    amounts: [{ fromDate: '2026-10-06', amountCents: 9_990 }], state: 'ativa', pausedReason: null, currentAmountCents: 9_990,
+    nextDate: '2027-01-06', monthCents: 9_990, attention: false,
+    ...over
+  }
 }
+
+function Probe() {
+  const { screen: current } = useNav()
+  const focus = useCardFocus()
+  const billFocus = useBillFocus()
+  return <output data-testid="nav">{JSON.stringify({ screen: current, card: focus, bill: billFocus })}</output>
+}
+const navState = () => JSON.parse(screen.getByTestId('nav').textContent ?? '{}')
 
 function renderInicio() {
   return render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <Screen />
+        <Probe />
+        <Inicio />
       </ToastProvider>
     </QueryClientProvider>
   )
 }
 
-const card = (title: string) => screen.getByRole('heading', { name: title }).closest('section') as HTMLElement
+const card$ = (title: string) => screen.getByRole('heading', { name: title }).closest('section') as HTMLElement
+/** O bloco pelo título, já carregado (sem `aria-busy`). */
+async function block(title: string): Promise<HTMLElement> {
+  const el = (await screen.findByRole('heading', { name: title })).closest('section') as HTMLElement
+  await waitFor(() => expect(el).not.toHaveAttribute('aria-busy'))
+  return el
+}
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 15, 12))
   queryClient.clear()
+  queryClient.setDefaultOptions({ queries: { staleTime: 30_000, refetchOnWindowFocus: false, retry: false } })
   clearListPreset()
+  go('inicio')
+  closeCard()
+  clearBillFocus()
   api.accounts.list.mockReset().mockResolvedValue([{ ...nubank, balanceCents: 100000 }])
   api.categories.list.mockReset().mockResolvedValue(categories)
   api.dashboard.get.mockReset().mockResolvedValue(dashboard())
   api.settings.get.mockReset().mockResolvedValue(null)
   api.settings.set.mockReset().mockResolvedValue(undefined)
   api.cards.list.mockReset().mockResolvedValue([])
+  api.cards.invoices.mockReset().mockImplementation(async (id: number) => ok(INVOICES[id] ?? []))
+  api.cards.pay.mockReset().mockResolvedValue(ok(tx({ id: 95, kind: 'transferencia', status: 'pago', amountCents: 42_230, destCardId: 2, invoiceId: 21 })))
+  api.recurrences.list.mockReset().mockResolvedValue([])
+  api.recurrences.settle.mockReset()
+  api.transactions.update.mockReset().mockImplementation(async (id: number, input: object) => ok({ ...luz, ...input, id }))
+  api.transactions.remove.mockReset().mockImplementation(async (id: number) => ok(tx({ id })))
 })
 
-test('os três totais vêm do painel', async () => {
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+// ---- o dinheiro de hoje ----
+
+test('saldo total, entradas e saídas vêm do painel', async () => {
   renderInicio()
-  await screen.findByRole('heading', { name: 'Saldo total' })
-  expect(within(card('Saldo total')).getByText('R$ 12.480,00')).toBeInTheDocument()
-  expect(within(card('Entradas')).getByText('R$ 6.200,00')).toBeInTheDocument()
-  expect(within(card('Saídas')).getByText('R$ 3.910,00')).toBeInTheDocument()
+  expect(within(await block('Saldo total')).getByText('R$ 12.480,00')).toBeInTheDocument()
+  const month = card$('Entradas e saídas')
+  expect(within(month).getByText('R$ 6.200,00')).toBeInTheDocument()
+  expect(within(month).getByText('R$ 3.910,00')).toBeInTheDocument()
   // Saldo é "de hoje"; entradas e saídas seguem o período (padrão: mês).
-  expect(within(card('Saldo total')).getByText('hoje, em todas as contas')).toBeInTheDocument()
+  expect(within(card$('Saldo total')).getByText('hoje, em todas as contas')).toBeInTheDocument()
+  expect(within(month).getByText('dezembro')).toBeInTheDocument()
   expect(api.dashboard.get).toHaveBeenCalledWith('mes', today)
   expect(screen.getByRole('radio', { name: 'Mês' })).toBeChecked()
+  // Sem cartão, nada de "Contas · Cartões" nem do bloco dos cartões.
+  expect(screen.queryByText(/^Contas R\$/)).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Cartões' })).toBeNull()
 })
+
+test('saldo total desconta os cartões e mostra o comprometido', async () => {
+  api.cards.list.mockResolvedValue([roxinho])
+  api.dashboard.get.mockResolvedValue(dashboard({ totalCents: 66_666, accountsCents: 100_000, cardsOwedCents: 33_334, cardsCommittedCents: 6_666 }))
+  renderInicio()
+  const saldo = await block('Saldo total')
+  expect(within(saldo).getByText('R$ 666,66')).toBeInTheDocument()
+  expect(within(saldo).getByText('Contas R$ 1.000,00 · Cartões − R$ 333,34')).toBeInTheDocument()
+  expect(within(saldo).getByText('Comprometido em parcelas futuras: R$ 66,66')).toBeInTheDocument()
+  expect(within(saldo).getByText('hoje, contas menos cartões')).toBeInTheDocument()
+})
+
+test('sem comprometido, a linha dele não aparece', async () => {
+  api.cards.list.mockResolvedValue([roxinho])
+  api.dashboard.get.mockResolvedValue(dashboard({ totalCents: 66_666, accountsCents: 100_000, cardsOwedCents: 33_334, cardsCommittedCents: -500 }))
+  renderInicio()
+  const saldo = await block('Saldo total')
+  expect(within(saldo).getByText('Contas R$ 1.000,00 · Cartões − R$ 333,34')).toBeInTheDocument()
+  expect(within(saldo).queryByText(/Comprometido/)).toBeNull()
+})
+
+// ---- cartões ----
+
+test('cartões: o devido de hoje, a fatura a pagar com o vencimento, o disponível; adiantado e crédito', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja, azul, guardado])
+  renderInicio()
+  const cards = await block('Cartões')
+  const rox = within(cards).getByRole('listitem', { name: /^Roxinho/ })
+  expect(rox).toHaveTextContent('R$ 712,20')
+  expect(rox).toHaveTextContent('Fatura de dezembro · vence hoje')
+  expect(rox).toHaveTextContent('R$ 422,30')
+  expect(rox).toHaveTextContent('Disponível R$ 4.221,14')
+  const lar = within(cards).getByRole('listitem', { name: /^Laranjinha/ })
+  expect(within(lar).getByText(/venceu há 10 dias/)).toHaveAttribute('data-overdue')
+  // Devido negativo só adiantado: "Adiantado", nunca "Crédito"; o devido mostrado é zero.
+  const az = within(cards).getByRole('listitem', { name: /^Azul/ })
+  expect(az).toHaveTextContent('R$ 0,00')
+  expect(az).toHaveTextContent('Adiantado R$ 66,66')
+  expect(az).not.toHaveTextContent('Crédito')
+  expect(az).toHaveTextContent('Limite não informado')
+  // Arquivado fica de fora.
+  expect(within(cards).queryByText('Guardado')).toBeNull()
+  // Cada cartão leva ao cartão.
+  await userEvent.click(within(rox).getByRole('button', { name: /^Roxinho/ }))
+  expect(navState()).toMatchObject({ screen: 'cartoes', card: { cardId: 2 } })
+})
+
+test('cartões: crédito só com sobra que não abateu nada', async () => {
+  api.cards.list.mockResolvedValue([{ ...azul, unallocatedCents: 5_000, position: { ...azul.position, owedCents: -11_666 } }])
+  renderInicio()
+  const az = within(await block('Cartões')).getByRole('listitem', { name: /^Azul/ })
+  expect(az).toHaveTextContent('Crédito R$ 50,00')
+  expect(az).toHaveTextContent('Adiantado R$ 66,66')
+})
+
+test('cartões que não carregaram: o bloco avisa e tenta de novo; o resto da tela continua', async () => {
+  api.cards.list.mockRejectedValueOnce(new Error('falhou'))
+  renderInicio()
+  const cards = await block('Cartões')
+  await userEvent.click(within(cards).getByRole('button', { name: 'Tentar de novo' }))
+  expect(within(card$('Saldo total')).getByText('R$ 12.480,00')).toBeInTheDocument()
+  await waitFor(() => expect(api.cards.list).toHaveBeenCalledTimes(2))
+  // Sem cartões depois de tentar de novo: o bloco some.
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Cartões' })).toBeNull())
+})
+
+// ---- próximas contas ----
+
+test('próximas contas: vencidas primeiro e em vermelho, cada uma com a sua ação; a fatura aberta fica de fora', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja])
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: AGENDA }))
+  renderInicio()
+  const list = within(await block('Próximas contas')).getByRole('list')
+  const rows = within(list).getAllByRole('listitem')
+  expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual([
+    'Internet · venceu há 39 dias · Nubank · conta fixa · R$ 99,90',
+    'Fatura Laranjinha · venceu há 10 dias · R$ 200,00',
+    'Fatura Roxinho · vence hoje · R$ 422,30',
+    'Luz · vence em 5 dias · Nubank · R$ 180,00',
+    'Celular · vence em 5 dias · Nubank · automática · R$ 49,90'
+  ])
+  expect(within(rows[0]).getByText(/venceu há 39 dias/)).toHaveAttribute('data-overdue')
+  expect(within(rows[3]).getByText(/vence em 5 dias/)).not.toHaveAttribute('data-overdue')
+  expect(rows[0]).toHaveAttribute('data-overdue')
+  // Uma ação por item.
+  expect(within(rows[0]).getAllByRole('button').map((b) => b.textContent)).toEqual(['Marcar como pago'])
+  expect(await within(rows[1]).findByRole('button', { name: 'Pagar fatura' })).toBeInTheDocument()
+  expect(await within(rows[2]).findByRole('button', { name: 'Pagar fatura' })).toBeInTheDocument()
+  expect(within(rows[4]).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ver conta fixa'])
+  expect(within(rows[4]).getByText('automática')).toBeInTheDocument()
+})
+
+test('próximas contas: "Ver conta fixa" abre a conta fixa e "ver no calendário" abre o calendário', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [celular] }))
+  renderInicio()
+  const agenda = await block('Próximas contas')
+  await userEvent.click(within(agenda).getByRole('button', { name: 'Ver conta fixa' }))
+  expect(navState()).toMatchObject({ screen: 'recorrentes', bill: 9 })
+  go('inicio')
+  await userEvent.click(within(await block('Próximas contas')).getByRole('button', { name: /ver no calendário/i }))
+  expect(navState()).toMatchObject({ screen: 'calendario' })
+})
+
+test('pagar a fatura pela Início: o pagamento da fatura certa, relê tudo e oferece "Desfazer"', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja])
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: AGENDA }))
+  renderInicio()
+  const row = within(await block('Próximas contas')).getByRole('listitem', { name: /^Fatura Roxinho/ })
+  await userEvent.click(await within(row).findByRole('button', { name: 'Pagar fatura' }))
+  const pay = await screen.findByRole('dialog', { name: 'Pagar fatura de dezembro' })
+  expect(within(pay).getByLabelText('Valor')).toHaveValue('422,30')
+  const reads = api.dashboard.get.mock.calls.length
+  await userEvent.click(within(pay).getByRole('button', { name: 'Pagar' }))
+  await waitFor(() => expect(api.cards.pay).toHaveBeenCalledWith(expect.objectContaining({ cardId: 2, invoiceId: 21, amountCents: 42_230 })))
+  await waitFor(() => expect(api.dashboard.get.mock.calls.length).toBeGreaterThan(reads))
+  await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(api.transactions.remove).toHaveBeenCalledWith(95))
+})
+
+test('marcar como pago pela Início pede data e conta; "Desfazer" volta como estava', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [lanc(luz)] }))
+  renderInicio()
+  const row = within(await block('Próximas contas')).getByRole('listitem', { name: /^Luz/ })
+  await userEvent.click(within(row).getByRole('button', { name: 'Marcar como pago' }))
+  const modal = await screen.findByRole('dialog', { name: 'Marcar como pago' })
+  await userEvent.click(within(modal).getByRole('button', { name: 'Confirmar' }))
+  await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith(42, expect.objectContaining({ status: 'pago', date: today, accountId: 1 })))
+  await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await waitFor(() =>
+    expect(api.transactions.update).toHaveBeenLastCalledWith(42, expect.objectContaining({ status: 'pendente', date: '2026-12-20' }))
+  )
+})
+
+test('próximas contas vazias: "Nada a pagar nos próximos 30 dias"', async () => {
+  // Só a aberta na agenda: ela não conta como conta a vencer.
+  api.cards.list.mockResolvedValue([roxinho])
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [AGENDA[5]] }))
+  renderInicio()
+  expect(within(await block('Próximas contas')).getByText('Nada a pagar nos próximos 30 dias.')).toBeInTheDocument()
+})
+
+// ---- o mês ----
+
+test('o mês: a pagar e a receber até o fim do mês, com a parte de antes; contas fixas pelo resumo delas', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({
+    monthToPayCents: 345_550, overdueBeforeMonthCents: 9_990, monthToReceiveCents: 650_000, receiveOverdueBeforeMonthCents: 30_000
+  }))
+  api.recurrences.list.mockResolvedValue([
+    bill({ id: 1, monthCents: 9_990 }),
+    bill({ id: 2, description: 'Academia', monthCents: 11_900 }),
+    bill({ id: 3, kind: 'receita', description: 'Salário', monthCents: 620_000 })
+  ])
+  renderInicio()
+  const month = await block('Entradas e saídas')
+  const line = (label: string) => within(month).getByText(label).closest('div') as HTMLElement
+  expect(within(month).getByText('Até o fim de dezembro')).toBeInTheDocument()
+  expect(line('A pagar')).toHaveTextContent('R$ 3.455,50')
+  expect(line('A pagar')).toHaveTextContent('inclui R$ 99,90 vencido antes de dezembro')
+  expect(line('A receber')).toHaveTextContent('R$ 6.500,00')
+  expect(line('A receber')).toHaveTextContent('inclui R$ 300,00 de antes de dezembro')
+  expect(await within(month).findByText('R$ 218,90')).toBeInTheDocument()
+  expect(line('Contas fixas')).toHaveTextContent('R$ 218,90')
+})
+
+test('o mês sem nada de antes: sem a nota; contas fixas que não carregaram tentam de novo sozinhas', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ monthToPayCents: 18_000 }))
+  api.recurrences.list.mockRejectedValueOnce(new Error('falhou'))
+  renderInicio()
+  const month = await block('Entradas e saídas')
+  expect(month).not.toHaveTextContent('inclui')
+  const fixed = within(month).getByText('Contas fixas').closest('div') as HTMLElement
+  await userEvent.click(await within(fixed).findByRole('button', { name: 'Tentar de novo' }))
+  expect(await within(fixed).findByText('R$ 0,00')).toBeInTheDocument()
+})
+
+test('a nota da parte de antes do mês: a mesma frase do calendário', () => {
+  expect(beforeMonthNote(9_990, 'dezembro', 'pagar')).toBe('inclui R$ 99,90 vencido antes de dezembro')
+  expect(beforeMonthNote(30_000, 'dezembro', 'receber')).toBe('inclui R$ 300,00 de antes de dezembro')
+  expect(beforeMonthNote(0, 'dezembro', 'pagar')).toBeNull()
+})
+
+test('o painel que não carregou: aviso com "Tentar de novo", sem apagar os cartões', async () => {
+  api.cards.list.mockResolvedValue([roxinho])
+  api.dashboard.get.mockRejectedValueOnce(new Error('falhou'))
+  renderInicio()
+  expect(await block('Cartões')).toBeInTheDocument()
+  const saldo = await block('Saldo total')
+  await userEvent.click(within(saldo).getByRole('button', { name: 'Tentar de novo' }))
+  expect(await within(saldo).findByText('R$ 12.480,00')).toBeInTheDocument()
+})
+
+// ---- período e gráficos (como antes) ----
 
 test('trocar o período pede o painel do novo período e guarda a escolha', async () => {
   renderInicio()
-  await screen.findByRole('heading', { name: 'Saldo total' })
+  await block('Saldo total')
   api.dashboard.get.mockResolvedValue(dashboard({ incomeCents: 0, expenseCents: 8640 }))
 
   await userEvent.click(screen.getByRole('radio', { name: 'Semana' }))
   expect(api.dashboard.get).toHaveBeenLastCalledWith('semana', today)
   expect(api.settings.set).toHaveBeenCalledWith('periodoInicio', 'semana')
-  expect(await within(card('Saídas')).findByText('R$ 86,40')).toBeInTheDocument()
+  expect(await within(card$('Entradas e saídas')).findByText('R$ 86,40')).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('radio', { name: 'Dia' }))
   expect(api.dashboard.get).toHaveBeenLastCalledWith('dia', today)
   expect(api.settings.set).toHaveBeenLastCalledWith('periodoInicio', 'dia')
-  expect(within(card('Entradas')).getByText('hoje')).toBeInTheDocument()
+  expect(within(card$('Entradas e saídas')).getByText('hoje')).toBeInTheDocument()
 })
 
 test('o período guardado é o primeiro pedido', async () => {
   api.settings.get.mockResolvedValue('dia')
   renderInicio()
-  await screen.findByRole('heading', { name: 'Saldo total' })
-  expect(api.dashboard.get).toHaveBeenCalledTimes(1)
+  await block('Saldo total')
   expect(api.dashboard.get).toHaveBeenCalledWith('dia', today)
+  expect(api.dashboard.get).not.toHaveBeenCalledWith('mes', today)
   expect(screen.getByRole('radio', { name: 'Dia' })).toBeChecked()
 })
 
@@ -130,26 +432,26 @@ test('só transferência: entradas e saídas ficam em R$ 0,00 e o gráfico avisa
   }
   const accounts = [nubank, carteira]
   const txs = [transfer]
-  const range = { from: today.slice(0, 8) + '01', to: today.slice(0, 8) + '31' }
+  const range = { from: '2026-12-01', to: '2026-12-31' }
   api.accounts.list.mockResolvedValue(accounts.map((a) => ({ ...a, balanceCents: 0 })))
   api.dashboard.get.mockResolvedValue({
     totalCents: totalBalance(accounts, txs, today),
-    accountsCents: totalBalance(accounts, txs, today), cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [], monthToPayCents: 0,
+    accountsCents: totalBalance(accounts, txs, today), cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [],
+    monthToPayCents: 0, overdueBeforeMonthCents: 0, monthToReceiveCents: 0, receiveOverdueBeforeMonthCents: 0,
     ...periodSummary(txs, range),
     byCategory: spendingByCategory(txs, categories as never, range),
     netWorth: netWorthSeries(accounts, txs, 6, today),
     recent: txs,
-    upcoming: upcoming(txs, today, 5),
     pendingCount: 0
   } satisfies Dashboard)
 
   renderInicio()
-  await screen.findByRole('heading', { name: 'Saldo total' })
-  expect(within(card('Saldo total')).getByText('R$ 1.050,00')).toBeInTheDocument()
-  expect(within(card('Entradas')).getByText('R$ 0,00')).toBeInTheDocument()
-  expect(within(card('Saídas')).getByText('R$ 0,00')).toBeInTheDocument()
-  expect(within(card('Gastos por categoria')).getByText('Nada neste período')).toBeInTheDocument()
-  expect(within(card('Últimos lançamentos')).getByText('Saque')).toBeInTheDocument()
+  expect(within(await block('Saldo total')).getByText('R$ 1.050,00')).toBeInTheDocument()
+  const flows = card$('Entradas e saídas')
+  expect(within(flows).getByText('Entradas').closest('div')).toHaveTextContent('R$ 0,00')
+  expect(within(flows).getByText('Saídas').closest('div')).toHaveTextContent('R$ 0,00')
+  expect(within(card$('Gastos por categoria')).getByText('Nada neste período')).toBeInTheDocument()
+  expect(within(card$('Últimos lançamentos')).getByText('Saque')).toBeInTheDocument()
 })
 
 test('sem nenhuma conta, convida a criar a primeira e leva para Contas', async () => {
@@ -158,10 +460,11 @@ test('sem nenhuma conta, convida a criar a primeira e leva para Contas', async (
   expect(await screen.findByText('Comece pela sua primeira conta')).toBeInTheDocument()
   expect(screen.queryByRole('radiogroup', { name: 'Período' })).not.toBeInTheDocument()
   expect(screen.queryByText('Saldo total')).not.toBeInTheDocument()
+  expect(screen.queryByText('Próximas contas')).not.toBeInTheDocument()
   expect(api.dashboard.get).not.toHaveBeenCalled()
 
   await userEvent.click(screen.getByRole('button', { name: 'Criar a primeira conta' }))
-  expect(screen.getByTestId('screen')).toHaveTextContent('contas')
+  expect(navState()).toMatchObject({ screen: 'contas' })
 })
 
 test('clicar numa barra abre Lançamentos filtrado pela categoria, no mês', async () => {
@@ -169,30 +472,15 @@ test('clicar numa barra abre Lançamentos filtrado pela categoria, no mês', asy
   const bar = await screen.findByRole('button', { name: 'Restaurante: R$ 1.410,00. Ver lançamentos' })
   await userEvent.click(bar)
   expect(listPreset()).toEqual({ month: today, filters: { categoryId: 11 } })
-  await waitFor(() => expect(screen.getByTestId('screen')).toHaveTextContent('lancamentos'))
+  await waitFor(() => expect(navState()).toMatchObject({ screen: 'lancamentos' }))
 })
 
 test('em Semana, a barra leva o intervalo da semana (o total da lista bate com o da barra)', async () => {
   renderInicio()
-  await screen.findByRole('heading', { name: 'Saldo total' })
+  await block('Saldo total')
   await userEvent.click(screen.getByRole('radio', { name: 'Semana' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Restaurante: R$ 1.410,00. Ver lançamentos' }))
   expect(listPreset()).toEqual({ month: today, range: periodRange('semana', today), filters: { categoryId: 11 } })
-})
-
-test('próximas contas: vencida em vermelho com "venceu há N dias"', async () => {
-  const d = new Date()
-  d.setDate(d.getDate() - 3)
-  const past = todayLocal(d)
-  const pending = (id: number, date: string, description: string): Transaction => ({
-    id, kind: 'despesa', status: 'pendente', date, amountCents: 18990,
-    accountId: 1, cardId: null, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null, destAccountId: null, categoryId: 10, description, notes: '', tags: []
-  })
-  api.dashboard.get.mockResolvedValue(dashboard({ upcoming: [pending(1, past, 'Internet'), pending(2, today, 'Luz')] }))
-  renderInicio()
-  const overdue = await screen.findByText('venceu há 3 dias')
-  expect(overdue.className).toMatch(/overdue/)
-  expect(screen.getByText('vence hoje').className).not.toMatch(/overdue/)
 })
 
 test('a barra em destaque é a da maior categoria, mesmo fora de ordem', async () => {
@@ -206,8 +494,8 @@ test('a barra em destaque é a da maior categoria, mesmo fora de ordem', async (
     })
   )
   renderInicio()
-  await screen.findByRole('heading', { name: 'Saldo total' })
-  const chart = card('Gastos por categoria')
+  await block('Saldo total')
+  const chart = card$('Gastos por categoria')
   const shapes = [...chart.querySelectorAll('svg rect[data-bar-shape]')]
   const names = within(chart).getAllByRole('rowheader').map((th) => th.textContent)
   const highlighted = shapes.findIndex((r) => r.hasAttribute('data-highlight'))
@@ -228,14 +516,14 @@ test('"Sem categoria" aparece no gráfico, mas sem clique', async () => {
   renderInicio()
   await screen.findByRole('button', { name: /^Mercado:/ })
   expect(screen.queryByRole('button', { name: /^Sem categoria:/ })).not.toBeInTheDocument()
-  expect(within(card('Gastos por categoria')).getByRole('rowheader', { name: 'Sem categoria' })).toBeInTheDocument()
+  expect(within(card$('Gastos por categoria')).getByRole('rowheader', { name: 'Sem categoria' })).toBeInTheDocument()
 })
 
 test('falha ao guardar o período: a troca vale e o erro vai para o log', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   api.settings.set.mockRejectedValue(new Error('ponte caiu'))
   renderInicio()
-  await screen.findByRole('heading', { name: 'Saldo total' })
+  await block('Saldo total')
   await userEvent.click(screen.getByRole('radio', { name: 'Semana' }))
   expect(screen.getByRole('radio', { name: 'Semana' })).toBeChecked()
   await waitFor(() => expect(log).toHaveBeenCalledWith('início: não foi possível guardar o período', expect.any(String)))
@@ -244,17 +532,13 @@ test('falha ao guardar o período: a troca vale e o erro vai para o log', async 
 
 test('sem conta, o convite traz o Nino grande e nenhum outro', async () => {
   api.accounts.list.mockResolvedValue([])
-  render(
-    <QueryClientProvider client={queryClient}>
-      <Inicio />
-    </QueryClientProvider>
-  )
+  renderInicio()
   await screen.findByText('Comece pela sua primeira conta')
   expect(screen.getAllByRole('img', { name: 'Nino acenando' })).toHaveLength(1)
 })
 
 test('lançamentos recentes do cartão: compra com o nome do cartão abre o editor; pagamento não tem clique', async () => {
-  api.cards.list.mockResolvedValue([{ id: 5, name: 'Roxinho', closingDay: 10, dueDay: 15, artKey: null, archived: false }])
+  api.cards.list.mockResolvedValue([{ ...roxinho, id: 5, current: null, due: null }])
   const base = {
     status: 'pago', date: today, destAccountId: null, destCardId: null, invoiceMoved: false, installment: null, recurrence: null,
     notes: '', tags: []

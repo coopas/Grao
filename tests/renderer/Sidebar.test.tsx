@@ -2,12 +2,13 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
-import type { Dashboard, GraoApi } from '../../src/shared/api'
+import type { CardSummary, Dashboard, GraoApi } from '../../src/shared/api'
 import { todayLocal } from '../../src/shared/dates'
 import type { Account } from '../../src/shared/types'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
+  cards: { list: vi.fn() },
   dashboard: { get: vi.fn() }
 }))
 vi.hoisted(() => {
@@ -15,9 +16,10 @@ vi.hoisted(() => {
 })
 
 import { clearListPreset, listPreset } from '../../src/renderer/features/transaction-list/preset'
-import { go, useNav } from '../../src/renderer/nav'
+import { closeCard, go, useCardFocus, useNav } from '../../src/renderer/nav'
 import { queryClient } from '../../src/renderer/queries'
 import { Sidebar } from '../../src/renderer/ui/Sidebar'
+import { AccountsBlock, MonthCard } from '../../src/renderer/ui/SidebarBlocks'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, api)
@@ -31,20 +33,30 @@ const antiga: Row = { id: 3, name: 'Antiga', type: 'poupanca', initialBalanceCen
 function dashboard(over: Partial<Dashboard> = {}): Dashboard {
   return {
     totalCents: 0,
-    accountsCents: 0, cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [], monthToPayCents: 0,
+    accountsCents: 0, cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [],
+    monthToPayCents: 0, overdueBeforeMonthCents: 0, monthToReceiveCents: 0, receiveOverdueBeforeMonthCents: 0,
     incomeCents: 620000,
     expenseCents: 391000,
     byCategory: [],
     netWorth: [],
     recent: [],
-    upcoming: [],
     pendingCount: 0,
     ...over
   }
 }
 
+function cardSummary(over: Partial<CardSummary>): CardSummary {
+  return {
+    id: 7, name: 'Roxinho', limitCents: 500_000, closingDay: 3, dueDay: 15, payAccountId: 1, artKey: null, archived: false,
+    position: { owedCents: 45_000, committedCents: 0, availableCents: 455_000, openMonth: '2027-01' },
+    current: null, due: null, unallocatedCents: 0, advanceCents: 0,
+    ...over
+  }
+}
+
 function Current() {
-  return <span data-testid="screen">{useNav().screen}</span>
+  const focus = useCardFocus()
+  return <span data-testid="screen">{useNav().screen}{focus ? ` cartão ${focus.cardId}` : ''}</span>
 }
 
 function renderSidebar() {
@@ -63,7 +75,9 @@ beforeEach(() => {
   queryClient.clear()
   clearListPreset()
   go('inicio')
+  closeCard()
   api.accounts.list.mockReset().mockResolvedValue([nubank, carteira, antiga])
+  api.cards.list.mockReset().mockResolvedValue([])
   api.dashboard.get.mockReset().mockResolvedValue(dashboard())
 })
 
@@ -208,4 +222,70 @@ test('fechado, o contador vira um ponto no ícone de Lançamentos', async () => 
   await waitFor(() => expect(item).toHaveAccessibleDescription('3 pendentes'))
   expect(within(item).queryByText('3')).toBeNull()
   expect(item.querySelector('[class*="dot"]')).not.toBeNull()
+})
+
+test('menu: cartões com o devido e "A pagar" no mês', async () => {
+  api.cards.list.mockResolvedValue([
+    cardSummary({}),
+    cardSummary({ id: 8, name: 'Azul', position: { owedCents: -6_666, committedCents: 0, availableCents: null, openMonth: '2027-01' }, advanceCents: 6_666 }),
+    cardSummary({ id: 9, name: 'Guardado', archived: true })
+  ])
+  api.dashboard.get.mockResolvedValue(dashboard({ monthToPayCents: 25_580 }))
+  renderSidebar()
+  const block = await screen.findByRole('region', { name: 'Suas contas' })
+  const rox = await within(block).findByRole('button', { name: /^Roxinho/ })
+  expect(within(rox).getByText('− R$ 450,00')).toHaveAttribute('data-negative')
+  // Devido negativo (pago a mais) aparece como zero: o cartão não deve nada hoje.
+  expect(within(within(block).getByRole('button', { name: /^Azul/ })).getByText('R$ 0,00')).not.toHaveAttribute('data-negative')
+  expect(within(block).queryByText('Guardado')).toBeNull()
+  expect(within(block).getByText('Cartões')).toBeInTheDocument()
+  const month = await screen.findByRole('region', { name: 'Este mês' })
+  expect(within(month).getByText('A pagar').closest('div')).toHaveTextContent('R$ 255,80')
+
+  await userEvent.click(rox)
+  expect(screen.getByTestId('screen')).toHaveTextContent('cartoes cartão 7')
+})
+
+function renderBlock(node: React.ReactNode) {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        {node}
+        <Current />
+      </ToastProvider>
+    </QueryClientProvider>
+  )
+}
+
+test('contas que não cabem: só as linhas inteiras que cabem e "ver todas (N)", que abre Contas', async () => {
+  api.cards.list.mockResolvedValue([cardSummary({})])
+  renderBlock(<AccountsBlock fit={{ month: 'compact', block: true, accounts: 1, accountsMore: true, cards: 0, cardsMore: false }} />)
+  const block = await screen.findByRole('region', { name: 'Suas contas' })
+  expect(await within(block).findByRole('button', { name: /^Nubank/ })).toBeInTheDocument()
+  expect(within(block).queryByRole('button', { name: /^Carteira/ })).toBeNull()
+  // Cartões não cabem e não deixam nem o rótulo.
+  expect(within(block).queryByText('Cartões')).toBeNull()
+  await userEvent.click(within(block).getByRole('button', { name: 'ver todas (2)' }))
+  expect(screen.getByTestId('screen')).toHaveTextContent('contas')
+})
+
+test('cartões que não cabem: "ver todos (N)" abre Cartões', async () => {
+  api.cards.list.mockResolvedValue([cardSummary({}), cardSummary({ id: 8, name: 'Azul' })])
+  renderBlock(<AccountsBlock fit={{ month: 'full', block: true, accounts: 2, accountsMore: false, cards: 1, cardsMore: true }} />)
+  const block = await screen.findByRole('region', { name: 'Suas contas' })
+  expect(await within(block).findByRole('button', { name: /^Roxinho/ })).toBeInTheDocument()
+  expect(within(block).queryByRole('button', { name: /^Azul/ })).toBeNull()
+  await userEvent.click(within(block).getByRole('button', { name: 'ver todos (2)' }))
+  expect(screen.getByTestId('screen')).toHaveTextContent('cartoes')
+})
+
+test('"Este mês" compacto: o que sobrou e o que falta pagar, sem entradas e saídas', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ monthToPayCents: 25_580 }))
+  renderBlock(<MonthCard compact />)
+  const card = await screen.findByRole('region', { name: 'Este mês' })
+  expect(within(card).getByText('Sobrou')).toBeInTheDocument()
+  expect(within(card).getByText('R$ 2.290,00')).toBeInTheDocument()
+  expect(within(card).getByText('A pagar').closest('div')).toHaveTextContent('R$ 255,80')
+  expect(within(card).queryByText('Entradas')).toBeNull()
+  expect(within(card).queryByText('Saídas')).toBeNull()
 })

@@ -20,15 +20,15 @@ export interface CardSummary extends Card {
   due: InvoiceView | null
   /**
    * Crédito do cartão: abatimentos (até hoje) que a regra não usou em fatura nenhuma — a soma de
-   * `unallocatedCents` das faturas. Tela: "Crédito no cartão R$ Y". 0 em cartão arquivado. Sempre enviado pela API.
+   * `unallocatedCents` das faturas. Tela: "Crédito no cartão R$ Y". 0 em cartão arquivado.
    */
-  unallocatedCents?: number
+  unallocatedCents: number
   /**
    * Adiantado: a parte dos abatimentos que a regra já aplicou em faturas futuras (parcelas e compras que ainda
    * não são devidas). Tela: "Adiantado R$ X". Com devido < 0: −devido = `unallocatedCents` + `advanceCents`.
-   * 0 em cartão arquivado. Sempre enviado pela API.
+   * 0 em cartão arquivado.
    */
-  advanceCents?: number
+  advanceCents: number
 }
 /** Uma fatura possível para uma compra (anterior, a da regra ou a seguinte), com as datas. */
 export interface InvoiceChoice { closeMonth: MonthKey; closingDate: ISODate; dueDate: ISODate }
@@ -36,8 +36,8 @@ export interface InvoiceChoice { closeMonth: MonthKey; closingDate: ISODate; due
 export type AgendaItem =
   | {
       type: 'lancamento'; date: ISODate; tx: Transaction
-      /** O valor do item: `tx.amountCents`. Sempre enviado pela API. */
-      amountCents?: number
+      /** O valor do item: `tx.amountCents`. */
+      amountCents: number
     }
   | {
       type: 'previsto'; date: ISODate; recurrenceId: number; kind: TxKind; description: string; amountCents: number
@@ -47,13 +47,11 @@ export type AgendaItem =
     }
   | {
       type: 'fatura'; date: ISODate; cardId: number; cardName: string; invoiceId: number
-      /** @deprecated use `amountCents` (mesmo valor); sai quando as telas tiverem trocado. */
-      remainingCents: number
       /**
        * O que pagar por este item: na fechada a pagar e na aberta, o `dueCents` (as duas somam o devido do
-       * cartão); numa futura (só no calendário), as compras dela ainda não quitadas; numa paga, 0. Sempre enviado pela API.
+       * cartão); numa futura (só no calendário), as compras dela ainda não quitadas; numa paga, 0.
        */
-      amountCents?: number
+      amountCents: number
       state: InvoiceState
     }
 /** Fechamento de uma fatura no calendário. */
@@ -63,11 +61,11 @@ export interface ClosingItem {
    * Quanto a fatura tem até agora enquanto está aberta ou é futura (o mesmo valor do item de vencimento
    * dela): as compras dela ainda não quitadas, já descontados os abatimentos (estornos e pagamentos) — sem o
    * saldo que veio da fechada e, na aberta, sem as compras com data depois de hoje. Null depois que fechou (o
-   * valor fica no vencimento). Sempre enviado pela API.
+   * valor fica no vencimento).
    */
-  soFarCents?: number | null
-  /** `soFarCents`, ou 0 depois de fechada. Sempre enviado pela API. */
-  amountCents?: number
+  soFarCents: number | null
+  /** `soFarCents`, ou 0 depois de fechada. */
+  amountCents: number
 }
 /**
  * O dia inteiro somado (só no calendário com `{ days: true }`, e só até hoje): todos os lançamentos pagos do
@@ -116,21 +114,20 @@ export interface Dashboard {
   monthToPayCents: number
   /**
    * Parte de `monthToPayCents` vencida antes do mês de hoje (não aparece na grade do mês): despesas pendentes
-   * com data antes do dia 1 e o `dueCents` da fatura a pagar que venceu antes do dia 1. Sempre enviado pela API.
+   * com data antes do dia 1 e o `dueCents` da fatura a pagar que venceu antes do dia 1.
    */
-  overdueBeforeMonthCents?: number
+  overdueBeforeMonthCents: number
   /**
    * Ainda a receber até o fim do mês de hoje: receitas pendentes até o fim do mês (vencidas de meses anteriores
    * inclusive; não as de contas arquivadas) e receitas previstas de recorrências em conta, de amanhã ao fim do
-   * mês. Sem transferências e sem estornos no cartão (abatem a fatura). Sempre enviado pela API.
+   * mês. Sem transferências e sem estornos no cartão (abatem a fatura).
    */
-  monthToReceiveCents?: number
-  /** Parte de `monthToReceiveCents` com data antes do dia 1 do mês (receitas pendentes atrasadas). Sempre enviado pela API. */
-  receiveOverdueBeforeMonthCents?: number
+  monthToReceiveCents: number
+  /** Parte de `monthToReceiveCents` com data antes do dia 1 do mês (receitas pendentes atrasadas). */
+  receiveOverdueBeforeMonthCents: number
   byCategory: ReturnType<typeof spendingByCategory>
   netWorth: { month: string; cents: number }[]      // 6 meses
   recent: Transaction[]                             // 6 últimos pagos
-  upcoming: Transaction[]                           // até 5 pendentes
   pendingCount: number                              // todos os pendentes (contador do menu)
 }
 

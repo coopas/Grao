@@ -5,7 +5,7 @@ import { totalBalance } from '@core/balances'
 import { cardPosition, cardsOwed, invoiceViews, isDue } from '@core/cards'
 import { addMonthsToKey, closingDate, dueDate, invoiceChoices, invoiceMonthFor } from '@core/cycle'
 import {
-  agenda, byAgendaOrder, forecast, monthFigures, netWorthSeries, pendingShown, periodSummary, spendingByCategory, upcoming
+  agenda, byAgendaOrder, forecast, monthFigures, netWorthSeries, pendingShown, periodSummary, spendingByCategory
 } from '@core/summary'
 import type { Db } from './db/connection'
 import { listAccounts } from './repo/accounts'
@@ -114,7 +114,6 @@ export function dashboard(db: Db, kind: PeriodKind, ref: ISODate, today: ISODate
     byCategory: spendingByCategory(txs, listCategories(db), range),
     netWorth: netWorthSeries(accounts, txs, 6, today, (d) => owedAt(d).owedCents),
     recent: txs.filter((t) => t.status === 'pago' && t.date <= today).slice(0, 6),
-    upcoming: upcoming(shown, today, 5),
     pendingCount: shown.filter((t) => t.status === 'pendente').length,
     agenda: agenda({ txs, recurrences, invoices, today, days: 30, limit: 6, hiddenAccounts }),
     monthToPayCents: month.toPayCents,
@@ -177,7 +176,7 @@ export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate, opt
     if (closed && v.dueCents === 0 && v.state !== 'paga') continue
     const future = !closed && v.dueCents === 0
     const amountCents = future ? Math.max(0, v.ownRemainingCents) : v.dueCents
-    items.push({ type: 'fatura', date: v.dueDate, ...card, remainingCents: amountCents, amountCents, state: v.state })
+    items.push({ type: 'fatura', date: v.dueDate, ...card, amountCents, state: v.state })
   }
   // Em ordem de data (o calendário não põe vencidos na frente).
   return items.sort(byAgendaOrder<CalendarEntry>('0000-00-00', calendarKey, (i) => CALENDAR_ORDER[i.type]))

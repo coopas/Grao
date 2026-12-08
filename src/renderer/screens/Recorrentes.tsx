@@ -6,6 +6,7 @@ import type { Account, Category } from '@shared/types'
 import { addDays, localDate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import { billArt, isEnded, modeWords, stateSeal, whereInfo } from '../features/recurrence-form/billInfo'
+import { fixedMonthCents } from '../features/recurrence-form/fixedMonth'
 import { chargedToday } from '../features/recurrence-form/movePlan'
 import { BillArt, RecurrenceDetail } from '../features/recurrence-form/RecurrenceDetail'
 import { BillDialog, type BillAction } from '../features/recurrence-form/RecurrenceDialogs'
@@ -63,7 +64,7 @@ export function Recorrentes() {
   const others = live.filter((r) => r.kind !== 'despesa').sort(byNext)
   const ended = (list ?? []).filter((r) => isEnded(r, today))
   // O que as contas fixas cobram no mês de hoje, como a api conta (o já cobrado mais o que ainda cai nele).
-  const monthTotal = (list ?? []).filter((r) => r.kind === 'despesa').reduce((sum, r) => sum + r.monthCents, 0)
+  const monthTotal = fixedMonthCents(list ?? [])
   const next = fixed.find((r) => r.state === 'ativa' && r.nextDate !== null)
   // Cobrando: ativas que cobram neste mês ou têm a próxima pela frente. As que pedem atenção contam à parte.
   // As que ainda não começaram contam à parte ("1 começa em janeiro").

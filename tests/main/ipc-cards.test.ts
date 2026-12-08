@@ -98,7 +98,7 @@ describe('painel com cartões', () => {
     })
     expect(after.expenseCents).toBe(3_334) // a compra de 20/11 conta em novembro; em dezembro, só a 1ª parcela
     // Dezembro está pago; sobra só a parte da aberta (a 1ª parcela), que é o devido.
-    expect(after.agenda.filter((i: AgendaItem) => i.type === 'fatura').map((i: any) => [i.date, i.remainingCents])).toEqual([['2027-01-20', 3_334]])
+    expect(after.agenda.filter((i: AgendaItem) => i.type === 'fatura').map((i: any) => [i.date, i.amountCents])).toEqual([['2027-01-20', 3_334]])
     const [card] = await call('grao:cards.list')
     expect(card.position).toMatchObject({ owedCents: 3_334, committedCents: 6_666, availableCents: 500_000 - 10_000 })
   })
@@ -111,12 +111,11 @@ describe('painel com cartões', () => {
     expect(d.agenda.map((i: AgendaItem) => [i.type, i.date])).toEqual([
       ['lancamento', '2026-12-10'], ['fatura', '2026-12-20'], ['previsto', '2027-01-05'], ['fatura', '2027-01-20']
     ])
-    expect(d.agenda[3]).toMatchObject({ remainingCents: 3_334, state: 'aberta' }) // só a parte da aberta: 30.000 + 3.334 = devido
-    expect(d.agenda[1]).toMatchObject({ cardName: 'Nubank', remainingCents: 30_000, state: 'fechada' })
+    expect(d.agenda[3]).toMatchObject({ amountCents: 3_334, state: 'aberta' }) // só a parte da aberta: 30.000 + 3.334 = devido
+    expect(d.agenda[1]).toMatchObject({ cardName: 'Nubank', amountCents: 30_000, state: 'fechada' })
     expect(d.agenda[2]).toMatchObject({ recurrenceId: expect.any(Number), amountCents: 9_990, auto: true, accountId: contaId, cardId: null })
     // A pagar no mês: o pendente de 10/12 + a fatura de dezembro (a conta fixa só começa em janeiro).
     expect(d.monthToPayCents).toBe(35_000)
-    expect(d.upcoming.map((t: Transaction) => t.date)).toEqual(['2026-12-10'])
   })
 
   test('a pagar no mês: previstas em conta até o fim do mês, nunca receitas nem previstas no cartão', async () => {
@@ -549,7 +548,7 @@ describe('fatura que passou o resto para a seguinte', () => {
     ])
     expect(invoices.some((v: any) => v.state === 'vencida')).toBe(false)
     expect(((await h['grao:calendar.get']('2027-01-01', '2027-01-31')) as CalendarItem[]).filter((i) => i.type === 'fatura')
-      .map((i) => [i.date, (i as any).remainingCents])).toEqual([['2027-01-20', 0]])
+      .map((i) => [i.date, i.type === 'fatura' && i.amountCents])).toEqual([['2027-01-20', 0]])
   })
 
   test('dez pago em parte e jan sem pagar: um item só, o de jan, com o resto de dez', async () => {
@@ -557,7 +556,7 @@ describe('fatura que passou o resto para a seguinte', () => {
     const h = at(jan20)
     const d = (await h['grao:dashboard.get']('mes', '2027-01-20')) as any
     const faturas = d.agenda.filter((i: AgendaItem) => i.type === 'fatura')
-    expect(faturas).toEqual([expect.objectContaining({ date: '2027-01-20', remainingCents: 25_000, state: 'fechada', invoiceId: invoiceId('2027-01') })])
+    expect(faturas).toEqual([expect.objectContaining({ date: '2027-01-20', amountCents: 25_000, state: 'fechada', invoiceId: invoiceId('2027-01') })])
     expect(d.monthToPayCents).toBe(25_000)
     expect(d.cardsOwedCents).toBe(25_000) // o devido não muda com a marca
     const [card] = (await h['grao:cards.list']()) as any[]
@@ -678,7 +677,7 @@ describe('o que pagar no cartão soma o devido (pelos canais)', () => {
     const h = at(today)
     const d = (await h['grao:dashboard.get']('mes', today)) as any
     const [card] = (await h['grao:cards.list']()) as any[]
-    const items = d.agenda.filter((i: AgendaItem) => i.type === 'fatura').map((i: any) => [i.date, i.remainingCents])
+    const items = d.agenda.filter((i: AgendaItem) => i.type === 'fatura').map((i: any) => [i.date, i.amountCents])
     const pay = paymentInvoiceFor(env.db, cardId, today).closeMonth
     return { owed: d.cardsOwedCents, items, toPay: d.monthToPayCents, due: card.due && [card.due.closeMonth, card.due.dueCents], pay }
   }
@@ -825,11 +824,11 @@ describe('calendário: dias passados, fechamento e valores', () => {
     const due = (d: string) => items.find((i: any) => i.type === 'fatura' && i.date === d)
     expect(closing('2026-12-10')).toMatchObject({ soFarCents: null, amountCents: 0 })
     expect(closing('2027-01-10')).toMatchObject({ soFarCents: 3_334, amountCents: 3_334 })
-    expect(due('2027-01-20')).toMatchObject({ remainingCents: 3_334, amountCents: 3_334 })
+    expect(due('2027-01-20')).toMatchObject({ amountCents: 3_334 })
     for (const i of items) {
       expect(typeof i.amountCents, i.type).toBe('number')
       if (i.type === 'lancamento') expect(i.amountCents).toBe(i.tx.amountCents)
-      if (i.type === 'fatura') expect(i.amountCents).toBe(i.remainingCents)
+      expect(i).not.toHaveProperty('remainingCents')
     }
     const agenda = (await call('grao:dashboard.get', 'mes', '2026-12-15')).agenda
     for (const i of agenda) expect(typeof i.amountCents).toBe('number')

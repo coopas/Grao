@@ -5,13 +5,15 @@ import { MENU_SECTIONS, SCREEN_INFO, useNav, type Screen } from '../nav'
 import { Art } from './Art'
 import { isAnyDialogOpen } from './dialog'
 import { reducedFade, spring, useReducedMotion } from './motion'
-import { AccountsBlock, MonthCard, usePendingCount } from './SidebarBlocks'
+import { AccountsBlock, MonthCard, usePendingCount, useSidebarCounts } from './SidebarBlocks'
+import { useSidebarFit } from './sidebarFit'
 import styles from './Sidebar.module.css'
 
 // Um só menu lateral claro com dois estados (referências 1 e 2). Fechado é a faixa estreita só
 // com ícones; aberto é o painel com marca, seções, contador, a lista de contas e o resumo do mês.
 // O botão de abrir e fechar mora no próprio menu: no aberto, no canto direito da linha da marca;
-// no fechado, logo abaixo do símbolo.
+// no fechado, logo abaixo do símbolo. A navegação aparece sempre inteira; embaixo dela, "Suas contas" e
+// "Este mês" dividem a altura que sobra (`useSidebarFit`), sem linha cortada e sem o menu rolar.
 // Decidido pelo dono em 2026-12-07, depois do primeiro uso (antes: faixa escura e botão na
 // barra de título).
 
@@ -232,6 +234,9 @@ export function Sidebar() {
   const [settledOpen, setSettledOpen] = useState(open)
   const [tip, setTip] = useState<{ el: HTMLElement; label: string } | null>(null)
   const firstRun = useRef(true)
+  const area = useRef<HTMLDivElement>(null)
+  const monthRef = useRef<HTMLElement>(null)
+  const fit = useSidebarFit(area, monthRef, useSidebarCounts())
 
   useEffect(() => {
     if (firstRun.current) {
@@ -287,14 +292,17 @@ export function Sidebar() {
           </section>
         ))}
 
-        <Block show={open} className={styles.block}>
-          <AccountsBlock />
-        </Block>
+        {/* O que sobra da altura: as contas no alto, o mês embaixo, só o que cabe inteiro. */}
+        <div ref={area} className={styles.area}>
+          <Block show={open && fit.block} className={styles.block}>
+            <AccountsBlock fit={fit} />
+          </Block>
+          <Block show={open && fit.month !== 'none'} className={styles.monthBlock}>
+            <MonthCard ref={monthRef} compact={fit.month === 'compact'} />
+          </Block>
+        </div>
 
         <div className={styles.bottom}>
-          <Block show={open} className={styles.monthBlock}>
-            <MonthCard />
-          </Block>
           {/* Aberto, o cartão do mês já separa Configurações do resto: o divisor fica só no fechado. */}
           {!open && <SectionHead open={open} />}
           <NavItem screen="configuracoes" open={open} tips={tips} />

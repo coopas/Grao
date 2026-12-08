@@ -1,12 +1,17 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight, ArrowRight, ChevronRight, CreditCard, Wallet } from 'lucide-react'
+import { ArrowLeftRight, ChevronRight, CreditCard, Wallet } from 'lucide-react'
 import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
+import type { CardSummary, Dashboard } from '@shared/api'
 import { localDate, periodRange, type ISODate, type PeriodKind } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { Account, Card as CardEntity, Category, Transaction } from '@shared/types'
 import { callApi, grao } from '../api'
 import { cardArt } from '../features/card-form/cardArt'
+import { CardsOwed } from '../features/home/CardsOwed'
+import { blockState, HomeBlock, MoreLink, type BlockState } from '../features/home/HomeBlock'
+import { MonthBlock } from '../features/home/MonthBlock'
+import { UpcomingBills } from '../features/home/UpcomingBills'
 import { openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { CATEGORY_ICON, categoryArt, isPayment } from '../features/transaction-form/options'
 import { amountText } from '../features/transaction-list/amount'
@@ -21,7 +26,6 @@ import { AreaChart } from '../ui/charts/AreaChart'
 import { BarChart, type BarDatum } from '../ui/charts/BarChart'
 import { RollingNumber } from '../ui/RollingNumber'
 import { Segmented } from '../ui/Segmented'
-import { dueText } from '../dueText'
 import { useToday } from '../today'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Inicio.module.css'
@@ -57,34 +61,12 @@ function periodHint(kind: PeriodKind, today: ISODate): string {
 }
 
 /**
- * Largura aproximada do número em `em`, para ele caber no cartão: o tamanho da fonte
- * vira o menor entre o máximo do token e a largura do cartão dividida por isto.
+ * Largura aproximada do número em `em`, para ele caber no bloco: o tamanho da fonte
+ * vira o menor entre o máximo do token e a largura do bloco dividida por isto.
  */
 function fitEm(cents: number): number {
   const whole = formatBRL(cents).replace(/^− /, '').replace(/^R\$ /, '').split(',')[0]
   return 0.6 * whole.length + 1.5 + (cents < 0 ? 0.7 : 0)
-}
-
-function CardHead({ title, hint, action }: { title: string; hint?: string; action?: React.ReactNode }) {
-  return (
-    <div className={styles.head}>
-      <h2 className={styles.title}>{title}</h2>
-      {hint && <span className={styles.hint}>{hint}</span>}
-      {action}
-    </div>
-  )
-}
-
-/** `fit`: largura do número em `em` (ver `fitEm`), decidida por quem monta os cartões. */
-function Total({ label, hint, cents, fit, big }: { label: string; hint: string; cents: number; fit: number; big?: boolean }) {
-  return (
-    <Card className={big ? `${styles.total} ${styles.totalBig}` : styles.total}>
-      <CardHead title={label} hint={hint} />
-      <div className={styles.figureBox} style={{ '--fit-em': fit } as React.CSSProperties}>
-        <RollingNumber cents={cents} className={`${styles.figure} ${cents < 0 ? styles.negative : ''}`} />
-      </div>
-    </Card>
-  )
 }
 
 interface RowProps {
@@ -147,9 +129,37 @@ function TxRow({ tx, meta, accounts, cards, categories }: RowProps) {
   )
 }
 
+
+/**
+ * O dinheiro de hoje: contas menos o devido nos cartões (a API já desconta), com as duas partes à vista quando
+ * há cartão e o que as parcelas futuras já comprometem.
+ */
+function Saldo({ data, state, hasCards, className }: { data: Dashboard | undefined; state: BlockState; hasCards: boolean; className?: string }) {
+  return (
+    <HomeBlock title="Saldo total" hint={hasCards ? 'hoje, contas menos cartões' : 'hoje, em todas as contas'} className={className} state={state}>
+      {data && (
+        <div className={styles.saldo}>
+          <div className={styles.figureBox} style={{ '--fit-em': fitEm(data.totalCents) } as React.CSSProperties}>
+            <RollingNumber cents={data.totalCents} className={`${styles.figure} ${data.totalCents < 0 ? styles.negative : ''}`} />
+          </div>
+          {hasCards && (
+            <div className={styles.parts}>
+              <p>
+                Contas {formatBRL(data.accountsCents)} · Cartões {formatBRL(-data.cardsOwedCents)}
+              </p>
+              {data.cardsCommittedCents > 0 && <p>Comprometido em parcelas futuras: {formatBRL(data.cardsCommittedCents)}</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </HomeBlock>
+  )
+}
+
 export function Inicio() {
   const today = useToday()
   const accountsQuery = useAccounts()
+  const cardsQuery = useCards()
   const { data: categories = [] } = useCategories()
   const saved = useQuery({ queryKey: PERIOD_KEY, queryFn: () => grao.settings.get('periodoInicio'), retry: false })
   const [chosen, setChosen] = useState<PeriodKind | null>(null)
@@ -159,10 +169,16 @@ export function Inicio() {
   const noAccounts = accounts?.length === 0
   const dashboard = useDashboard(period, today, saved.isFetched && !!accounts && !noAccounts)
   const data = dashboard.data
+  // O painel só é pedido depois do período guardado: até lá, o bloco espera (sem pular).
+  const dashState: BlockState = { ...blockState(dashboard), pending: !data && !dashboard.isError }
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
-  const { data: cards } = useCards()
+  const cards = cardsQuery.data
   const cardMap = useMemo(() => new Map((cards ?? []).map((c) => [c.id, c])), [cards])
+  const activeCards = useMemo<CardSummary[]>(() => (cards ?? []).filter((c) => !c.archived), [cards])
+  const hasCards = activeCards.length > 0
+  // A grade só se monta quando já se sabe se há cartões (o bloco deles muda a disposição): sem pulo.
+  const settled = accountsQuery.isSuccess && (cardsQuery.isSuccess || cardsQuery.isError)
 
   function choose(value: string): void {
     const next = asPeriod(value)
@@ -190,11 +206,9 @@ export function Inicio() {
       selectable: c.categoryId !== 0,
       art: c.artKey && ART_SET.has(c.artKey) ? (c.artKey as ArtKey) : undefined
     }))
-  // Entradas e Saídas no mesmo tamanho; a medida inclui o saldo para não mudar a cada
-  // período (nem no meio da rolagem dos dígitos).
-  const pairFit = data ? Math.max(fitEm(data.incomeCents), fitEm(data.expenseCents), fitEm(Math.abs(data.totalCents))) : 5
   const worth = (data?.netWorth ?? []).map((p) => ({ label: shortMonth(localDate(`${p.month}-01`)), value: p.cents }))
   const worthEmpty = worth.every((p) => p.value === 0)
+  const cardsFailed = cardsQuery.isError && !cards
 
   return (
     <>
@@ -219,7 +233,7 @@ export function Inicio() {
             <h2>Comece pela sua primeira conta</h2>
             <p>
               Cadastre onde o seu dinheiro está (conta corrente, poupança, a carteira) e esta tela passa a mostrar o
-              saldo, as entradas, as saídas e as próximas contas.
+              saldo, os cartões, as próximas contas e como vai o mês.
             </p>
             <Button variant="primary" icon={Wallet} onClick={() => go('contas')}>
               Criar a primeira conta
@@ -228,19 +242,33 @@ export function Inicio() {
         </Card>
       )}
 
-      {(dashboard.isError || accountsQuery.isError) && <p className={styles.notice}>Não foi possível carregar o resumo.</p>}
+      {accountsQuery.isError && !accounts && (
+        <div className={styles.notice} role="alert">
+          <p>Não foi possível carregar as contas.</p>
+          <Button variant="secondary" onClick={() => void accountsQuery.refetch()}>
+            Tentar de novo
+          </Button>
+        </div>
+      )}
 
-      {data && !noAccounts && (
+      {settled && !noAccounts && (
         <div className={styles.page}>
-          <div className={styles.totals}>
-            <Total label="Saldo total" hint="hoje, em todas as contas" cents={data.totalCents} fit={fitEm(data.totalCents)} big />
-            <Total label="Entradas" hint={hint} cents={data.incomeCents} fit={pairFit} />
-            <Total label="Saídas" hint={hint} cents={data.expenseCents} fit={pairFit} />
-          </div>
+          <div className={styles.grid} data-cards={hasCards || cardsFailed || undefined}>
+            <Saldo data={data} state={dashState} hasCards={hasCards} className={styles.saldoArea} />
+            {(hasCards || cardsFailed) && (
+              <CardsOwed cards={activeCards} state={blockState(cardsQuery)} className={styles.cardsArea} />
+            )}
+            <UpcomingBills
+              agenda={data?.agenda}
+              state={dashState}
+              cards={cards ?? []}
+              accounts={accounts ?? []}
+              categories={categories}
+              className={styles.agendaArea}
+            />
+            <MonthBlock data={data} state={dashState} hint={hint} className={styles.monthArea} />
 
-          <div className={styles.charts}>
-            <Card className={styles.chartCard}>
-              <CardHead title="Gastos por categoria" hint={hint} />
+            <HomeBlock title="Gastos por categoria" hint={hint} state={dashState} className={`${styles.chartCard} ${styles.spendArea}`}>
               {bars.length > 0 ? (
                 <BarChart
                   data={bars}
@@ -258,30 +286,23 @@ export function Inicio() {
               ) : (
                 <p className={styles.nothing}>Nada neste período</p>
               )}
-            </Card>
+            </HomeBlock>
 
-            <Card className={styles.chartCard}>
-              <CardHead title="Patrimônio" hint="últimos 6 meses" />
+            <HomeBlock title="Patrimônio" hint="últimos 6 meses" state={dashState} className={`${styles.chartCard} ${styles.worthArea}`}>
               {worthEmpty ? (
                 <p className={styles.nothing}>Nada neste período</p>
               ) : (
                 <AreaChart points={worth} label="Patrimônio nos últimos 6 meses" height={218} />
               )}
-            </Card>
-          </div>
+            </HomeBlock>
 
-          <div className={styles.lists}>
-            <Card className={styles.listCard}>
-              <CardHead
-                title="Últimos lançamentos"
-                action={
-                  <button type="button" className={styles.more} onClick={() => go('lancamentos')}>
-                    Ver todos
-                    <ArrowRight size={14} strokeWidth={1.75} aria-hidden />
-                  </button>
-                }
-              />
-              {data.recent.length > 0 ? (
+            <HomeBlock
+              title="Últimos lançamentos"
+              state={dashState}
+              className={`${styles.listCard} ${styles.recentArea}`}
+              action={<MoreLink onClick={() => go('lancamentos')}>Ver todos</MoreLink>}
+            >
+              {data && data.recent.length > 0 ? (
                 <ul className={styles.rows}>
                   {data.recent.map((tx) => (
                     <TxRow key={tx.id} tx={tx} accounts={accountMap} cards={cardMap} categories={categories} meta={<span>{dayLabel(tx.date, localDate(today))}</span>} />
@@ -290,30 +311,7 @@ export function Inicio() {
               ) : (
                 <p className={styles.quiet}>Nenhum lançamento pago ainda.</p>
               )}
-            </Card>
-
-            <Card className={styles.listCard}>
-              <CardHead title="Próximas contas" />
-              {data.upcoming.length > 0 ? (
-                <ul className={styles.rows}>
-                  {data.upcoming.map((tx) => {
-                    const due = dueText(tx.date, today)
-                    return (
-                      <TxRow
-                        key={tx.id}
-                        tx={tx}
-                        accounts={accountMap}
-                        cards={cardMap}
-                        categories={categories}
-                        meta={<span className={due.overdue ? styles.overdue : undefined}>{due.text}</span>}
-                      />
-                    )
-                  })}
-                </ul>
-              ) : (
-                <p className={styles.quiet}>Nenhuma conta pendente.</p>
-              )}
-            </Card>
+            </HomeBlock>
           </div>
         </div>
       )}

@@ -127,17 +127,27 @@
   width: calc(var(--sidebar-open) - 2 * var(--s-3));
 }
 
-/* Contas: encolhe (e a lista rola por dentro) antes de o menu passar da janela. */
-.block {
-  flex: 0 1 auto;
+/* A altura que sobra embaixo da navegação: o menu mede e decide o que cabe inteiro (ver `sidebarFit`);
+   nada transborda nem rola. As contas ficam no alto e o mês embaixo, junto de Configurações. */
+.area {
+  flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+.block {
+  flex: none;
+}
+
+.monthBlock {
+  flex: none;
+  margin-top: auto;
 }
 
 .bottom {
-  margin-top: auto;
-  padding-top: var(--s-3);
+  padding-top: var(--s-1);
   display: flex;
   flex-direction: column;
 }
@@ -158,15 +168,6 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-}
-
-/* Provisório — substituído na tarefa da barra lateral. Janela baixa (680) com o menu aberto: itens um pouco
-   mais baixos, para "Suas contas" ainda mostrar contas com o Calendário no menu. Fechado, o quadrado do item
-   ativo continua quadrado. */
-@media (max-height: 720px) {
-  .sidebar[data-open] .item {
-    height: var(--tool-size);
-  }
 }
 
 .item:hover {

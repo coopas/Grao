@@ -54,15 +54,6 @@ export function netWorthSeries(accounts: Account[], txs: Transaction[], months: 
   return series
 }
 
-/** Pendentes: vencidos (antes de `asOf`) primeiro, depois por data crescente. */
-export function upcoming(txs: Transaction[], asOf: ISODate, limit: number): Transaction[] {
-  const overdue = (t: Transaction): number => (t.date < asOf ? 0 : 1)
-  return txs
-    .filter(t => t.status === 'pendente')
-    .sort((a, b) => overdue(a) - overdue(b) || (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id))
-    .slice(0, Math.max(0, limit))
-}
-
 type Forecast = Extract<AgendaItem, { type: 'previsto' }>
 
 /**
@@ -131,8 +122,8 @@ export function agenda(input: {
   for (const v of input.invoices) {
     if (!invoiceToPay(v)) continue
     items.push({
-      type: 'fatura', date: v.dueDate, cardId: v.cardId, cardName: v.cardName, invoiceId: v.id, remainingCents: v.dueCents,
-      amountCents: v.dueCents, state: v.state
+      type: 'fatura', date: v.dueDate, cardId: v.cardId, cardName: v.cardName, invoiceId: v.id, amountCents: v.dueCents,
+      state: v.state
     })
   }
   return items.sort(byAgendaOrder<AgendaItem>(today, itemKey, (i) => TYPE_ORDER[i.type])).slice(0, Math.max(0, input.limit))
@@ -219,7 +210,7 @@ export function calendarMonthTotals(items: CalendarEntry[], month: string): { to
     } else if (i.type === 'previsto' && i.cardId === null) {
       if (i.kind === 'despesa') toPayCents += i.amountCents
       else if (i.kind === 'receita') toReceiveCents += i.amountCents
-    } else if (i.type === 'fatura' && i.state !== 'paga') toPayCents += i.amountCents ?? i.remainingCents
+    } else if (i.type === 'fatura' && i.state !== 'paga') toPayCents += i.amountCents
   }
   return { toPayCents, toReceiveCents }
 }

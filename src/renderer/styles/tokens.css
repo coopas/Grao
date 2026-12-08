@@ -161,9 +161,15 @@
   --settings-w: 100%;
   /* Coluna do valor nas listas: largura fixa, números alinhados à direita. */
   --amount-w: 128px;
-  /* Menu lateral: largura aberta (igual a WIDTH_OPEN em ui/Sidebar.tsx) e linha de conta. */
+  /* Menu lateral: largura aberta (igual a WIDTH_OPEN em ui/Sidebar.tsx) e as medidas de "Suas contas" que
+     `ui/sidebarFit.ts` lê para contar quantas linhas inteiras cabem (valores em px, sem calc: a leitura é
+     pelo valor escrito): a linha de conta ou cartão, o rótulo "Cartões" e o que o bloco gasta além das
+     linhas (cabeçalho 28 + respiro 4 + acolchoado do poço 2 × 4). */
   --sidebar-open: 248px;
   --sidebar-row: 36px;
+  --sidebar-head: 28px;
+  --sidebar-group: 28px;
+  --sidebar-chrome: 40px;
   /* Controles: altura de um campo de formulário, botão de ícone de um cartão da grade, botão de um
      seletor numérico, trilho de um medidor (uso do limite) e largura mínima de um cartão da grade. */
   --field-h: 48px;

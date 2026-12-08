@@ -38,11 +38,3 @@ export const txs2: Transaction[] = [
 
 export const pendente = tx({ kind: 'despesa', date: '2026-12-20', amountCents: 99_900, accountId: A.id, status: 'pendente' })
 export const futuro = tx({ kind: 'despesa', date: '2026-12-15', amountCents: 5_000, accountId: A.id })
-
-// Contas a pagar fora de ordem, mais um pago que não pode aparecer.
-export const pend: Transaction[] = [
-  tx({ kind: 'despesa', date: '2026-12-20', amountCents: 10_000, accountId: A.id, status: 'pendente' }),
-  tx({ kind: 'despesa', date: '2026-12-01', amountCents: 20_000, accountId: A.id, status: 'pendente' }),
-  tx({ kind: 'despesa', date: '2026-12-10', amountCents: 30_000, accountId: A.id, status: 'pendente' }),
-  tx({ kind: 'despesa', date: '2026-12-02', amountCents: 40_000, accountId: A.id, status: 'pago' })
-]

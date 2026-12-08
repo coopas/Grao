@@ -190,6 +190,22 @@
   color: var(--ink-soft);
 }
 
+.extraLine .positive {
+  color: var(--positive);
+}
+
+/* "Adiantado" com a explicação embaixo ("já abate as próximas faturas"). */
+.noteLabel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.noteLabel small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
 .limit {
   display: flex;
   flex-direction: column;
