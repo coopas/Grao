@@ -291,8 +291,8 @@ impl TempDir {
     }
 }
 
-/// O caminho com os nomes longos. O TEMP do Windows pode vir com nomes curtos 8.3 (nos executores do GitHub,
-/// `C:\Users\RUNNER~1\...`), e o app compara a pasta dos dados (resolvida, com os nomes longos) com um destino
+/// O caminho com os nomes longos. O TEMP do Windows pode vir com nomes curtos 8.3 (nos executores do GitHub, a
+/// pasta do perfil aparece como `RUNNER~1`), e o app compara a pasta dos dados (resolvida, com os nomes longos) com um destino
 /// cuja pasta ainda não existe (que fica como veio): com o `{{DATA}}` em nomes curtos o roteiro diverge. A pasta
 /// dos dados de verdade vem do sistema já com os nomes longos, como nos roteiros gravados.
 fn long_path(dir: PathBuf) -> PathBuf {
