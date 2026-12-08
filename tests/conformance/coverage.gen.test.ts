@@ -3,7 +3,7 @@
 // que todo canal, todo código de erro e toda função exportada das regras têm fixture.
 import { beforeAll, describe, expect, test } from 'vitest'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { formatLines, OUT, PARTS, readJson, ROOT, writeJson, writeText } from './canon'
 import { buildBackupHandlers, buildHandlers, type BackupUi } from '../../src/main/ipc'
 import type { DataHost } from '../../src/main/data-host'
@@ -236,17 +236,30 @@ describe('cobertura das fixtures', () => {
     expect(texts.size).toBeGreaterThan(75)
   })
 
-  test('as fixtures cabem no limite combinado (24 MB no disco; ~1 MB no pacote do Git)', () => {
+  test('as fixtures cabem no limite combinado (26 MB no disco; ~1 MB no pacote do Git)', () => {
+    // O teto é uma guarda contra crescimento sem freio, não um orçamento. Conta tudo o que está em conformance/,
+    // inclusive o que não veio do gerador: um arquivo de passagem de outro processo (um anexo `-journal`/`-shm` de
+    // quem abriu uma fixture, um temporário) também entra, e a mensagem de falha o mostra.
     let total = 0
+    const files: { path: string; bytes: number }[] = []
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const p = join(dir, name)
         if (statSync(p).isDirectory()) walk(p)
-        else total += Math.ceil(statSync(p).size / 4096) * 4096 // em blocos, como o `du`
+        else {
+          const bytes = Math.ceil(statSync(p).size / 4096) * 4096 // em blocos, como o `du`
+          total += bytes
+          files.push({ path: relative(OUT, p).split(sep).join('/'), bytes })
+        }
       }
     }
     walk(OUT)
-    expect(total).toBeLessThan(24 * 1024 * 1024)
+    // Os anexos versionados são só os de `files/datadir-0.2/` e os `-wal` do manifesto.
+    const sidecars = new Set(manifest.flatMap((e) => e.sidecars.map((s) => `files/${s}`)))
+    const odd = files.filter((f) => /(-journal|-shm|-wal|\.tmp|temp-[^/]*)$/i.test(f.path) &&
+      !f.path.startsWith('files/datadir-0.2/') && !sidecars.has(f.path)).map((f) => f.path)
+    const biggest = [...files].sort((a, b) => b.bytes - a.bytes).slice(0, 5).map((f) => `${f.path} ${f.bytes}`)
+    expect(total, `${files.length} arquivos; de passagem? ${JSON.stringify(odd)}; maiores: ${biggest.join(', ')}`).toBeLessThan(26 * 1024 * 1024)
   })
 
   test('toda função exportada de src/core e de shared/dates, validate e backup tem vetor dourado', () => {

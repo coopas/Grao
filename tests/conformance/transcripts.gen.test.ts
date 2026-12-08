@@ -21,6 +21,7 @@ import lacunasSaldoReal from './scenarios/lacunas-saldo-real'
 import lacunasGeracaoNasLeituras from './scenarios/lacunas-geracao-nas-leituras'
 import lacunasVisoes from './scenarios/lacunas-visoes'
 import planilhaTabCr from './scenarios/planilha-tab-cr'
+import lacunasReativarEFrases from './scenarios/lacunas-reativar-e-frases'
 
 const SCENARIOS: [string, ScenarioRun][] = [
   ['contas-categorias-etiquetas', contasCategoriasEtiquetas],
@@ -40,7 +41,8 @@ const SCENARIOS: [string, ScenarioRun][] = [
   ['lacunas-saldo-real', lacunasSaldoReal],
   ['lacunas-geracao-nas-leituras', lacunasGeracaoNasLeituras],
   ['lacunas-visoes', lacunasVisoes],
-  ['planilha-tab-cr', planilhaTabCr]
+  ['planilha-tab-cr', planilhaTabCr],
+  ['lacunas-reativar-e-frases', lacunasReativarEFrases]
 ]
 
 test.each(SCENARIOS)('%s', (name, run) => {
