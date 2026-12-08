@@ -1123,6 +1123,11 @@ dependencies = [
 [[package]]
 name = "grao-data"
 version = "0.3.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "gtk"

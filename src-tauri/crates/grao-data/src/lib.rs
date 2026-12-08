@@ -1,4 +1,7 @@
-//! Camada de dados do Grão: tudo o que tem regra, sem Tauri (as próximas tarefas a preenchem).
+//! Camada de dados do Grão: tudo o que tem regra, sem Tauri.
+
+pub mod clock;
+pub mod shared;
 
 /// Versão do pacote, a mesma do app.
 pub fn version() -> &'static str {
