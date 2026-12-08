@@ -499,3 +499,53 @@ fn importar_com_wal_pendente_no_banco_vivo() {
     assert!(!left.iter().any(|n| n.starts_with("anterior-")), "{left:?}");
     assert!(names_in(&b.live).contains(&"Só no wal".to_string()));
 }
+
+/// O par dos dois testes acima no Linux e no macOS: lá renomear por cima de um arquivo aberto passa (quem o segura
+/// fica com o arquivo antigo, já sem nome), e a importação termina. Nada se perde: a cópia de segurança tem tudo o
+/// que havia antes, inclusive os commits que estavam só no `-wal`, e esse `-wal` fica guardado de lado.
+#[cfg(unix)]
+#[test]
+fn banco_vivo_aberto_por_outro_programa_e_trocado_no_unix() {
+    let b = setup("segurado-unix");
+    let held = fs::File::open(&b.live).unwrap();
+    b.run().unwrap();
+    drop(held);
+    assert_eq!(count(&b.live), 3);
+    assert_eq!(count(&b.safety()), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn importar_com_wal_pendente_no_banco_vivo_no_unix() {
+    let b = setup("wal-vivo-unix");
+    let other = rusqlite::Connection::open(&b.live).unwrap();
+    other
+        .execute_batch(
+            "PRAGMA wal_autocheckpoint = 0; INSERT INTO accounts (name, type) VALUES ('Só no wal', 'corrente');",
+        )
+        .unwrap();
+    assert!(fs::metadata(b.s.join("grao.db-wal")).unwrap().len() > 0);
+    b.run().unwrap();
+    let has_it = |p: &Path| -> bool {
+        let c = rusqlite::Connection::open(p).unwrap();
+        c.query_row(
+            "SELECT COUNT(*) FROM accounts WHERE name = 'Só no wal'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+            == 1
+    };
+    assert!(has_it(&b.safety()));
+    assert_eq!(count(&b.live), 3);
+    // A outra conexão continua no banco antigo; ao fechar, ela não mexe no banco novo.
+    drop(other);
+    assert_eq!(count(&b.live), 3);
+    assert!(!has_it(&b.live));
+    let left = names(b.s.path());
+    assert!(
+        left.iter()
+            .any(|n| n.starts_with("anterior-") && n.ends_with(".db-wal")),
+        "{left:?}"
+    );
+}
