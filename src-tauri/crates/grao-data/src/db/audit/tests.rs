@@ -137,12 +137,20 @@ fn generic_channels(db: &Db) -> Vec<String> {
         .into_iter()
         .filter(|(ch, args)| {
             let args = args.as_array().cloned().unwrap_or_default();
-            generic(&call_data(Some(db), &clock, ch, &args))
+            // Um pânico (uma conta que estoura, em depuração) vira a frase genérica no `Api::call`.
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                generic(&call_data(Some(db), &clock, ch, &args))
+            }))
+            .unwrap_or(true)
         })
         .map(|(ch, args)| format!("{ch} {args}"))
         .collect();
     // `backup.exportCsv` grava a planilha de `transactions_csv`; o canal só acrescenta o diálogo e o arquivo.
-    if crate::backup::csv::transactions_csv(db).is_err() {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::backup::csv::transactions_csv(db).is_err()
+    }))
+    .unwrap_or(true)
+    {
         out.push("planilha".to_string());
     }
     // A geração nunca responde erro (registra e segue); uma recorrência que ela não consegue gerar conta aqui.
@@ -163,8 +171,17 @@ fn generic_channels(db: &Db) -> Vec<String> {
 /// Os valores de sonda, como texto SQL (a afinidade da coluna se aplica, como numa gravação de verdade): NULL,
 /// INTEGER, REAL inteiro, REAL quebrado, inteiros além de 2^53, TEXT numérico e não numérico, TEXT que não é UTF-8,
 /// BLOB.
-const PROBES: [&str; 13] = [
+const PROBES: [&str; 22] = [
     "NULL",
+    "9223372036854775807",
+    "-9223372036854775808",
+    "9007199254740992",
+    "-9007199254740992",
+    "9007199254740991",
+    "-9007199254740991",
+    "99999999999",
+    "100000000000",
+    "-100000000000",
     "5",
     "7.0",
     "10.5",
@@ -178,6 +195,41 @@ const PROBES: [&str; 13] = [
     "X'01'",
     "X'35'",
 ];
+
+/// O valor gravado está fora dos limites que a conferência impõe de propósito, mesmo sem canal que falhe na hora:
+/// inteiros além de ±(2^53−1) (a tela receberia o número arredondado; a importação recusa) e centavos além de
+/// `MAX_CENTS` nas colunas somadas (perto de 2^53 a soma fica errada na tela e, com linhas bastantes, passa do
+/// `i64`).
+fn beyond_bounds(db: &Db, table: &str, col: &str, row: i64) -> bool {
+    let Some(rule) = TABLES
+        .iter()
+        .find(|(t, _, _)| *t == table)
+        .and_then(|(_, _, cols)| cols.iter().find(|(c, _)| *c == col))
+        .map(|(_, r)| *r)
+    else {
+        return false;
+    };
+    let (min, max) = match rule {
+        Rule::Int | Rule::OptInt => (-MAX_SAFE, MAX_SAFE),
+        Rule::Cents(min) => (min, crate::shared::money::MAX_CENTS),
+        Rule::Text | Rule::OptText => return false,
+    };
+    db.conn()
+        .query_row(
+            &format!("SELECT {col} FROM {table} WHERE rowid = {row}"),
+            [],
+            |r| {
+                Ok(match r.get_ref(0)? {
+                    rusqlite::types::ValueRef::Integer(i) => i < min || i > max,
+                    rusqlite::types::ValueRef::Real(f) if f == f.trunc() => {
+                        f < min as f64 || f > max as f64
+                    }
+                    _ => false,
+                })
+            },
+        )
+        .unwrap()
+}
 
 /// Toda coluna de toda tabela (menos as presas: a gravação fora delas é recusada pelo CHECK, e a sonda é pulada),
 /// em toda linha do banco semeado, com cada valor de sonda: a conferência marca o valor EXATAMENTE quando algum
@@ -235,12 +287,13 @@ fn a_conferencia_marca_exatamente_o_que_algum_canal_recusa() {
                             probes += 1;
                             let audit = type_audit(db.conn()).unwrap();
                             let channels = generic_channels(&db);
+                            let bounds = beyond_bounds(&db, table, col, *row);
                             if !channels.is_empty() {
                                 flagged += 1;
                             }
-                            if audit.is_empty() != channels.is_empty() {
+                            if audit.is_empty() != (channels.is_empty() && !bounds) {
                                 wrong.push(format!(
-                                    "{table}.{col} (linha {row}) = {v}: conferência {:?}, canais {channels:?}",
+                                    "{table}.{col} (linha {row}) = {v}: conferência {:?}, canais {channels:?}, limites {bounds}",
                                     audit.iter().map(|u| u.table).collect::<Vec<_>>()
                                 ));
                             }
@@ -314,4 +367,63 @@ fn no_maximo_cinco_linhas_por_tabela() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].word, "contas");
     assert_eq!(found[0].rows, (conta + 1..conta + 6).collect::<Vec<i64>>());
+}
+
+/// Linhas que só estouram somadas. 3 lançamentos de 4×10^18 numa conta (cada um já passa de 2^53): marcados, e os
+/// canais estouram. 2 000 lançamentos de 2^53−1 (cerca de 1 024 já estouram o `i64` somados): marcados pelo teto
+/// dos centavos, e os canais também falham: recusa coerente. 2 000 lançamentos de `MAX_CENTS` (somam 2×10^14,
+/// longe de 2^53): nada marcado e todo canal lê.
+#[test]
+fn linhas_que_estouram_somadas_sao_recusadas_e_as_que_cabem_leem() {
+    let insert = |db: &Db, n: usize, cents: &str| {
+        db.transaction(|| -> rusqlite::Result<()> {
+            for _ in 0..n {
+                db.exec(&format!(
+                    "INSERT INTO transactions (kind, status, date, amount_cents, account_id, category_id, description, notes)
+                     SELECT 'receita', 'pago', '2026-12-01', {cents}, 1, id, 'x', '' FROM categories WHERE kind = 'receita' LIMIT 1"
+                ))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+    let db = rich();
+    insert(&db, 3, "4000000000000000000");
+    assert!(!type_audit(db.conn()).unwrap().is_empty());
+    assert!(!generic_channels(&db).is_empty(), "somadas, estouram");
+
+    let db = rich();
+    insert(&db, 2_000, "9007199254740991");
+    let found = type_audit(db.conn()).unwrap();
+    assert_eq!(found[0].table, "transactions");
+    assert!(
+        !generic_channels(&db).is_empty(),
+        "2 000 × (2^53 − 1) passam do i64 somados"
+    );
+
+    let db = rich();
+    insert(&db, 2_000, &crate::shared::money::MAX_CENTS.to_string());
+    assert!(type_audit(db.conn()).unwrap().is_empty());
+    assert_eq!(generic_channels(&db), Vec::<String>::new());
+}
+
+/// Uma preferência da tela gravada por fora como blob vale "não gravada" (`null`): a tela usa o padrão dela. Os
+/// contadores `interno.*` seguem com a leitura deles.
+#[test]
+fn preferencia_da_tela_que_nao_e_texto_vale_nao_gravada() {
+    let db = rich();
+    let clock = FixedClock::at("2026-12-15T12:00:00").unwrap();
+    db.exec("UPDATE settings SET value = X'35' WHERE key = 'ultimaConta'")
+        .unwrap();
+    assert_eq!(
+        call(&db, &clock, "grao:settings.get", json!(["ultimaConta"])),
+        Value::Null
+    );
+    assert!(type_audit(db.conn()).unwrap().is_empty());
+    db.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('ultimoOnde', 'conta:1')")
+        .unwrap();
+    assert_eq!(
+        call(&db, &clock, "grao:settings.get", json!(["ultimoOnde"])),
+        json!("conta:1")
+    );
 }

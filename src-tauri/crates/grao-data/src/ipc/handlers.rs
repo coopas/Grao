@@ -19,7 +19,7 @@ use crate::repo::recurrences::{
     move_recurrence, prepare_archive, prepare_unarchive, remove_recurrence, repair_recurrence,
     restore_recurrence, set_paused, settle_occurrence, update_recurrence,
 };
-use crate::repo::settings::{get_setting, set_setting};
+use crate::repo::settings::{get_ui_setting, set_setting};
 use crate::repo::tags::{list_tags_with_usage, remove_tag, rename_tag};
 use crate::repo::transactions::{
     all_transactions, create_transaction, day_sums, list_tags, list_transactions, move_to_invoice,
@@ -374,7 +374,7 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
             to_json(dashboard(fresh(db, today), kind, &reference, today)?)
         }
 
-        "grao:settings.get" => to_json(get_setting(db, &guard::setting_key(a(0))?)?),
+        "grao:settings.get" => to_json(get_ui_setting(db, &guard::setting_key(a(0))?)?),
         "grao:settings.set" => {
             let key = guard::setting_key(a(0))?;
             let value = guard::setting_value(a(1))?;

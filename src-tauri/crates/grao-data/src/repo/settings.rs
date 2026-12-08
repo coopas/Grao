@@ -24,6 +24,17 @@ pub fn get_setting(db: &Db, key: &str) -> Res<Option<String>> {
     }
 }
 
+/// Uma preferência da tela (`settings.get`): o texto guardado, ou `None` se não há ou se o valor não é texto (um
+/// blob gravado por fora). Diferença declarada do 0.2, que entregava o `Uint8Array` à tela (onde quebraria): com
+/// `null` a tela usa o padrão dela, como numa preferência nunca gravada. Só para as chaves da tela; os contadores
+/// `interno.*` têm a leitura deles (`repo::sequence`).
+pub fn get_ui_setting(db: &Db, key: &str) -> Res<Option<String>> {
+    Ok(match setting_value(db, key)? {
+        Some(JsValue::Text(t)) => Some(t),
+        _ => None,
+    })
+}
+
 pub fn set_setting(db: &Db, key: &str, value: &str) -> Res<()> {
     db.run(
         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

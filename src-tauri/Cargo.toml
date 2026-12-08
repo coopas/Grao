@@ -8,11 +8,16 @@ resolver = "2"
 # `panic` continua `unwind` (o padrão), de propósito: o `catch_unwind` do `Api::call`, do `setup` da casca
 # e do fio do vigia, e a guarda da troca que reabre o banco ao cair, dependem de o pânico desenrolar.
 # Com `panic = "abort"` um pânico fecharia o app em vez de virar "Algo deu errado".
+#
+# `overflow-checks = true`: a conta de dinheiro que estourasse o `i64` em release daria a volta calada (um total
+# errado na tela). Com a conferência ligada ela entra em pânico, que o `Api::call` pega e vira "Algo deu errado"
+# (falha fechada). O custo aqui é desprezível.
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+overflow-checks = true
 
 [package]
 name = "grao"

@@ -802,7 +802,7 @@ fn importar_50_000_lancamentos_linha_por_linha() {
     assert!(big < Duration::from_secs(120), "{big:?}");
 }
 
-/// A conferência de tipos da abertura (`db::audit`): um comando por tabela conferida (9), com 531 ou com 20.331
+/// A conferência de tipos da abertura (`db::audit`): um comando por tabela conferida (8), com 531 ou com 20.331
 /// lançamentos, e nada achado num banco legível.
 #[test]
 fn conferencia_de_tipos_da_abertura_com_531_ou_20_331_lancamentos() {
@@ -816,7 +816,7 @@ fn conferencia_de_tipos_da_abertura_com_531_ou_20_331_lancamentos() {
     let (few, t_few) = measure(&perf_env(100));
     let (many, t_many) = measure(&perf_env(1));
     eprintln!("conferência de tipos: {few} comandos em {t_few:?}; {many} comandos em {t_many:?}");
-    assert_eq!((few, many), (9, 9));
+    assert_eq!((few, many), (8, 8));
     // Folgado: medido em milissegundos.
     assert!(t_many < Duration::from_secs(10), "{t_many:?}");
 }

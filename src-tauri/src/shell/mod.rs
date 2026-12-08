@@ -371,11 +371,17 @@ pub fn run() {
     // `App::run` não volta no desktop: o laço de eventos do tao encerra o processo com o código do `app.exit`.
 }
 
-/// A saída (`will-quit`): para o vigia, faz a cópia do dia se faltar e fecha o banco.
+/// A saída (`will-quit`): para o vigia, faz a cópia do dia se faltar e fecha o banco. Roda no laço de eventos:
+/// um pânico ali não pode subir (atravessaria o laço do sistema e derrubaria o processo sem fechar o banco), então a
+/// cópia e o fechamento têm cada um a sua proteção, e o fechamento roda mesmo se a cópia falhar.
 fn on_exit(watch: &watch::Watch, api: &Api) {
     watch.stop();
-    api.auto_backup();
-    api.close();
+    if catch_unwind(AssertUnwindSafe(|| api.auto_backup())).is_err() {
+        grao_data::report!("saída: a cópia do dia falhou (pânico)");
+    }
+    if catch_unwind(AssertUnwindSafe(|| api.close())).is_err() {
+        grao_data::report!("saída: o banco não fechou (pânico)");
+    }
 }
 
 /// Se a instância única é registrada: em release sempre (lá `user_data` é sempre `None`); em depuração, não com uma
