@@ -198,7 +198,7 @@ test('fatura com o saldo levado adiante nunca aparece como vencida', async () =>
   await userEvent.click(screen.getByRole('button', { name: 'Roxinho' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Fatura de novembro, fechada' }))
   const panel = await screen.findByRole('region', { name: 'Fatura de novembro' })
-  expect(panel).toHaveTextContent('Saldo de R$ 200,00 levado para a fatura de dezembro')
+  // Uma fatura que passou o resto adiante nunca se cobra: sem "Vencida" e sem botão de pagar.
   expect(within(panel).getByText('Fechada')).toBeInTheDocument()
   expect(within(panel).queryByText('Vencida')).toBeNull()
   expect(within(panel).queryByRole('button', { name: /Pagar/ })).toBeNull()
@@ -380,7 +380,7 @@ test('clicar no cartão abre o detalhe com a faixa das faturas por nome e estado
   expect(within(strip).getByRole('button', { name: 'Fatura de novembro, paga' })).toBeInTheDocument()
   expect(within(strip).getByRole('button', { name: 'Fatura de dezembro, aberta' })).toHaveAttribute('aria-current', 'true')
   expect(within(strip).getByRole('button', { name: 'Fatura de janeiro de 2027, prevista' })).toBeInTheDocument()
-  expect(screen.getByRole('region', { name: 'Fatura de dezembro' })).toHaveTextContent('Falta pagarR$ 300,00')
+  expect(screen.getByRole('region', { name: 'Fatura de dezembro' })).toHaveTextContent('Até agoraR$ 300,00')
   await userEvent.click(screen.getByRole('button', { name: 'Cartões' }))
   expect(await screen.findByRole('heading', { name: 'Cartões' })).toBeInTheDocument()
 })

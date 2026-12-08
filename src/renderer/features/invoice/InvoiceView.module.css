@@ -25,8 +25,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--step-size);
+  height: var(--step-size);
   border: 0;
   border-radius: var(--r-full);
   background: transparent;
@@ -48,14 +48,15 @@
 }
 
 .step:focus-visible,
-.month:focus-visible {
+.month:focus-visible,
+.link:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
 .months {
   flex: 1;
   display: flex;
-  gap: 2px;
+  gap: var(--s-1);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -66,11 +67,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  min-width: 52px;
-  padding: var(--s-1) var(--s-3) 5px;
+  padding: var(--s-1) var(--s-3);
   border: 0;
-  border-radius: var(--r-full);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--ink-soft);
   cursor: pointer;
@@ -84,8 +83,13 @@
   color: var(--ink);
 }
 
+/* Previstas: visivelmente mais leves (o texto continua com contraste AA). */
 .month[data-role='prevista'] {
   color: var(--muted);
+}
+
+.month[data-role='prevista'] .monthName {
+  font-weight: var(--fw-regular);
 }
 
 .month[aria-current='true'] {
@@ -97,7 +101,6 @@
 .monthName {
   font-size: var(--fs-label);
   font-weight: var(--fw-medium);
-  line-height: 1.2;
   white-space: nowrap;
 }
 
@@ -107,24 +110,26 @@
   color: var(--muted);
 }
 
-/* Marca do mês: aberta (destaque), a pagar (tinta), vencida (vermelho); as outras, nada. */
-.dot {
-  width: 5px;
-  height: 5px;
-  border-radius: var(--r-full);
-  background: transparent;
+/* Palavrinha sob o mês: só "pagar", "vencida" e "aberta"; nas outras, a linha fica vazia. */
+.mark {
+  min-height: 1lh;
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+  white-space: pre;
 }
 
-.dot[data-mark='aberta'] {
-  background: var(--accent);
+.mark[data-mark='aberta'] {
+  color: var(--accent);
 }
 
-.dot[data-mark='deve'] {
-  background: var(--ink-soft);
+.mark[data-mark='pagar'] {
+  color: var(--ink-soft);
+  font-weight: var(--fw-medium);
 }
 
-.dot[data-mark='vencida'] {
-  background: var(--negative);
+.mark[data-mark='vencida'] {
+  color: var(--negative);
+  font-weight: var(--fw-medium);
 }
 
 /* A fatura escolhida */
@@ -159,9 +164,9 @@
 }
 
 .title {
-  font-size: 22px;
+  font-size: var(--fs-heading);
   font-weight: var(--fw-regular);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-tight);
 }
 
 .dates {
@@ -170,11 +175,12 @@
 }
 
 .state {
-  padding: 2px var(--s-2);
+  padding: 0 var(--s-2);
   border-radius: var(--r-full);
   background: var(--chip);
   font-size: var(--fs-small);
   font-weight: var(--fw-medium);
+  line-height: var(--s-5);
   color: var(--ink-soft);
 }
 
@@ -193,13 +199,14 @@
   color: var(--negative);
 }
 
-/* O que falta: o ponto focal da fatura. */
+/* O número em destaque (o que pagar agora, ou o que a aberta já tem) com a ação de pagar embaixo. */
 .focal {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: var(--s-2);
   margin-left: auto;
+  text-align: right;
 }
 
 .focalLabel {
@@ -215,10 +222,78 @@
   color: var(--positive);
 }
 
-.focal[data-kind='paga'] .figure,
-.focal[data-kind='nada'] .figure,
-.focal[data-kind='levado'] .figure {
+.focal[data-kind='previsto'] .figure {
+  color: var(--ink-soft);
+}
+
+.when {
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
+}
+
+.when[data-overdue] {
+  color: var(--negative);
+  font-weight: var(--fw-medium);
+}
+
+.paid {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.paid svg {
+  color: var(--accent);
+}
+
+.paid small {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-regular);
   color: var(--muted);
+}
+
+.passed {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+.amount {
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.pay {
+  margin-top: var(--s-1);
+}
+
+/* "A fatura de dezembro (R$ X) se paga separada." */
+.separate {
+  margin-top: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-2xs);
+  background: transparent;
+  font: inherit;
+  font-weight: var(--fw-medium);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: var(--s-1);
+  cursor: pointer;
 }
 
 /* Extrato: as linhas que somam até o resultado. */
@@ -277,21 +352,11 @@
 
 .result dd {
   font-size: var(--fs-lead);
-  font-weight: var(--fw-semibold);
+  font-weight: var(--fw-amount);
 }
 
 .result[data-kind='credito'] dd {
   color: var(--positive);
-}
-
-.note {
-  margin-top: var(--s-2);
-  font-size: var(--fs-label);
-  color: var(--muted);
-}
-
-.pay {
-  margin-top: var(--s-2);
 }
 
 /* Fatura vazia: calma, dentro da área da fatura. */
@@ -366,7 +431,7 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: var(--s-3);
-  min-height: 52px;
+  min-height: var(--s-9);
   padding: var(--s-2) var(--s-4) var(--s-2) var(--s-5);
   border-top: 1px solid var(--line);
 }
@@ -394,8 +459,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--tool-size);
+  height: var(--tool-size);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -412,7 +477,7 @@
   box-shadow: var(--focus-ring);
 }
 
-/* Confirmação (excluir parcela, mexer em fatura fechada) */
+/* Confirmação de exclusão (parcela: "só esta" ou "esta e as próximas") */
 .confirm {
   display: flex;
   flex-direction: column;
@@ -444,7 +509,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--s-1);
   padding: var(--s-3) var(--s-4);
   border: 1px solid var(--card-edge);
   border-radius: var(--r-md);
@@ -457,10 +522,15 @@
   cursor: pointer;
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
 .scope small {
   font-size: var(--fs-small);
   font-weight: var(--fw-regular);
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .scope:hover {

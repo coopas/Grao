@@ -120,11 +120,15 @@
 
   /* Tipografia */
   --font: 'Outfit Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  /* O menor texto funcional (palavrinhas de estado sob o mês da faixa de faturas). */
+  --fs-tiny: 11px;
   --fs-label: 13px;
   --fs-small: 12px;
   --fs-body: 14px;
   --fs-menu: 15px;
   --fs-lead: 16px;
+  /* Título de um painel ou de uma janela (a fatura escolhida, gaveta e modal). */
+  --fs-heading: 22px;
   --fs-title: 30px;
   --fs-figure: 40px;
   /* Número em destaque de um cartão da grade (saldo da conta, devido do cartão). */
