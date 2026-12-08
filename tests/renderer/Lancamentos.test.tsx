@@ -267,6 +267,13 @@ test('grupos por dia: rótulos e total líquido do dia sem transferências nem p
     ['2026-12-07', 7500],
     ['2026-12-06', -100]
   ])
+  // Dia só com pendentes e transferências: nenhum total (um "R$ 0,00" no título não diz nada).
+  const quiet = groupByDay([
+    tx({ id: 6, date: '2026-12-05', kind: 'despesa', amountCents: 700, status: 'pendente' }),
+    tx({ id: 7, date: '2026-12-05', kind: 'transferencia', amountCents: 999 })
+  ] as never)
+  expect(quiet.map((g) => [g.netCents, g.counted])).toEqual([[0, false]])
+  expect(groups.map((g) => g.counted)).toEqual([true, true])
 })
 
 test('filtro de categoria lista as arquivadas num grupo "Arquivadas" no fim', async () => {

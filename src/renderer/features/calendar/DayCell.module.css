@@ -134,6 +134,27 @@
   white-space: nowrap;
 }
 
+/* Dia com espaço (cada marca cabe em duas linhas): o nome quebra numa segunda linha em vez de cortar. */
+.marks[data-wrap] .mark {
+  align-items: flex-start;
+}
+
+.marks[data-wrap] .label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.marks[data-wrap] .dot {
+  margin-top: calc(0.65em - var(--calendar-dot) / 2);
+}
+
+.marks[data-wrap] .icon {
+  margin-top: 0.15em;
+}
+
 .amount {
   flex: none;
   font-weight: var(--fw-medium);

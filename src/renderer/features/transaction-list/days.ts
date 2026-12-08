@@ -6,6 +6,8 @@ export interface DayGroup {
   rows: Transaction[]
   /** Receitas pagas menos despesas pagas do dia; transferências não entram. */
   netCents: number
+  /** Há alguma receita ou despesa paga no dia (senão o total não é mostrado). */
+  counted: boolean
 }
 
 /** Agrupa a lista (já em ordem de data decrescente) por dia. */
@@ -14,10 +16,11 @@ export function groupByDay(rows: Transaction[]): DayGroup[] {
   for (const tx of rows) {
     let group = groups[groups.length - 1]
     if (!group || group.date !== tx.date) {
-      group = { date: tx.date, rows: [], netCents: 0 }
+      group = { date: tx.date, rows: [], netCents: 0, counted: false }
       groups.push(group)
     }
     group.rows.push(tx)
+    if (tx.status === 'pago' && tx.kind !== 'transferencia') group.counted = true
     if (tx.status === 'pago') {
       if (tx.kind === 'receita') group.netCents += tx.amountCents
       else if (tx.kind === 'despesa') group.netCents -= tx.amountCents

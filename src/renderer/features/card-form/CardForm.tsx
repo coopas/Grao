@@ -218,7 +218,7 @@ export function CardForm({ card, onClose }: CardFormProps) {
               {shortNote && <p>{shortNote}</p>}
             </>
           ) : (
-            <p>Escolha os dois dias para ver em que fatura cada compra entra.</p>
+            <p className={styles.help}>Escolha os dois dias para ver em que fatura cada compra entra.</p>
           )}
         </div>
         {change && (

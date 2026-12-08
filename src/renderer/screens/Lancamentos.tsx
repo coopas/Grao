@@ -529,7 +529,7 @@ export function Lancamentos() {
                   <section key={group.date} className={styles.day} aria-label={dayLabel(group.date, localDate(today))}>
                     <header className={styles.dayHeader}>
                       <h2>{dayLabel(group.date, localDate(today))}</h2>
-                      <span data-sign={Math.sign(group.netCents)}>{formatBRL(group.netCents, { sign: true })}</span>
+                      {group.counted && <span data-sign={Math.sign(group.netCents)}>{formatBRL(group.netCents, { sign: true })}</span>}
                     </header>
                     <ul className={styles.rows}>
                       {group.rows.map((tx) => (

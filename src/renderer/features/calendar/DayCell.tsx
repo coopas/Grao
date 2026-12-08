@@ -56,6 +56,8 @@ export const DayCell = memo(function DayCell({ date, outside, today, selected, f
   const room = Math.max(0, lines - (hasTotal ? 1 : 0))
   const shown = marks.slice(0, room)
   const more = marks.length - shown.length
+  // Com linha sobrando para cada marca ocupar duas, o nome quebra em vez de virar reticências.
+  const roomy = shown.length * 2 + (hasTotal ? 1 : 0) <= lines
   const isToday = date === today
 
   const sentences = [...marks.map((m) => m.text.sentence), ...(hasTotal ? [dayTotalSentence(total)] : []), ...closings.map((c) => c.sentence)]
@@ -94,7 +96,7 @@ export const DayCell = memo(function DayCell({ date, outside, today, selected, f
         )}
       </div>
       {(shown.length > 0 || hasTotal) && (
-        <ul className={styles.marks} aria-hidden>
+        <ul className={styles.marks} data-wrap={roomy || undefined} aria-hidden>
           {shown.map(({ item, text }) => {
             const amount = text.cents !== null && text.cents !== 0
             return (
