@@ -50,7 +50,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:web
-      - run: npm run test:rust
+      # Sem parar no primeiro binário de teste que falha: a falha de um não esconde a dos outros.
+      - run: npm run test:rust -- --no-fail-fast
       - run: npm run cargo -- clippy --workspace --all-targets -- -D warnings
       - run: npm run cargo -- fmt --all --check
 
