@@ -18,6 +18,7 @@ import type { BillAction } from './RecurrenceDialogs'
 import { relativeDay } from '../../dueText'
 import { chargesThrough, dateWords, frequencyText, whenWords } from './recurrenceText'
 import { termEndedText, termInfo, termLeftText, termWords } from './term'
+import { useTakenAhead } from './useTerms'
 import styles from './RecurrenceDetail.module.css'
 
 interface Props {
@@ -52,7 +53,9 @@ export function RecurrenceDetail({ bill, overdue = null, accounts, cards, catego
   let when: string
   // Com fim, a próxima diz qual é ("2 de 3"); a que já não cobra diz quando terminou ("Terminou em 10 de março (3 de 3)").
   const term = bill.nextDate ? termInfo(bill, bill.nextDate) : null
-  const left = ended ? null : termLeftText(bill, today)
+  // O que falta conta só o que ainda vai entrar: as pagas antes do dia (de qualquer data) já não contam.
+  const taken = useTakenAhead(ended ? null : bill, today)
+  const left = ended || !taken ? null : termLeftText(bill, taken, today)
   if (ended)
     when = !bill.endDate
       ? 'Encerrada'

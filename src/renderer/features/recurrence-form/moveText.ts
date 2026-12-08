@@ -52,8 +52,10 @@ export interface MoveWords {
   late: { how: LateHow; why: string | null } | null
   /** Mudanças de valor que passam para a nova; `already`: já valia antes de hoje (a nova segue com esse valor). */
   steps: { fromDate: ISODate; amountCents: number; already: boolean }[]
-  /** Conta com fim: as cobranças que faltam (a nova faz esse número, no dia novo) e a data da última delas. */
+  /** Conta com prazo: as cobranças que faltam (a nova faz esse número, no dia novo) e a data da última delas. */
   term: { left: number; last: ISODate } | null
+  /** Limite de data (não é prazo) que a nova herda. */
+  endDate: ISODate | null
   /** Meses ('AAAA-MM') que ficam sem cobrança pela data escolhida à mão. */
   skippedMonths: string[]
   /** Mês que a data escolhida à mão cobraria duas vezes. */
@@ -104,7 +106,7 @@ export function moveSentences(w: MoveWords): string[] {
         ? `faz a última cobrança que falta e termina depois dela`
         : `faz as ${w.term.left} cobranças que faltam, até ${d(w.term.last)}`
     )
-  }
+  } else if (w.endDate) parts.push(`termina, como a antiga, depois de ${d(w.endDate)}`)
   if (parts.length === 2 && ahead.length <= 1) out.push(`${capital(parts[0])} e ${parts[1]}.`)
   else for (const p of parts) out.push(`${capital(p)}.`)
 

@@ -111,7 +111,7 @@ export function Recorrentes() {
     <>
       <ScreenHeader
         title="Contas fixas"
-        subtitle="O que cobra sozinho todo mês, até você parar"
+        subtitle="O que cobra sozinho todo mês, até você parar ou até o prazo acabar"
         actions={list && list.length > 0 ? newButton : undefined}
         launch={list && list.length === 0 ? 'secondary' : 'primary'}
       />

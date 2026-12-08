@@ -29,13 +29,15 @@ interface Props {
   invalid: boolean
   /** A prévia: "3 cobranças: 10 de janeiro, 10 de fevereiro e 10 de março. R$ 1.500,00 no total." */
   preview: string | null
+  /** Na edição, de onde se conta: "Contando desde a 1ª cobrança, em 10 de novembro." */
+  note?: string | null
 }
 
 /**
  * "Até quando": um empréstimo de 3 parcelas fica 3 meses e para sozinho. O número de vezes vira a data da última
  * cobrança (quem chama conta pela agenda); a prévia diz as datas e o total antes de salvar.
  */
-export function TermField({ id, kind, onKind, times, onTimes, until, onUntil, min, error, invalid, preview }: Props) {
+export function TermField({ id, kind, onKind, times, onTimes, until, onUntil, min, error, invalid, preview, note = null }: Props) {
   const ids = { times: `${id}-vezes`, until: `${id}-ate`, note: `${id}-prazo-nota` }
   return (
     <div className={styles.field}>
@@ -73,6 +75,7 @@ export function TermField({ id, kind, onKind, times, onTimes, until, onUntil, mi
               <DateInput id={ids.until} value={until} min={min} invalid={invalid} describedBy={ids.note} onChange={onUntil} />
             </>
           )}
+          {kind === 'vezes' && note && <p className={styles.hint}>{note}</p>}
           <div id={ids.note} aria-live="polite">
             {error ?? (preview && <p className={styles.hint}>{preview}</p>)}
           </div>

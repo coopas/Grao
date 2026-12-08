@@ -29,6 +29,7 @@ import { chargesThrough, dateWords, datesSpan, firstChargeOn, parseDay, whenWord
 import { isEnded } from './billInfo'
 import { nthCharge, TERM_TIMES_MAX, termDates, termPreview, termTotal } from './term'
 import { TermField, type TermKind } from './TermField'
+import { useTakenAhead } from './useTerms'
 import styles from './RecurrenceForm.module.css'
 
 /** O que o formulário faz: cria; edita nome, categoria e o lançar sozinho; ou muda o dia (ou onde cobra). */
@@ -217,8 +218,17 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       : term.kind === 'data' && term.until !== '' && isTxDate(term.until)
         ? term.until
         : null
-  const termList =
-    termSchedule && termEnd && termEnd >= termSchedule.startDate ? chargesThrough({ ...termSchedule, endDate: termEnd }, termSchedule.startDate, termEnd) : []
+  // As datas do prazo, contadas uma vez por agenda e fim (um prazo diário longo tem milhares).
+  const termUnit = termSchedule?.unit
+  const termEvery = termSchedule?.every
+  const termStart = termSchedule?.startDate
+  const termList = useMemo(
+    () =>
+      termUnit && termEvery && termStart && termEnd && termEnd >= termStart
+        ? chargesThrough({ unit: termUnit, every: termEvery, startDate: termStart, endDate: termEnd }, termStart, termEnd)
+        : [],
+    [termUnit, termEvery, termStart, termEnd]
+  )
   const untilBefore = term.kind === 'data' && !!termSchedule && !!termEnd && termEnd < termSchedule.startDate
   /** O que não deixa salvar o prazo, numa frase; `null` se está certo. */
   const termProblem: string | null = (() => {
@@ -237,23 +247,31 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   })()
   const termMoney = termList.length === 0 ? null : editing && stored ? termTotal(stored.amounts, termList) : cents !== null ? cents * termList.length : null
 
-  // Mudar o dia de uma conta com fim: a nova faz o NÚMERO de cobranças que a antiga ainda faria (depois da última
-  // dela), contadas na agenda nova; a data final da antiga não serve (o dia 10 → 20 com fim em 10 de março perderia
-  // a de março). `moveLeft`: quantas faltam; `moveEnd`: a última delas no dia novo.
+  // Mudar o dia de uma conta com prazo (o fim é uma cobrança dela): a nova faz o NÚMERO de cobranças que ainda vão
+  // entrar, contadas na agenda nova; a data final da antiga não serve (o dia 10 → 20 com fim em 10 de março perderia
+  // a de março). As que já têm lançamento (pagas antes do dia, em qualquer data) ficam com a antiga e não contam.
+  // Um limite de data (Encerrar, ou "Até uma data" fora do dia de cobrança) continua sendo data: a nova o herda.
+  // `moveLeft`: quantas faltam; `moveEnd`: a última delas no dia novo.
   const oldTerm = moving && stored && plan ? termDates(stored) : null
-  const moveLeft = oldTerm && plan ? (plan.charged ? oldTerm.filter((d) => d > lastDate).length : oldTerm.length) : null
+  const taken = useTakenAhead(oldTerm ? (stored ?? null) : null, today)
+  const termLoading = !!oldTerm && !taken
+  const moveLeft =
+    oldTerm && plan && taken ? oldTerm.filter((d) => (!plan.charged || d > lastDate) && !taken.has(d)).length : null
   const moveSchedule = moving && startValid && !Number.isNaN(everyN) ? { unit, every: everyN, startDate: start } : null
   const moveEnd = moveLeft && moveSchedule ? nthCharge(moveSchedule, moveLeft) : null
   // A data final que a nova recebe: a última que falta. Com cobrança feita, nunca antes do dia seguinte à última da
-  // antiga (a api só aceita fim de ontem em diante, e a antiga, estendida antes do pedido, precisa passar dela): uma
-  // cobrança atrasada que entra agora e é a única que falta termina ali, e qualquer data até a cobrança seguinte faz
-  // o mesmo (`moveKeepOk` confere).
+  // antiga (a api só aceita fim de ontem em diante): uma cobrança atrasada que entra agora e é a única que falta
+  // termina ali, e qualquer data até a cobrança seguinte faz o mesmo (`moveKeepOk` confere).
   const afterOld = addDays(lastDate, 1)
   const moveKeepEnd = moveEnd && plan ? (plan.charged && moveEnd < afterOld ? afterOld : moveEnd) : null
   const moveKeepOk =
     !moveKeepEnd || !moveSchedule || chargesThrough({ ...moveSchedule, endDate: moveKeepEnd }, start ?? '', moveKeepEnd).length === moveLeft
-  // Nada sobra para a nova (a última da antiga fica com ela), ou o prazo não dá para levar: não salva.
-  const endsBefore = moving && moveLeft !== null && startValid && (moveLeft === 0 || !moveEnd || !moveKeepOk)
+  // A nova herda a data final da antiga (a api), e recusa começar depois dela. Com prazo, a nova começa até a última
+  // cobrança da antiga (para cobrar depois, mais vezes em Editar); nada sobra para a nova (a última fica com a
+  // antiga), ou o prazo não dá para levar: não salva. Com limite de data, a regra de sempre.
+  const startsAfterEnd = moving && !!stored?.endDate && startValid && stored.endDate < start
+  const termBlocked = moving && moveLeft !== null && startValid && (moveLeft === 0 || !moveEnd || !moveKeepOk)
+  const endsBefore = startsAfterEnd || termBlocked
   const invoiceCard = catchUpDate && parsed?.cardId != null ? parsed.cardId : null
   const invoiceFor = useInvoiceChoices(invoiceCard, catchUpDate ?? today)
   const { data: invoiceViews } = useInvoices(invoiceCard)
@@ -382,28 +400,19 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       }
       if (!plan) return
       // Encerrar a antiga, criar a nova e passar as mudanças de valor: um pedido só, tudo ou nada. A nova herda a
-      // data final da antiga; numa conta com fim, a que conta é a das cobranças que faltam no dia novo
-      // (`moveKeepEnd`). Se a da antiga já dá o mesmo número de cobranças, nada mais. Se fica antes da primeira
-      // cobrança nova, a api recusaria a nova: a antiga recebe antes a data certa (e volta à dela se o pedido falhar).
-      // Senão, a nova recebe a data certa logo depois.
+      // data final da antiga; numa conta com prazo, a que conta é a das cobranças que faltam no dia novo
+      // (`moveKeepEnd`). Se a herdada já dá o mesmo número, nada mais; senão, a nova recebe a data certa logo depois.
       const { endDate: _end, ...newBill } = input
       const oldEnd = stored.endDate
-      const target = oldEnd !== null && moveKeepEnd !== null && moveSchedule && start ? moveKeepEnd : null
-      const inheritedOk =
-        target === null || (oldEnd !== null && oldEnd >= start! && chargesThrough({ ...moveSchedule!, endDate: oldEnd }, start!, oldEnd).length === moveLeft)
-      const before = !inheritedOk && oldEnd !== null && oldEnd < start!
-      if (before && target) {
-        const extended = await callApi(() => grao.recurrences.end(stored.id, target))
-        if (!extended.ok) {
-          if (!showErrors(extended.codes ?? [])) toast.show(extended.error)
-          return
-        }
-      }
+      const fixEnd =
+        oldTerm && oldEnd !== null && moveKeepEnd !== null && moveSchedule && start
+          ? chargesThrough({ ...moveSchedule, endDate: oldEnd }, start, oldEnd).length !== moveLeft
+          : false
       const result = await callApi(() => grao.recurrences.move(stored.id, { lastDate, input: newBill, steps: carriedSteps }))
       if (result.ok) {
         const moved = `“${stored.description}” agora cobra a partir de ${dateWords(input.startDate, today)}`
-        if (!inheritedOk && !before && target) {
-          const fixed = await callApi(() => grao.recurrences.end(result.value.id, target))
+        if (fixEnd && moveKeepEnd) {
+          const fixed = await callApi(() => grao.recurrences.end(result.value.id, moveKeepEnd))
           if (!fixed.ok) {
             // A mudança ficou; só o fim não: dito com todas as letras, e onde acertar.
             toast.show(
@@ -418,18 +427,6 @@ export function RecurrenceForm({ mode, onClose }: Props) {
         await invalidateAll()
         onClose()
         return
-      }
-      if (before && oldEnd !== null) {
-        // O pedido falhou: a antiga volta a terminar onde terminava.
-        const back = await callApi(() => grao.recurrences.end(stored.id, oldEnd))
-        if (!back.ok) {
-          toast.show(
-            `Não deu para mudar o dia, e “${stored.description}” ficou terminando em ${dateWords(target!, today)}, não em ${dateWords(oldEnd, today)}. Para acertar, use Encerrar nela.`
-          )
-          await invalidateAll()
-          onClose()
-          return
-        }
       }
       if (result.codes?.includes('encerrada')) {
         // Já foi mudada por outro caminho (um envio repetido): a lista se atualiza e a gaveta fecha.
@@ -541,6 +538,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
           late: start < today && (catchingUp || overdueStart) ? { how: lateHow, why: overdueStart && !askMonth ? monthName(start.slice(0, 7)) : null } : null,
           steps: carried,
           term: moveLeft && moveEnd ? { left: moveLeft, last: moveEnd } : null,
+          endDate: oldTerm ? null : stored.endDate,
           skippedMonths,
           doubleMonth
         })
@@ -801,7 +799,8 @@ export function RecurrenceForm({ mode, onClose }: Props) {
               </p>
             ) : null
           }
-          preview={termList.length > 0 ? termPreview(termList, termMoney, today) : null}
+          preview={termList.length > 0 ? termPreview(termList, termMoney, today, editing ? 'no total (desde a 1ª)' : 'no total') : null}
+          note={editing && stored ? `Contando desde a 1ª cobrança, em ${dateWords(stored.startDate, today)}.` : null}
         />
       )}
 
@@ -817,10 +816,13 @@ export function RecurrenceForm({ mode, onClose }: Props) {
 
       {endsBefore && stored?.endDate && startValid && (
         <p className={styles.error} role="alert" data-field-error>
-          {moveLeft === 0
-            ? `“${stored.description}” não tem mais cobranças depois de ${dateWords(lastDate, today)}: não sobra nenhuma para o novo dia.`
-            : `Não dá para levar as ${moveLeft} cobranças que faltam para o novo dia.`}{' '}
-          Se quer parar de cobrar, use Encerrar.
+          {!oldTerm
+            ? `Esta conta termina em ${dateWords(stored.endDate, today)}, antes da primeira cobrança no novo dia. Se quer parar de cobrar, use Encerrar.`
+            : moveLeft === 0
+              ? `“${stored.description}” não tem mais cobranças depois de ${dateWords(lastDate, today)}: não sobra nenhuma para o novo dia. Se quer parar de cobrar, use Encerrar.`
+              : startsAfterEnd
+                ? `A última cobrança desta conta é em ${dateWords(stored.endDate, today)}: a nova tem de começar até lá. Para cobrar mais vezes, use Editar.`
+                : `Não dá para levar as ${moveLeft} cobranças que faltam para o novo dia. Se quer parar de cobrar, use Encerrar.`}
         </p>
       )}
       {errors.plano && !endsBefore && (
@@ -841,7 +843,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
           <Button variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
-          <Button variant="primary" type="submit" form={ids.form} disabled={saving || !accounts || !cards || !categories || endsBefore}>
+          <Button variant="primary" type="submit" form={ids.form} disabled={saving || !accounts || !cards || !categories || endsBefore || termLoading}>
             {mode.kind === 'new' ? 'Criar conta fixa' : 'Salvar'}
           </Button>
         </div>

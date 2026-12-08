@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import type { RecurrenceUnit } from '../../src/shared/types'
 import {
-  nthCharge, TERM_TIMES_MAX, termDates, termEndedText, termInfo, termLeft, termLeftText, termLookup, termPreview, termTotal, termWords
+  generatedUntil, isTerm, nthCharge, TERM_TIMES_MAX, termDates, termEndedText, termInfo, termLeft, termLeftText, termLookup, termPreview,
+  termTotal, termWords
 } from '../../src/renderer/features/recurrence-form/term'
 
 // O prazo de uma conta fixa ("3 vezes"): a data da última, qual cobrança é cada uma ("2 de 3") e quanto falta,
@@ -86,8 +87,15 @@ describe('termInfo: qual cobrança é ("2 de 3")', () => {
     expect(termWords({ index: 2, total: 3 })).toBe('2 de 3')
   })
 
-  test('fim que não cai num dia de cobrança (o "Encerrar" de uma data qualquer): conta as que cabem', () => {
-    expect(termInfo(plan('mes', 1, '2026-11-10', '2027-01-25'), '2027-01-10')).toEqual({ index: 3, total: 3 })
+  test('fim que não cai num dia de cobrança (o "Encerrar" de uma data qualquer, "Até uma data" fora do dia): limite de data, sem "k de N"', () => {
+    const limit = plan('mes', 1, '2026-11-10', '2027-01-25')
+    expect(isTerm(limit)).toBe(false)
+    expect(termInfo(limit, '2027-01-10')).toBeNull()
+    expect(termDates(limit)).toBeNull()
+    expect(isTerm(loan)).toBe(true)
+    // Até uma data num dia de cobrança é prazo, como o número de vezes.
+    expect(isTerm(plan('mes', 1, '2027-01-31', '2027-02-28'))).toBe(true)
+    expect(isTerm(plan('semana', 2, '2026-12-01', '2026-12-08'))).toBe(false)
   })
 
   test('dia 31 em fevereiro: a cobrança presa ao último dia é reconhecida', () => {
@@ -119,19 +127,47 @@ describe('as frases', () => {
   const loan = {
     ...plan('mes', 1, '2026-11-10', '2027-01-10'),
     generatedThrough: today,
+    state: 'ativa' as const,
     amounts: [{ fromDate: '2026-11-10', amountCents: 50_000 }]
   }
+  const none = new Set<string>()
 
   test('o que falta: o número, o total (com as mudanças de valor) e a última data', () => {
-    expect(termLeft(loan)).toEqual(['2026-12-10', '2027-01-10'])
-    expect(plain(termLeftText(loan, today))).toBe('Faltam 2 de 3 · R$ 1.000,00 até 10 de janeiro de 2027')
-    expect(plain(termLeftText({ ...loan, generatedThrough: '2026-12-10' }, today))).toBe('Falta a última (3 de 3) · R$ 500,00 em 10 de janeiro de 2027')
-    expect(plain(termLeftText({ ...loan, generatedThrough: null }, today))).toBe('3 cobranças · R$ 1.500,00 até 10 de janeiro de 2027')
+    expect(termLeft(loan, none, today)).toEqual(['2026-12-10', '2027-01-10'])
+    expect(plain(termLeftText(loan, none, today))).toBe('Faltam 2 de 3 · R$ 1.000,00 até 10 de janeiro de 2027')
+    expect(plain(termLeftText({ ...loan, generatedThrough: '2026-12-10' }, none, today))).toBe('Falta a última (3 de 3) · R$ 500,00 em 10 de janeiro de 2027')
+    expect(plain(termLeftText({ ...loan, generatedThrough: null }, none, today))).toBe('3 cobranças · R$ 1.500,00 até 10 de janeiro de 2027')
     const raised = { ...loan, amounts: [...loan.amounts, { fromDate: '2027-01-01', amountCents: 60_000 }] }
-    expect(termTotal(raised.amounts, termLeft(raised)!)).toBe(110_000)
-    expect(plain(termLeftText(raised, today))).toBe('Faltam 2 de 3 · R$ 1.100,00 até 10 de janeiro de 2027')
-    expect(plain(termLeftText({ ...loan, generatedThrough: '2027-01-10' }, today))).toBeNull()
-    expect(plain(termLeftText({ ...loan, endDate: null }, today))).toBeNull()
+    expect(termTotal(raised.amounts, termLeft(raised, none, today)!)).toBe(110_000)
+    expect(plain(termLeftText(raised, none, today))).toBe('Faltam 2 de 3 · R$ 1.100,00 até 10 de janeiro de 2027')
+    expect(plain(termLeftText({ ...loan, generatedThrough: '2027-01-10' }, none, today))).toBeNull()
+    expect(plain(termLeftText({ ...loan, endDate: null }, none, today))).toBeNull()
+  })
+
+  test('o que falta não conta o que já tem lançamento: uma, duas (fora de ordem) pagas antes do dia; a apagada volta', () => {
+    // A 2ª (10/12) paga antes do dia: falta só a última.
+    expect(plain(termLeftText(loan, new Set(['2026-12-10']), today))).toBe('Falta a última (3 de 3) · R$ 500,00 em 10 de janeiro de 2027')
+    // 4 vezes, a 2ª e a 4ª pagas antes do dia (a 3ª não): faltam 1, a 3ª.
+    const four = { ...loan, endDate: '2027-02-10' }
+    expect(termLeft(four, new Set(['2026-12-10', '2027-02-10']), today)).toEqual(['2027-01-10'])
+    expect(plain(termLeftText(four, new Set(['2026-12-10', '2027-02-10']), today))).toBe('Falta a última (3 de 4) · R$ 500,00 em 10 de janeiro de 2027')
+    // Paga antes do dia e depois apagada: sem linha, a geração a cobra de novo; conta.
+    expect(termLeft(four, none, today)).toEqual(['2026-12-10', '2027-01-10', '2027-02-10'])
+  })
+
+  test('de onde conta (o mesmo ponto do nextDate da api): cursor; pausada, nunca antes de ontem; cursor ilegível, ontem', () => {
+    expect(generatedUntil({ ...loan, generatedThrough: '2026-11-30' }, today)).toBe('2026-11-30')
+    expect(generatedUntil({ ...loan, generatedThrough: '2026-11-30', state: 'pausada' }, today)).toBe('2026-12-07')
+    expect(generatedUntil({ ...loan, generatedThrough: null }, today)).toBe('2026-11-09')
+    expect(generatedUntil({ ...loan, generatedThrough: 'lixo' }, today)).toBe('2026-12-07')
+    // Relógio voltado (cursor depois de hoje): como a api, conta depois do cursor.
+    expect(generatedUntil({ ...loan, generatedThrough: '2026-12-20', state: 'pausada' }, today)).toBe('2026-12-20')
+  })
+
+  test('a prévia de um prazo diário longo escreve só as datas que mostra', () => {
+    const daily = termDates(plan('dia', 1, '2027-01-01', '2999-12-31'))!
+    expect(daily.length).toBeGreaterThan(300_000)
+    expect(plain(termPreview(daily, null, today))).toBe(`${daily.length} cobranças, de 1º de janeiro de 2027 a 31 de dezembro de 2999.`)
   })
 
   test('como terminou: a última e a contagem; a de hoje; o fim ainda por vir (encerrada para hoje) fica com a frase de sempre', () => {

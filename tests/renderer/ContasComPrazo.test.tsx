@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   cards: { list: vi.fn(), choices: vi.fn(), invoices: vi.fn() },
   categories: { list: vi.fn() },
   transactions: { list: vi.fn() },
+  calendar: { get: vi.fn() },
   recurrences: {
     list: vi.fn(), create: vi.fn(), update: vi.fn(), setPaused: vi.fn(), end: vi.fn(), changeAmount: vi.fn(), repair: vi.fn(),
     remove: vi.fn(), restore: vi.fn(), move: vi.fn()
@@ -34,6 +35,7 @@ grao.cards = api.cards as unknown as GraoApi['cards']
 grao.categories = api.categories as unknown as GraoApi['categories']
 grao.transactions = api.transactions as unknown as GraoApi['transactions']
 grao.recurrences = api.recurrences as unknown as GraoApi['recurrences']
+grao.calendar = api.calendar as unknown as GraoApi['calendar']
 
 const accounts = [{ id: 1, name: 'Nubank', type: 'corrente', initialBalanceCents: 0, archived: false, balanceCents: 100_000 }]
 const roxinho = {
@@ -60,6 +62,9 @@ const quitado = bill({
   id: 6, description: 'Financiamento', startDate: '2026-08-10', endDate: '2026-10-10', state: 'encerrada', nextDate: null, monthCents: 0
 })
 
+/** Cobranças pagas antes do dia: conta fixa e data da ocorrência. */
+let paidAhead: { id: number; date: string }[] = []
+
 const ok = <T,>(value: T) => ({ ok: true as const, value })
 const asRecurrence = (r: RecurrenceSummary): Recurrence => r
 
@@ -84,6 +89,16 @@ beforeEach(() => {
   api.cards.invoices.mockReset().mockResolvedValue({ ok: true, value: [] })
   api.categories.list.mockReset().mockResolvedValue(categories)
   api.transactions.list.mockReset().mockResolvedValue({ rows: [], total: 0 })
+  paidAhead = []
+  // O calendário mostra a cobrança paga antes do dia no dia da ocorrência (é de onde a tela tira o que já foi pago).
+  api.calendar.get.mockReset().mockImplementation(async (from: string, to: string) =>
+    paidAhead
+      .filter((p) => p.date >= from && p.date <= to)
+      .map((p) => ({
+        type: 'lancamento', date: p.date, amountCents: 50_000,
+        tx: { id: 900 + p.id, kind: 'despesa', status: 'pago', date: '2026-12-01', amountCents: 50_000, recurrence: { id: p.id, date: p.date } }
+      }))
+  )
   for (const fn of Object.values(api.recurrences)) fn.mockReset()
   api.recurrences.list.mockResolvedValue([emprestimo, quitado])
   api.recurrences.create.mockResolvedValue(ok(asRecurrence(emprestimo)))
@@ -218,7 +233,7 @@ test('na lista: a próxima diz "2 de 3" e o selo, quando termina; a terminada di
   renderScreen()
   const row = (await screen.findByRole('button', { name: 'Empréstimo' })).closest('li') as HTMLElement
   expect(row).toHaveTextContent(`${nextChargeText('2026-12-10', '2026-12-08')} · 2 de 3`)
-  expect(row).toHaveTextContent('Encerra em 10 de janeiro de 2027')
+  expect(row).toHaveTextContent('Termina em 10 de janeiro de 2027')
   expect(row).toHaveTextContent('Todo mês, dia 10')
   await userEvent.click(screen.getByRole('button', { name: /Encerradas \(1\)/ }))
   const ended = (await screen.findByRole('button', { name: 'Financiamento' })).closest('li') as HTMLElement
@@ -253,7 +268,8 @@ test('editar: abre no número de vezes que ela tem; 4 vezes leva a data da 4ª; 
   const form = await screen.findByRole('dialog', { name: 'Editar conta fixa' })
   expect(within(form).getByRole('radio', { name: 'Número de vezes' })).toHaveAttribute('aria-checked', 'true')
   expect(within(form).getByLabelText('Quantas vezes')).toHaveValue('3')
-  expect(form).toHaveTextContent('3 cobranças: 10 de novembro, 10 de dezembro e 10 de janeiro de 2027. R$ 1.500,00 no total.')
+  expect(form).toHaveTextContent('Contando desde a 1ª cobrança, em 10 de novembro.')
+  expect(form).toHaveTextContent('3 cobranças: 10 de novembro, 10 de dezembro e 10 de janeiro de 2027. R$ 1.500,00 no total (desde a 1ª).')
   await userEvent.clear(within(form).getByLabelText('Quantas vezes'))
   await userEvent.type(within(form).getByLabelText('Quantas vezes'), '4')
   await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
@@ -328,20 +344,16 @@ test('mudar o dia: se acertar o fim da nova falha, a mudança fica e o aviso diz
   expect(screen.queryByRole('dialog', { name: 'Mudar o dia ou onde cobra' })).toBeNull()
 })
 
-test('mudar o dia para depois do fim: a antiga recebe antes o fim certo; se o pedido falha, ela volta ao fim dela', async () => {
-  api.recurrences.move.mockResolvedValueOnce({ ok: false, error: 'Algo deu errado. Nada foi alterado.' })
+test('mudar o dia para depois do fim: a nova tem de começar até a última cobrança; nada é pedido', async () => {
   renderScreen()
   const form = await moveTo('20')
   fireEvent.change(within(form).getByLabelText('Primeira cobrança'), { target: { value: '2027-01-20' } })
-  expect(form).toHaveTextContent('Faz as 2 cobranças que faltam, até 20 de fevereiro de 2027.')
-  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
-  await waitFor(() => expect(api.recurrences.end).toHaveBeenCalledTimes(2))
-  expect(api.recurrences.end.mock.calls).toEqual([
-    [5, '2027-02-20'],
-    [5, '2027-01-10']
-  ])
-  expect(await screen.findByText('Algo deu errado. Nada foi alterado.')).toBeInTheDocument()
-  expect(screen.getByRole('dialog', { name: 'Mudar o dia ou onde cobra' })).toBeInTheDocument()
+  expect(form).toHaveTextContent(
+    'A última cobrança desta conta é em 10 de janeiro de 2027: a nova tem de começar até lá. Para cobrar mais vezes, use Editar.'
+  )
+  expect(within(form).getByRole('button', { name: 'Salvar' })).toBeDisabled()
+  expect(api.recurrences.end).not.toHaveBeenCalled()
+  expect(api.recurrences.move).not.toHaveBeenCalled()
 })
 
 test('mudar o dia antes de qualquer cobrança: a mesma conta muda, com o fim contado no dia novo', async () => {
@@ -355,4 +367,83 @@ test('mudar o dia antes de qualquer cobrança: a mesma conta muda, com o fim con
   await waitFor(() => expect(api.recurrences.update).toHaveBeenCalledTimes(1))
   expect(api.recurrences.update.mock.calls[0][1]).toMatchObject({ startDate: '2026-12-25', endDate: '2027-02-25' })
   expect(api.recurrences.move).not.toHaveBeenCalled()
+})
+
+// ---- pagas antes do dia (o que ainda vai entrar) ----
+
+test('detalhe: a 2ª paga antes do dia não conta como falta; falta só a última e R$ 500,00', async () => {
+  // A 2ª (10/12) já tem lançamento: a api pula para 10/01 (nextDate).
+  api.recurrences.list.mockResolvedValue([bill({ nextDate: '2027-01-10' }), quitado])
+  paidAhead = [{ id: 5, date: '2026-12-10' }]
+  renderScreen()
+  await userEvent.click(await screen.findByRole('button', { name: 'Empréstimo' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Empréstimo' })
+  expect(drawer).toHaveTextContent('3 de 3')
+  expect(await within(drawer).findByText('Falta a última (3 de 3) · R$ 500,00 em 10 de janeiro de 2027')).toBeInTheDocument()
+})
+
+test('detalhe: duas pagas antes do dia, fora de ordem (a 2ª e a 4ª), e uma paga e apagada (volta a contar)', async () => {
+  // 5 vezes, de 10/11 a 10/03; a 2ª (10/12) e a 4ª (10/02) pagas antes do dia; a 3ª e a 5ª ainda entram.
+  api.recurrences.list.mockResolvedValue([bill({ endDate: '2027-03-10', nextDate: '2027-01-10' })])
+  paidAhead = [{ id: 5, date: '2026-12-10' }, { id: 5, date: '2027-02-10' }]
+  renderScreen()
+  await userEvent.click(await screen.findByRole('button', { name: 'Empréstimo' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Empréstimo' })
+  expect(await within(drawer).findByText('Faltam 2 de 5 · R$ 1.000,00 até 10 de março de 2027')).toBeInTheDocument()
+})
+
+test('detalhe: a paga antes do dia e depois apagada volta a contar (sem lançamento, a geração a cobra)', async () => {
+  api.recurrences.list.mockResolvedValue([bill()])
+  paidAhead = []
+  renderScreen()
+  await userEvent.click(await screen.findByRole('button', { name: 'Empréstimo' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Empréstimo' })
+  expect(await within(drawer).findByText('Faltam 2 de 3 · R$ 1.000,00 até 10 de janeiro de 2027')).toBeInTheDocument()
+})
+
+test('detalhe: pausada conta de hoje em diante (o período parado não é cobrado)', async () => {
+  // Pausada desde 01/12 (cursor parado lá): a de 10/12 ainda pode entrar se retomar antes; conta de ontem em diante.
+  api.recurrences.list.mockResolvedValue([
+    bill({ state: 'pausada', paused: true, generatedThrough: '2026-11-30', nextDate: '2026-12-10', monthCents: 0 })
+  ])
+  renderScreen()
+  await userEvent.click(await screen.findByRole('button', { name: 'Empréstimo' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Empréstimo' })
+  expect(await within(drawer).findByText('Faltam 2 de 3 · R$ 1.000,00 até 10 de janeiro de 2027')).toBeInTheDocument()
+})
+
+test('mudar o dia com uma paga antes do dia (S10b): 4 vezes, a de 10/12 paga, dia 10 → 20: a nova faz 2, até 20/02', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ endDate: '2027-02-10', nextDate: '2027-01-10' })])
+  paidAhead = [{ id: 5, date: '2026-12-10' }]
+  renderScreen()
+  const form = await moveTo('20')
+  expect(await within(form).findByText(/Faz as 2 cobranças que faltam, até 20 de fevereiro de 2027\./)).toBeInTheDocument()
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(api.recurrences.end).toHaveBeenCalledTimes(1))
+  expect(api.recurrences.move.mock.calls[0][1].input).toMatchObject({ startDate: '2027-01-20' })
+  expect(api.recurrences.end).toHaveBeenCalledWith(9, '2027-02-20')
+})
+
+test('mudar o dia de uma conta com limite de data (Encerrar em 15/01, fora do dia): herda a data, como sempre', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ endDate: '2027-01-15' })])
+  renderScreen()
+  const form = await moveTo('20')
+  expect(form).toHaveTextContent('Termina, como a antiga, depois de 15 de janeiro de 2027.')
+  expect(form).not.toHaveTextContent('cobranças que faltam')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(api.recurrences.move).toHaveBeenCalledTimes(1))
+  expect(api.recurrences.end).not.toHaveBeenCalled()
+  expect(api.calendar.get).not.toHaveBeenCalled()
+})
+
+test('"Até uma data" fora do dia de cobrança é um limite de data: selo "Encerra em", sem "k de N" nem "Prazo"', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ endDate: '2027-01-15' })])
+  renderScreen()
+  const row = (await screen.findByRole('button', { name: 'Empréstimo' })).closest('li') as HTMLElement
+  expect(row).toHaveTextContent('Encerra em 15 de janeiro de 2027')
+  expect(row).toHaveTextContent(`${nextChargeText('2026-12-10', '2026-12-08')} · até 15 de janeiro de 2027`)
+  expect(row).not.toHaveTextContent(' de 3')
+  await userEvent.click(within(row).getByRole('button', { name: 'Empréstimo' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Empréstimo' })
+  expect(drawer).not.toHaveTextContent('Prazo')
 })
