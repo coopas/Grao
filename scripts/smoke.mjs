@@ -1,7 +1,7 @@
 // A fumaça: constrói o app em depuração e o roda numa janela que nunca aparece, com pastas
 // descartáveis numa pasta própria (os.tmpdir()/grao-smoke-*: duas fumaças ao mesmo tempo não se cruzam). O roteiro
 // que roda na página é src-tauri/smoke/smoke.js; a conferência do fim, src-tauri/src/shell/smoke.rs.
-// Sai com o código do app: 0 só com a fumaça verde (os 14 passos presentes e ok, e a saída do app refez a cópia do
+// Sai com o código do app: 0 só com a fumaça verde (os 15 passos presentes e ok, e a saída do app refez a cópia do
 // dia e fechou o banco); 1 um passo falhou; 2 o vigia do app encerrou por tempo; 3 variáveis ou pasta recusadas; 4 se
 // um processo do app sobrou depois da saída; 5 se a pasta descartável não pôde ser apagada. Em todos os casos a pasta
 // é apagada. Se a data mudar no meio (meia-noite), roda de novo uma vez, e só nesse caso. Nunca abre uma janela à
@@ -22,8 +22,8 @@ const windowMode = process.env.GRAO_SMOKE_WINDOW ?? 'hidden'
 const KILL_AFTER_MS = 180_000
 /** Os passos do roteiro, em ordem; o último é a conferência do Rust. */
 const STEPS = [
-  'pagina', 'recuperacao', 'casca', 'conta', 'cartao', 'compra', 'conta-fixa', 'fatura', 'exportar', 'apagar', 'importar', 'depois',
-  'tela', 'smoke_done'
+  'pagina', 'recuperacao', 'casca', 'conta', 'cartao', 'compra', 'conta-fixa', 'conta-prazo', 'fatura', 'exportar', 'apagar', 'importar',
+  'depois', 'tela', 'smoke_done'
 ]
 /** O começo da falha de um dia que virou no meio da fumaça (`DAY_CHANGED` do smoke.js e do smoke.rs). */
 const DAY_CHANGED = 'a data mudou durante a fumaça: rode de novo'
@@ -57,7 +57,7 @@ function cleanup(tmp) {
   return !existsSync(tmp)
 }
 
-/** Os 14 passos, nesta ordem e todos ok; senão, o que faltou ou falhou. */
+/** Os 15 passos, nesta ordem e todos ok; senão, o que faltou ou falhou. */
 function stepsProblem(steps) {
   if (!Array.isArray(steps)) return 'sem passos no resultado'
   const failed = steps.find((s) => s.ok !== true)

@@ -28,6 +28,7 @@ use grao_data::clock::{Clock, SystemClock};
 use grao_data::db::dump::dump;
 use grao_data::ipc::{Api, BackupUi, SaveKind};
 use grao_data::shared::backup::{BackupInfo, InspectResult};
+use grao_data::shared::dates::{add_days, add_months};
 use serde_json::{json, Value};
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -507,6 +508,8 @@ struct Created {
     account: i64,
     card: i64,
     recurrence: i64,
+    /// A conta fixa com prazo (3 vezes, todo mês a partir de amanhã).
+    term: i64,
     /// Em ordem de parcela.
     purchases: Vec<i64>,
     charge: i64,
@@ -540,6 +543,7 @@ fn created(report: &Value) -> Result<Created, String> {
         account: id("accountId")?,
         card: id("cardId")?,
         recurrence: id("recurrenceId")?,
+        term: id("termId")?,
         charge: id("chargeId")?,
         payment: id("paymentId")?,
         removed: id("removedId")?,
@@ -669,7 +673,8 @@ fn check_csv(path: &Path, rows: usize) -> Result<(), String> {
 /// A conferência do fim, pelo Rust, sobre o que o roteiro relatou (`report`, o resultado do `smoke.js`):
 /// - o dia não virou no meio (`today` do relatório = o do relógio);
 /// - o banco vivo passa no `integrity_check` e tem exatamente as linhas que o roteiro criou (pelos ids que ele
-///   relatou): 1 conta, 1 cartão, 1 conta fixa e 6 lançamentos (3 parcelas, a apagada de volta, a cobrança, o
+///   relatou): 1 conta, 1 cartão, 2 contas fixas (a de todo mês e a de 3 vezes, que começa amanhã, todo mês, e
+///   termina na 3ª cobrança) e 6 lançamentos (3 parcelas, a apagada de volta, a cobrança, o
 ///   pagamento e o lançado pelo formulário da tela, com a descrição e a conta dele) com os valores certos;
 /// - o `.grao` exportado fica na pasta de saída, abre como backup do Grão (`inspect_backup`) com 5 lançamentos e
 ///   1 conta, e o banco vivo é igual a ele (retrato canônico) a menos do que a tela fez depois da importação (a
@@ -714,7 +719,26 @@ pub fn verify(report: &Value, api: &Api, out_dir: &Path, today: &str) -> Result<
         ));
     }
     expect_ids(&live, "cards", &[c.card])?;
-    expect_ids(&live, "recurrences", &[c.recurrence])?;
+    expect_ids(&live, "recurrences", &[c.recurrence, c.term])?;
+    let start = add_days(today, 1);
+    let term = [
+        cell(&live, "recurrences", c.term, "start_date")?,
+        cell(&live, "recurrences", c.term, "end_date")?,
+        cell(&live, "recurrences", c.term, "unit")?,
+        cell(&live, "recurrences", c.term, "every")?,
+    ];
+    let want = [
+        &json!(start),
+        &json!(add_months(&start, 2)),
+        &json!("mes"),
+        &json!(1),
+    ];
+    if term != want {
+        return Err(format!(
+            "banco vivo: a conta fixa com prazo ({}) tem início, fim, unidade e frequência {term:?}, esperado {want:?}",
+            c.term
+        ));
+    }
     if !c.purchases.contains(&c.removed) {
         return Err(format!(
             "a parcela apagada ({}) não é uma das parcelas {:?}",

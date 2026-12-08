@@ -47,6 +47,17 @@
     const d = new Date()
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   }
+  /** Datas de calendário (texto, sem fuso): `n` dias depois; `n` meses depois, presa ao último dia do mês. */
+  const isoOf = (t) => `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`
+  const plusDays = (d, n) => {
+    const [y, m, day] = d.split('-').map(Number)
+    return isoOf(new Date(Date.UTC(y, m - 1, day + n)))
+  }
+  const plusMonths = (d, n) => {
+    const [y, m, day] = d.split('-').map(Number)
+    const last = new Date(Date.UTC(y, m - 1 + n + 1, 0))
+    return isoOf(new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(day, last.getUTCDate()))))
+  }
   const tick = () => new Promise((resolve) => setTimeout(resolve, POLL_MS))
   /** O texto como a pessoa lê (o espaço que não quebra dos valores vira espaço comum). */
   const plain = (el) => (el?.textContent ?? '').replace(/ /g, ' ')
@@ -273,6 +284,38 @@
         )
         created.chargeId = charge.id
         return { recurrenceId: recurrence.id, chargeId: charge.id }
+      })
+
+      // Conta fixa com prazo ("3 vezes"), todo mês a partir de amanhã, com a data final na 3ª cobrança (o que o
+      // formulário manda): a agenda prevê exatamente as 3 (dia preso ao fim do mês, contado do início: 31/01 → 28/02 →
+      // 31/03) e nenhuma 4ª. Começa amanhã: nada é cobrado hoje, e os números dos outros passos não mudam.
+      await step('conta-prazo', async () => {
+        const start = plusDays(state.today, 1)
+        const dates = [0, 1, 2].map((k) => plusMonths(start, k))
+        const term = await ok(
+          'recurrences.create (3 vezes)',
+          grao.recurrences.create({
+            kind: 'despesa', accountId: created.accountId, cardId: null, destAccountId: null, categoryId: created.categoryId,
+            description: 'Empréstimo da fumaça', notes: '', unit: 'mes', every: 1, startDate: start, endDate: dates[2],
+            auto: false, amountCents: 50000
+          })
+        )
+        created.termId = term.id
+        const list = await call('recurrences.list', grao.recurrences.list())
+        const row = list.find((r) => r.id === term.id)
+        expect(
+          row && row.state === 'ativa' && row.endDate === dates[2] && row.nextDate === dates[0],
+          `a conta com prazo na lista: ${JSON.stringify(row)}`
+        )
+        const forecast = async (from, to) =>
+          (await call('calendar.get', grao.calendar.get(from, to))).filter((i) => i.type === 'previsto' && i.recurrenceId === term.id).map((i) => i.date)
+        // De amanhã a 102 dias depois (o calendário dá até 62 dias por pedido: dois pedidos), o que cobre a 4ª, que
+        // cairia em até 92 dias.
+        const seen = [...(await forecast(start, plusDays(start, 40))), ...(await forecast(plusDays(start, 41), plusDays(start, 102)))]
+        expect(JSON.stringify(seen) === JSON.stringify(dates), `previstas ${JSON.stringify(seen)}, esperado só ${JSON.stringify(dates)}`)
+        const charges = await call('transactions.list({ accountId })', grao.transactions.list({ accountId: created.accountId }))
+        expect(charges.total === 1, `a conta com prazo cobrou antes do dia: ${JSON.stringify(charges.rows.map((t) => t.description))}`)
+        return { termId: term.id, dates }
       })
 
       // A fatura da parcela 1 é a aberta hoje (ver `compra`). O pagamento de hoje abate a dívida mais antiga, que é

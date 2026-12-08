@@ -321,6 +321,51 @@ fn run_script(api: &Api, today: &str) -> (Value, Vec<&'static str>) {
     );
     let charge = charge["id"].as_i64().unwrap();
 
+    steps.push("conta-prazo");
+    let start = add_days(today, 1);
+    let dates: Vec<String> = (0..3).map(|k| add_months(&start, k)).collect();
+    let term = ok(
+        api,
+        "grao:recurrences.create",
+        json!([{
+            "kind": "despesa", "accountId": account, "cardId": null, "destAccountId": null, "categoryId": category,
+            "description": "Empréstimo da fumaça", "notes": "", "unit": "mes", "every": 1, "startDate": start,
+            "endDate": dates[2], "auto": false, "amountCents": 50000
+        }]),
+    )["id"]
+        .as_i64()
+        .unwrap();
+    let list = call(api, "grao:recurrences.list", json!([]));
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == term)
+        .unwrap();
+    assert_eq!(
+        (&row["state"], &row["endDate"], &row["nextDate"]),
+        (&json!("ativa"), &json!(dates[2]), &json!(dates[0])),
+        "{today}"
+    );
+    let forecast = |from: &str, to: &str| -> Vec<String> {
+        call(api, "grao:calendar.get", json!([from, to]))
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["type"] == "previsto" && i["recurrenceId"] == term)
+            .map(|i| i["date"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let mut seen = forecast(&start, &add_days(&start, 40));
+    seen.extend(forecast(&add_days(&start, 41), &add_days(&start, 102)));
+    assert_eq!(seen, dates, "{today}: as 3 previstas e nenhuma 4ª");
+    let charges = call(
+        api,
+        "grao:transactions.list",
+        json!([{ "accountId": account }]),
+    );
+    assert_eq!(charges["total"], 1, "{today}: {charges}");
+
     steps.push("fatura");
     let invoices = ok(api, "grao:cards.invoices", json!([card]));
     let open = invoices
@@ -410,7 +455,7 @@ fn run_script(api: &Api, today: &str) -> (Value, Vec<&'static str>) {
         "today": today,
         "created": {
             "accountId": account, "cardId": card, "categoryId": category, "purchaseIds": purchases,
-            "invoiceId": invoice, "recurrenceId": recurrence, "chargeId": charge, "paymentId": payment,
+            "invoiceId": invoice, "recurrenceId": recurrence, "termId": term, "chargeId": charge, "paymentId": payment,
             "removedId": removed, "screenTxId": screen
         },
         "files": { "backup": backup, "csv": csv }
@@ -443,6 +488,7 @@ fn nomes_dos_passos_iguais_aos_do_smoke_js() {
             "cartao",
             "compra",
             "conta-fixa",
+            "conta-prazo",
             "fatura",
             "exportar",
             "apagar",
@@ -550,6 +596,16 @@ fn conferencia_recusa_o_que_nao_bate() {
             r["created"].as_object_mut().unwrap().remove("chargeId");
         }),
         "created.chargeId",
+    );
+    has(
+        broken(&|r| r["created"]["termId"] = r["created"]["recurrenceId"].clone()),
+        "banco vivo: recurrences tem os ids",
+    );
+    has(
+        broken(&|r| {
+            r["created"].as_object_mut().unwrap().remove("termId");
+        }),
+        "created.termId",
     );
     has(
         broken(&|r| r["created"]["screenTxId"] = r["created"]["chargeId"].clone()),
