@@ -1,7 +1,13 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { blockBrowserShortcuts, wireArgs } from '../../src/bridge/tauri'
+import { blockBrowserShortcuts, fitTitleBar, inTauri, isWindows, wireArgs } from '../../src/bridge/tauri'
+import channelsText from '../../src/bridge/channels.json?raw'
+
+// Dentro do Tauri: o `__TAURI_INTERNALS__` existe antes de qualquer script da página (antes dos imports daqui).
+vi.hoisted(() => {
+  ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
+})
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ ok: true })) }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
@@ -36,22 +42,22 @@ test('window.grao tem todos os grupos e métodos da GraoApi', async () => {
 
 test('cada método chama grao_call com o canal do preload', async () => {
   await window.grao.recovery.importBackup('x')
-  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:recovery.import', args: ['x'] })
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:recovery.import', args: JSON.stringify(['x']) })
   await window.grao.categories.remove(3) // moveToId ausente não vira null
-  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:categories.remove', args: [3] })
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:categories.remove', args: JSON.stringify([3]) })
   await window.grao.calendar.get('2026-12-01', '2026-12-31') // options ausente
-  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:calendar.get', args: ['2026-12-01', '2026-12-31'] })
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:calendar.get', args: JSON.stringify(['2026-12-01', '2026-12-31']) })
   await window.grao.calendar.get('2026-12-01', '2026-12-31', { days: true })
   expect(invoke).toHaveBeenLastCalledWith('grao_call', {
     channel: 'grao:calendar.get',
-    args: ['2026-12-01', '2026-12-31', { days: true }]
+    args: JSON.stringify(['2026-12-01', '2026-12-31', { days: true }])
   })
   await window.grao.accounts.list()
-  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:accounts.list', args: [] })
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:accounts.list', args: JSON.stringify([]) })
   await window.grao.cards.previewPayment(1, 500, '2026-12-08')
-  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:cards.previewPayment', args: [1, 500, '2026-12-08'] })
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:cards.previewPayment', args: JSON.stringify([1, 500, '2026-12-08']) })
   await window.grao.window.titleBar('scrim')
-  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:window.titleBar', args: ['scrim'] })
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:window.titleBar', args: JSON.stringify(['scrim']) })
 })
 
 test('o valor devolvido pelo comando chega como está', async () => {
@@ -119,4 +125,105 @@ test('atalhos de navegador e menu de contexto são barrados', () => {
   const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
   window.dispatchEvent(menu)
   expect(menu.defaultPrevented).toBe(true)
+})
+
+/** `channels.json`: método da `GraoApi` → canal. A mesma lista é conferida no Rust contra os canais do backend. */
+const CHANNELS = JSON.parse(channelsText) as Record<string, string>
+
+/** Os métodos de `window.grao`, como `grupo.método`. */
+function methodsOf(api: object): string[] {
+  return Object.entries(api).flatMap(([group, methods]) => Object.keys(methods as object).map((m) => `${group}.${m}`))
+}
+
+test('cada método da ponte chama o canal de channels.json, e só o onDayChange não é canal', async () => {
+  const api = window.grao as unknown as Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>
+  const methods = methodsOf(api)
+  expect(methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange'])
+  expect(Object.keys(CHANNELS).filter((m) => !methods.includes(m))).toEqual([])
+  expect(Object.keys(CHANNELS)).toHaveLength(63)
+  expect(new Set(Object.values(CHANNELS)).size).toBe(63)
+  for (const [method, channel] of Object.entries(CHANNELS)) {
+    const [group, name] = method.split('.')
+    vi.mocked(invoke).mockClear()
+    const fn = api[group][name]
+    const sent = ['a', 2, { b: true }].slice(0, fn.length)
+    await fn(...sent)
+    expect(invoke, method).toHaveBeenCalledTimes(1)
+    expect(invoke, method).toHaveBeenCalledWith('grao_call', { channel, args: JSON.stringify(sent) })
+  }
+})
+
+// O preload sai na Tarefa 15 enquanto channels.json fica: enquanto ele existir, os dois têm de dizer o mesmo.
+const preload = import.meta.glob('../../src/preload/index.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const preloadText = Object.values(preload)[0]
+
+test.skipIf(preloadText === undefined)('channels.json é o mapa do preload do Electron', () => {
+  const found: Record<string, string> = {}
+  let group: string | null = null
+  for (const line of preloadText!.slice(preloadText!.indexOf('const api: GraoApi')).split(/\r?\n/)) {
+    const open = line.match(/^ {2}(\w+): \{(.*)$/)
+    if (open) {
+      group = open[1]
+      for (const m of open[2].matchAll(/(\w+): .*?call\('([\w.]+)'/g)) found[`${group}.${m[1]}`] = `grao:${m[2]}`
+      continue
+    }
+    const inner = line.match(/^ {4}(\w+): .*call\('([\w.]+)'/)
+    if (inner && group) found[`${group}.${inner[1]}`] = `grao:${inner[2]}`
+  }
+  expect(found).toEqual(CHANNELS)
+  expect(preloadText).toContain("ipcRenderer.on(DAY_CHANGED, handler)")
+})
+
+test('argumentos vão como texto JSON: undefined do meio vira null, os do fim somem', async () => {
+  await window.grao.categories.remove(3, undefined)
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:categories.remove', args: '[3]' })
+  await window.grao.recurrences.settle(1, '2026-12-08', undefined as never)
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:recurrences.settle', args: '[1,"2026-12-08"]' })
+  await (window.grao.cards.previewPayment as (...a: unknown[]) => Promise<unknown>)(1, undefined, '2026-12-08')
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:cards.previewPayment', args: '[1,null,"2026-12-08"]' })
+  // Metade de um par substituto vai escapada: o JSON chega inteiro ao Rust, que responde com a frase genérica.
+  await window.grao.settings.set('periodoInicio' as never, '\ud800')
+  expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:settings.set', args: '["periodoInicio","\\ud800"]' })
+})
+
+test('uma falha ao ouvir a virada do dia não vira rejeição solta', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(listen).mockImplementationOnce(() => Promise.reject(new Error('sem permissão')))
+  const stop = window.grao.events.onDayChange(() => {})
+  await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('virada do dia:', expect.any(Error)))
+  stop()
+  errors.mockRestore()
+})
+
+test('no Windows a faixa do topo encolhe para 5px; nos outros fica como está', () => {
+  const windows = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0'
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'
+  const linux = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)'
+  expect([isWindows(windows), isWindows(mac), isWindows(linux)]).toEqual([true, false, false])
+  for (const [ua, expected] of [
+    [windows, '5px'],
+    [mac, ''],
+    [linux, '']
+  ] as const) {
+    const root = document.createElement('div')
+    fitTitleBar(root, ua)
+    expect(root.style.getPropertyValue('--titlebar-h'), ua).toBe(expected)
+  }
+})
+
+test('fora do Tauri (o Electron, até a Tarefa 15) a ponte não mexe em nada', async () => {
+  expect(inTauri(window)).toBe(true)
+  const internals = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+  const before = window.grao
+  try {
+    expect(inTauri(window)).toBe(false)
+    delete (window as unknown as Record<string, unknown>).grao
+    vi.resetModules()
+    await import('../../src/bridge/tauri')
+    expect(window.grao).toBeUndefined()
+  } finally {
+    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = internals
+    window.grao = before
+  }
 })

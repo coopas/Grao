@@ -2,8 +2,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { GraoApi } from '@shared/api'
 
-// A ponte do renderizador para o Tauri, no lugar do preload do Electron: ao ser importada, define
-// `window.grao` com os mesmos canais de `src/preload/index.ts`, todos sobre um comando só, `grao_call`.
+// A ponte do renderizador para o Tauri, no lugar do preload do Electron: ao ser importada dentro do Tauri, define
+// `window.grao` com os mesmos canais de `src/preload/index.ts` (a lista fica em `channels.json`, conferida aqui e
+// no Rust), todos sobre um comando só, `grao_call`.
 // Tem de ser o primeiro import de `src/renderer/main.tsx` (`src/renderer/api.ts` lê `window.grao` ao carregar).
 
 /** Aviso do processo principal (mesmo nome do Electron). */
@@ -16,13 +17,32 @@ export function wireArgs(args: unknown[]): unknown[] {
   return args.slice(0, end)
 }
 
-/** O comando rejeita com o texto do erro; a promessa da ponte rejeita com um `Error`, como no Electron. */
+/**
+ * O comando rejeita com o texto do erro; a promessa da ponte rejeita com um `Error`, como no Electron.
+ * Os argumentos vão como texto JSON: um valor que o Rust não consegue ler (metade de um par substituto, aninhamento
+ * fundo demais) chega ao comando, que responde com a frase genérica, em vez de o Tauri rejeitar antes com o texto
+ * em inglês do leitor de JSON.
+ */
 async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   try {
-    return await invoke<T>('grao_call', { channel: `grao:${channel}`, args: wireArgs(args) })
+    return await invoke<T>('grao_call', { channel: `grao:${channel}`, args: JSON.stringify(wireArgs(args)) })
   } catch (error) {
     throw error instanceof Error ? error : new Error(String(error))
   }
+}
+
+/** A plataforma pelo `navigator.userAgent` (WebView2 no Windows, WebKit no macOS e no Linux). */
+export function isWindows(userAgent: string): boolean {
+  return /\bWindows\b/.test(userAgent)
+}
+
+/**
+ * No Windows a barra de título é a nativa (31 px), pintada com a cor do fundo pelo Rust: a faixa do topo da página
+ * encolhe para 5 px (31 + 5 = os 36 px do Electron, em que os controles ficavam por cima da página). No macOS (barra
+ * `Overlay`, a página por baixo dos semáforos) e no Linux, fica como está.
+ */
+export function fitTitleBar(root: HTMLElement, userAgent: string): void {
+  if (isWindows(userAgent)) root.style.setProperty('--titlebar-h', '5px')
 }
 
 const api: GraoApi = {
@@ -83,6 +103,8 @@ const api: GraoApi = {
       const pending = listen<string>(DAY_CHANGED, (event) => {
         if (!stopped) listener(event.payload)
       })
+      // Uma falha ao ouvir não vira rejeição solta: o aviso só deixa de chegar (o relógio da tela ainda vira o dia).
+      pending.catch((error: unknown) => console.error('virada do dia:', error))
       return () => {
         if (stopped) return
         stopped = true
@@ -145,6 +167,15 @@ export function blockBrowserShortcuts(target: Window): void {
   target.addEventListener('contextmenu', (event) => event.preventDefault(), { capture: true })
 }
 
-// No Electron (até a Tarefa 15) o preload já pôs um `window.grao` só de leitura: aquele vale.
-if (!Object.hasOwn(window, 'grao')) window.grao = api
-if (import.meta.env.PROD) blockBrowserShortcuts(window)
+/** A página roda dentro do Tauri (que põe `__TAURI_INTERNALS__` antes de qualquer script da página). */
+export function inTauri(target: Window): boolean {
+  return '__TAURI_INTERNALS__' in target
+}
+
+// Só no Tauri. No Electron (até a Tarefa 15) o preload já pôs um `window.grao` só de leitura, que vale, e a ponte
+// não mexe em nada.
+if (inTauri(window)) {
+  window.grao = api
+  fitTitleBar(document.documentElement, navigator.userAgent)
+  if (import.meta.env.PROD) blockBrowserShortcuts(window)
+}

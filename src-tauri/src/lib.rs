@@ -2,13 +2,8 @@
 
 mod shell;
 
-// A camada de dados ainda não é chamada: o comando responde com o backend falso até a Tarefa 13.
-use grao_data as _;
-
-/// Monta e roda o app. Com a fumaça ligada (só em depuração), a janela nunca aparece.
+/// Monta e roda o app. Com a fumaça ligada (só em depuração), a janela nunca aparece. Não volta: sai com o código
+/// do app (1 numa abertura que falhou, depois da caixa de erro).
 pub fn run() {
-    if let Err(error) = shell::run() {
-        eprintln!("grao: {error}");
-        std::process::exit(1);
-    }
+    shell::run()
 }

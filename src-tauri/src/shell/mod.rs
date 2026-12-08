@@ -1,85 +1,368 @@
-//! A casca: cria a janela e atende o comando único da ponte (`src/bridge/tauri.ts`).
+//! A casca (porta de `src/main/index.ts` e do registro de `src/main/ipc.ts:479-494`): a pasta de dados, o comando
+//! único da ponte (`src/bridge/tauri.ts`) sobre `grao_data::ipc::Api`, os diálogos, a barra de título, o vigia do
+//! dia, a instância única e as caixas de erro da abertura.
+//!
+//! Fios e travas: o laço de eventos (fio principal) nunca espera o `Mutex` do `Api`, a não ser na saída
+//! (`RunEvent::Exit`: cópia do dia e fechamento, como o `will-quit` síncrono do Electron). `grao_call` é um comando
+//! `async` que passa o trabalho para o pool de fios bloqueantes do Tauri (`spawn_blocking`); o vigia é um fio próprio
+//! que o foco da janela só acorda. Nada que segura o `Mutex` espera o fio principal: os diálogos abrem sem ele e o
+//! `reload` só agenda a recarga num fio à parte.
 
+mod data_dir;
+mod dialogs;
 #[cfg(debug_assertions)]
 mod smoke;
+mod title_bar;
+mod watch;
 mod window;
 
-use serde_json::Value;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::PathBuf;
+use std::sync::Arc;
 
-/// O comando único da ponte: `channel` é o canal do preload (`grao:accounts.list`…), `args` os
-/// argumentos posicionais sem os `undefined` do fim. Tarefa 1: backend falso.
-#[tauri::command(async)]
-fn grao_call(
-    window: tauri::WebviewWindow,
-    channel: String,
-    args: Vec<Value>,
+use grao_data::clock::{Clock, SystemClock};
+use grao_data::ipc::envelope::{plain_error, GENERIC};
+use grao_data::ipc::guards::title_bar_state;
+use grao_data::ipc::handlers::{DATA_CHANNELS, PLAIN_CHANNELS};
+use grao_data::ipc::{Api, BackupUi};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewWindow, WindowEvent};
+
+use title_bar::TitleBarState;
+use window::{is_app_url, Presentation, MAIN};
+
+/// A recusa de quem não é a janela do app (`registerIpc`).
+pub const NOT_TRUSTED: &str = "Origem não autorizada.";
+/// O canal que é da casca, não do `Api`.
+const TITLE_BAR: &str = "grao:window.titleBar";
+/// Os canais de backup e recuperação que devolvem envelope (`Promise<Result<…>>` em `src/shared/api.ts`); os
+/// outros resolvem um valor ou rejeitam. Os de dados com envelope são os que não estão em `PLAIN_CHANNELS`.
+const BACKUP_ENVELOPE_CHANNELS: [&str; 7] = [
+    "grao:backup.export",
+    "grao:backup.exportCsv",
+    "grao:backup.import",
+    "grao:backup.restoreAuto",
+    "grao:recovery.restore",
+    "grao:recovery.import",
+    "grao:recovery.startFresh",
+];
+
+/// O estado da casca que o comando e a saída usam.
+struct Shell {
+    api: Arc<Api>,
+    watch: Arc<watch::Watch>,
+    dev_url: Option<String>,
+}
+
+/// Se o canal responde com envelope (`{ ok, … }`) em vez de rejeitar.
+fn has_envelope(channel: &str) -> bool {
+    BACKUP_ENVELOPE_CHANNELS.contains(&channel)
+        || (DATA_CHANNELS.contains(&channel) && !PLAIN_CHANNELS.contains(&channel))
+}
+
+/// A resposta para o que não chegou a rodar por uma falha inesperada (argumentos que não dá para ler, um pânico
+/// fora do `Api`): a mesma de uma falha inesperada no canal. Envelope com a frase genérica nos canais com envelope,
+/// rejeição com a frase genérica nos outros. Texto do serde ou do Rust nunca chega à tela.
+fn unexpected(channel: &str) -> Result<Value, String> {
+    if has_envelope(channel) {
+        Ok(json!({ "ok": false, "error": GENERIC }))
+    } else {
+        Err(GENERIC.to_string())
+    }
+}
+
+/// Quem chamou: o rótulo da janela e a URL da página nela.
+struct Caller<'a> {
+    label: &'a str,
+    url: Option<&'a Url>,
+}
+
+/// O comando, sem o Tauri: confere quem chamou, lê os argumentos (o texto JSON da lista que a ponte mandou) e
+/// despacha. `grao:window.titleBar` é atendido aqui (guarda → `title_bar` → `null`); o resto vai para o `Api`.
+fn serve(
+    caller: &Caller<'_>,
+    dev_url: Option<&str>,
+    channel: &str,
+    args_json: &str,
+    api: &Api,
+    title_bar: impl FnOnce(TitleBarState),
 ) -> Result<Value, String> {
-    if window.label() != window::MAIN {
-        return Err(format!("canal recusado fora da janela do app: {channel}"));
+    let trusted = caller.label == MAIN && caller.url.is_some_and(|url| is_app_url(url, dev_url));
+    if !trusted {
+        eprintln!("ipc: chamada recusada em {channel} (origem não autorizada)");
+        return Err(NOT_TRUSTED.to_string());
     }
-    fake_backend(&channel, &args)
-}
-
-/// Até a camada de dados chegar: o banco "abriu" (sem recuperação) e todo o resto falha.
-fn fake_backend(channel: &str, _args: &[Value]) -> Result<Value, String> {
-    match channel {
-        "grao:recovery.status" => Ok(Value::Null),
-        _ => Err("backend falso".to_string()),
-    }
-}
-
-/// Monta o app e roda até a janela fechar (ou a fumaça terminar).
-pub fn run() -> tauri::Result<()> {
-    #[cfg(debug_assertions)]
-    let smoke = smoke::from_env();
-
-    let builder = tauri::Builder::default();
-
-    #[cfg(debug_assertions)]
-    let (builder, options) = match smoke {
-        Some(config) => {
-            let options = config.window_options();
-            let builder = builder
-                .manage(smoke::Smoke::new(config))
-                .invoke_handler(tauri::generate_handler![grao_call, smoke::smoke_done]);
-            (builder, options)
+    let args = match serde_json::from_str::<Vec<Value>>(args_json) {
+        Ok(args) => args,
+        Err(error) => {
+            eprintln!("ipc: argumentos ilegíveis em {channel}: {error}");
+            return unexpected(channel);
         }
-        None => (
-            builder.invoke_handler(tauri::generate_handler![grao_call]),
-            window::Options::normal(),
-        ),
+    };
+    if channel == TITLE_BAR {
+        let state = title_bar_state(args.first()).map_err(|e| plain_error(&e))?;
+        title_bar(state);
+        return Ok(Value::Null);
+    }
+    api.call(channel, &args)
+}
+
+/// O comando único da ponte: `channel` é o canal do preload (`grao:accounts.list`…), `args` o texto JSON da lista de
+/// argumentos posicionais sem os `undefined` do fim (a ponte o monta com `JSON.stringify`, para um argumento que o
+/// serde não lê — número fora do `f64`, aninhamento fundo demais, metade de um par substituto — chegar aqui e virar
+/// a resposta genérica, em vez de a desserialização do Tauri rejeitar com o texto em inglês do serde).
+///
+/// `async`: roda fora do fio principal; o trabalho (que pode esperar o `Mutex` do `Api` durante uma troca do
+/// arquivo, ou um diálogo aberto) vai para o pool bloqueante.
+#[tauri::command]
+async fn grao_call(
+    window: WebviewWindow,
+    shell: State<'_, Shell>,
+    channel: String,
+    args: String,
+) -> Result<Value, String> {
+    let api = shell.api.clone();
+    let dev_url = shell.dev_url.clone();
+    let worker_channel = channel.clone();
+    let worker = tauri::async_runtime::spawn_blocking(move || {
+        let url = window.url().ok();
+        let caller = Caller {
+            label: window.label(),
+            url: url.as_ref(),
+        };
+        serve(
+            &caller,
+            dev_url.as_deref(),
+            &worker_channel,
+            &args,
+            &api,
+            |state| title_bar::apply(&window, state),
+        )
+    });
+    match worker.await {
+        Ok(answer) => answer,
+        Err(error) => {
+            eprintln!("ipc: falha inesperada em {channel}: {error}");
+            unexpected(&channel)
+        }
+    }
+}
+
+/// Traz a janela do app para a frente (a segunda instância, `second-instance` do Electron).
+fn bring_to_front(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Como a abertura falha: a caixa nativa (ou, na fumaça, o arquivo de resultado) e a saída com código 1.
+#[derive(Clone)]
+struct Failure {
+    #[cfg(debug_assertions)]
+    smoke_result: Option<Arc<smoke::Smoke>>,
+}
+
+impl Failure {
+    fn fail(&self, title: &str, text: &str) -> ! {
+        #[cfg(debug_assertions)]
+        if let Some(smoke) = &self.smoke_result {
+            smoke.finish(
+                json!({ "ok": false, "error": format!("{title}: {text}") }),
+                1,
+            );
+            // `finish` encerra o processo (ou o laço de eventos, que não roda mais nada daqui).
+            std::process::exit(1);
+        }
+        dialogs::error_box(title, text);
+        std::process::exit(1);
+    }
+
+    fn unexpected(&self, detail: &str) -> ! {
+        eprintln!("abertura: {detail}");
+        self.fail(dialogs::UNEXPECTED_TITLE, dialogs::UNEXPECTED_TEXT)
+    }
+}
+
+/// A montagem dentro do `setup`: pasta, banco, vigia, janela. Erro = a caixa de "falha inesperada".
+fn open(
+    app: &AppHandle,
+    user_data: Option<&str>,
+    presentation: Presentation,
+    #[cfg(debug_assertions)] smoke: Option<&Arc<smoke::Smoke>>,
+) -> Result<(), String> {
+    let config_dir = app.path().config_dir().map_err(|e| e.to_string())?;
+    let data = data_dir::data_dir(&config_dir, user_data, cfg!(debug_assertions));
+
+    #[cfg(debug_assertions)]
+    let ui: Arc<dyn BackupUi> = match smoke {
+        Some(smoke) => Arc::new(smoke::SmokeUi::new(app.clone(), smoke.config().out_dir())),
+        None => Arc::new(dialogs::NativeUi::new(app.clone())),
     };
     #[cfg(not(debug_assertions))]
-    let (builder, options) = (
-        builder.invoke_handler(tauri::generate_handler![grao_call]),
-        window::Options::normal(),
-    );
+    let ui: Arc<dyn BackupUi> = Arc::new(dialogs::NativeUi::new(app.clone()));
 
-    builder
-        .setup(move |app| {
-            let handle = app.handle().clone();
-            #[cfg(debug_assertions)]
-            let on_load = smoke::on_page_load(&handle);
-            #[cfg(not(debug_assertions))]
-            let on_load = |_: &tauri::WebviewWindow| {};
-            window::create(&handle, options, on_load)?;
-            #[cfg(debug_assertions)]
-            smoke::start_watchdog(&handle);
-            Ok(())
-        })
-        .run(tauri::generate_context!())
+    // Se o banco não abrir, `recovery.status()` conta o motivo e a janela mostra só a tela de recuperação.
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let api = Arc::new(Api::new(data, clock.clone(), ui));
+    api.start();
+    let now = clock.now();
+    if let Some(status) = api.with_host(|host| host.status(&now)) {
+        let status = serde_json::to_value(&status).unwrap_or(Value::Null);
+        eprintln!(
+            "banco: {}: {}",
+            status["reason"].as_str().unwrap_or("?"),
+            status["detail"].as_str().unwrap_or("?")
+        );
+    }
+    let watch = watch::spawn(app.clone(), api.clone(), clock);
+    let dev_url = window::dev_url(app);
+    app.manage(Shell {
+        api,
+        watch,
+        dev_url: dev_url.clone(),
+    });
+
+    #[cfg(debug_assertions)]
+    let on_load: Box<dyn Fn(&WebviewWindow) + Send + Sync> = match smoke {
+        Some(smoke) => {
+            smoke::grant(app).map_err(|e| e.to_string())?;
+            Box::new(smoke::on_page_load(smoke))
+        }
+        None => Box::new(|_: &WebviewWindow| {}),
+    };
+    #[cfg(not(debug_assertions))]
+    let on_load = |_: &WebviewWindow| {};
+
+    let options = window::Options {
+        presentation,
+        // O perfil do WebView fica onde o Tauri põe (`%LOCALAPPDATA%\app.grao.desktop\EBWebView`), fora da pasta de
+        // dados; com `GRAO_USER_DATA` (depuração), dentro da pasta descartável.
+        data_directory: user_data.map(|dir| PathBuf::from(dir).join("webview")),
+        dev_url,
+    };
+    let window = window::create(app, options, on_load).map_err(|e| e.to_string())?;
+    title_bar::apply(&window, TitleBarState::Normal);
+    Ok(())
+}
+
+/// Monta o app e roda até a janela fechar (ou a fumaça terminar). Não volta.
+pub fn run() -> ! {
+    #[cfg(debug_assertions)]
+    let smoke = smoke::from_env().map(smoke::Smoke::new);
+    #[cfg(debug_assertions)]
+    if let Some(smoke) = &smoke {
+        // Antes de tudo: nem uma abertura travada segura a fumaça além do tempo.
+        smoke::start_watchdog(smoke);
+    }
+    let failure = Failure {
+        #[cfg(debug_assertions)]
+        smoke_result: smoke.clone(),
+    };
+
+    // Sem o WebView2 Runtime, a frase em português antes de qualquer janela.
+    #[cfg(windows)]
+    if let Some(text) = window::startup_blocker(tauri::webview_version().map_err(|e| e.to_string()))
+    {
+        failure.fail(dialogs::UNEXPECTED_TITLE, text);
+    }
+
+    let user_data = data_dir::override_from_env();
+    // A fumaça nunca roda na pasta de dados de verdade.
+    #[cfg(debug_assertions)]
+    if smoke.is_some() && user_data.is_none() {
+        failure.fail("fumaça", "sem GRAO_USER_DATA");
+    }
+    #[cfg(debug_assertions)]
+    let presentation = smoke
+        .as_ref()
+        .map_or(Presentation::Normal, |s| s.config().presentation());
+    #[cfg(not(debug_assertions))]
+    let presentation = Presentation::Normal;
+
+    let mut builder = tauri::Builder::default();
+    // Instância única, menos com uma pasta de dados de teste (só em depuração; a fumaça sempre tem uma): um teste
+    // nunca traz para a frente a janela do app que o dono está usando.
+    if user_data.is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            bring_to_front(app)
+        }));
+    }
+    builder = builder.plugin(tauri_plugin_dialog::init());
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.menu(window::mac_menu);
+    }
+
+    #[cfg(debug_assertions)]
+    let builder = match &smoke {
+        Some(smoke) => builder
+            .manage(smoke.clone())
+            .invoke_handler(tauri::generate_handler![grao_call, smoke::smoke_done]),
+        None => builder.invoke_handler(tauri::generate_handler![grao_call]),
+    };
+    #[cfg(not(debug_assertions))]
+    let builder = builder.invoke_handler(tauri::generate_handler![grao_call]);
+
+    let setup_failure = failure.clone();
+    #[cfg(debug_assertions)]
+    let setup_smoke = smoke.clone();
+    let builder = builder.setup(move |app| {
+        let handle = app.handle().clone();
+        #[cfg(debug_assertions)]
+        if let Some(smoke) = &setup_smoke {
+            smoke.attach(&handle);
+        }
+        let opened = catch_unwind(AssertUnwindSafe(|| {
+            open(
+                &handle,
+                user_data.as_deref(),
+                presentation,
+                #[cfg(debug_assertions)]
+                setup_smoke.as_ref(),
+            )
+        }));
+        match opened {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => {
+                if let Some(shell) = handle.try_state::<Shell>() {
+                    shell.watch.stop();
+                    shell.api.close();
+                }
+                setup_failure.unexpected(&error)
+            }
+            Err(_) => setup_failure.unexpected("pânico na montagem"),
+        }
+    });
+
+    let app = match builder.build(tauri::generate_context!()) {
+        Ok(app) => app,
+        Err(error) => failure.unexpected(&error.to_string()),
+    };
+    app.run(|app, event| match event {
+        // Janela em foco: confere a virada do dia na hora (só acorda o vigia).
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::Focused(true),
+            ..
+        } if label == MAIN => {
+            if let Some(shell) = app.try_state::<Shell>() {
+                shell.watch.check_now();
+            }
+        }
+        // Saída (`will-quit`): para o vigia, faz a cópia do dia se faltar e fecha o banco.
+        RunEvent::Exit => {
+            if let Some(shell) = app.try_state::<Shell>() {
+                shell.watch.stop();
+                shell.api.auto_backup();
+                shell.api.close();
+            }
+        }
+        _ => {}
+    });
+    std::process::exit(0)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backend_falso_so_responde_a_recuperacao() {
-        assert_eq!(fake_backend("grao:recovery.status", &[]), Ok(Value::Null));
-        assert_eq!(
-            fake_backend("grao:accounts.list", &[]),
-            Err("backend falso".to_string())
-        );
-    }
-}
+mod tests;

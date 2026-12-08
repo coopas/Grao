@@ -1,12 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "A janela do app: o comando de dados e os avisos do processo principal.",
+  "description": "A janela do app: o comando de dados e o aviso de virada do dia. Nada de diálogo, janela, webview ou arquivo: tudo isso é do Rust.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "allow-grao-call",
-    "allow-smoke-done"
+    "allow-grao-call"
   ]
 }

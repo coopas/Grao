@@ -19,5 +19,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Diálogos de salvar/abrir do backup, abertos do Rust (a janela não tem permissão `dialog:*`).
+tauri-plugin-dialog = "2"
+# A segunda instância traz a primeira para a frente (`requestSingleInstanceLock` do Electron).
+tauri-plugin-single-instance = "2"
 serde_json = "1"
 grao-data = { path = "crates/grao-data" }
+
+[target.'cfg(windows)'.dependencies]
+# A cor da barra nativa (DwmSetWindowAttribute) e a caixa de erro da abertura (MessageBoxW, antes de haver janela).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
