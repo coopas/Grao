@@ -439,6 +439,49 @@ describe('excluir uma parcela', () => {
   })
 })
 
+test('excluir uma parcela num cartão com 250 linhas: lê até o fim e diz quantas e quanto', async () => {
+  const p2 = cardTx({ id: 41, description: 'Fone', amountCents: 3333, installment: { group: 9, number: 2, count: 3 } })
+  const p3 = cardTx({ id: 42, description: 'Fone', amountCents: 3333, date: '2027-01-08', installment: { group: 9, number: 3, count: 3 } })
+  const others = Array.from({ length: 250 }, (_, i) => cardTx({ id: 1000 + i, description: `Outra ${i}`, date: '2027-02-01' }))
+  const card = [...others, p3, p2]
+  api.transactions.list.mockImplementation(async (f: { cardId?: number; limit?: number; offset?: number }) => {
+    if (f?.cardId !== 5) return { rows: [p2], total: 1 }
+    const offset = f.offset ?? 0
+    return { rows: card.slice(offset, offset + (f.limit ?? 100)), total: card.length }
+  })
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Fone' }))
+  const ask = await screen.findByRole('dialog', { name: 'Excluir a parcela 2/3?' })
+  await waitFor(() => expect(ask).toHaveTextContent('as 2 parcelas restantes · R$ 66,66'))
+  expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ cardId: 5, from: p2.date, offset: 200 }))
+})
+
+test('excluir parcela: "Esta e as próximas" espera enquanto conta as parcelas', async () => {
+  const p2 = cardTx({ id: 41, description: 'Fone', amountCents: 3333, installment: { group: 9, number: 2, count: 3 } })
+  api.transactions.list.mockImplementation((f: { cardId?: number }) =>
+    f?.cardId === 5 ? new Promise(() => {}) : Promise.resolve({ rows: [p2], total: 1 })
+  )
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Fone' }))
+  const ask = await screen.findByRole('dialog', { name: 'Excluir a parcela 2/3?' })
+  expect(within(ask).getByRole('button', { name: /^Esta e as próximas/ })).toBeDisabled()
+  expect(ask).toHaveTextContent('contando as parcelas…')
+})
+
+test('excluir uma compra à vista no cartão (fatura aberta) não pergunta e o Desfazer restaura', async () => {
+  const pizza = cardTx({ id: 33, description: 'Pizza' })
+  listWith([pizza])
+  api.transactions.remove.mockResolvedValue({ ok: true, value: pizza })
+  wrap(<Lancamentos />)
+  await screen.findByText('Pizza')
+  await waitFor(() => expect(screen.getByText('Pizza').closest('li')).toHaveTextContent('fatura de jan'))
+  await userEvent.click(screen.getByRole('button', { name: 'Excluir Pizza' }))
+  await waitFor(() => expect(api.transactions.remove).toHaveBeenCalledWith(33))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(api.transactions.restore).toHaveBeenCalledWith(pizza))
+})
+
 test('compra numa fatura já fechada pede confirmação antes de excluir', async () => {
   api.cards.invoices.mockResolvedValue({ ok: true, value: [novembro, janeiro] })
   const velha = cardTx({ id: 50, description: 'Livro', invoiceId: 29, date: '2026-11-03' })

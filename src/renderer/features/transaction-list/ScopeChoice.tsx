@@ -1,6 +1,5 @@
 import { formatBRL } from '@shared/money'
-import type { Transaction } from '@shared/types'
-import { useTransactions } from '../../queries'
+import type { Transaction, TransactionInput } from '@shared/types'
 import { Button } from '../../ui/Button'
 import type { Scope } from '../invoice/ScopeConfirm'
 import styles from '../invoice/InvoiceView.module.css'
@@ -8,39 +7,44 @@ import own from './ScopeChoice.module.css'
 
 export type { Scope }
 
-/** Quantas parcelas do grupo há desta em diante, quando a lista do cartão já está inteira (senão `null`). */
-export function useFollowingCount(tx: Transaction): number | null {
-  const list = useTransactions({ cardId: tx.cardId ?? -1 })
-  const n = tx.installment
-  if (!n || !list.isSuccess || list.hasNextPage) return null
-  return list.rows.filter((r) => r.installment?.group === n.group && r.installment.number >= n.number).length
-}
-
 interface ScopeChoiceProps {
   /** A parcela gravada. */
   tx: Transaction
-  /** Valor novo de cada parcela (o mesmo da gravada se não mudou). */
-  amountCents: number
-  /** Data mudada: só esta parcela pode levar a data nova. */
-  dateChanged: boolean
+  /** O que o formulário vai gravar. */
+  input: TransactionInput
+  /** Esta parcela e as seguintes do grupo (`useGroupFollowing`); `null` enquanto carrega. */
+  following: Transaction[] | null
   onChoose(scope: Scope): void
   onCancel(): void
 }
 
 /**
  * Antes de salvar a edição de uma parcela: "Só esta parcela" ou "Esta e as próximas". Com o valor mudado, a
- * frase diz que ele vale para cada parcela (não é um total novo a dividir).
+ * frase diz que ele vale para cada parcela (não é um total novo a dividir), de quanto para quanto.
  */
-export function ScopeChoice({ tx, amountCents, dateChanged, onChoose, onCancel }: ScopeChoiceProps) {
+export function ScopeChoice({ tx, input, following, onChoose, onCancel }: ScopeChoiceProps) {
   const n = tx.installment!
-  const following = useFollowingCount(tx)
-  const money = formatBRL(amountCents)
-  const amountChanged = amountCents !== tx.amountCents
-  const many = following === null ? 'as próximas' : `${following} parcelas`
-  const each =
-    following === null
-      ? `cada parcela daqui em diante passa a ${money}`
-      : `cada uma das ${following} parcelas passa a ${money}`
+  const money = (cents: number) => <span className={styles.nowrap}>{formatBRL(cents)}</span>
+  const change = (
+    <>
+      de {money(tx.amountCents)} para {money(input.amountCents)}
+    </>
+  )
+  const amountChanged = input.amountCents !== tx.amountCents
+  const dateChanged = input.date !== tx.date
+  const k = following?.length ?? null
+  const lastNumber = following?.[following.length - 1]?.installment?.number ?? n.count
+  const range = <span className={styles.nowrap}>{`${n.number}/${n.count} a ${lastNumber}/${n.count}`}</span>
+  const groupText =
+    k === null ? (
+      'contando as parcelas…'
+    ) : dateChanged ? (
+      'A data só muda nesta parcela.'
+    ) : amountChanged ? (
+      <>cada uma das {k} parcelas passa {change}</>
+    ) : (
+      <>as {k} parcelas, {range}</>
+    )
   return (
     <div className={styles.confirm}>
       <p className={styles.confirmText}>
@@ -49,13 +53,25 @@ export function ScopeChoice({ tx, amountCents, dateChanged, onChoose, onCancel }
       <div className={styles.scopes}>
         <button type="button" className={styles.scope} onClick={() => onChoose('so-esta')}>
           <span>Só esta parcela</span>
-          <small>{amountChanged ? `a ${n.number}/${n.count} passa a ${money}` : `só a ${n.number}/${n.count}`}</small>
+          <small>{amountChanged ? <>a {n.number}/{n.count} passa {change}</> : <>só a {n.number}/{n.count}</>}</small>
         </button>
-        <button type="button" className={`${styles.scope} ${own.off}`} disabled={dateChanged} onClick={() => onChoose('esta-e-proximas')}>
-          <span>Esta e as próximas{following === null ? '' : ` (${many})`}</span>
-          <small>{dateChanged ? 'A data só muda nesta parcela.' : amountChanged ? each : `da ${n.number}/${n.count} até a última`}</small>
+        <button
+          type="button"
+          className={`${styles.scope} ${own.off}`}
+          disabled={k === null || dateChanged}
+          aria-busy={k === null || undefined}
+          onClick={() => onChoose('esta-e-proximas')}
+        >
+          <span>{k === 2 ? 'Esta e a próxima' : 'Esta e as próximas'}</span>
+          <small>{groupText}</small>
         </button>
       </div>
+      {!dateChanged && (
+        <p className={own.note}>
+          Em “{k === 2 ? 'Esta e a próxima' : 'Esta e as próximas'}”, descrição, categoria, observação e etiquetas também vão para{' '}
+          {k === 2 ? 'a seguinte' : 'as seguintes'}.
+        </p>
+      )}
       <div className={styles.confirmActions}>
         <Button variant="ghost" onClick={onCancel}>
           Voltar

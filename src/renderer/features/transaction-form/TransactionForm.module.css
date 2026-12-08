@@ -569,3 +569,7 @@
 .switch[aria-checked='true'] .thumb {
   transform: translateX(16px);
 }
+
+.nowrap {
+  white-space: nowrap;
+}

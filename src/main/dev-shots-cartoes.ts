@@ -536,7 +536,8 @@ async function lancarScreen(win: BrowserWindow, dir: string): Promise<void> {
     await submit()
     await shot(`c-12-escopo-${w}`, 800)
     if (record) {
-      await clickText('[role="dialog"] button', 'Esta e as próximas')
+      // "Esta e a próxima" (uma só seguinte) ou "Esta e as próximas".
+      await clickText('[role="dialog"] button:not([disabled])', 'Esta e a')
       await wait(1200)
     } else {
       key('Escape')

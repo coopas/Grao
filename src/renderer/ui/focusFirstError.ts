@@ -12,9 +12,11 @@ export function focusFirstError(root: HTMLElement | null): boolean {
   const message = root?.querySelector<HTMLElement>('[data-field-error]')
   if (!message) return false
   const field = message.closest<HTMLElement>('[data-field]') ?? message.parentElement
-  const target = field?.querySelector<HTMLElement>(FOCUSABLE)
-  if (!field || !target) return false
+  if (!field) return false
   field.scrollIntoView?.({ block: 'nearest' })
+  // Campo sem controle (o cartão de uma parcela em edição): o foco vai para a própria mensagem, que é lida.
+  const target = field.querySelector<HTMLElement>(FOCUSABLE) ?? message
+  if (target === message) message.tabIndex = -1
   target.focus({ preventScroll: true })
   return true
 }

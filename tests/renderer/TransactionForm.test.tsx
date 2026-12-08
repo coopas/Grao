@@ -23,6 +23,7 @@ import { TransactionForm } from '../../src/renderer/features/transaction-form/Tr
 import { QuickEntry, openQuickEntry, openTransactionEditor } from '../../src/renderer/features/transaction-form/QuickEntry'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
 import { installmentsPreview } from '../../src/renderer/features/transaction-form/InstallmentsField'
+import { go, useNav } from '../../src/renderer/nav'
 
 void (window.grao as GraoApi)
 
@@ -360,6 +361,19 @@ async function fillPurchase(value: string, date = '2026-12-20') {
 }
 
 const ondeButton = () => screen.getByRole('button', { name: /^Onde/ })
+/** A prévia das parcelas, como se lê (os pedaços ficam em spans que não quebram). */
+const preview = () => document.querySelector('[id$="-parcelas-previa"]')?.textContent ?? null
+
+/** `scrollIntoView` do jsdom (que não tem um), devolvido ao fim do teste. */
+const realScroll = Element.prototype.scrollIntoView
+afterEach(() => {
+  Element.prototype.scrollIntoView = realScroll
+})
+function stubScroll() {
+  const fn = vi.fn()
+  Element.prototype.scrollIntoView = fn
+  return fn
+}
 
 describe('compra no cartão', () => {
   test('"Onde" tem contas e cartões em grupos; o cartão arquivado fica de fora e o cartão mostra o fechamento', async () => {
@@ -434,8 +448,9 @@ describe('compra no cartão', () => {
     expect(sent.invoiceMonth ?? null).toBeNull()
     expect(sent.installments ?? 1).toBe(1)
     expect(onSaved).toHaveBeenCalledWith('close', expect.objectContaining({ cardId: 5, accountId: null }))
-    // O último "Onde" fica em `ultimaConta`: o cartão e a última conta (para as transferências).
-    expect(api.settings.set).toHaveBeenCalledWith('ultimaConta', 'cartao:5;1')
+    // O último "Onde" fica em `ultimoOnde`; `ultimaConta` só guarda contas.
+    expect(api.settings.set).toHaveBeenCalledWith('ultimoOnde', 'cartao:5')
+    expect(api.settings.set).not.toHaveBeenCalledWith('ultimaConta', expect.anything())
   })
 
   test('parcelas: prévia com o resto na primeira, "Valor total" e envio de installments', async () => {
@@ -446,11 +461,12 @@ describe('compra no cartão', () => {
     await userEvent.clear(count)
     await userEvent.type(count, '3')
     expect(screen.getByLabelText('Valor total')).toBeInTheDocument()
-    expect(screen.getByText('3× · 1ª de R$ 33,35, depois R$ 33,33 · última em fevereiro de 2027')).toBeInTheDocument()
+    // Compra em 20/12 (fecha dia 10): a 1ª na fatura de janeiro, a 3ª na de março (faturas seguidas).
+    await waitFor(() => expect(preview()).toBe('3× · 1ª de R$ 33,35, depois R$ 33,33 · última na fatura de março de 2027'))
     await userEvent.click(screen.getByRole('button', { name: 'Mais uma parcela' }))
-    expect(screen.getByText('4× · 1ª de R$ 25,01, depois R$ 25,00 · última em março de 2027')).toBeInTheDocument()
-    expect(installmentsPreview(10_000, 4, '2026-12-20')).toBe('4× de R$ 25,00 · última em março de 2027')
-    expect(installmentsPreview(3, 4, '2026-12-20')).toBe('O valor não dá 4 parcelas de pelo menos R$ 0,01')
+    expect(preview()).toBe('4× · 1ª de R$ 25,01, depois R$ 25,00 · última na fatura de abril de 2027')
+    expect(installmentsPreview(10_000, 4, 'fatura de abril de 2027')).toEqual({ split: '4× de R$ 25,00', last: 'última na fatura de abril de 2027' })
+    expect(installmentsPreview(3, 4, 'fatura de abril de 2027')).toEqual({ split: 'O valor não dá 4 parcelas de pelo menos R$ 0,01', last: null })
     await userEvent.click(screen.getByRole('button', { name: 'Menos uma parcela' }))
     await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
     await waitFor(() =>
@@ -506,7 +522,7 @@ describe('compra no cartão', () => {
   })
 
   test('o último "Onde" é lembrado entre aberturas (e cai para a última conta)', async () => {
-    api.settings.get.mockResolvedValue('cartao:5;2')
+    api.settings.get.mockImplementation(async (key: string) => (key === 'ultimoOnde' ? 'cartao:5' : '2'))
     const first = wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
     await waitFor(() => expect(ondeButton()).toHaveTextContent('Roxinho'))
     // Transferência não sai de cartão: vale a última conta.
@@ -515,10 +531,17 @@ describe('compra no cartão', () => {
     first.unmount()
 
     queryClient.clear()
-    api.settings.get.mockResolvedValue('cartao:6;2')
-    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    api.settings.get.mockImplementation(async (key: string) => (key === 'ultimoOnde' ? 'cartao:6' : '2'))
+    const second = wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
     // Cartão arquivado: vale a última conta.
     await waitFor(() => expect(ondeButton()).toHaveTextContent('Carteira'))
+    second.unmount()
+
+    // Sem `ultimoOnde`, vale o `ultimaConta` antigo, inclusive o formato 'cartao:<id>;<conta>' de antes.
+    queryClient.clear()
+    api.settings.get.mockImplementation(async (key: string) => (key === 'ultimoOnde' ? null : 'cartao:5;2'))
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await waitFor(() => expect(ondeButton()).toHaveTextContent('Roxinho'))
   })
 
   test('Ctrl+Enter no cartão salva e abre outro mantendo o cartão e a data', async () => {
@@ -550,8 +573,7 @@ describe('compra no cartão', () => {
   })
 
   test('falha no envio rola até o primeiro campo inválido e o foca', async () => {
-    const scrolled = vi.fn()
-    Element.prototype.scrollIntoView = scrolled
+    const scrolled = stubScroll()
     wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
     await userEvent.type(await screen.findByLabelText(/^Valor/), '10')
     await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
@@ -586,7 +608,8 @@ describe('editar uma parcela', () => {
     await userEvent.type(amount, '60,00')
     await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
     const ask = await screen.findByRole('dialog', { name: 'Salvar a parcela 2/6' })
-    expect(ask).toHaveTextContent('cada uma das 5 parcelas passa a R$ 60,00')
+    expect(ask).toHaveTextContent('cada uma das 5 parcelas passa de R$ 50,00 para R$ 60,00')
+    expect(ask).toHaveTextContent('descrição, categoria, observação e etiquetas também vão para as seguintes')
     expect(api.transactions.update).not.toHaveBeenCalled()
     await userEvent.click(within(ask).getByRole('button', { name: /^Esta e as próximas/ }))
     await waitFor(() => expect(api.transactions.updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({ amountCents: 6000, cardId: 5 })))
@@ -685,5 +708,263 @@ describe('Repetir todo mês', () => {
     wrap(<TransactionForm stored={tx() as never} onSaved={noop} onCancel={noop} />)
     await screen.findByRole('button', { name: 'Salvar' })
     expect(screen.queryByRole('switch', { name: 'Repetir todo mês' })).toBeNull()
+  })
+})
+
+// Rodada 1 de correções
+
+/** Um cartão com 250 linhas antes do grupo: o diálogo de escopo tem de ler até o fim. */
+function bigCard(groupRows: ReturnType<typeof cardTx>[]) {
+  const others = Array.from({ length: 250 }, (_, i) => cardTx({ id: 1000 + i, description: `Outra ${i}`, date: '2027-03-01' }))
+  const all = [...others, ...groupRows]
+  api.transactions.list.mockImplementation(async (f: { limit?: number; offset?: number }) => {
+    const offset = f?.offset ?? 0
+    return { rows: all.slice(offset, offset + (f?.limit ?? 100)), total: all.length }
+  })
+}
+
+describe('rodada 1', () => {
+  test('a última parcela é dita pela fatura, também com a primeira escolhida em "mudar"', async () => {
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await pick(/^Onde/, 'Roxinho')
+    await fillPurchase('450,01', '2026-12-08')
+    const count = screen.getByLabelText('Parcelas')
+    await userEvent.clear(count)
+    await userEvent.type(count, '3')
+    // 08/12, antes do dia 10: a 1ª na fatura de dezembro, a 3ª na de fevereiro.
+    await waitFor(() => expect(preview()).toBe('3× · 1ª de R$ 150,01, depois R$ 150,00 · última na fatura de fevereiro de 2027'))
+    await userEvent.click(screen.getByRole('button', { name: /^mudar/ }))
+    await userEvent.click(screen.getByRole('radio', { name: /Janeiro/ }))
+    // A api põe as parcelas em faturas seguidas a partir da escolhida: a última vai junto.
+    expect(preview()).toBe('3× · 1ª de R$ 150,01, depois R$ 150,00 · última na fatura de março de 2027')
+    await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
+    await waitFor(() =>
+      expect(api.transactions.create).toHaveBeenCalledWith(expect.objectContaining({ installments: 3, invoiceMonth: '2027-01' }))
+    )
+  })
+
+  test('nada velho vai junto: depois de "mudar", trocar data, "Onde" ou tipo volta para a regra', async () => {
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await pick(/^Onde/, 'Roxinho')
+    await fillPurchase('10,00')
+    const choose = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: /^mudar/ }))
+      await userEvent.click(screen.getByRole('radio', { name: /Fevereiro/ }))
+    }
+    await choose()
+    fireDate(screen.getByLabelText('Data'), '2026-12-21')
+    await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
+    await waitFor(() => expect(api.transactions.create).toHaveBeenCalledTimes(1))
+    expect(api.transactions.create.mock.calls[0][0].invoiceMonth ?? null).toBeNull()
+  })
+
+  test('nada velho vai junto: "mudar" e depois uma conta, ou transferência, não leva invoiceMonth nem cartão', async () => {
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await pick(/^Onde/, 'Roxinho')
+    await fillPurchase('10,00')
+    await userEvent.click(await screen.findByRole('button', { name: /^mudar/ }))
+    await userEvent.click(screen.getByRole('radio', { name: /Fevereiro/ }))
+    await pick(/^Onde/, 'Carteira')
+    await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
+    await waitFor(() => expect(api.transactions.create).toHaveBeenCalledTimes(1))
+    const sent = api.transactions.create.mock.calls[0][0]
+    expect(sent).toMatchObject({ accountId: 2, cardId: null })
+    expect(sent.invoiceMonth ?? null).toBeNull()
+  })
+
+  test('editar compra à vista: do cartão para a conta e da conta para o cartão', async () => {
+    const first = wrap(<TransactionForm stored={cardTx() as never} onSaved={noop} onCancel={noop} />)
+    await waitFor(() => expect(ondeButton()).toHaveTextContent('Roxinho'))
+    await pick(/^Onde/, 'Nubank')
+    expect(screen.getByText('Situação')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledTimes(1))
+    expect(api.transactions.update.mock.calls[0][1]).toMatchObject({ accountId: 1, cardId: null })
+    expect(api.transactions.update.mock.calls[0][1].invoiceMonth ?? null).toBeNull()
+    first.unmount()
+
+    wrap(<TransactionForm stored={tx({ status: 'pendente' }) as never} onSaved={noop} onCancel={noop} />)
+    await waitFor(() => expect(ondeButton()).toHaveTextContent('Nubank'))
+    await pick(/^Onde/, 'Roxinho')
+    expect(await screen.findByText(/Entra na fatura de dezembro/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledTimes(2))
+    expect(api.transactions.update.mock.calls[1][1]).toMatchObject({ accountId: null, cardId: 5, status: 'pago' })
+  })
+
+  test('editar a data de uma compra à vista mostra a fatura da regra para a data nova', async () => {
+    api.cards.invoices.mockResolvedValue({
+      ok: true,
+      value: [{ id: 31, cardId: 5, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-15', state: 'aberta' }]
+    })
+    wrap(<TransactionForm stored={cardTx() as never} onSaved={noop} onCancel={noop} />)
+    expect(await screen.findByText(/Está na fatura de janeiro de 2027/)).toBeInTheDocument()
+    fireDate(screen.getByLabelText('Data'), '2027-01-12')
+    expect(await screen.findByText(/Entra na fatura de fevereiro de 2027/)).toBeInTheDocument()
+  })
+
+  test('"já fechou": compra numa fatura fechada avisa; o estorno diz que abate; sem mudança na edição, nada', async () => {
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await pick(/^Onde/, 'Roxinho')
+    fireDate(screen.getByLabelText('Data'), '2026-11-05')
+    expect(await screen.findByText('Essa fatura já fechou: o total dela muda.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Receita' }))
+    expect(await screen.findByText('Essa fatura já fechou: este estorno abate a fatura assim mesmo.')).toBeInTheDocument()
+  })
+
+  test('editar uma compra numa fatura paga só avisa depois de mudar o valor', async () => {
+    api.cards.invoices.mockResolvedValue({
+      ok: true,
+      value: [{ id: 30, cardId: 5, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-15', state: 'paga' }]
+    })
+    wrap(<TransactionForm stored={cardTx({ invoiceId: 30, date: '2026-11-05' }) as never} onSaved={noop} onCancel={noop} />)
+    expect(await screen.findByText(/Está na fatura de novembro/)).toBeInTheDocument()
+    expect(screen.queryByText(/Essa fatura já foi paga/)).toBeNull()
+    const amount = screen.getByLabelText(/^Valor/)
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '99,00')
+    expect(await screen.findByText('Essa fatura já foi paga: com esta compra, ela volta a ter o que pagar.')).toBeInTheDocument()
+  })
+
+  test('estorno no cartão não oferece "Repetir todo mês"', async () => {
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await pick(/^Onde/, 'Roxinho')
+    expect(screen.getByRole('switch', { name: 'Repetir todo mês' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Receita' }))
+    expect(screen.queryByRole('switch', { name: 'Repetir todo mês' })).toBeNull()
+  })
+
+  test('Ctrl+Enter com "Repetir todo mês": uma recorrência só, e o formulário seguinte volta com a chave desligada', async () => {
+    api.transactions.create.mockImplementation(async (i) => ({ ok: true, value: { id: 58, ...i } }))
+    wrap(<QuickEntry />)
+    act(() => openQuickEntry())
+    const drawer = await screen.findByRole('dialog', { name: 'Novo lançamento' })
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: /^Onde/ })).toHaveTextContent('Nubank'))
+    await fillPurchase('120,00')
+    await userEvent.click(screen.getByRole('switch', { name: 'Repetir todo mês' }))
+    await userEvent.click(within(drawer).getByLabelText(/^Valor/))
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(api.recurrences.fromTransaction).toHaveBeenCalledTimes(1))
+    const again = await screen.findByRole('dialog', { name: 'Novo lançamento' })
+    await waitFor(() => expect(within(again).getByLabelText(/^Valor/)).toHaveValue(''))
+    expect(within(again).getByRole('switch', { name: 'Repetir todo mês' })).toHaveAttribute('aria-checked', 'false')
+    expect(api.recurrences.fromTransaction).toHaveBeenCalledWith(58, false)
+  })
+
+  test('o link "Cartões" da transferência fecha o formulário e abre a tela', async () => {
+    function Tela() {
+      return <span data-testid="tela">{useNav().screen}</span>
+    }
+    act(() => go('lancamentos'))
+    const onCancel = vi.fn()
+    wrap(
+      <>
+        <Tela />
+        <TransactionForm onSaved={noop} onCancel={onCancel} />
+      </>
+    )
+    await userEvent.click(await screen.findByRole('radio', { name: 'Transferência' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cartões' }))
+    expect(onCancel).toHaveBeenCalled()
+    expect(screen.getByTestId('tela')).toHaveTextContent('cartoes')
+  })
+
+  test('cartões que não carregam: "Onde" fica na conta e o formulário oferece tentar de novo', async () => {
+    queryClient.setQueryDefaults(['cards'], { retry: false })
+    api.cards.list.mockRejectedValueOnce(new Error('ponte caiu'))
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await waitFor(() => expect(ondeButton()).toHaveTextContent('Nubank'))
+    expect(await screen.findByText('Não foi possível carregar os cartões.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Lançar' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await waitFor(() => expect(screen.queryByText('Não foi possível carregar os cartões.')).toBeNull())
+    await userEvent.click(ondeButton())
+    expect(screen.getByRole('option', { name: /Roxinho/ })).toBeInTheDocument()
+    queryClient.setQueryDefaults(['cards'], {})
+  })
+
+  test('erro de fatura leva o foco a "mudar"', async () => {
+    stubScroll()
+    api.transactions.create.mockResolvedValue({ ok: false, error: 'Dados inválidos', codes: ['fatura'] })
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await pick(/^Onde/, 'Roxinho')
+    await fillPurchase('10,00')
+    await screen.findByRole('button', { name: /^mudar/ })
+    await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^mudar/ })).toHaveFocus())
+  })
+
+  test('erro no cartão de uma parcela em edição rola até ele e foca a mensagem, que é lida', async () => {
+    const scrolled = stubScroll()
+    const p2 = cardTx({ id: 42, amountCents: 5000, installment: { group: 9, number: 2, count: 6 } })
+    api.transactions.update.mockResolvedValue({ ok: false, error: 'Dados inválidos', codes: ['parcelas'] })
+    wrap(<TransactionForm stored={p2 as never} onSaved={noop} onCancel={noop} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Salvar' }))
+    const message = await screen.findByText('Parcelas de 1 a 24, cada uma de pelo menos R$ 0,01')
+    expect(message).toHaveAttribute('role', 'alert')
+    await waitFor(() => expect(message).toHaveFocus())
+    expect(scrolled).toHaveBeenCalled()
+  })
+
+  test('escopo num cartão com 250 linhas: lê até o fim, a partir da data da parcela, e diz quantas e quanto', async () => {
+    const group = [1, 2, 3, 4, 5, 6].map((n) =>
+      cardTx({ id: 40 + n, description: 'Geladeira', amountCents: 5000, installment: { group: 9, number: n, count: 6 } })
+    )
+    bigCard(group)
+    wrap(<TransactionForm stored={group[1] as never} onSaved={noop} onCancel={noop} />)
+    const amount = await screen.findByLabelText(/^Valor/)
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '60,00')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    const ask = await screen.findByRole('dialog', { name: 'Salvar a parcela 2/6' })
+    await waitFor(() => expect(ask).toHaveTextContent('cada uma das 5 parcelas passa de R$ 50,00 para R$ 60,00'))
+    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ cardId: 5, from: '2026-12-20', offset: 200 }))
+  })
+
+  test('enquanto conta as parcelas, "Esta e as próximas" espera', async () => {
+    const group = [1, 2, 3].map((n) => cardTx({ id: 40 + n, amountCents: 5000, installment: { group: 9, number: n, count: 3 } }))
+    let release: (v: unknown) => void = noop
+    api.transactions.list.mockImplementation(() => new Promise((r) => (release = r)))
+    wrap(<TransactionForm stored={group[0] as never} onSaved={noop} onCancel={noop} />)
+    const amount = await screen.findByLabelText(/^Valor/)
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '60,00')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    const ask = await screen.findByRole('dialog', { name: 'Salvar a parcela 1/3' })
+    const later = within(ask).getByRole('button', { name: /^Esta e as próximas/ })
+    expect(later).toBeDisabled()
+    expect(ask).toHaveTextContent('contando as parcelas…')
+    await act(async () => release({ rows: group, total: 3 }))
+    await waitFor(() => expect(within(ask).getByRole('button', { name: /^Esta e as próximas/ })).toBeEnabled())
+    expect(ask).toHaveTextContent('cada uma das 3 parcelas passa de R$ 50,00 para R$ 60,00')
+  })
+
+  test('uma só seguinte: "Esta e a próxima"; nenhuma seguinte (grupo encerrado): salva sem perguntar', async () => {
+    const group = [1, 2, 3].map((n) => cardTx({ id: 40 + n, amountCents: 5000, installment: { group: 9, number: n, count: 3 } }))
+    api.transactions.list.mockResolvedValue({ rows: group, total: 3 })
+    const first = wrap(<TransactionForm stored={group[1] as never} onSaved={noop} onCancel={noop} />)
+    const amount = await screen.findByLabelText(/^Valor/)
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '60,00')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    const ask = await screen.findByRole('dialog', { name: 'Salvar a parcela 2/3' })
+    await waitFor(() => expect(within(ask).getByRole('button', { name: /^Esta e a próxima/ })).toBeEnabled())
+    expect(ask).toHaveTextContent('cada uma das 2 parcelas passa de R$ 50,00 para R$ 60,00')
+    expect(ask).toHaveTextContent('também vão para a seguinte')
+    first.unmount()
+
+    // Grupo de 6 que terminou na 2ª ("esta e as próximas" excluídas antes): nada segue a 2/6.
+    queryClient.clear()
+    const p2 = cardTx({ id: 52, amountCents: 5000, installment: { group: 11, number: 2, count: 6 } })
+    api.transactions.list.mockResolvedValue({ rows: [p2], total: 1 })
+    wrap(<TransactionForm stored={p2 as never} onSaved={noop} onCancel={noop} />)
+    const again = await screen.findByLabelText(/^Valor/)
+    await waitFor(() => expect(api.transactions.list).toHaveBeenCalled())
+    await act(async () => {})
+    await userEvent.clear(again)
+    await userEvent.type(again, '60,00')
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith(52, expect.objectContaining({ amountCents: 6000 })))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

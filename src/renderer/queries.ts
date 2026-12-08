@@ -20,6 +20,7 @@ export const keys = {
   tags: ['tags'] as const,
   tagsUsage: ['tags', 'usage'] as const,
   ultimaConta: ['settings', 'ultimaConta'] as const,
+  ultimoOnde: ['settings', 'ultimoOnde'] as const,
   cards: ['cards'] as const,
   invoices: (cardId: number) => ['invoices', cardId] as const
 }
@@ -64,8 +65,9 @@ export function useDashboard(kind: PeriodKind, ref: ISODate, enabled = true) {
 type TxPage = { rows: Transaction[]; total: number }
 
 /** Lançamentos em páginas de 100 por `offset`; `total` é o do servidor para o filtro. */
-export function useTransactions(filter: Omit<TxFilter, 'limit' | 'offset'> = {}) {
+export function useTransactions(filter: Omit<TxFilter, 'limit' | 'offset'> = {}, options: { enabled?: boolean } = {}) {
   const query = useInfiniteQuery({
+    enabled: options.enabled ?? true,
     queryKey: keys.transactions(filter),
     initialPageParam: 0,
     queryFn: ({ pageParam }) => grao.transactions.list({ ...filter, limit: TX_PAGE_SIZE, offset: pageParam }),

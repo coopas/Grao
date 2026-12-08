@@ -305,3 +305,11 @@
   font-size: var(--fs-body);
   margin-bottom: var(--s-4);
 }
+
+/* Cartão no lugar da conta: a arte pequena antes do nome. */
+.where {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  vertical-align: bottom;
+}

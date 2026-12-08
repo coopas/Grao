@@ -70,8 +70,11 @@ export interface Dashboard {
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; codes?: string[] }
 
-/** Chaves de configuração aceitas (lista fechada). */
-export const SETTING_KEYS = ['ultimaConta', 'periodoInicio', 'reduzirMovimento'] as const
+/**
+ * Chaves de configuração aceitas (lista fechada). `ultimoOnde`: o último "Onde" do formulário de lançamento,
+ * 'conta:<id>' ou 'cartao:<id>'; `ultimaConta` continua com o id da última conta (as transferências).
+ */
+export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 export type AccountInput = Omit<Account, 'id' | 'archived'>

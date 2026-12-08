@@ -212,7 +212,6 @@ export function Lancamentos() {
       )
       setPaying(null)
       if (!result.ok) return void (await failed(result))
-      await invalidateAll()
       toastRef.current.show('Marcado como pago', {
         label: 'Desfazer',
         async run() {
@@ -223,6 +222,7 @@ export function Lancamentos() {
           await invalidateAll()
         }
       })
+      await invalidateAll()
     } finally {
       busy.current.delete(tx.id)
       setPayBusy(false)
@@ -251,25 +251,26 @@ export function Lancamentos() {
         if (scope === 'esta-e-proximas') {
           const result = await callApi(() => grao.transactions.removeGroup(tx.id))
           if (!result.ok) return void (await failed(result))
-          await invalidateAll()
           const rows = result.value
           const what = clamp(tx.description || 'Compra')
+          // O "Desfazer" sai antes da releitura: uma gravação feita enquanto a lista relê nunca fica atrás dele.
           offerUndo(
             rows.length === 1 ? `“${what}” foi excluída` : `${rows.length} parcelas de “${what}” excluídas`,
             () => grao.transactions.restoreMany(rows),
             rows.length === 1 ? 'Parcela restaurada' : 'Parcelas restauradas'
           )
+          await invalidateAll()
           return
         }
         const result = await callApi(() => grao.transactions.remove(tx.id))
         if (!result.ok) return void (await failed(result))
-        await invalidateAll()
         const removed = result.value
         offerUndo(
           removed.description ? `“${clamp(removed.description)}” foi excluído` : 'Lançamento excluído',
           () => grao.transactions.restore(removed),
           'Lançamento restaurado'
         )
+        await invalidateAll()
       } finally {
         busy.current.delete(tx.id)
       }
@@ -295,7 +296,6 @@ export function Lancamentos() {
         try {
           const result = await callApi(() => grao.transactions.move(tx.id, direction))
           if (!result.ok) return void (await failed(result))
-          await invalidateAll()
           const side = direction === 1 ? 'seguinte' : 'anterior'
           const what = clamp(tx.description || 'Compra')
           offerUndo(
@@ -303,6 +303,7 @@ export function Lancamentos() {
             () => grao.transactions.move(tx.id, direction === 1 ? -1 : 1),
             'Voltou para a fatura de antes'
           )
+          await invalidateAll()
         } finally {
           busy.current.delete(tx.id)
         }

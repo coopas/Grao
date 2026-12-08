@@ -9,7 +9,7 @@ import { useInvoices } from '../../queries'
 import { useToday } from '../../today'
 import { Art } from '../../ui/Art'
 import { Picker, type PickerOption } from '../../ui/Picker'
-import { cardArt } from '../card-form/CardForm'
+import { cardArt } from '../card-form/cardArt'
 import { dayMonth, invoiceName } from '../invoice/invoiceText'
 import styles from './TransactionForm.module.css'
 
@@ -59,7 +59,7 @@ export function WhereField({ labelId, kind, options, value, onChange, invalid, d
 }
 
 /** As três faturas possíveis para uma compra nessa data (anterior, a da regra e a seguinte). */
-function useChoices(cardId: number | null, date: ISODate) {
+export function useInvoiceChoices(cardId: number | null, date: ISODate) {
   return useQuery({
     queryKey: ['cards', 'choices', cardId, date],
     queryFn: async () => {
@@ -77,10 +77,16 @@ const monthWord = (d: ISODate) => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-/** O que dizer de uma fatura já fechada ou paga (a compra entra nela assim mesmo). */
-function stateNote(view: InvoiceView | undefined, closingDate: ISODate, today: ISODate): string | null {
-  if (view?.state === 'paga') return 'Essa fatura já foi paga: com esta compra, ela volta a ter o que pagar.'
-  if (today >= closingDate) return 'Essa fatura já fechou: o total dela muda.'
+/** O que dizer de uma fatura já fechada ou paga (a compra, ou o estorno, entra nela assim mesmo). */
+function stateNote(view: InvoiceView | undefined, closingDate: ISODate, today: ISODate, refund: boolean): string | null {
+  if (view?.state === 'paga') {
+    return refund
+      ? 'Essa fatura já foi paga: este estorno abate a fatura assim mesmo.'
+      : 'Essa fatura já foi paga: com esta compra, ela volta a ter o que pagar.'
+  }
+  if (today >= closingDate) {
+    return refund ? 'Essa fatura já fechou: este estorno abate a fatura assim mesmo.' : 'Essa fatura já fechou: o total dela muda.'
+  }
   return null
 }
 
@@ -93,6 +99,8 @@ interface InvoiceLineProps {
   onChoose(month: MonthKey): void
   /** Compra gravada que continua no mesmo cartão: sem mudar a data, ela fica na fatura em que está. */
   stored?: Transaction
+  /** Edição com valor ou tipo mudados: só então o aviso de fatura fechada ou paga vale para a fatura em que já está. */
+  changed?: boolean
   /** Parcela em edição: a fatura não muda por aqui (sem "mudar"). */
   locked: boolean
   errorId?: string
@@ -104,10 +112,10 @@ interface InvoiceLineProps {
  * "Entra na fatura de janeiro · vence em 15 de janeiro", de `cards.choices` (relida quando a data ou o
  * cartão mudam), com "mudar" para a anterior ou a seguinte.
  */
-export function InvoiceLine({ card, kind, date, chosen, onChoose, stored, locked, errorId, children }: InvoiceLineProps) {
+export function InvoiceLine({ card, kind, date, chosen, onChoose, stored, changed = false, locked, errorId, children }: InvoiceLineProps) {
   const today = useToday()
   const [open, setOpen] = useState(false)
-  const choices = useChoices(locked ? null : card.id, date)
+  const choices = useInvoiceChoices(locked ? null : card.id, date)
   const { data: invoices } = useInvoices(card.id)
 
   const keep = stored && stored.cardId === card.id && (locked || (stored.date === date && chosen === null))
@@ -122,11 +130,11 @@ export function InvoiceLine({ card, kind, date, chosen, onChoose, stored, locked
   const view = invoices?.find((v) => v.closeMonth === shown.closeMonth)
   const name = invoiceName(shown, today)
   const verb = keep ? 'Está na' : kind === 'receita' ? 'Estorno ou crédito: abate a' : 'Entra na'
-  const note = stateNote(view, shown.closingDate, today)
+  const note = keep && !changed ? null : stateNote(view, shown.closingDate, today, kind === 'receita')
   const currentMonth = keep ? storedInvoice?.closeMonth : month
 
   return (
-    <div className={styles.invoiceBox}>
+    <div className={styles.invoiceBox} data-field>
       <p className={styles.invoice} aria-live="polite">
         <span>
           {verb} {name} · vence em {dayMonth(shown.dueDate)}

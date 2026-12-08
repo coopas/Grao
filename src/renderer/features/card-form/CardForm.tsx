@@ -15,6 +15,7 @@ import { Picker, type PickerOption } from '../../ui/Picker'
 import { useFocusFirstError } from '../../ui/focusFirstError'
 import { useToast } from '../../ui/Toast'
 import { accountOptions } from '../transaction-form/options'
+import { DEFAULT_CARD_ART } from './cardArt'
 import { cycleChange, cycleText, shortMonthText } from './cardText'
 import styles from './CardForm.module.css'
 
@@ -27,11 +28,7 @@ const FIELD_MESSAGES: Record<CardError, string> = {
   arte: 'Escolha uma das imagens'
 }
 const UNREADABLE = 'Valor inválido'
-/** Arte mostrada quando o cartão não escolheu uma. */
-export const DEFAULT_CARD_ART: ArtKey = 'contas/corrente'
-/** A arte do cartão: a escolhida (uma de `contas/*`) ou a padrão. */
-export const cardArt = (artKey: string | null): ArtKey =>
-  artKey !== null && CARD_ART_KEYS.includes(artKey) ? (artKey as ArtKey) : DEFAULT_CARD_ART
+export { cardArt, DEFAULT_CARD_ART } from './cardArt'
 const ART_LABELS: Record<string, string> = {
   'contas/corrente': 'Banco',
   'contas/poupanca': 'Cofrinho',

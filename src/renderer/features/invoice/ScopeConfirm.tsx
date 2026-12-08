@@ -1,7 +1,7 @@
 import { formatBRL } from '@shared/money'
 import type { Transaction } from '@shared/types'
-import { useTransactions } from '../../queries'
 import { Button } from '../../ui/Button'
+import { useGroupFollowing } from '../transaction-list/groupFollowing'
 import styles from './InvoiceView.module.css'
 
 /** Aviso antes de mexer numa compra de fatura que já fechou (a Tarefa 12 usa o mesmo). */
@@ -9,14 +9,6 @@ export const CLOSED_INVOICE_WARNING =
   'Esta compra está numa fatura já fechada. O total dela muda e ela pode voltar a ficar em aberto.'
 
 export type Scope = 'so-esta' | 'esta-e-proximas'
-
-/** Esta parcela e as seguintes do mesmo grupo, quando a lista do cartão já está inteira. */
-function useFollowing(tx: Transaction): Transaction[] | null {
-  const list = useTransactions({ cardId: tx.cardId ?? -1 })
-  const n = tx.installment
-  if (!n || !list.isSuccess || list.hasNextPage) return null
-  return list.rows.filter((r) => r.installment?.group === n.group && r.installment.number >= n.number)
-}
 
 /** Confirmação antes de excluir: parcela pergunta "só esta" ou "esta e as próximas" (com o valor). */
 export function ScopeConfirm({
@@ -31,7 +23,7 @@ export function ScopeConfirm({
   onRemove(scope: Scope): void
 }) {
   const n = tx.installment
-  const following = useFollowing(tx)
+  const following = useGroupFollowing(tx)
   const what = tx.description || 'Compra'
   const money = (cents: number) => <span className={styles.nowrap}>{formatBRL(cents)}</span>
   const rest = following ? (
@@ -43,7 +35,7 @@ export function ScopeConfirm({
       </>
     )
   ) : (
-    n && `da ${n.number}/${n.count} em diante`
+    'contando as parcelas…'
   )
   return (
     <div className={styles.confirm}>
@@ -60,7 +52,14 @@ export function ScopeConfirm({
                 a parcela {n.number}/{n.count} · {formatBRL(tx.amountCents)}
               </small>
             </button>
-            <button type="button" className={styles.scope} onClick={() => onRemove('esta-e-proximas')}>
+            {/* Espera o grupo inteiro: nunca excluir "esta e as próximas" sem dizer quantas e quanto. */}
+            <button
+              type="button"
+              className={styles.scope}
+              disabled={following === null}
+              aria-busy={following === null || undefined}
+              onClick={() => onRemove('esta-e-proximas')}
+            >
               <span>Esta e as próximas</span>
               <small>{rest}</small>
             </button>

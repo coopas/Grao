@@ -3,12 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { Wallet } from 'lucide-react'
 import { todayLocal, type ISODate } from '@shared/dates'
 import type { MonthKey, Transaction, TransactionInput, TxKind, TxStatus } from '@shared/types'
-import type { Result } from '@shared/api'
+import type { CardSummary, Result } from '@shared/api'
 import { NOTES_MAX } from '@shared/limits'
 import { validateTransaction, type TxError } from '@shared/validate'
 import { callApi, grao } from '../../api'
 import { useNav } from '../../nav'
-import { invalidateAll, keys, queryClient, useAccounts, useCards, useCategories } from '../../queries'
+import { invalidateAll, keys, queryClient, useAccounts, useCards, useCategories, useInvoices } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
 import { DialogFooter } from '../../ui/DialogFooter'
@@ -18,16 +18,20 @@ import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { Picker } from '../../ui/Picker'
 import { Segmented } from '../../ui/Segmented'
 import { useToast } from '../../ui/Toast'
+import { useGroupFollowing } from '../transaction-list/groupFollowing'
 import { ScopeChoice, type Scope } from '../transaction-list/ScopeChoice'
+import { addMonthsToKey, dueDate } from '@core/cycle'
+import { useToday } from '../../today'
+import { invoiceName } from '../invoice/invoiceText'
 import { DateField } from './DateField'
 import { installmentCount, InstallmentsField } from './InstallmentsField'
 import {
-  accountOptions, categoryOptions, isPayment, parseWhere, PAYMENT_EDIT, readLastWhere, whereOptions, whereValue, writeLastWhere
+  accountOptions, categoryOptions, isPayment, parseWhere, PAYMENT_EDIT, readLastWhere, whereOptions, whereValue
 } from './options'
 import { RepeatField } from './RepeatField'
 import { GONE_MESSAGE, isGone } from './stale'
 import { TagsInput } from './TagsInput'
-import { InvoiceLine, LockedCard, WhereField } from './WhereField'
+import { InvoiceLine, LockedCard, useInvoiceChoices, WhereField } from './WhereField'
 import styles from './TransactionForm.module.css'
 
 
@@ -44,6 +48,8 @@ const FIELD_MESSAGES: Record<TxError, string> = {
 }
 /** Texto no campo de valor que não se lê como valor (diferente de campo vazio). */
 const UNREADABLE = 'Valor inválido'
+
+const NO_CARDS: CardSummary[] = []
 
 const KINDS: { value: TxKind; label: string }[] = [
   { value: 'despesa', label: 'Despesa' },
@@ -79,15 +85,17 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   const cardsQuery = useCards()
   const accounts = accountsQuery.data
   const categories = categoriesQuery.data
-  const cards = cardsQuery.data
-  const loadFailed = (!accounts && accountsQuery.isError) || (!categories && categoriesQuery.isError)
+  // Sem os cartões (falha da ponte), o formulário segue só com as contas e oferece "Tentar de novo".
+  const cardsFailed = !cardsQuery.data && cardsQuery.isError
+  const cards = cardsQuery.data ?? (cardsFailed ? NO_CARDS : undefined)
+  const basicsFailed = (!accounts && accountsQuery.isError) || (!categories && categoriesQuery.isError)
+  const loadFailed = basicsFailed || cardsFailed
   const { data: knownTags = [] } = useQuery({ queryKey: keys.tags, queryFn: () => grao.tags.list() })
-  const { data: lastStored, isFetched: lastFetched } = useQuery({
-    queryKey: keys.ultimaConta,
-    queryFn: () => grao.settings.get('ultimaConta'),
-    enabled: !stored
-  })
-  const last = useMemo(() => readLastWhere(lastStored), [lastStored])
+  const lastWhere = useQuery({ queryKey: keys.ultimoOnde, queryFn: () => grao.settings.get('ultimoOnde'), enabled: !stored })
+  const lastAccount = useQuery({ queryKey: keys.ultimaConta, queryFn: () => grao.settings.get('ultimaConta'), enabled: !stored })
+  const lastFetched = lastWhere.isFetched && lastAccount.isFetched
+  const last = useMemo(() => readLastWhere(lastWhere.data, lastAccount.data), [lastWhere.data, lastAccount.data])
+  const today = useToday()
 
   const start = stored ?? preset ?? {}
   const id = useId()
@@ -164,9 +172,25 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   const card = cardId === null ? undefined : cards?.find((c) => c.id === cardId)
   const onCard = cardId !== null
   const lockedInstallment = stored?.installment ?? null
+  // Só valor e tipo mudam o total da fatura em que a compra já está.
+  const storedChanged = !!stored && (cents !== stored.amountCents || kind !== stored.kind)
   const showInstallments = onCard && kind === 'despesa' && !stored
   const n = showInstallments ? installmentCount(count) : 1
   const showRepeat = !stored && kind !== 'transferencia' && !(n > 1) && !(onCard && kind === 'receita')
+  // Esta parcela e as seguintes (para perguntar o escopo, com o número e o valor).
+  const following = useGroupFollowing(lockedInstallment ? (stored ?? null) : null)
+
+  // Em que fatura cai a última parcela: as parcelas vão em faturas seguidas a partir da primeira (a da regra
+  // ou a escolhida em "mudar"), como na api.
+  const choices = useInvoiceChoices(showInstallments ? cardId : null, date)
+  const { data: cardInvoices } = useInvoices(showInstallments ? cardId : null)
+  const firstMonth = invoiceMonth ?? choices.data?.rule ?? null
+  const lastInvoice = useMemo(() => {
+    if (!card || !firstMonth || !(n > 1)) return null
+    const month = addMonthsToKey(firstMonth, n - 1)
+    const due = cardInvoices?.find((v) => v.closeMonth === month)?.dueDate ?? dueDate(month, card)
+    return invoiceName({ dueDate: due }, today)
+  }, [card, firstMonth, n, cardInvoices, today])
 
   // Lançamento novo (duplicado ou preenchido por outra tela) não nasce em conta, cartão ou categoria
   // arquivada: o campo volta a vazio e entra o padrão. A edição mantém o que tinha.
@@ -254,9 +278,13 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     }
   }
 
-  /** Parcela com outras depois dela e algo que "esta e as próximas" também mudaria (valor, descrição, categoria). */
+  /**
+   * Parcela com outras depois dela (contadas, ou ainda contando: o diálogo espera) e algo que "esta e as
+   * próximas" também mudaria e que se nota numa parcela (valor, descrição, categoria).
+   */
   function asksScope(input: TransactionInput): boolean {
     if (!stored?.installment || stored.installment.number >= stored.installment.count) return false
+    if (following !== null && following.length <= 1) return false
     return (
       input.amountCents !== stored.amountCents ||
       input.description !== stored.description.trim() ||
@@ -307,17 +335,20 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
       )
       if (result.ok) {
         const p = parseWhere(where)
-        if (!stored && p) {
-          // Preferência: não aposenta o "Desfazer" vivo.
-          const value = writeLastWhere(p, p.accountId ?? last.accountId ?? defaultAccount())
-          queryClient.setQueryData(keys.ultimaConta, value)
-          void callApi(
-            async () => {
-              await grao.settings.set('ultimaConta', value)
-              return { ok: true, value: undefined }
-            },
-            { keepUndo: true }
-          )
+        if (!stored && p && where) {
+          // Preferências (não aposentam o "Desfazer" vivo): o último "Onde" e, se for conta, a última conta.
+          const remember = (key: 'ultimoOnde' | 'ultimaConta', value: string) => {
+            queryClient.setQueryData(key === 'ultimoOnde' ? keys.ultimoOnde : keys.ultimaConta, value)
+            void callApi(
+              async () => {
+                await grao.settings.set(key, value)
+                return { ok: true, value: undefined }
+              },
+              { keepUndo: true }
+            )
+          }
+          remember('ultimoOnde', where)
+          if (p.accountId !== null) remember('ultimaConta', String(p.accountId))
         }
         await invalidateAll()
         const saved = result.value
@@ -455,7 +486,16 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
         {lockedInstallment ? (
           <LockedCard card={card} n={lockedInstallment}>
             {card && (
-              <InvoiceLine card={card} kind={kind} date={date} chosen={null} onChoose={() => {}} stored={stored} locked />
+              <InvoiceLine
+                card={card}
+                kind={kind}
+                date={date}
+                chosen={null}
+                onChoose={() => {}}
+                stored={stored}
+                changed={storedChanged}
+                locked
+              />
             )}
             {error('parcelas')}
             {error('cartao')}
@@ -483,6 +523,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
                 chosen={invoiceMonth}
                 onChoose={(month) => edit(setInvoiceMonth, 'fatura')(month)}
                 stored={stored}
+                changed={storedChanged}
                 locked={false}
                 errorId={describedBy('fatura')}
               >
@@ -500,7 +541,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
             value={count}
             onChange={edit(setCount, 'parcelas')}
             totalCents={cents}
-            date={date}
+            lastInvoice={lastInvoice}
             invalid={!!errors.parcelas}
             errorId={describedBy('parcelas')}
           >
@@ -600,11 +641,12 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
 
         {loadFailed && (
           <p className={styles.loadError} role="alert">
-            Não foi possível carregar as contas e categorias.
+            {basicsFailed ? 'Não foi possível carregar as contas e categorias.' : 'Não foi possível carregar os cartões.'}
             <button
               type="button"
               onClick={() => {
                 if (accountsQuery.isError) void accountsQuery.refetch()
+                if (cardsQuery.isError) void cardsQuery.refetch()
                 if (categoriesQuery.isError) void categoriesQuery.refetch()
               }}
             >
@@ -645,8 +687,8 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
         {asking && stored && (
           <ScopeChoice
             tx={stored}
-            amountCents={asking.input.amountCents}
-            dateChanged={asking.input.date !== stored.date}
+            input={asking.input}
+            following={following}
             onChoose={(scope) => void commit(asking.input, scope, asking.next)}
             onCancel={() => setAsking(null)}
           />

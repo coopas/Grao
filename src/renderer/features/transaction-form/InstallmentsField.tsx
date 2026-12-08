@@ -1,7 +1,6 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { splitInstallments } from '@core/installments'
-import { addMonths, isTxDate, localDate, type ISODate } from '@shared/dates'
 import { INSTALLMENTS_MAX } from '@shared/limits'
 import { formatBRL } from '@shared/money'
 import styles from './TransactionForm.module.css'
@@ -12,21 +11,22 @@ export function installmentCount(text: string): number {
   return n >= 1 && n <= INSTALLMENTS_MAX ? n : Number.NaN
 }
 
-const MONTH_YEAR = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
-
 /**
- * "3× · 1ª de R$ 33,35, depois R$ 33,33 · última em fevereiro de 2027" pela mesma divisão da api
- * (`splitInstallments`: os centavos que sobram vão na primeira); parcelas iguais, "4× de R$ 25,00 · …".
+ * "3× · 1ª de R$ 33,35, depois R$ 33,33" pela mesma divisão da api (`splitInstallments`: os centavos que
+ * sobram vão na primeira; parcelas iguais, "4× de R$ 25,00") e "última na fatura de março de 2027": as
+ * parcelas vão em faturas seguidas a partir da primeira, então a última é a primeira + (n − 1) meses.
  */
-export function installmentsPreview(totalCents: number | null, count: number, date: ISODate): string | null {
+export function installmentsPreview(
+  totalCents: number | null, count: number, lastInvoice: string | null
+): { split: string; last: string | null } | null {
   if (!(count > 1)) return null
-  const last = isTxDate(date) ? ` · última em ${MONTH_YEAR.format(localDate(addMonths(date, count - 1)))}` : ''
-  if (totalCents === null) return `${count} parcelas${last}`
+  const last = lastInvoice ? `última na ${lastInvoice}` : null
+  if (totalCents === null) return { split: `${count} parcelas`, last }
   const parts = splitInstallments(totalCents, count)
-  if (!parts) return `O valor não dá ${count} parcelas de pelo menos R$ 0,01`
+  if (!parts) return { split: `O valor não dá ${count} parcelas de pelo menos R$ 0,01`, last: null }
   const split =
     parts[0] === parts[1] ? `${count}× de ${formatBRL(parts[1])}` : `${count}× · 1ª de ${formatBRL(parts[0])}, depois ${formatBRL(parts[1])}`
-  return split + last
+  return { split, last }
 }
 
 interface InstallmentsFieldProps {
@@ -34,16 +34,17 @@ interface InstallmentsFieldProps {
   value: string
   onChange(text: string): void
   totalCents: number | null
-  date: ISODate
+  /** "fatura de março de 2027": a fatura da última parcela (`null` enquanto não se sabe). */
+  lastInvoice: string | null
   invalid: boolean
   errorId?: string
   children?: ReactNode
 }
 
 /** "Parcelas" de 1 a 24 (só em compra nova no cartão), com a divisão à vista. */
-export function InstallmentsField({ id, value, onChange, totalCents, date, invalid, errorId, children }: InstallmentsFieldProps) {
+export function InstallmentsField({ id, value, onChange, totalCents, lastInvoice, invalid, errorId, children }: InstallmentsFieldProps) {
   const n = installmentCount(value)
-  const preview = installmentsPreview(totalCents, n, date)
+  const preview = installmentsPreview(totalCents, n, lastInvoice)
   const step = (delta: number) => {
     const current = Number.isNaN(n) ? 1 : n
     onChange(String(Math.min(INSTALLMENTS_MAX, Math.max(1, current + delta))))
@@ -85,7 +86,14 @@ export function InstallmentsField({ id, value, onChange, totalCents, date, inval
       </div>
       {preview && (
         <p id={`${id}-previa`} className={styles.preview} aria-live="polite">
-          {preview}
+          {/* Cada pedaço inteiro numa linha: nada de "2027" sozinho embaixo. */}
+          <span className={styles.nowrap}>{preview.split}</span>
+          {preview.last && (
+            <>
+              {' · '}
+              <span className={styles.nowrap}>{preview.last}</span>
+            </>
+          )}
         </p>
       )}
       {children}

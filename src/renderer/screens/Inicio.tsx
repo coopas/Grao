@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight, ArrowRight, ChevronRight, Wallet } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, ChevronRight, CreditCard, Wallet } from 'lucide-react'
 import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
 import { localDate, periodRange, type ISODate, type PeriodKind } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { Account, Card as CardEntity, Category, Transaction } from '@shared/types'
 import { callApi, grao } from '../api'
+import { cardArt } from '../features/card-form/cardArt'
 import { openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { CATEGORY_ICON, categoryArt, isPayment } from '../features/transaction-form/options'
 import { amountText } from '../features/transaction-list/amount'
@@ -98,10 +99,22 @@ function TxRow({ tx, meta, accounts, cards, categories }: RowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const isTransfer = tx.kind === 'transferencia'
   const title = tx.description || (isTransfer ? 'Transferência' : (category?.name ?? 'Lançamento'))
-  const cardName = (id: number) => cards.get(id)?.name ?? 'Cartão'
+  // Cartão: a arte pequena e o nome, onde estaria a conta.
+  const cardName = (id: number) => (
+    <span className={styles.where}>
+      <Art name={cardArt(cards.get(id)?.artKey ?? null)} size={16} fallbackIcon={CreditCard} label="" />
+      {cards.get(id)?.name ?? 'Cartão'}
+    </span>
+  )
   const from = tx.cardId != null ? cardName(tx.cardId) : (accounts.get(tx.accountId ?? -1)?.name ?? 'Conta')
   const to = tx.destCardId != null ? cardName(tx.destCardId) : (accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta')
-  const account = isTransfer ? `${from} → ${to}` : from
+  const account = isTransfer ? (
+    <>
+      {from} → {to}
+    </>
+  ) : (
+    from
+  )
   const art = categoryArt(category, categories)
   // Pagamento de fatura não se edita (exclui e paga de novo, na tela do cartão): a linha só informa.
   const payment = isPayment(tx)

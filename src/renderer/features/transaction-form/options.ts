@@ -3,7 +3,7 @@ import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
 import type { Account, Card, Category, CategoryKind, Transaction, TxKind } from '@shared/types'
 import type { PickerOption } from '../../ui/Picker'
 import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
-import { cardArt } from '../card-form/CardForm'
+import { cardArt } from '../card-form/cardArt'
 
 const ART_SET = new Set<string>(ART_KEYS)
 
@@ -106,19 +106,20 @@ export function parseWhere(value: string | null | undefined): Where | null {
 }
 
 /**
- * O último "Onde" fica na configuração `ultimaConta` (a lista de chaves é fechada): o id da conta, como
- * sempre foi, ou 'cartao:<id>;<id da última conta>' — o cartão e, para transferências, a última conta.
+ * O último "Onde": a configuração `ultimoOnde` ('conta:<id>' ou 'cartao:<id>'). Sem ela, vale `ultimaConta`,
+ * que guarda o id da última conta (e, gravado por uma versão anterior, também 'cartao:<id>;<id da conta>').
+ * A última conta (para as transferências) vem sempre de `ultimaConta`.
  */
-export function readLastWhere(stored: string | null | undefined): { cardId: number | null; accountId: number | null } {
-  const [first = '', second = ''] = (stored ?? '').split(';')
-  const card = parseWhere(first)
-  const account = Number(card ? second : first)
-  return { cardId: card?.cardId ?? null, accountId: Number.isInteger(account) && account > 0 ? account : null }
-}
-
-export function writeLastWhere(where: Where, lastAccountId: number | null): string {
-  if (where.accountId != null) return String(where.accountId)
-  return lastAccountId != null ? `cartao:${where.cardId};${lastAccountId}` : `cartao:${where.cardId}`
+export function readLastWhere(
+  ultimoOnde: string | null | undefined, ultimaConta: string | null | undefined
+): { cardId: number | null; accountId: number | null } {
+  const [first = '', second = ''] = (ultimaConta ?? '').split(';')
+  const legacyCard = parseWhere(first)
+  const n = Number(legacyCard ? second : first)
+  const accountId = Number.isInteger(n) && n > 0 ? n : null
+  const chosen = parseWhere(ultimoOnde)
+  if (chosen) return { cardId: chosen.cardId, accountId: chosen.accountId ?? accountId }
+  return { cardId: legacyCard?.cardId ?? null, accountId }
 }
 
 /** O cartão com a arte dele (a escolhida ou a padrão) e o substituto do ícone de cartão. */
