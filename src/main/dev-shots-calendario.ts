@@ -64,7 +64,7 @@ const READ = (from: string, to: string, from2: string, to2: string) => `(async (
   const cards = await g.cards.list()
   const invoices = {}
   for (const c of cards) { const r = await g.cards.invoices(c.id); invoices[c.name] = r.ok ? r.value.map((v) => [v.id, v.closeMonth, v.closingDate, v.dueDate, v.state, v.dueCents, v.totalCents]) : r }
-  const cents = (i) => i.type === 'lancamento' ? i.tx.amountCents : i.type === 'previsto' ? i.amountCents : i.type === 'fatura' ? i.remainingCents : null
+  const cents = (i) => i.type === 'lancamento' ? i.tx.amountCents : i.type === 'previsto' ? i.amountCents : i.type === 'fatura' ? i.amountCents : null
   const row = (i) => [i.date, i.type, i.type === 'lancamento' ? i.tx.description + ' (' + i.tx.status + ')' : i.description || i.cardName, cents(i)]
   const dash = await g.dashboard.get('mes', '${todayLocal()}')
   return {

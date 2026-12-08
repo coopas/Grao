@@ -2,6 +2,7 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { calendarioScreen } from './dev-shots-calendario'
+import { inicioCartoesScreen } from './dev-shots-inicio-cartoes'
 import { recorrentesScreen } from './dev-shots-recorrentes'
 
 // Roteiros escondidos desta entrega (cartões, recorrências, calendário), só em desenvolvimento:
@@ -10,7 +11,8 @@ import { recorrentesScreen } from './dev-shots-recorrentes'
 // 3x, paga parte da fatura, cria uma conta fixa no cartão e outra na conta e lê o painel e o calendário. Grava
 // tudo em `<pasta>/c-9-api.json` e fecha o app. `cartoes` (Tarefa 10), `cartoes-fatura` (Tarefa 11) e
 // `cartoes-lancar` (Tarefa 12): ver abaixo. `cartoes-recorrentes` (Tarefa 13): em `dev-shots-recorrentes.ts`;
-// `cartoes-calendario` (Tarefa 14): em `dev-shots-calendario.ts`.
+// `cartoes-calendario` (Tarefa 14): em `dev-shots-calendario.ts`. `cartoes-inicio` e `cartoes-inicio-vazio`
+// (Tarefa 15): em `dev-shots-inicio-cartoes.ts`.
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -58,9 +60,9 @@ const SCRIPT = `(async () => {
       totalCents: dashboard.totalCents, accountsCents: dashboard.accountsCents, cardsOwedCents: dashboard.cardsOwedCents,
       cardsCommittedCents: dashboard.cardsCommittedCents, incomeCents: dashboard.incomeCents, expenseCents: dashboard.expenseCents,
       monthToPayCents: dashboard.monthToPayCents, pendingCount: dashboard.pendingCount, netWorth: dashboard.netWorth,
-      agenda: dashboard.agenda.map((i) => [i.type, i.date, i.amountCents ?? i.remainingCents ?? i.tx?.amountCents])
+      agenda: dashboard.agenda.map((i) => [i.type, i.date, i.amountCents])
     },
-    calendar: calendar.map((i) => [i.type, i.date, i.amountCents ?? i.remainingCents ?? i.tx?.amountCents ?? null]),
+    calendar: calendar.map((i) => [i.type, i.date, i.amountCents ?? null]),
     cards: cards.map((c) => ({ name: c.name, position: c.position, current: c.current && [c.current.closeMonth, c.current.remainingCents, c.current.state] })),
     invoices: invoices.map((v) => [v.closeMonth, v.purchasesCents, v.paymentsCents, v.remainingCents, v.state]),
     recurrences: recurrences.map((r) => ({ description: r.description, state: r.state, nextDate: r.nextDate, monthCents: r.monthCents })),
@@ -592,6 +594,11 @@ async function lancarScreen(win: BrowserWindow, dir: string): Promise<void> {
 export async function runCartoesShots(win: BrowserWindow, dir: string, flow: string): Promise<void> {
   try {
     mkdirSync(dir, { recursive: true })
+    if (flow === 'cartoes-inicio' || flow === 'cartoes-inicio-vazio') {
+      await wait(1500)
+      await inicioCartoesScreen(win, dir, flow)
+      return
+    }
     if (flow === 'cartoes-calendario') {
       await wait(1500)
       await calendarioScreen(win, dir)
