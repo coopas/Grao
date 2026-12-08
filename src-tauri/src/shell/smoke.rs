@@ -19,7 +19,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use grao_data::backup::files::open_read_only;
@@ -30,7 +30,7 @@ use grao_data::ipc::{Api, BackupUi, SaveKind};
 use grao_data::shared::backup::{BackupInfo, InspectResult};
 use serde_json::{json, Value};
 use tauri::ipc::CapabilityBuilder;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use super::dialogs::reload_later;
 use super::window::{Presentation, MAIN};
@@ -216,11 +216,42 @@ fn write_result(path: &Path, result: &Value) {
     }
 }
 
+/// Por onde o roteiro andou, contado pelo Rust (a carga da página e o `eval`) e pelo próprio roteiro (`smoke_step`):
+/// vai em todo resultado, para um tempo esgotado dizer onde parou (o estado do roteiro vive na página).
+#[derive(Default)]
+struct Progress {
+    /// Cada carga de página terminada: o número e se o `eval` do roteiro foi aceito.
+    injected: Vec<Value>,
+    /// As cargas em que o roteiro começou a rodar de fato (o primeiro aviso dele).
+    ran: Vec<u64>,
+    last_started: Option<String>,
+    completed: Vec<String>,
+    failed: Option<Value>,
+    done_received: bool,
+    /// "" (não começou), "começou" ou "terminou".
+    verify: &'static str,
+}
+
+impl Progress {
+    fn to_json(&self) -> Value {
+        json!({
+            "cargas": self.injected,
+            "roteiroRodouNasCargas": self.ran,
+            "ultimoPassoComecado": self.last_started,
+            "passosFeitos": self.completed,
+            "falha": self.failed,
+            "smokeDoneRecebido": self.done_received,
+            "conferencia": if self.verify.is_empty() { "não começou" } else { self.verify },
+        })
+    }
+}
+
 /// Estado da fumaça no app (só existe com ela ligada).
 pub struct Smoke {
     config: Config,
     loads: AtomicU32,
     finished: AtomicBool,
+    progress: Mutex<Progress>,
     /// O app, quando ele existir (o vigia começa antes).
     app: OnceLock<AppHandle>,
 }
@@ -231,6 +262,7 @@ impl Smoke {
             config,
             loads: AtomicU32::new(0),
             finished: AtomicBool::new(false),
+            progress: Mutex::new(Progress::default()),
             app: OnceLock::new(),
         })
     }
@@ -244,7 +276,12 @@ impl Smoke {
         let _ = self.app.set(app.clone());
     }
 
-    fn window_name(&self) -> &'static str {
+    fn progress(&self) -> MutexGuard<'_, Progress> {
+        self.progress.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// O modo de janela pedido (`GRAO_SMOKE_WINDOW`): configuração, não observação.
+    fn window_mode(&self) -> &'static str {
         match self.config.presentation {
             Presentation::Offscreen => "offscreen",
             _ => "hidden",
@@ -258,8 +295,9 @@ impl Smoke {
             return;
         }
         if let Value::Object(fields) = &mut result {
-            fields.insert("window".into(), json!(self.window_name()));
+            fields.insert("windowMode".into(), json!(self.window_mode()));
             fields.insert("loads".into(), json!(self.loads.load(Ordering::SeqCst)));
+            fields.insert("progress".into(), self.progress().to_json());
         }
         write_result(&self.config.result, &result);
         let spawned = std::thread::Builder::new()
@@ -297,8 +335,28 @@ pub fn grant(app: &AppHandle) -> tauri::Result<()> {
     app.add_capability(
         CapabilityBuilder::new("smoke")
             .window(MAIN)
-            .permission("allow-smoke-done"),
+            .permission("allow-smoke-done")
+            .permission("allow-smoke-step"),
     )
+}
+
+/// O roteiro conta por onde anda: `{ kind: "script", stage }` quando começa a rodar numa carga, `{ kind: "start" |
+/// "ok", name }` em cada passo e `{ kind: "fail", name, error }`. Só registra (para o diagnóstico de um tempo
+/// esgotado); quem decide o resultado é `smoke_done`.
+#[tauri::command]
+pub fn smoke_step(smoke: State<'_, Arc<Smoke>>, event: Value) {
+    record_step(&mut smoke.progress(), event);
+}
+
+fn record_step(p: &mut Progress, event: Value) {
+    let name = event["name"].as_str().map(str::to_string);
+    match event["kind"].as_str() {
+        Some("script") => p.ran.push(event["stage"].as_u64().unwrap_or(0)),
+        Some("start") => p.last_started = name,
+        Some("ok") => p.completed.extend(name),
+        Some("fail") => p.failed = Some(event),
+        _ => eprintln!("fumaça: aviso do roteiro desconhecido: {event}"),
+    }
 }
 
 /// O fim do roteiro. Com `result.ok` verdadeiro, o Rust confere o banco e os arquivos ([`verify`]) e acrescenta o
@@ -308,18 +366,18 @@ pub fn grant(app: &AppHandle) -> tauri::Result<()> {
 #[tauri::command]
 pub async fn smoke_done(app: AppHandle, result: Value) -> Result<(), String> {
     let smoke = app.state::<Arc<Smoke>>().inner().clone();
+    smoke.progress().done_received = true;
     let worker = tauri::async_runtime::spawn_blocking(move || {
         let mut result = result;
         if result.get("ok") == Some(&Value::Bool(true)) {
+            smoke.progress().verify = "começou";
+            let today = SystemClock.today();
             let checked = match app.try_state::<Shell>() {
-                Some(shell) => verify(
-                    &result,
-                    &shell.api,
-                    smoke.config().out_dir(),
-                    &SystemClock.today(),
-                ),
+                Some(shell) => verify(&result, &shell.api, smoke.config().out_dir(), &today)
+                    .and_then(|seen| forget_day_copy(&shell.api, &today).map(|()| seen)),
                 None => Err("a casca não montou".to_string()),
             };
+            smoke.progress().verify = "terminou";
             record_check(&mut result, checked);
         }
         let code = if result.get("ok") == Some(&Value::Bool(true)) {
@@ -356,7 +414,12 @@ pub fn on_page_load(smoke: &Arc<Smoke>) -> impl Fn(&WebviewWindow) + Send + Sync
     move |window| {
         let stage = smoke.loads.fetch_add(1, Ordering::SeqCst) + 1;
         let script = format!("window.__GRAO_SMOKE_STAGE__ = {stage};\n{SCRIPT}");
-        if let Err(error) = window.eval(script) {
+        let evaluated = window.eval(script);
+        smoke.progress().injected.push(json!({
+            "carga": stage,
+            "eval": evaluated.as_ref().map_or_else(|e| e.to_string(), |()| "ok".to_string()),
+        }));
+        if let Err(error) = evaluated {
             smoke.finish(
                 json!({ "ok": false, "error": format!("eval do roteiro: {error}") }),
                 1,
@@ -410,8 +473,17 @@ impl BackupUi for SmokeUi {
 
 // --- A conferência do fim -----------------------------------------------------------------------------------
 
-/// Quantos lançamentos o backup tem: as 3 parcelas, a cobrança da conta fixa e o pagamento da fatura.
+/// Quantos lançamentos o backup tem: as 3 parcelas, a cobrança da conta fixa e o pagamento da fatura (o lançado pela
+/// tela vem depois da importação).
 const BACKUP_TRANSACTIONS: i64 = 5;
+/// As preferências que o formulário grava ao lançar (o último "Onde" e a última conta): as únicas que podem estar no
+/// banco vivo e não no backup.
+const FORM_SETTINGS: [&str; 2] = ["ultimoOnde", "ultimaConta"];
+/// O lançamento feito pelo formulário da tela (passo `tela` do `smoke.js`, depois da importação).
+const SCREEN_DESCRIPTION: &str = "Lançamento pela tela";
+const SCREEN_CENTS: i64 = 1234;
+/// O começo de toda falha que vem da virada do dia no meio da fumaça (o `scripts/smoke.mjs` roda de novo uma vez).
+pub const DAY_CHANGED: &str = "a data mudou durante a fumaça: rode de novo";
 
 /// O que o roteiro diz que criou e exportou (os ids vêm do relatório, nunca fixos).
 struct Created {
@@ -424,6 +496,8 @@ struct Created {
     charge: i64,
     payment: i64,
     removed: i64,
+    /// O lançamento feito pelo formulário da tela.
+    screen: i64,
     backup: PathBuf,
     csv: PathBuf,
 }
@@ -453,6 +527,7 @@ fn created(report: &Value) -> Result<Created, String> {
         charge: id("chargeId")?,
         payment: id("paymentId")?,
         removed: id("removedId")?,
+        screen: id("screenTxId")?,
         purchases,
         backup: PathBuf::from(text(&report["files"]["backup"], "files.backup")?),
         csv: PathBuf::from(text(&report["files"]["csv"], "files.csv")?),
@@ -578,10 +653,11 @@ fn check_csv(path: &Path, rows: usize) -> Result<(), String> {
 /// A conferência do fim, pelo Rust, sobre o que o roteiro relatou (`report`, o resultado do `smoke.js`):
 /// - o dia não virou no meio (`today` do relatório = o do relógio);
 /// - o banco vivo passa no `integrity_check` e tem exatamente as linhas que o roteiro criou (pelos ids que ele
-///   relatou): 1 conta, 1 cartão, 1 conta fixa e 5 lançamentos (3 parcelas, a apagada de volta, a cobrança e o
-///   pagamento) com os valores certos;
+///   relatou): 1 conta, 1 cartão, 1 conta fixa e 6 lançamentos (3 parcelas, a apagada de volta, a cobrança, o
+///   pagamento e o lançado pelo formulário da tela, com a descrição e a conta dele) com os valores certos;
 /// - o `.grao` exportado fica na pasta de saída, abre como backup do Grão (`inspect_backup`) com 5 lançamentos e
-///   1 conta, e o banco vivo é igual a ele (retrato canônico): a importação trouxe exatamente o arquivo;
+///   1 conta, e o banco vivo é igual a ele (retrato canônico) a menos do que a tela fez depois da importação (a
+///   linha do lançamento da tela e as preferências [`FORM_SETTINGS`]): a importação trouxe exatamente o arquivo;
 /// - o `.csv` fica na pasta de saída, com BOM, CRLF e 6 linhas (cabeçalho + 5);
 /// - em `backups/`: uma cópia de antes de importar (com 4 lançamentos: a parcela apagada não estava) e a cópia
 ///   automática do dia (feita ao reabrir depois da importação, com os 5).
@@ -590,10 +666,7 @@ fn check_csv(path: &Path, rows: usize) -> Result<(), String> {
 pub fn verify(report: &Value, api: &Api, out_dir: &Path, today: &str) -> Result<Value, String> {
     let c = created(report)?;
     if c.today != today {
-        return Err(format!(
-            "a data mudou durante a fumaça ({} → {today}): rode de novo",
-            c.today
-        ));
+        return Err(format!("{DAY_CHANGED} ({} → {today})", c.today));
     }
     in_out_dir(&c.backup, out_dir, "backup")?;
     in_out_dir(&c.csv, out_dir, "csv")?;
@@ -638,6 +711,7 @@ pub fn verify(report: &Value, api: &Api, out_dir: &Path, today: &str) -> Result<
         (c.purchases[2], 3333),
         (c.charge, 9990),
         (c.payment, 3334),
+        (c.screen, SCREEN_CENTS),
     ];
     let ids: Vec<i64> = expected.iter().map(|(id, _)| *id).collect();
     expect_ids(&live, "transactions", &ids)?;
@@ -649,6 +723,14 @@ pub fn verify(report: &Value, api: &Api, out_dir: &Path, today: &str) -> Result<
             ));
         }
     }
+    let description = cell(&live, "transactions", c.screen, "description")?;
+    let account = cell(&live, "transactions", c.screen, "account_id")?;
+    if description != SCREEN_DESCRIPTION || account != c.account {
+        return Err(format!(
+            "banco vivo: o lançamento da tela ({}) é {description} na conta {account}",
+            c.screen
+        ));
+    }
 
     // O backup exportado: abre como backup e o banco vivo é igual a ele.
     let info = backup_info(&c.backup, "backup")?;
@@ -659,7 +741,7 @@ pub fn verify(report: &Value, api: &Api, out_dir: &Path, today: &str) -> Result<
         ));
     }
     let exported = file_dump(&c.backup)?;
-    if exported != live {
+    if without_screen(&exported, c.screen) != without_screen(&live, c.screen) {
         let differs = live["tables"]
             .as_object()
             .into_iter()
@@ -719,6 +801,38 @@ pub fn verify(report: &Value, api: &Api, out_dir: &Path, today: &str) -> Result<
         "csv": { "file": name_of(&c.csv), "linhas": BACKUP_TRANSACTIONS + 1 },
         "copias": [name_of(pre_import), name_of(&auto)],
     }))
+}
+
+/// O retrato sem o que a tela fez depois da importação: a linha `screen` de `transactions` e as preferências
+/// [`FORM_SETTINGS`] (o formulário as grava sem esperar, então podem ou não ter chegado ao banco).
+fn without_screen(snapshot: &Value, screen: i64) -> Value {
+    let mut out = snapshot.clone();
+    let mut drop_rows = |name: &str, col: &str, keep: &dyn Fn(&Value) -> bool| {
+        let t = &mut out["tables"][name];
+        let Some(k) = t["columns"]
+            .as_array()
+            .and_then(|cs| cs.iter().position(|c| c == col))
+        else {
+            return;
+        };
+        if let Some(rows) = t["rows"].as_array_mut() {
+            rows.retain(|r| keep(&r[k]));
+        }
+    };
+    drop_rows("transactions", "id", &|id| id != screen);
+    drop_rows("settings", "key", &|key| {
+        !FORM_SETTINGS.iter().any(|k| key == *k)
+    });
+    out
+}
+
+/// Apaga a cópia automática do dia (já conferida por [`verify`]), para a saída do app ter de fazê-la de novo: o
+/// `scripts/smoke.mjs` confere depois que ela voltou (prova de que a saída roda a cópia e fecha o banco). Só na
+/// pasta descartável.
+pub fn forget_day_copy(api: &Api, today: &str) -> Result<(), String> {
+    let path = api.with_host(|host| host.backups_dir().join(format!("auto-{today}.db")));
+    fs::remove_file(&path)
+        .map_err(|e| format!("apagar {} para a saída refazer: {e}", path.display()))
 }
 
 #[cfg(test)]

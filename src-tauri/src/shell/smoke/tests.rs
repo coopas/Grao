@@ -208,10 +208,22 @@ fn installments(api: &Api, card: i64) -> (i64, Vec<Value>) {
     (list["total"].as_i64().unwrap(), rows)
 }
 
-/// Os passos 3 a 11 do `smoke.js`, com as mesmas conferências, num dia `today`; devolve o relatório que o roteiro
-/// mandaria ao `smoke_done`.
-fn run_script(api: &Api, today: &str) -> Value {
+/// Os passos do `smoke.js` que só existem na página (a interface e o que é da casca, fora do `Api`); os outros
+/// estão refeitos em [`run_script`].
+const PAGE_ONLY_STEPS: [&str; 2] = ["pagina", "casca"];
+
+/// Os passos `recuperacao` a `tela` do `smoke.js`, pelos mesmos canais e com as mesmas conferências, num dia
+/// `today` (o passo `tela`, que lá anda pela interface, aqui é a chamada que o formulário faz). Devolve o relatório
+/// que o roteiro mandaria ao `smoke_done` e os nomes dos passos que refez.
+///
+/// MUDAM JUNTOS: `src-tauri/smoke/smoke.js` e esta função (`nomes_dos_passos_iguais_aos_do_smoke_js` confere os nomes).
+fn run_script(api: &Api, today: &str) -> (Value, Vec<&'static str>) {
+    let mut steps = Vec::new();
+
+    steps.push("recuperacao");
     assert_eq!(call(api, "grao:recovery.status", json!([])), Value::Null);
+
+    steps.push("conta");
     let account = ok(
         api,
         "grao:accounts.create",
@@ -219,6 +231,8 @@ fn run_script(api: &Api, today: &str) -> Value {
     )["id"]
         .as_i64()
         .unwrap();
+
+    steps.push("cartao");
     let card = ok(
         api,
         "grao:cards.create",
@@ -226,8 +240,19 @@ fn run_script(api: &Api, today: &str) -> Value {
     )["id"]
         .as_i64()
         .unwrap();
+    let cards = call(api, "grao:cards.list", json!([]));
+    assert_eq!(
+        (
+            &cards[0]["id"],
+            &cards[0]["closingDay"],
+            &cards[0]["dueDay"],
+            &cards[0]["payAccountId"]
+        ),
+        (&json!(card), &json!(10), &json!(20), &json!(account)),
+        "{today}"
+    );
 
-    // compra
+    steps.push("compra");
     let categories = call(api, "grao:categories.list", json!([]));
     let category = categories
         .as_array()
@@ -257,7 +282,7 @@ fn run_script(api: &Api, today: &str) -> Value {
     let purchases: Vec<i64> = rows.iter().map(|t| t["id"].as_i64().unwrap()).collect();
     let invoice = rows[0]["invoiceId"].as_i64().unwrap();
 
-    // conta-fixa
+    steps.push("conta-fixa");
     let recurrence = ok(
         api,
         "grao:recurrences.create",
@@ -296,7 +321,7 @@ fn run_script(api: &Api, today: &str) -> Value {
     );
     let charge = charge["id"].as_i64().unwrap();
 
-    // fatura
+    steps.push("fatura");
     let invoices = ok(api, "grao:cards.invoices", json!([card]));
     let open = invoices
         .as_array()
@@ -317,9 +342,11 @@ fn run_script(api: &Api, today: &str) -> Value {
         (3334, &json!(0)),
         "{today}"
     );
-    let total_cents =
-        |api: &Api| call(api, "grao:dashboard.get", json!(["mes", today]))["totalCents"].clone();
-    assert_eq!(total_cents(api), 86676, "{today}");
+    let numbers = |api: &Api| {
+        let d = call(api, "grao:dashboard.get", json!(["mes", today]));
+        json!([d["totalCents"], d["accountsCents"], d["cardsOwedCents"]])
+    };
+    assert_eq!(numbers(api), json!([86676, 90010, 3334]), "{today}");
     let payment = ok(
         api,
         "grao:cards.pay",
@@ -327,54 +354,129 @@ fn run_script(api: &Api, today: &str) -> Value {
     )["id"]
         .as_i64()
         .unwrap();
-    assert_eq!(total_cents(api), 86676, "{today}");
+    assert_eq!(numbers(api), json!([86676, 86676, 0]), "{today}");
 
-    // exportar
+    steps.push("exportar");
     let backup = ok(api, "grao:backup.export", json!([]))["path"].clone();
     let csv = ok(api, "grao:backup.exportCsv", json!([]))["path"].clone();
 
-    // apagar
+    steps.push("apagar");
     let removed = purchases[2];
     ok(api, "grao:transactions.remove", json!([removed]));
     let (total, rows) = installments(api, card);
     assert_eq!((total, rows.len()), (3, 2), "{today}");
 
-    // importar
+    steps.push("importar");
     let picked = call(api, "grao:backup.pick", json!([]));
     assert_eq!(picked["path"], backup);
     assert_eq!(picked["result"]["info"]["transactions"], 5, "{picked}");
     ok(api, "grao:backup.import", json!([backup]));
 
-    // depois
+    steps.push("depois");
     let (total, rows) = installments(api, card);
     let ids: Vec<i64> = rows.iter().map(|t| t["id"].as_i64().unwrap()).collect();
     assert_eq!((total, &ids), (4, &purchases), "{today}");
+    let accounts = call(api, "grao:accounts.list", json!([]));
+    assert_eq!(accounts[0]["balanceCents"], 86676, "{today}");
+    let d = call(api, "grao:dashboard.get", json!(["mes", today]));
+    assert_eq!(
+        (&d["accountsCents"], &d["cardsCommittedCents"]),
+        (&json!(86676), &json!(6666)),
+        "{today}: o que a tela Início mostra"
+    );
     assert_eq!(
         call(api, "grao:backup.otherCopies", json!([])),
         1,
         "{today}"
     );
 
-    json!({
+    // Na página, pelo formulário, depois da recarga: a mesma chamada que ele faz (valor, descrição, a conta padrão, a primeira
+    // categoria de despesa, hoje, pago).
+    steps.push("tela");
+    let screen = ok(
+        api,
+        "grao:transactions.create",
+        json!([{
+            "kind": "despesa", "status": "pago", "date": today, "amountCents": 1234,
+            "accountId": account, "cardId": null, "destAccountId": null, "categoryId": category,
+            "description": "Lançamento pela tela", "notes": "", "tags": []
+        }]),
+    )["id"]
+        .as_i64()
+        .unwrap();
+
+    let report = json!({
         "ok": true,
         "today": today,
         "created": {
             "accountId": account, "cardId": card, "categoryId": category, "purchaseIds": purchases,
             "invoiceId": invoice, "recurrenceId": recurrence, "chargeId": charge, "paymentId": payment,
-            "removedId": removed
+            "removedId": removed, "screenTxId": screen
         },
         "files": { "backup": backup, "csv": csv }
-    })
+    });
+    (report, steps)
+}
+
+/// Os nomes dos passos do `smoke.js` (`step('nome', …)`), em ordem.
+fn smoke_js_steps() -> Vec<String> {
+    let mut names = Vec::new();
+    let mut rest = SCRIPT;
+    while let Some(at) = rest.find("step('") {
+        rest = &rest[at + "step('".len()..];
+        let end = rest.find('\'').unwrap();
+        names.push(rest[..end].to_string());
+    }
+    names
+}
+
+#[test]
+fn nomes_dos_passos_iguais_aos_do_smoke_js() {
+    let in_js = smoke_js_steps();
+    assert_eq!(
+        in_js,
+        [
+            "pagina",
+            "recuperacao",
+            "casca",
+            "conta",
+            "cartao",
+            "compra",
+            "conta-fixa",
+            "fatura",
+            "exportar",
+            "apagar",
+            "importar",
+            "depois",
+            "tela"
+        ]
+    );
+    let root = Root::new(ROOT_PREFIX);
+    let api = api(&root, "2026-12-08");
+    let (_, in_rust) = run_script(&api, "2026-12-08");
+    api.close();
+    let mirrored: Vec<&str> = in_js
+        .iter()
+        .map(String::as_str)
+        .filter(|n| !PAGE_ONLY_STEPS.contains(n))
+        .collect();
+    assert_eq!(in_rust, mirrored, "smoke.js e run_script mudam juntos");
 }
 
 #[test]
 fn roteiro_e_conferencia_passam_em_qualquer_dia() {
-    // Hoje, o dia do fechamento (10) e os seguintes, 29 a 31, fevereiro (bissexto ou não) e 31 de dezembro.
+    // Hoje; o dia 1 e o 1º do ano; o fechamento (10) e os vizinhos; o vencimento (20) e os vizinhos; 29 a 31,
+    // fevereiro (bissexto ou não) e 31 de dezembro.
     for today in [
         "2026-12-08",
+        "2026-12-01",
+        "2027-01-01",
         "2026-12-09",
         "2026-12-10",
         "2026-12-11",
+        "2026-12-19",
+        "2026-12-20",
+        "2026-12-21",
         "2026-12-31",
         "2027-01-29",
         "2027-01-31",
@@ -385,14 +487,25 @@ fn roteiro_e_conferencia_passam_em_qualquer_dia() {
     ] {
         let root = Root::new(ROOT_PREFIX);
         let api = api(&root, today);
-        let report = run_script(&api, today);
+        let (report, _) = run_script(&api, today);
         let seen =
             verify(&report, &api, &root.out(), today).unwrap_or_else(|e| panic!("{today}: {e}"));
         assert_eq!(seen["backup"]["transactions"], 5);
+        assert_eq!(seen["transactions"].as_array().unwrap().len(), 6);
         assert_eq!(
             seen["copias"][1],
             json!(format!("auto-{today}.db")),
             "{today}"
+        );
+        // A saída do app tem de refazer a cópia do dia: a conferência a apaga.
+        forget_day_copy(&api, today).unwrap();
+        assert!(!root
+            .data()
+            .join(format!("backups/auto-{today}.db"))
+            .exists());
+        assert!(
+            api.auto_backup().is_some(),
+            "{today}: a saída refaz a cópia"
         );
         api.close();
     }
@@ -403,7 +516,7 @@ fn conferencia_recusa_o_que_nao_bate() {
     let today = "2026-12-08";
     let root = Root::new(ROOT_PREFIX);
     let api = api(&root, today);
-    let report = run_script(&api, today);
+    let (report, _) = run_script(&api, today);
     assert!(verify(&report, &api, &root.out(), today).is_ok());
 
     let broken = |edit: &dyn Fn(&mut Value)| {
@@ -438,6 +551,10 @@ fn conferencia_recusa_o_que_nao_bate() {
         }),
         "created.chargeId",
     );
+    has(
+        broken(&|r| r["created"]["screenTxId"] = r["created"]["chargeId"].clone()),
+        "banco vivo: transactions tem os ids",
+    );
     // O CSV no lugar do backup e o backup no lugar do CSV.
     has(
         broken(&|r| r["files"]["backup"] = r["files"]["csv"].clone()),
@@ -464,6 +581,35 @@ fn conferencia_recusa_o_que_nao_bate() {
         "banco vivo: a conta",
     );
     api.close();
+}
+
+#[test]
+fn progresso_diz_onde_o_roteiro_parou() {
+    let mut p = Progress::default();
+    assert_eq!(p.to_json()["conferencia"], "não começou");
+    p.injected.push(json!({ "carga": 1, "eval": "ok" }));
+    record_step(&mut p, json!({ "kind": "script", "stage": 1 }));
+    record_step(&mut p, json!({ "kind": "start", "name": "pagina" }));
+    record_step(&mut p, json!({ "kind": "ok", "name": "pagina" }));
+    record_step(&mut p, json!({ "kind": "start", "name": "tela" }));
+    record_step(
+        &mut p,
+        json!({ "kind": "fail", "name": "tela", "error": "x" }),
+    );
+    p.done_received = true;
+    p.verify = "começou";
+    assert_eq!(
+        p.to_json(),
+        json!({
+            "cargas": [{ "carga": 1, "eval": "ok" }],
+            "roteiroRodouNasCargas": [1],
+            "ultimoPassoComecado": "tela",
+            "passosFeitos": ["pagina"],
+            "falha": { "kind": "fail", "name": "tela", "error": "x" },
+            "smokeDoneRecebido": true,
+            "conferencia": "começou",
+        })
+    );
 }
 
 #[test]

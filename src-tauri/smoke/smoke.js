@@ -1,24 +1,36 @@
 // Roteiro da fumaça (só em build de depuração). O Rust o injeta a cada carga de página, com
 // window.__GRAO_SMOKE_STAGE__ = número da carga, e espera `smoke_done` com o resultado.
 //
-// Tudo pela ponte de verdade (`window.grao` → `invoke('grao_call')` → Rust → SQLite na pasta descartável), em
-// dois estágios, porque a importação recarrega a página: o estágio 1 (carga 1) cria, paga, exporta, apaga e
-// importa; o estágio 2 (carga 2) confere que a importação trouxe de volta o que foi apagado e chama `smoke_done`.
-// O estado do estágio 1 passa para o 2 pelo `sessionStorage` (a recarga é na mesma aba).
+// Pela ponte de verdade (`window.grao` → `invoke('grao_call')` → Rust → SQLite na pasta descartável), em dois
+// estágios, porque a importação recarrega a página: o estágio 1 (carga 1) cria, paga, exporta, apaga e importa; o
+// estágio 2 (carga 2) confere que a importação trouxe de volta o que foi apagado e que a tela Início mostra os
+// números do cenário, lança um pela interface e chama `smoke_done`. O estado do estágio 1 passa para o 2 pelo
+// `sessionStorage` (a recarga é na mesma aba). O passo `tela` é o único que anda pela interface: cliques e textos
+// por eventos sintéticos do DOM (nenhuma entrada do sistema, nenhum foco de verdade).
+//
+// Cada passo avisa o Rust quando começa e quando acaba (`smoke_step`): se o vigia do tempo encerrar a fumaça, o
+// resultado diz em que carga o roteiro rodou e em que passo parou.
 //
 // Esperas: nenhuma por tempo. Cada uma é por uma condição (o DOM, a resposta de um canal, a recarga), com limite e
 // uma mensagem que diz o passo. Nada de `requestAnimationFrame` nem de animação: numa janela escondida eles podem
-// não andar.
+// não andar (a tela Início é conferida por textos fixos, não pelo número que rola).
 //
 // Datas: "hoje" é a data local (a mesma do relógio do Rust, `SystemClock`). Toda conferência vale em qualquer dia,
-// inclusive nos dias 29 a 31, no dia do fechamento (10) e em 31 de dezembro (ver cada passo). Se a meia-noite passar
-// no meio da fumaça, ela falha dizendo isso, em vez de conferir contas de dois dias diferentes.
+// inclusive nos dias 1, 29 a 31, no fechamento (10), no vencimento (20) e em 31 de dezembro (ver cada passo). Se a
+// meia-noite passar no meio da fumaça, a falha começa com DAY_CHANGED e o `scripts/smoke.mjs` roda de novo uma vez.
+//
+// MUDAM JUNTOS: os passos 'recuperacao' a 'tela' estão refeitos em Rust, pelos mesmos canais e com as mesmas
+// conferências, em `src-tauri/src/shell/smoke/tests.rs` (`run_script`, provado em vários dias com relógio parado). Um
+// teste de lá falha se os nomes dos passos daqui e de lá não baterem.
 ;(async () => {
   if (window.__GRAO_SMOKE_RUNNING__) return
   window.__GRAO_SMOKE_RUNNING__ = true
 
   const STAGE = window.__GRAO_SMOKE_STAGE__
   const KEY = 'grao-smoke'
+  const GENERIC = 'Algo deu errado. Nada foi alterado.'
+  const DAY_CHANGED = 'a data mudou durante a fumaça: rode de novo'
+  const SCREEN_DESCRIPTION = 'Lançamento pela tela'
   // Limites (generosos: a máquina pode estar carregada; o vigia do Rust, 120 s, vale acima de todos).
   const PAGE_MS = 20000
   const CALL_MS = 30000
@@ -27,6 +39,8 @@
 
   const grao = window.grao
   const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args)
+  /** Conta ao Rust por onde o roteiro anda (só diagnóstico: uma falha aqui não muda o resultado). */
+  const report = (event) => invoke('smoke_step', { event: { stage: STAGE, ...event } }).catch(() => {})
 
   const pad = (n) => String(n).padStart(2, '0')
   const localToday = () => {
@@ -34,12 +48,15 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   }
   const tick = () => new Promise((resolve) => setTimeout(resolve, POLL_MS))
+  /** O texto como a pessoa lê (o espaço que não quebra dos valores vira espaço comum). */
+  const plain = (el) => (el?.textContent ?? '').replace(/ /g, ' ')
 
-  /** Espera `test()` ficar verdadeiro, no máximo `limitMs`. */
+  /** Espera `test()` ficar verdadeiro, no máximo `limitMs`; `test` pode lançar para falhar antes. */
   async function waitFor(what, test, limitMs) {
     const deadline = Date.now() + limitMs
     for (;;) {
-      if (test()) return
+      const value = test()
+      if (value) return value
       if (Date.now() > deadline) throw new Error(`${what}: não aconteceu em ${limitMs / 1000} s`)
       await tick()
     }
@@ -61,6 +78,9 @@
     return r.value
   }
 
+  /** O motivo de uma rejeição (`null` se resolveu). */
+  const rejection = (what, promise) => call(what, promise.then(() => null, (error) => error))
+
   function expect(condition, message) {
     if (!condition) throw new Error(message)
   }
@@ -80,6 +100,37 @@
     return { total: list.total, rows }
   }
 
+  // --- A interface, por eventos sintéticos -------------------------------------------------------------------
+
+  const outsideDialogs = (el) => !el.closest('[role="dialog"]')
+  const buttonNamed = (root, text) => [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === text)
+  /** A gaveta aberta com este título. */
+  const dialogTitled = (title) => [...document.querySelectorAll('[role="dialog"]')].find((d) => d.querySelector('h2')?.textContent === title)
+  /** O campo de um `<label for>` com este texto. */
+  function fieldLabelled(root, text) {
+    const label = [...root.querySelectorAll('label')].find((l) => l.textContent.trim() === text)
+    return label ? document.getElementById(label.htmlFor) : null
+  }
+  /** O botão de um seletor (`Picker`) cujo rótulo externo tem este texto (`aria-labelledby="<rótulo> <valor>"`). */
+  function pickerLabelled(root, text) {
+    const label = [...root.querySelectorAll('span[id]')].find((s) => s.textContent.trim() === text)
+    if (!label) return null
+    return [...root.querySelectorAll('button[aria-haspopup="listbox"]')].find((b) => (b.getAttribute('aria-labelledby') ?? '').split(' ')[0] === label.id)
+  }
+  /** Escreve num campo controlado pelo React: o `value` pelo setter nativo e o evento `input` (o `onChange` do React). */
+  function type(input, text) {
+    const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  /** Erros de campo mostrados pelo formulário (o passo falha com eles, sem esperar o limite). */
+  function formErrors(root) {
+    const shown = [...root.querySelectorAll('[data-field-error]')].map((e) => e.textContent.trim())
+    if (shown.length > 0) throw new Error(`o formulário recusou: ${shown.join(' | ')}`)
+  }
+
+  // --- O estado e os passos -----------------------------------------------------------------------------------
+
   let saved = null
   if (STAGE !== 1) {
     try {
@@ -88,22 +139,25 @@
       saved = null
     }
   }
-  const state = saved ?? { ok: false, today: localToday(), raf: false, steps: [], created: {}, files: {} }
+  const state = saved ?? { ok: false, today: localToday(), steps: [], created: {}, files: {} }
   state.stage = STAGE
   state.visibilityState = document.visibilityState
   const created = state.created
   const save = () => sessionStorage.setItem(KEY, JSON.stringify(state))
 
   let current = 'roteiro'
-  /** Um passo: roda `body` e o grava como feito (com o tempo dele e o que ele contar). */
+  /** Um passo: avisa o começo, roda `body` e o grava como feito (com o tempo dele e o que ele contar). */
   async function step(name, body) {
     current = name
+    await report({ kind: 'start', name })
     const started = performance.now()
     const detail = await body()
     state.steps.push({ name, ok: true, ms: Math.round(performance.now() - started), ...(detail === undefined ? {} : { detail }) })
     save()
+    await report({ kind: 'ok', name })
   }
 
+  await report({ kind: 'script' })
   try {
     if (STAGE === 1) {
       await step('pagina', pageReady)
@@ -111,6 +165,27 @@
       await step('recuperacao', async () => {
         const status = await call('recovery.status', grao.recovery.status())
         expect(status === null, `recovery.status devolveu ${JSON.stringify(status)}`)
+      })
+
+      // O que é da casca, pelo caminho de verdade do Tauri: a barra de título (canal simples: resolve `null` ou
+      // rejeita com a frase da guarda), um argumento que o Rust não lê (metade de um par substituto: a frase
+      // genérica, nunca o texto do serde) e a faixa do topo no Windows (31 px da barra nativa + 5 px da página).
+      await step('casca', async () => {
+        const bar = await call("window.titleBar('normal')", grao.window.titleBar('normal'))
+        expect(bar === null, `window.titleBar('normal') devolveu ${JSON.stringify(bar)}`)
+        const refused = await rejection("window.titleBar('roxo')", grao.window.titleBar('roxo'))
+        expect(
+          refused instanceof Error && refused.message === 'Dados inválidos: faixa da janela.',
+          `window.titleBar('roxo') devia rejeitar com a frase da guarda; veio ${String(refused)}`
+        )
+        const unreadable = await rejection(
+          'argumento ilegível',
+          invoke('grao_call', { channel: 'grao:accounts.list', args: '["\\ud800"]' })
+        )
+        expect(unreadable === GENERIC, `argumento ilegível devia rejeitar com a frase genérica; veio ${String(unreadable)}`)
+        const band = document.documentElement.style.getPropertyValue('--titlebar-h')
+        expect(!navigator.userAgent.includes('Windows') || band === '5px', `--titlebar-h = ${JSON.stringify(band)}, esperado "5px" no Windows`)
+        return { titlebarH: band }
       })
 
       await step('conta', async () => {
@@ -135,6 +210,13 @@
           grao.cards.create({ name: 'Cartão', limitCents: 500000, closingDay: 10, dueDay: 20, payAccountId: created.accountId, artKey: null })
         )
         created.cardId = card.id
+        const list = await call('cards.list', grao.cards.list())
+        const row = list.find((c) => c.id === card.id)
+        expect(
+          list.length === 1 && row && row.name === 'Cartão' && row.limitCents === 500000 && row.closingDay === 10 && row.dueDay === 20 &&
+            row.payAccountId === created.accountId && row.archived === false,
+          `cards.list devolveu ${JSON.stringify(list.map(({ id, name, limitCents, closingDay, dueDay, payAccountId, archived }) => ({ id, name, limitCents, closingDay, dueDay, payAccountId, archived })))}`
+        )
         return { cardId: card.id }
       })
 
@@ -195,7 +277,8 @@
 
       // A fatura da parcela 1 é a aberta hoje (ver `compra`). O pagamento de hoje abate a dívida mais antiga, que é
       // essa parcela (3334 contados hoje): a prévia soma 3334 sem sobra. Devido = só a fatura aberta (as parcelas 2 e
-      // 3 são comprometido), então o patrimônio é 100000 − 9990 − 3334 = 86676 antes e depois de pagar, em qualquer dia.
+      // 3 são comprometido), em qualquer dia: as contas caem de 90010 (100000 − 9990) para 86676, o devido nos
+      // cartões de 3334 para 0, e o patrimônio fica em 86676 antes e depois de pagar.
       await step('fatura', async () => {
         const invoices = await ok('cards.invoices', grao.cards.invoices(created.cardId))
         const invoice = invoices.find((i) => i.id === created.invoiceId)
@@ -204,15 +287,23 @@
         const preview = await ok('cards.previewPayment', grao.cards.previewPayment(created.cardId, 3334, state.today))
         const moved = preview.movements.reduce((sum, m) => sum + m.cents, 0)
         expect(moved === 3334 && preview.unallocatedCents === 0, `cards.previewPayment devolveu ${JSON.stringify(preview)}`)
-        const before = (await call('dashboard.get', grao.dashboard.get('mes', state.today))).totalCents
+        const numbers = (d) => ({ totalCents: d.totalCents, accountsCents: d.accountsCents, cardsOwedCents: d.cardsOwedCents })
+        const before = numbers(await call('dashboard.get', grao.dashboard.get('mes', state.today)))
         const payment = await ok(
           'cards.pay',
           grao.cards.pay({ cardId: created.cardId, invoiceId: created.invoiceId, accountId: created.accountId, amountCents: 3334, date: state.today })
         )
         created.paymentId = payment.id
-        const after = (await call('dashboard.get', grao.dashboard.get('mes', state.today))).totalCents
-        expect(before === 86676 && after === before, `dashboard.totalCents antes ${before}, depois ${after}; esperado 86676 nos dois`)
-        return { paymentId: payment.id, totalCents: after }
+        const after = numbers(await call('dashboard.get', grao.dashboard.get('mes', state.today)))
+        const want = {
+          before: { totalCents: 86676, accountsCents: 90010, cardsOwedCents: 3334 },
+          after: { totalCents: 86676, accountsCents: 86676, cardsOwedCents: 0 }
+        }
+        expect(
+          JSON.stringify({ before, after }) === JSON.stringify(want),
+          `dashboard antes ${JSON.stringify(before)}, depois ${JSON.stringify(after)}; esperado ${JSON.stringify(want)}`
+        )
+        return { paymentId: payment.id, after }
       })
 
       await step('exportar', async () => {
@@ -233,8 +324,8 @@
         created.removedId = removedId
       })
 
-      // O backup exportado tem 5 lançamentos (3 parcelas, a cobrança e o pagamento). Depois do `ok` a casca recarrega
-      // a página (250 ms depois): o estado vai para o `sessionStorage` antes, e o estágio 2 confere o resultado.
+      // O backup exportado tem 5 lançamentos (3 parcelas, a cobrança e o pagamento). Depois do `ok` a casca
+      // recarrega a página (250 ms depois): o estado vai para o `sessionStorage` antes, e o estágio 2 confere.
       await step('importar', async () => {
         const picked = await call('backup.pick', grao.backup.pick())
         expect(picked && picked.path === state.files.backup, `backup.pick devolveu ${JSON.stringify(picked)}`)
@@ -254,8 +345,18 @@
       // A recarga pode chegar antes de o estágio 1 gravar o passo: ela mesma é a prova de que a importação deu certo.
       if (state.steps[state.steps.length - 1]?.name !== 'importar') state.steps.push({ name: 'importar', ok: true, detail: 'confirmado pela recarga' })
 
+      // A tela Início mostra os números do banco importado (textos fixos, não o número que rola): contas 100000 −
+      // 9990 − 3334 = 86676, cartões 0 devido e 6666 comprometidos (parcelas 2 e 3), em qualquer dia.
       await step('depois', async () => {
         await pageReady()
+        await waitFor(
+          'a tela Início mostrar "Contas R$ 866,76" e "Comprometido em parcelas futuras: R$ 66,66"',
+          () => {
+            const text = plain(document.getElementById('root'))
+            return text.includes('Contas R$ 866,76') && text.includes('Comprometido em parcelas futuras: R$ 66,66')
+          },
+          PAGE_MS
+        )
         const { total, rows } = await installments(created.cardId)
         const ids = rows.map((t) => t.id)
         expect(
@@ -264,25 +365,100 @@
         )
         const accounts = await call('accounts.list', grao.accounts.list())
         expect(
-          accounts.length === 1 && accounts[0].name === 'Conta da fumaça',
+          accounts.length === 1 && accounts[0].name === 'Conta da fumaça' && accounts[0].balanceCents === 86676,
           `accounts.list depois de importar: ${JSON.stringify(accounts)}`
         )
         const copies = await call('backup.otherCopies', grao.backup.otherCopies())
         expect(copies === 1, `backup.otherCopies = ${copies}, esperado 1 (a cópia de antes de importar)`)
-        expect(localToday() === state.today, `a data mudou durante a fumaça (${state.today} → ${localToday()}): rode de novo`)
       })
+      // Pela interface, depois da recarga (antes dela o cache da tela ainda não sabe das contas criadas pela ponte: o
+      // formulário mostraria "Crie uma conta primeiro"): Lançamentos no menu, "Lançar", valor, descrição, categoria (a primeira da lista), "Lançar"
+      // do formulário; espera a linha na lista e a lê de volta pela ponte (o Rust a procura no banco pelo id).
+      // "Onde" fica o padrão (a única conta), a data a de hoje e a situação "Pago".
+      await step('tela', async () => {
+        const nav = document.querySelector('button[aria-label="Lançamentos"]')
+        expect(nav, 'o menu não tem o botão "Lançamentos"')
+        nav.click()
+        const launch = await waitFor(
+          'a tela Lançamentos abrir com o botão "Lançar"',
+          () => nav.getAttribute('aria-current') === 'page' && [...document.querySelectorAll('button')].find((b) => outsideDialogs(b) && b.textContent.trim() === 'Lançar'),
+          PAGE_MS
+        )
+        launch.click()
+        const dialog = await waitFor('a gaveta "Novo lançamento" abrir', () => dialogTitled('Novo lançamento')?.querySelector('form') && dialogTitled('Novo lançamento'), PAGE_MS).catch((error) => {
+          const dialogs = [...document.querySelectorAll('[role="dialog"]')].map((d) => d.querySelector('h2')?.textContent ?? plain(d).slice(0, 80))
+          throw new Error(`${error.message} (botão clicado: ${launch.outerHTML.slice(0, 200)}; diálogos: ${JSON.stringify(dialogs)})`)
+        })
+        const amount = fieldLabelled(dialog, 'Valor')
+        const description = fieldLabelled(dialog, 'Descrição')
+        expect(amount && description, 'o formulário não tem os campos "Valor" e "Descrição"')
+        type(amount, '12,34')
+        type(description, SCREEN_DESCRIPTION)
+        const where = pickerLabelled(dialog, 'Onde')
+        expect(where, 'o formulário não tem o seletor "Onde"')
+        await waitFor('"Onde" ficar na conta da fumaça', () => where.textContent.includes('Conta da fumaça'), PAGE_MS)
+        const category = pickerLabelled(dialog, 'Categoria')
+        expect(category, 'o formulário não tem o seletor "Categoria"')
+        category.click()
+        const option = await waitFor(
+          'a lista de categorias abrir',
+          () => category.parentElement.querySelector('[role="listbox"] [role="option"]'),
+          PAGE_MS
+        )
+        const categoryName = option.textContent.trim()
+        option.click()
+        await waitFor(`a categoria "${categoryName}" ficar escolhida`, () => category.textContent.includes(categoryName), PAGE_MS)
+        const submit = dialog.querySelector('button[type="submit"]') ?? document.querySelector(`button[type="submit"][form="${dialog.querySelector('form').id}"]`)
+        expect(submit, 'o formulário não tem o botão de enviar')
+        await waitFor('o botão "Lançar" do formulário ficar ativo', () => !submit.disabled, PAGE_MS)
+        submit.click()
+        await waitFor(
+          `a linha "${SCREEN_DESCRIPTION}" aparecer na lista`,
+          () => {
+            formErrors(dialog)
+            return [...document.querySelectorAll('section[aria-label]')].some((s) => outsideDialogs(s) && s.textContent.includes(SCREEN_DESCRIPTION))
+          },
+          PAGE_MS
+        )
+        const found = await call('transactions.list({ search })', grao.transactions.list({ search: SCREEN_DESCRIPTION }))
+        const row = found.rows[0]
+        expect(
+          found.total === 1 && row.amountCents === 1234 && row.kind === 'despesa' && row.status === 'pago' && row.date === state.today &&
+            row.accountId === created.accountId && row.cardId === null && row.categoryId !== null,
+          `o lançamento da tela, lido pela ponte: ${JSON.stringify(found)}`
+        )
+        created.screenTxId = row.id
+        return { screenTxId: row.id, category: categoryName }
+      })
+
       state.ok = true
     } else {
       throw new Error(`carga de página inesperada (${STAGE}): só a importação devia recarregar`)
     }
   } catch (error) {
     state.ok = false
-    state.error = error instanceof Error ? error.message : String(error)
+    const message = error instanceof Error ? error.message : String(error)
+    // Um dia virado explica qualquer conta que não bate: a falha diz isso primeiro (e a fumaça roda de novo).
+    const today = localToday()
+    state.error = today === state.today ? message : `${DAY_CHANGED} (${state.today} → ${today}): ${message}`
     const failed = { name: current, ok: false, error: state.error }
     if (state.steps[state.steps.length - 1]?.name === current) state.steps[state.steps.length - 1] = failed
     else state.steps.push(failed)
+    await report({ kind: 'fail', name: current, error: state.error })
+  }
+  if (state.ok && localToday() !== state.today) {
+    state.ok = false
+    state.error = `${DAY_CHANGED} (${state.today} → ${localToday()})`
+    state.steps.push({ name: 'depois', ok: false, error: state.error })
   }
   // `importing` só servia à passagem entre os estágios.
   delete state.importing
-  await invoke('smoke_done', { result: state })
-})()
+  try {
+    await invoke('smoke_done', { result: state })
+  } catch (error) {
+    await report({ kind: 'fail', name: 'smoke_done (envio)', error: String(error) })
+  }
+})().catch((error) => {
+  // Um erro fora dos passos (nem `report` existe aqui): só o console; o vigia do Rust encerra.
+  console.error('fumaça: o roteiro caiu fora dos passos', error)
+})

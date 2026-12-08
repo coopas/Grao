@@ -308,7 +308,11 @@ pub fn run() {
     let builder = match &smoke {
         Some(smoke) => builder
             .manage(smoke.clone())
-            .invoke_handler(tauri::generate_handler![grao_call, smoke::smoke_done]),
+            .invoke_handler(tauri::generate_handler![
+                grao_call,
+                smoke::smoke_done,
+                smoke::smoke_step
+            ]),
         None => builder.invoke_handler(tauri::generate_handler![grao_call]),
     };
     #[cfg(not(debug_assertions))]
