@@ -38,13 +38,15 @@ export function spendingByCategory(
     .sort((a, b) => b.cents - a.cents)
 }
 
-/** `months` pontos, do mais antigo ao mês de `asOf`; cada um no último dia do mês (o último usa `asOf`). */
-export function netWorthSeries(accounts: Account[], txs: Transaction[], months: number, asOf: ISODate): { month: string; cents: number }[] {
+/** `months` pontos (menos o devido em cartões na data, se `owedAt` vier), do mais antigo ao mês de `asOf`; cada um no último dia do mês (o último usa `asOf`). */
+export function netWorthSeries(accounts: Account[], txs: Transaction[], months: number, asOf: ISODate,
+  owedAt?: (date: ISODate) => number
+): { month: string; cents: number }[] {
   const series: { month: string; cents: number }[] = []
   for (let back = months - 1; back >= 0; back--) {
     const ref = addMonths(asOf, -back)
     const date = back === 0 ? asOf : periodRange('mes', ref).to
-    series.push({ month: monthKey(ref), cents: totalBalance(accounts, txs, date) })
+    series.push({ month: monthKey(ref), cents: totalBalance(accounts, txs, date) - (owedAt ? owedAt(date) : 0) })
   }
   return series
 }

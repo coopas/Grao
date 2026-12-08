@@ -1,0 +1,92 @@
+import { describe, expect, test } from 'vitest'
+import { cardPosition, cardsOwed, invoiceState, invoiceViews } from '@core/cards'
+import type { Card, CardFlow, Invoice, InvoiceSums } from '@shared/types'
+
+// Cartão: fechamento 10, vencimento 20, limite 500.000; faturas dez/26 a mar/27 (ids 1 a 4)
+const C: Card = { id: 1, name: 'Cartão', limitCents: 500_000, closingDay: 10, dueDay: 20, payAccountId: 1, artKey: null, archived: false }
+const invs: Invoice[] = [
+  { id: 1, cardId: 1, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20' },
+  { id: 2, cardId: 1, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-20' },
+  { id: 3, cardId: 1, closeMonth: '2027-02', closingDate: '2027-02-10', dueDate: '2027-02-20' },
+  { id: 4, cardId: 1, closeMonth: '2027-03', closingDate: '2027-03-10', dueDate: '2027-03-20' }
+]
+const flows: CardFlow[] = [
+  { cardId: 1, closeMonth: '2026-12', upToAsOf: true, cents: 30_000 },  // compra 20/11
+  { cardId: 1, closeMonth: '2027-01', upToAsOf: true, cents: 15_000 },  // compra 12/12 de 50,00 + parcela 1/3 de 100,00
+  { cardId: 1, closeMonth: '2027-02', upToAsOf: false, cents: 10_000 }, // parcela 2/3
+  { cardId: 1, closeMonth: '2027-03', upToAsOf: false, cents: 10_000 }] // parcela 3/3
+const sum = (invoiceId: number, purchasesCents: number, creditsCents = 0, paymentsCents = 0): InvoiceSums =>
+  ({ invoiceId, purchasesCents, creditsCents, paymentsCents })
+const view = (sums: InvoiceSums[], today: string) =>
+  invoiceViews(invs.slice(0, 2), sums, today).map(v => [v.previousCents, v.totalCents, v.remainingCents, v.state])
+
+test('devido = fechada não paga + aberta; comprometido = parcelas futuras', () =>
+  expect(cardPosition(C, invs, flows, '2026-12-15')).toEqual({ owedCents: 45_000, committedCents: 20_000, availableCents: 435_000, openMonth: '2027-01' }))
+test('pagamento parcial: o resto vira saldo anterior e a fatura vence', () => {
+  const sums = [sum(1, 30_000, 0, 10_000), sum(2, 15_000)]
+  expect(view(sums, '2026-12-15')).toEqual([[0, 30_000, 20_000, 'fechada'], [20_000, 35_000, 35_000, 'aberta']])
+  expect(invoiceViews(invs.slice(0, 2), sums, '2026-12-21')[0].state).toBe('vencida')
+})
+test('pagar a mais deixa crédito na seguinte', () => {
+  const sums = [sum(1, 30_000, 0, 40_000), sum(2, 15_000)]
+  expect(invoiceViews(invs.slice(0, 2), sums, '2026-12-15').map(v => [v.remainingCents, v.state])).toEqual([[-10_000, 'paga'], [5_000, 'aberta']])
+})
+test('estorno maior que a fatura: paga ao fechar e crédito na seguinte', () => {
+  const sums = [sum(1, 5_000, 8_000), sum(2, 0)]
+  expect(invoiceViews(invs.slice(0, 2), sums, '2026-12-11').map(v => [v.totalCents, v.state])).toEqual([[-3_000, 'paga'], [-3_000, 'aberta']])
+})
+test('fatura aberta já coberta continua aberta até fechar', () => expect(invoiceState(invs[1], 0, '2027-01-09')).toBe('aberta'))
+test('cartão arquivado não entra no devido', () =>
+  expect(cardsOwed([{ ...C, archived: true }], invs, flows, '2026-12-15')).toEqual({ owedCents: 0, committedCents: 0 }))
+test('sem limite informado, disponível é null', () =>
+  expect(cardPosition({ ...C, limitCents: 0 }, invs, flows, '2026-12-15').availableCents).toBeNull())
+
+describe('estado da fatura nas bordas', () => {
+  test.each([
+    ['2026-12-09', 100, 'aberta'], ['2026-12-10', 100, 'fechada'], ['2026-12-20', 100, 'fechada'], ['2026-12-21', 100, 'vencida'],
+    ['2026-12-10', 0, 'paga'], ['2026-12-25', 0, 'paga'], ['2026-12-25', -1, 'paga']
+  ])('em %s com resto %i é %s', (today, rest, state) => expect(invoiceState(invs[0], rest, today)).toBe(state))
+})
+
+describe('faturas', () => {
+  test('paga exatamente', () => expect(view([sum(1, 30_000, 0, 30_000), sum(2, 15_000)], '2026-12-15'))
+    .toEqual([[0, 30_000, 0, 'paga'], [0, 15_000, 15_000, 'aberta']]))
+  test('paga a menos: vence e o resto passa adiante', () => expect(view([sum(1, 30_000, 0, 29_999), sum(2, 0)], '2026-12-25'))
+    .toEqual([[0, 30_000, 1, 'vencida'], [1, 1, 1, 'aberta']]))
+  test('três pagamentos parciais somam na mesma fatura', () => {
+    const sums = [sum(1, 30_000, 0, 10_000 + 5_000 + 15_000), sum(2, 0)]
+    expect(view(sums, '2026-12-15')).toEqual([[0, 30_000, 0, 'paga'], [0, 0, 0, 'aberta']])
+    expect(view([sum(1, 30_000, 0, 10_000 + 5_000), sum(2, 0)], '2026-12-15')[0]).toEqual([0, 30_000, 15_000, 'fechada'])
+  })
+  test('crédito acumula por mais de uma fatura e abate compras', () => {
+    const v = invoiceViews(invs, [sum(1, 5_000, 8_000), sum(2, 1_000), sum(3, 4_000)], '2027-02-15')
+    expect(v.map(x => [x.previousCents, x.totalCents, x.remainingCents, x.state])).toEqual([
+      [0, -3_000, -3_000, 'paga'], [-3_000, -2_000, -2_000, 'paga'], [-2_000, 2_000, 2_000, 'fechada'], [2_000, 2_000, 2_000, 'aberta']])
+  })
+  test('ordena por fechamento e usa zero para fatura sem movimento', () => {
+    const v = invoiceViews([invs[1], invs[0]], [], '2026-12-15')
+    expect(v.map(x => [x.closeMonth, x.totalCents, x.state])).toEqual([['2026-12', 0, 'paga'], ['2027-01', 0, 'aberta']])
+  })
+})
+
+describe('devido e comprometido', () => {
+  const full: CardFlow[] = [
+    { cardId: 1, closeMonth: '2026-11', upToAsOf: true, cents: 12_000 },  // fechada e não paga
+    { cardId: 1, closeMonth: '2026-12', upToAsOf: true, cents: 30_000 },  // aberta (asOf 05/12, antes do fechamento)
+    { cardId: 1, closeMonth: '2027-01', upToAsOf: false, cents: 7_000 },
+    { cardId: 1, closeMonth: '2027-02', upToAsOf: false, cents: 7_000 },
+    { cardId: 2, closeMonth: '2026-12', upToAsOf: true, cents: 999_999 }  // outro cartão
+  ]
+  test('fechada não paga + aberta, e parcelas futuras à parte', () =>
+    expect(cardPosition(C, invs, full, '2026-12-05')).toEqual({ owedCents: 42_000, committedCents: 14_000, availableCents: 444_000, openMonth: '2026-12' }))
+  test('pagamento da fatura fechada reduz o devido (fluxo negativo)', () =>
+    expect(cardPosition(C, invs, [...full, { cardId: 1, closeMonth: '2026-11', upToAsOf: true, cents: -12_000 }], '2026-12-05').owedCents).toBe(30_000))
+  test('cardsOwed soma só cartões ativos', () => {
+    const c2: Card = { ...C, id: 2, archived: false }
+    const invs2: Invoice[] = [...invs, { id: 9, cardId: 2, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20' }]
+    expect(cardsOwed([C, c2, { ...C, id: 3, archived: true }], invs2, full, '2026-12-05')).toEqual({ owedCents: 42_000 + 999_999, committedCents: 14_000 })
+  })
+  test('cartão arquivado com devido não entra', () =>
+    expect(cardsOwed([{ ...C, archived: true }], invs, full, '2026-12-05')).toEqual({ owedCents: 0, committedCents: 0 }))
+  test('sem cartões, nada', () => expect(cardsOwed([], invs, full, '2026-12-05')).toEqual({ owedCents: 0, committedCents: 0 }))
+})

@@ -12,6 +12,17 @@ export interface Card {
   payAccountId: number | null; artKey: string | null; archived: boolean
 }
 export interface Invoice { id: number; cardId: number; closeMonth: MonthKey; closingDate: ISODate; dueDate: ISODate }
+export type InvoiceState = 'aberta' | 'fechada' | 'paga' | 'vencida'
+export interface InvoiceSums { invoiceId: number; purchasesCents: number; creditsCents: number; paymentsCents: number }
+export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId'> {
+  previousCents: number      // saldo anterior (negativo = crédito)
+  totalCents: number         // previous + purchases − credits
+  remainingCents: number     // total − payments
+  state: InvoiceState
+}
+/** Agregado de um cartão: compras (+), estornos (−) e pagamentos (−) por fatura, separados por data ≤ asOf. */
+export interface CardFlow { cardId: number; closeMonth: MonthKey; upToAsOf: boolean; cents: number }
+export interface CardPosition { owedCents: number; committedCents: number; availableCents: number | null; openMonth: MonthKey }
 export interface Installment { group: number; number: number; count: number }
 export interface Transaction {
   id: number; kind: TxKind; status: TxStatus; date: ISODate; amountCents: number

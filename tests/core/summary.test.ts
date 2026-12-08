@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
-import { A, B, cats, dez, pend, tx, txs, txs2 } from './fixtures'
+import { A, B, C, cats, dez, pend, tx, txs, txs2 } from './fixtures'
 
 test('transferência não é receita nem despesa', () => expect(periodSummary(txs, dez)).toEqual({ incomeCents: 620_000, expenseCents: 8_640 }))
 test('resumo ignora pendente e conta as bordas do intervalo', () => {
@@ -81,3 +81,36 @@ test('próximas: pendente com data igual a asOf não é vencido, mas ordena por 
   expect(upcoming(lista, '2026-12-07', 5).map(t => t.date)).toEqual(['2026-12-06', '2026-12-07'])
 })
 test('próximas vazio', () => expect(upcoming([], '2026-12-07', 5)).toEqual([]))
+
+// --- cartões ---
+import { cardPosition } from '@core/cards'
+import { accountBalance, totalBalance } from '@core/balances'
+import type { Card, Invoice, Transaction } from '@shared/types'
+
+const cartao: Card = { id: 1, name: 'Cartão', limitCents: 500_000, closingDay: 10, dueDay: 20, payAccountId: 1, artKey: null, archived: false }
+const faturas: Invoice[] = [
+  { id: 1, cardId: 1, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20' },
+  { id: 2, cardId: 1, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-20' }
+]
+const compra: Transaction = tx({ kind: 'despesa', date: '2026-12-01', amountCents: 30_000, accountId: null, cardId: 1, invoiceId: 1 })
+
+test('pagar a fatura não muda o saldo total', () => {
+  const owedWith = (cents: number) => cardPosition(cartao, faturas, [{ cardId: 1, closeMonth: '2026-12', upToAsOf: true, cents }], '2026-12-15').owedCents
+  const pagamento = tx({ kind: 'transferencia', accountId: A.id, destCardId: cartao.id, invoiceId: 1, amountCents: 30_000, date: '2026-12-15' })
+  expect(totalBalance([A], [compra], '2026-12-15') - owedWith(30_000)).toBe(70_000)
+  expect(totalBalance([A], [compra, pagamento], '2026-12-15') - owedWith(0)).toBe(70_000)
+})
+test('compra no cartão não mexe no saldo de nenhuma conta', () => {
+  expect(accountBalance(A, [compra], '2026-12-15')).toBe(A.initialBalanceCents)
+  expect(totalBalance([A, B], [...txs, compra], '2026-12-31')).toBe(totalBalance([A, B], txs, '2026-12-31'))
+})
+test('compra de 28/12 na fatura de janeiro conta em dezembro', () =>
+  expect(periodSummary([{ ...compra, date: '2026-12-28', invoiceId: 2 }], { from: '2026-12-01', to: '2026-12-31' }).expenseCents).toBe(30_000))
+test('patrimônio desconta o devido de cada mês', () =>
+  expect(netWorthSeries([A], [], 2, '2026-12-15', (d) => (d >= '2026-12-01' ? 30_000 : 0)).map(p => p.cents)).toEqual([100_000, 70_000]))
+test('sem cartões, patrimônio e saldo total são os de antes', () => {
+  const sem = netWorthSeries([A, B, C], txs2, 4, '2026-12-15')
+  expect(netWorthSeries([A, B, C], txs2, 4, '2026-12-15', () => 0)).toEqual(sem)
+  expect(sem.at(-1)!.cents).toBe(totalBalance([A, B, C], txs2, '2026-12-15'))
+  expect(sem.map(p => p.cents)).toEqual([100_000, 100_000, 100_000, 100_000 + 620_000 - 8_640 - 150_000 - 30_000])
+})

@@ -11,3 +11,6 @@ export const SEARCH_MAX = 100
 
 /** Falha sem diagnóstico: a gravação não aconteceu. */
 export const GENERIC_ERROR = 'Algo deu errado. Nada foi alterado.'
+
+/** Parcelas de uma compra no cartão. */
+export const INSTALLMENTS_MAX = 24
