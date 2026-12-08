@@ -20,5 +20,6 @@ rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]
-# Só nos testes: `create_scalar_function` para o `current_timestamp` do replay (tests/common).
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "functions"] }
+# Só nos testes: `create_scalar_function` para o `current_timestamp` do replay (tests/common) e `trace_v2` para
+# contar os comandos SQL nas guardas de volume (tests/perf.rs).
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "functions", "trace"] }
