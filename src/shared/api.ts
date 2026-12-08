@@ -157,8 +157,9 @@ export interface GraoApi {
     update(id: number, patch: CategoryPatch): Promise<Result<Category>>
     /** Arquiva com as subcategorias, ou restaura (com a mãe arquivada, se for subcategoria), numa transação só. */
     setArchived(id: number, archived: boolean): Promise<Result<void>>
-    /** Quantos lançamentos e subcategorias a exclusão teria de mover. */
-    usage(id: number): Promise<Result<{ transactions: number; children: number }>>
+    /** Quantos lançamentos, subcategorias e contas fixas (encerradas inclusive) a exclusão teria de mover. */
+    usage(id: number): Promise<Result<{ transactions: number; children: number; recurrences: number }>>
+    /** Com `moveToId`, move lançamentos, subcategorias e contas fixas para ela na mesma transação. */
     remove(id: number, moveToId?: number): Promise<Result<void>>
   }
   transactions: {

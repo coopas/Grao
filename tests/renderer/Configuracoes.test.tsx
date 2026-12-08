@@ -60,7 +60,7 @@ beforeEach(() => {
   api.categories.update.mockReset().mockResolvedValue({ ok: true, value: CATEGORIES[0] })
   api.categories.setArchived.mockReset().mockResolvedValue({ ok: true, value: undefined })
   api.categories.remove.mockReset().mockResolvedValue({ ok: true, value: undefined })
-  api.categories.usage.mockReset().mockResolvedValue({ ok: true, value: { transactions: 0, children: 0 } })
+  api.categories.usage.mockReset().mockResolvedValue({ ok: true, value: { transactions: 0, children: 0, recurrences: 0 } })
   api.settings.get.mockReset().mockResolvedValue(null)
   api.settings.set.mockReset().mockResolvedValue(undefined)
 })
@@ -138,7 +138,7 @@ test('excluir categoria sem uso pede confirmação e chama remove só com o id',
   renderScreen()
   await userEvent.click(await screen.findByRole('button', { name: 'Excluir Vazia' }))
   const dialog = await screen.findByRole('dialog', { name: 'Excluir categoria?' })
-  expect(await within(dialog).findByText(/não tem lançamentos nem subcategorias/)).toBeInTheDocument()
+  expect(await within(dialog).findByText(/não tem lançamentos, subcategorias nem contas fixas/)).toBeInTheDocument()
   expect(api.categories.remove).not.toHaveBeenCalled()
   await userEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }))
   await waitFor(() => expect(api.categories.remove).toHaveBeenCalledTimes(1))
@@ -147,7 +147,7 @@ test('excluir categoria sem uso pede confirmação e chama remove só com o id',
 })
 
 test('excluir categoria em uso mostra a contagem e só confirma com um destino', async () => {
-  api.categories.usage.mockResolvedValue({ ok: true, value: { transactions: 12, children: 1 } })
+  api.categories.usage.mockResolvedValue({ ok: true, value: { transactions: 12, children: 1, recurrences: 0 } })
   renderScreen()
   await userEvent.click(await screen.findByRole('button', { name: 'Excluir Mercado' }))
   const dialog = await screen.findByRole('dialog', { name: 'Excluir categoria?' })
@@ -171,8 +171,18 @@ test('excluir categoria em uso mostra a contagem e só confirma com um destino',
   await waitFor(() => expect(api.categories.remove).toHaveBeenCalledWith(1, 3))
 })
 
+test('excluir categoria usada só por contas fixas pede o destino e diz quantas são', async () => {
+  api.categories.usage.mockResolvedValue({ ok: true, value: { transactions: 4, children: 0, recurrences: 2 } })
+  renderScreen()
+  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Padaria' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Excluir categoria?' })
+  expect(await within(dialog).findByText(/4 lançamentos e 2 contas fixas/)).toBeInTheDocument()
+  expect(within(dialog).getByText(/Os lançamentos e as contas fixas passam para a categoria que você escolher/)).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Mover e excluir' })).toBeDisabled()
+})
+
 test('excluir uma subcategoria em uso: o destino pode ser outra subcategoria, menos ela mesma', async () => {
-  api.categories.usage.mockResolvedValue({ ok: true, value: { transactions: 3, children: 0 } })
+  api.categories.usage.mockResolvedValue({ ok: true, value: { transactions: 3, children: 0, recurrences: 0 } })
   renderScreen()
   await userEvent.click(await screen.findByRole('button', { name: 'Excluir Padaria' }))
   const dialog = await screen.findByRole('dialog', { name: 'Excluir categoria?' })

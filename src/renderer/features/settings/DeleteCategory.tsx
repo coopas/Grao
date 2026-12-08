@@ -8,7 +8,7 @@ import { useToast } from '../../ui/Toast'
 import { categoryOptions } from '../transaction-form/options'
 import styles from './DeleteCategory.module.css'
 
-interface Usage { transactions: number; children: number }
+interface Usage { transactions: number; children: number; recurrences: number }
 
 /** A própria categoria e tudo o que desce dela: nenhuma dessas pode receber os itens. */
 export function descendantIds(categories: Category[], id: number): Set<number> {
@@ -27,15 +27,23 @@ export function usageText(name: string, usage: Usage): string {
   const parts: string[] = []
   if (usage.transactions > 0) parts.push(plural(usage.transactions, 'lançamento', 'lançamentos'))
   if (usage.children > 0) parts.push(plural(usage.children, 'subcategoria', 'subcategorias'))
-  return `“${name}” tem ${parts.join(' e ')}.`
+  if (usage.recurrences > 0) parts.push(plural(usage.recurrences, 'conta fixa', 'contas fixas'))
+  return `“${name}” tem ${listed(parts)}.`
 }
+
+/** "a, b e c". */
+const listed = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}` : parts[0])
 
 /** O que acontece com os itens: vão para a categoria escolhida. */
 export function movesText(usage: Usage): string {
-  const { transactions: t, children: c } = usage
-  if (t > 0 && c > 0) return 'Os lançamentos e as subcategorias passam para a categoria que você escolher.'
-  if (c > 0) return c === 1 ? 'A subcategoria passa para a categoria que você escolher.' : 'As subcategorias passam para a categoria que você escolher.'
-  return t === 1 ? 'O lançamento passa para a categoria que você escolher.' : 'Os lançamentos passam para a categoria que você escolher.'
+  const subjects = [
+    usage.transactions > 0 ? (usage.transactions === 1 ? 'O lançamento' : 'Os lançamentos') : '',
+    usage.children > 0 ? (usage.children === 1 ? 'A subcategoria' : 'As subcategorias') : '',
+    usage.recurrences > 0 ? (usage.recurrences === 1 ? 'A conta fixa' : 'As contas fixas') : ''
+  ].filter(Boolean)
+  const one = subjects.length === 1 && /^(O|A) /.test(subjects[0])
+  const text = listed(subjects.map((s, i) => (i === 0 ? s : s.charAt(0).toLowerCase() + s.slice(1))))
+  return `${text} ${one ? 'passa' : 'passam'} para a categoria que você escolher.`
 }
 
 interface DeleteCategoryProps {
@@ -45,7 +53,7 @@ interface DeleteCategoryProps {
 }
 
 /**
- * Sem lançamentos nem subcategorias: uma confirmação simples. Em uso: diz quantos itens existem e
+ * Sem lançamentos, subcategorias nem contas fixas: uma confirmação simples. Em uso: diz quantos itens existem e
  * exige escolher a categoria (do mesmo tipo) que os recebe; o botão só habilita depois da escolha.
  */
 export function DeleteCategory({ category, categories, onClose }: DeleteCategoryProps) {
@@ -68,7 +76,7 @@ export function DeleteCategory({ category, categories, onClose }: DeleteCategory
     }
   }, [category.id, toast])
 
-  const inUse = usage !== null && usage.transactions + usage.children > 0
+  const inUse = usage !== null && usage.transactions + usage.children + usage.recurrences > 0
 
   const options = useMemo(() => {
     const excluded = descendantIds(categories, category.id)
@@ -119,7 +127,7 @@ export function DeleteCategory({ category, categories, onClose }: DeleteCategory
       {usage === null && <p className={styles.text}>Verificando…</p>}
 
       {usage !== null && !inUse && (
-        <p className={styles.text}>“{category.name}” não tem lançamentos nem subcategorias. Esta ação não pode ser desfeita.</p>
+        <p className={styles.text}>“{category.name}” não tem lançamentos, subcategorias nem contas fixas. Esta ação não pode ser desfeita.</p>
       )}
 
       {inUse && (

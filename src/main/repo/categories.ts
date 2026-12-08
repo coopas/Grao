@@ -11,9 +11,12 @@ const toCategory = (r: CategoryRow): Category => ({
 
 const COLUMNS = 'id, name, kind, parent_id, art_key, archived'
 
+/** O que depende de uma categoria: lançamentos, subcategorias e contas fixas (recorrências, encerradas inclusive). */
+export interface CategoryUsage { transactions: number; children: number; recurrences: number }
+
 export class CategoryInUseError extends Error {
-  constructor(public count: number) {
-    super(`Categoria em uso por ${count} item(ns)`)
+  constructor(public usage: CategoryUsage) {
+    super(`Categoria em uso por ${usage.transactions + usage.children + usage.recurrences} item(ns)`)
     this.name = 'CategoryInUseError'
   }
 }
@@ -100,22 +103,29 @@ export function setCategoryArchived(db: Db, id: number, archived: boolean): void
   })
 }
 
-/** Quantos lançamentos e subcategorias dependem da categoria (o que a exclusão precisaria mover). */
-export function categoryUsage(db: Db, id: number): { transactions: number; children: number } {
+const count = (db: Db, sql: string, id: number) => db.get<{ n: number }>(sql, id)!.n
+
+/** Quantos lançamentos, subcategorias e contas fixas dependem da categoria (o que a exclusão precisaria mover). */
+export function categoryUsage(db: Db, id: number): CategoryUsage {
   getCategory(db, id)
+  return usageOf(db, id)
+}
+
+function usageOf(db: Db, id: number): CategoryUsage {
   return {
-    transactions: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?', id)!.n,
-    children: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM categories WHERE parent_id = ?', id)!.n
+    transactions: count(db, 'SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?', id),
+    children: count(db, 'SELECT COUNT(*) AS n FROM categories WHERE parent_id = ?', id),
+    recurrences: count(db, 'SELECT COUNT(*) AS n FROM recurrences WHERE category_id = ?', id)
   }
 }
 
 export function removeCategory(db: Db, id: number, moveToId?: number): void {
   db.transaction(() => {
     const cat = getCategory(db, id)
-    const txCount = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?', id)!.n
-    const childCount = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM categories WHERE parent_id = ?', id)!.n
+    const usage = usageOf(db, id)
+    const childCount = usage.children
     if (moveToId === undefined) {
-      if (txCount + childCount > 0) throw new CategoryInUseError(txCount + childCount)
+      if (usage.transactions + usage.children + usage.recurrences > 0) throw new CategoryInUseError(usage)
     } else {
       const targetRow = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, moveToId)
       // o destino não pode ser a própria categoria nem descendente dela (as filhas passariam a ficar sob si mesmas)
@@ -124,6 +134,7 @@ export function removeCategory(db: Db, id: number, moveToId?: number): void {
       if (childCount > 0 && targetRow.parent_id !== null) throw new InvalidDestinationError()
       db.run('UPDATE transactions SET category_id = ? WHERE category_id = ?', moveToId, id)
       db.run('UPDATE categories SET parent_id = ? WHERE parent_id = ?', moveToId, id)
+      db.run('UPDATE recurrences SET category_id = ? WHERE category_id = ?', moveToId, id)
     }
     db.run('DELETE FROM categories WHERE id = ?', id)
   })

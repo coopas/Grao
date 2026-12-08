@@ -18,7 +18,7 @@ import { recoverFromBackup, startFresh } from './backup/recover'
 import { MaintenanceError, type DataHost } from './data-host'
 import { createAccount, listAccounts, updateAccount } from './repo/accounts'
 import {
-  CategoryInUseError, categoryUsage, createCategory, listCategories, removeCategory, setCategoryArchived, updateCategory
+  CategoryInUseError, categoryUsage, type CategoryUsage, createCategory, listCategories, removeCategory, setCategoryArchived, updateCategory
 } from './repo/categories'
 import { ExpectedError, InvalidDestinationError, NotFoundError } from './repo/errors'
 import { createCard, getCard, updateCard } from './repo/cards'
@@ -77,10 +77,7 @@ function failure(e: unknown, fallback = GENERIC): Result<never> {
     return { ok: false, error: `Confira os dados: ${motivos}.`, codes: e.codes }
   }
   if (e instanceof CategoryInUseError) {
-    return {
-      ok: false,
-      error: `Esta categoria está em uso por ${e.count} lançamento(s) ou subcategoria(s). Escolha outra categoria para receber os itens.`
-    }
+    return { ok: false, error: `Esta categoria tem ${usageWords(e.usage)}. Escolha outra categoria para receber os itens.` }
   }
   if (e instanceof TagExistsError) {
     return { ok: false, error: `Já existe a etiqueta “${e.existing}”. Confirme para juntar as duas.`, codes: ['existe'] }
@@ -92,6 +89,17 @@ function failure(e: unknown, fallback = GENERIC): Result<never> {
   }
   console.error('ipc:', e)
   return { ok: false, error: fallback }
+}
+
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+/** "1 lançamento e 2 contas fixas": só o que existe, no singular ou no plural. */
+function usageWords(u: CategoryUsage): string {
+  const parts = [
+    u.transactions > 0 ? counted(u.transactions, 'lançamento', 'lançamentos') : '',
+    u.children > 0 ? counted(u.children, 'subcategoria', 'subcategorias') : '',
+    u.recurrences > 0 ? counted(u.recurrences, 'conta fixa', 'contas fixas') : ''
+  ].filter(Boolean)
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}` : parts[0]
 }
 
 /** Troca a mensagem de um código de validação por uma frase própria daquela ação. */

@@ -32,7 +32,7 @@ describe('com filhas', () => {
     createCategory(db, { name: 'Filha', kind: 'despesa', parentId: mae.id, artKey: null })
     const before = listCategories(db)
     expect(() => removeCategory(db, mae.id)).toThrow(CategoryInUseError)
-    try { removeCategory(db, mae.id) } catch (e) { expect((e as CategoryInUseError).count).toBe(1) }
+    try { removeCategory(db, mae.id) } catch (e) { expect((e as CategoryInUseError).usage).toEqual({ transactions: 0, children: 1, recurrences: 0 }) }
     expect(listCategories(db)).toEqual(before)
   })
   test('com destino as filhas passam para ele', () => {

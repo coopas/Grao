@@ -171,8 +171,33 @@ describe('argumentos não confiáveis', () => {
   test('categories.usage conta lançamentos e subcategorias', async () => {
     createTransaction(env.db, env.despesa)
     await call('grao:categories.create', { name: 'Padaria', kind: 'despesa', parentId: env.mercado.id })
-    expect(await call('grao:categories.usage', env.mercado.id)).toEqual({ ok: true, value: { transactions: 1, children: 1 } })
-    expect(await call('grao:categories.usage', env.restaurante.id)).toEqual({ ok: true, value: { transactions: 0, children: 0 } })
+    expect(await call('grao:categories.usage', env.mercado.id)).toEqual({ ok: true, value: { transactions: 1, children: 1, recurrences: 0 } })
+    expect(await call('grao:categories.usage', env.restaurante.id)).toEqual({ ok: true, value: { transactions: 0, children: 0, recurrences: 0 } })
+  })
+  test('categories.usage conta também as contas fixas (ativas ou encerradas)', async () => {
+    const bill = {
+      kind: 'despesa', accountId: env.conta.id, cardId: null, destAccountId: null, categoryId: env.restaurante.id, description: 'Marmita',
+      notes: '', unit: 'mes', every: 1, startDate: '2027-01-05', endDate: null, auto: true, amountCents: 1_000
+    }
+    const r = (await call('grao:recurrences.create', bill)).value
+    await call('grao:recurrences.create', { ...bill, description: 'Outra' })
+    await call('grao:recurrences.end', r.id, '2027-01-05')
+    expect(await call('grao:categories.usage', env.restaurante.id)).toEqual({ ok: true, value: { transactions: 0, children: 0, recurrences: 2 } })
+  })
+  test('excluir categoria de conta fixa: sem destino recusa com a contagem; com destino move a conta fixa junto', async () => {
+    const bill = {
+      kind: 'despesa', accountId: env.conta.id, cardId: null, destAccountId: null, categoryId: env.restaurante.id, description: 'Marmita',
+      notes: '', unit: 'mes', every: 1, startDate: '2026-12-05', endDate: null, auto: true, amountCents: 1_000
+    }
+    const r = (await call('grao:recurrences.create', bill)).value
+    await call('grao:recurrences.end', r.id, '2026-12-05')
+    const refused = await call('grao:categories.remove', env.restaurante.id)
+    expect(refused).toMatchObject({ ok: false })
+    expect(refused.error).toMatch(/1 lançamento e 1 conta fixa/)
+    expect(await call('grao:categories.remove', env.restaurante.id, env.mercado.id)).toEqual({ ok: true, value: undefined })
+    const list = await call('grao:recurrences.list')
+    expect(list.find((v: any) => v.id === r.id).categoryId).toBe(env.mercado.id)
+    expect(listCategories(env.db).some((c) => c.id === env.restaurante.id)).toBe(false)
   })
   test('categories.usage valida o identificador e avisa de categoria inexistente', async () => {
     for (const bad of ['1', 0, -3, 1.2, null, undefined]) await refused('grao:categories.usage', bad)
