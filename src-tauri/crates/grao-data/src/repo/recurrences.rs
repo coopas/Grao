@@ -23,13 +23,15 @@
 //! desconhecido, valor que não é inteiro) vira [`AppError::Internal`], nunca pânico; o TS devolveria a linha
 //! crua.
 
-use super::accounts::list_accounts;
-use super::cards::{ensure_invoice, list_cards, list_invoices};
-use super::categories::list_categories;
+use super::accounts::accounts_for_validation;
+use super::cards::{cards_for_validation, ensure_invoice, js_text, list_invoices};
+use super::categories::categories_for_validation;
 use super::errors::{AppError, Res};
-use super::is_one;
 use super::sequence::{keep_sequence_above, next_in_sequence};
-use super::transactions::{all_transactions, create_transaction, restore_many};
+use super::transactions::{
+    create_transaction, get_transaction, linked_to_recurrence, restore_many,
+};
+use super::{is_one, JsValue};
 use crate::core::cycle::{invoice_month_for, StoredCycle};
 use crate::core::recurrence::{
     amount_on, due_for_generation, next_occurrence, occurrences, GenPlan, Schedule,
@@ -41,9 +43,9 @@ use crate::shared::dates::{add_days, is_iso_date, is_tx_date};
 use crate::shared::money::MAX_CENTS;
 use crate::shared::text::{js_slice, js_trim};
 use crate::shared::types::{
-    Account, AmountStep, Card, Category, Recurrence, RecurrenceInput, RecurrenceMove,
-    RecurrencePatch, RecurrenceRemoval, RecurrenceState, RecurrenceUnit, RecurrenceView,
-    Transaction, TransactionInput, TxKind, TxStatus,
+    AmountStep, Card, Recurrence, RecurrenceInput, RecurrenceMove, RecurrencePatch,
+    RecurrenceRemoval, RecurrenceState, RecurrenceUnit, RecurrenceView, Transaction,
+    TransactionInput, TxKind, TxStatus,
 };
 use crate::shared::validate::{validate_recurrence, RecCtx};
 use rusqlite::types::{Value, ValueRef};
@@ -63,7 +65,7 @@ pub const ATTENTION_REASON: &str =
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GenerationSummary {
     pub created: usize,
-    pub blocked: Vec<(i64, String)>,
+    pub blocked: Vec<(i64, Option<String>)>,
     pub failed: Vec<(i64, String)>,
 }
 
@@ -74,8 +76,9 @@ const COLUMNS: &str =
 /// Contador dos ids de recorrência: nunca volta atrás, então um id excluído nunca é dado a outra.
 const ID_KEY: &str = "interno.proximaRecorrencia";
 
-/// `every` acima disto não é agenda utilizável aqui: o TS faria contas de datas sem sentido, e o `i64` do
-/// [`Schedule`] estouraria. Só uma linha gravada fora das CHECKs (1 a 99) chega perto.
+/// Sem contrapartida no TS: `every` acima disto é tratado como agenda inválida (nada gera, nenhuma próxima data),
+/// para o `i64` do [`Schedule`] não estourar. Só é alcançável por uma linha que viola a CHECK de `every` (1 a 99);
+/// ali o TS faria contas de datas sem sentido.
 const EVERY_SANE_MAX: i64 = i32::MAX as i64;
 
 // ---- Ler como o JS ----
@@ -436,23 +439,54 @@ impl GenRec {
     }
 }
 
-/// Contas, cartões e categorias, lidos uma vez por passada.
+/// Uma conta ou categoria como o motivo do bloqueio e o "Repetir todo mês" a veem: o id, o nome cru (o motivo
+/// escreve `${name}`; um nome que não é texto quebra o `.trim()` do TS) e `archived === 1`.
+struct RefRow {
+    id: i64,
+    name: JsValue,
+    archived: bool,
+}
+
+/// `listAccounts(db)`/`listCategories(db)` (o mesmo SQL) lidos só no que as recorrências usam. Nunca falha por
+/// causa de um nome, saldo, mãe ou arte fora do tipo: o TS lê qualquer valor ali.
+fn ref_rows(db: &Db, sql: &str, archived_at: usize) -> Res<Vec<RefRow>> {
+    let mut st = db.conn().prepare(sql)?;
+    let rows = st.query_map([], |r| {
+        Ok(RefRow {
+            id: r.get(0)?,
+            name: JsValue::at(r, 1)?,
+            archived: JsValue::at(r, archived_at)?.is_one(),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Contas, cartões e categorias, lidos uma vez por passada. Só o que o TS usa delas aqui: id, `archived`, nome
+/// (no motivo) e, do cartão, o dia de fechamento (fatura da regra).
 struct Refs {
-    accounts: Vec<Account>,
+    accounts: Vec<RefRow>,
     cards: Vec<Card>,
-    categories: Vec<Category>,
+    categories: Vec<RefRow>,
 }
 
 fn load_refs(db: &Db) -> Res<Refs> {
     Ok(Refs {
-        accounts: list_accounts(db)?,
-        cards: list_cards(db)?,
-        categories: list_categories(db)?,
+        accounts: ref_rows(
+            db,
+            "SELECT id, name, type, initial_balance_cents, archived FROM accounts ORDER BY id",
+            4,
+        )?,
+        cards: cards_for_validation(db)?,
+        categories: ref_rows(
+            db,
+            "SELECT id, name, kind, parent_id, art_key, archived FROM categories ORDER BY id",
+            5,
+        )?,
     })
 }
 
-/// Uma referência do motivo: o nome e se está arquivada.
-type Ref<'a> = Option<(&'a str, bool)>;
+/// Uma referência do motivo: o nome (como `${name}` o escreve) e se está arquivada.
+type Ref = Option<(String, bool)>;
 
 /// A primeira referência arquivada (conta, destino, cartão, categoria) em texto, ou `None`.
 fn archived_reason(account: Ref, dest: Ref, card: Ref, category: Ref) -> Option<String> {
@@ -472,22 +506,19 @@ fn archived_reason(account: Ref, dest: Ref, card: Ref, category: Ref) -> Option<
 
 /// Por que a geração está parada: a primeira referência arquivada, ou `None`.
 fn blocked_reason(r: &GenRec, refs: &Refs) -> Option<String> {
-    let account = |v: &Value| {
+    let of = |list: &[RefRow], v: &Value| {
         key(v)
-            .and_then(|id| refs.accounts.iter().find(|a| a.id == id))
-            .map(|a| (a.name.as_str(), a.archived))
+            .and_then(|id| list.iter().find(|a| a.id == id))
+            .map(|a| (js_text(&a.name), a.archived))
     };
     let card = key(&r.card_id)
         .and_then(|id| refs.cards.iter().find(|c| c.id == id))
-        .map(|c| (c.name.as_str(), c.archived));
-    let category = key(&r.category_id)
-        .and_then(|id| refs.categories.iter().find(|c| c.id == id))
-        .map(|c| (c.name.as_str(), c.archived));
+        .map(|c| (c.name.clone(), c.archived));
     archived_reason(
-        account(&r.account_id),
-        account(&r.dest_account_id),
+        of(&refs.accounts, &r.account_id),
+        of(&refs.accounts, &r.dest_account_id),
         card,
-        category,
+        of(&refs.categories, &r.category_id),
     )
 }
 
@@ -504,7 +535,7 @@ fn report_broken(id: i64, cursor: &str) {
 
 /// As recorrências não encerradas que estão paradas: por referência arquivada (o motivo dela) ou por cursor que
 /// pede atenção ([`ATTENTION_REASON`], que vence), qualquer que seja o cursor. Uma consulta.
-fn blocked_list(db: &Db, today: &str) -> Res<Vec<(i64, String)>> {
+fn blocked_list(db: &Db, today: &str) -> Res<Vec<(i64, Option<String>)>> {
     let mut st = db.conn().prepare(
         "SELECT r.id, r.generated_through AS gt, a.name AS an, a.archived AS aa, d.name AS dn, d.archived AS da,
        c.name AS cn, c.archived AS ca, g.name AS gn, g.archived AS ga
@@ -533,7 +564,7 @@ fn blocked_list(db: &Db, today: &str) -> Res<Vec<(i64, String)>> {
                 id,
                 &js_string(rusqlite::types::ValueRef::from(&x[1])).unwrap_or_else(|| "null".into()),
             );
-            out.push((id, ATTENTION_REASON.to_string()));
+            out.push((id, Some(ATTENTION_REASON.to_string())));
             continue;
         }
         let names: Vec<Option<String>> = [2, 4, 6, 8]
@@ -541,10 +572,10 @@ fn blocked_list(db: &Db, today: &str) -> Res<Vec<(i64, String)>> {
             .map(|&i| js_string(ValueRef::from(&x[i])))
             .collect();
         let reference =
-            |i: usize| -> Ref { names[i].as_deref().map(|n| (n, is_one(&x[2 + 2 * i + 1]))) };
-        // O `!` do TS: a consulta só traz bloqueada por arquivamento quando há uma referência arquivada.
-        let reason = archived_reason(reference(0), reference(1), reference(2), reference(3))
-            .unwrap_or_default();
+            |i: usize| -> Ref { names[i].clone().map(|n| (n, is_one(&x[2 + 2 * i + 1]))) };
+        // O `!` do TS não muda nada: se nenhuma referência estiver arquivada pelo `=== 1` do JS, o motivo é `null`
+        // (`None`), como lá.
+        let reason = archived_reason(reference(0), reference(1), reference(2), reference(3));
         out.push((id, reason));
     }
     Ok(out)
@@ -720,12 +751,16 @@ fn run_into(db: &Db, today: &str, summary: &mut GenerationSummary) -> Res<()> {
     if rows.is_empty() {
         return Ok(());
     }
-    let amounts = amounts_by(db, None)?;
-    let refs = load_refs(db)?;
+    // Passos e referências: se a leitura falhar onde o TS não falharia (uma coluna presa por CHECK, gravada fora
+    // dela), cada recorrência devida fica em `failed` com o motivo; a geração nunca para calada.
+    let shared = amounts_by(db, None).and_then(|a| Ok((a, load_refs(db)?)));
     for row in rows {
         let id = int(&row[0], "id")?;
-        let result = GenRec::of_row(&row, steps_of(&amounts, id))
-            .and_then(|r| generate_one(db, &r, &refs, today));
+        let result = match &shared {
+            Ok((amounts, refs)) => GenRec::of_row(&row, steps_of(amounts, id))
+                .and_then(|r| generate_one(db, &r, refs, today)),
+            Err(e) => Err(AppError::Internal(message(e))),
+        };
         match result {
             Ok(n) => summary.created += n,
             Err(e) => {
@@ -824,7 +859,11 @@ fn input_of_patch(p: &RecurrencePatch, amount_cents: i64) -> RecurrenceInput {
 }
 
 fn assert_valid(db: &Db, i: &RecurrenceInput, today: &str, stored: Option<&Recurrence>) -> Res<()> {
-    let (accounts, categories, cards) = (list_accounts(db)?, list_categories(db)?, list_cards(db)?);
+    let (accounts, categories, cards) = (
+        accounts_for_validation(db)?,
+        categories_for_validation(db)?,
+        cards_for_validation(db)?,
+    );
     let ctx = RecCtx {
         accounts: &accounts,
         categories: &categories,
@@ -1335,10 +1374,7 @@ pub fn settle_occurrence(
 pub fn from_transaction(db: &Db, tx_id: i64, auto: bool, today: &str) -> Res<Recurrence> {
     db.transaction(|| {
         // Ação rara, de um clique.
-        let t = all_transactions(db)?
-            .into_iter()
-            .find(|x| x.id == tx_id)
-            .ok_or(AppError::NotFound("Lançamento"))?;
+        let t = get_transaction(db, tx_id)?.ok_or(AppError::NotFound("Lançamento"))?;
         if t.recurrence.is_some() {
             return Err(AppError::validation(&["frequencia"]));
         }
@@ -1348,26 +1384,35 @@ pub fn from_transaction(db: &Db, tx_id: i64, auto: bool, today: &str) -> Res<Rec
         if t.installment.is_some() {
             return Err(AppError::validation(&["cartao"]));
         }
-        let fallback = if t.kind == TxKind::Transferencia {
-            "Transferência".to_string()
+        // `listCategories(db).find(...)?.name ?? ''`: o nome cru. Um nome que não é texto (blob) só importa se a
+        // descrição estiver vazia: aí o TS chama `.trim()` num `Uint8Array` e lança (TypeError).
+        let fallback: JsValue = if t.kind == TxKind::Transferencia {
+            JsValue::Text("Transferência".into())
         } else {
-            list_categories(db)?
-                .into_iter()
-                .find(|c| Some(c.id) == t.category_id)
-                .map(|c| c.name)
-                .unwrap_or_default()
+            ref_rows(
+                db,
+                "SELECT id, name, kind, parent_id, art_key, archived FROM categories ORDER BY id",
+                5,
+            )?
+            .into_iter()
+            .find(|c| Some(c.id) == t.category_id)
+            .map_or(JsValue::Text(String::new()), |c| c.name)
         };
         let trimmed = js_trim(&t.description);
-        let description = js_trim(&js_slice(
-            if trimmed.is_empty() {
-                &fallback
-            } else {
-                trimmed
-            },
-            0,
-            60,
-        ))
-        .to_string();
+        let source = if trimmed.is_empty() {
+            match &fallback {
+                JsValue::Text(s) => s.as_str(),
+                _ => {
+                    return Err(AppError::Internal(
+                        "TypeError: (t.description.trim() || fallback).slice(...).trim is not a function"
+                            .into(),
+                    ))
+                }
+            }
+        } else {
+            trimmed
+        };
+        let description = js_trim(&js_slice(source, 0, 60)).to_string();
         let input = normalized_input(&RecurrenceInput {
             kind: t.kind,
             account_id: t.account_id,
@@ -1423,7 +1468,7 @@ pub fn remove_recurrence(db: &Db, id: i64, remove_unpaid: bool) -> Res<Recurrenc
                 .map(|r| r.date.clone())
                 .unwrap_or_default()
         };
-        let mut linked: Vec<Transaction> = all_transactions(db)?
+        let mut linked: Vec<Transaction> = linked_to_recurrence(db, id)?
             .into_iter()
             .filter(|t| t.recurrence.as_ref().is_some_and(|r| r.id == id))
             .collect();
@@ -1479,7 +1524,11 @@ fn restore_errors(db: &Db, r: &Recurrence) -> Res<Vec<String>> {
         auto: r.auto,
         amount_cents: first.map_or(0, |a| a.amount_cents),
     };
-    let (accounts, categories, cards) = (list_accounts(db)?, list_categories(db)?, list_cards(db)?);
+    let (accounts, categories, cards) = (
+        accounts_for_validation(db)?,
+        categories_for_validation(db)?,
+        cards_for_validation(db)?,
+    );
     let ctx = RecCtx {
         accounts: &accounts,
         categories: &categories,

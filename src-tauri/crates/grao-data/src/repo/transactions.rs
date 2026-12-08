@@ -10,8 +10,8 @@
 //! `paymentInvoiceFor` (`transactions.ts:469-477`) não é usado por nenhum canal e não foi portado.
 
 use super::accounts::accounts_for_validation;
-use super::cards::{ensure_invoice, get_card, list_cards, list_invoices};
-use super::categories::list_categories;
+use super::cards::{card_for_rules, cards_for_validation, ensure_invoice, list_invoices};
+use super::categories::categories_for_validation;
 use super::errors::{AppError, Res};
 use super::is_one;
 use super::sequence::{keep_sequence_above, next_in_sequence};
@@ -390,7 +390,10 @@ pub fn all_transactions(db: &Db) -> Res<Vec<Transaction>> {
         .collect()
 }
 
-fn get_transaction(db: &Db, id: i64) -> Res<Option<Transaction>> {
+/// O lançamento `id`, ou `None` (o `getTransaction` do TS). As recorrências o usam onde o TS procura uma linha em
+/// `allTransactions` (ação rara): ler só a linha pedida, para uma linha fora do tipo noutro lançamento não
+/// derrubar a ação.
+pub(crate) fn get_transaction(db: &Db, id: i64) -> Res<Option<Transaction>> {
     let r = db
         .conn()
         .query_row(
@@ -405,6 +408,18 @@ fn get_transaction(db: &Db, id: i64) -> Res<Option<Transaction>> {
     }
 }
 
+/// As linhas ligadas à recorrência `id` (`allTransactions(db).filter((t) => t.recurrence?.id === id)`), na ordem
+/// de `allTransactions`. Lê só elas: uma linha fora do tipo de outra recorrência não derruba a exclusão.
+pub(crate) fn linked_to_recurrence(db: &Db, id: i64) -> Res<Vec<Transaction>> {
+    let rows = tx_rows(
+        db,
+        &format!(
+            "SELECT {COLUMNS} FROM transactions WHERE recurrence_id = ? AND recurrence_date IS NOT NULL ORDER BY date DESC, id DESC"
+        ),
+        [id],
+    )?;
+    hydrate(db, &rows)
+}
 /// `getTransaction(db, id)!`: a linha que acabou de ser gravada.
 fn written(db: &Db, id: i64) -> Res<Transaction> {
     get_transaction(db, id)?
@@ -469,8 +484,8 @@ fn replace_tags(db: &Db, tx_id: i64, tags: &[String]) -> Res<()> {
 fn assert_valid(db: &Db, i: &TransactionInput, stored: Option<&Transaction>) -> Res<()> {
     let (accounts, categories, cards) = (
         accounts_for_validation(db)?,
-        list_categories(db)?,
-        list_cards(db)?,
+        categories_for_validation(db)?,
+        cards_for_validation(db)?,
     );
     let ctx = TxCtx {
         accounts: &accounts,
@@ -724,7 +739,7 @@ pub fn create_transaction(db: &Db, i: &TransactionInput) -> Res<Transaction> {
             return written(db, id);
         };
 
-        let card = get_card(db, card_id)?;
+        let card = card_for_rules(db, card_id)?;
         let (invoice, moved) = place_on_card(db, &card, &i.date, chosen_month(i), None)?;
         let count = i.installments.unwrap_or(1);
         if count == 1 {
@@ -818,7 +833,7 @@ pub fn update_transaction(db: &Db, id: i64, i: &TransactionInput) -> Res<Transac
                 }),
                 _ => None,
             };
-            let card = get_card(db, card_id)?;
+            let card = card_for_rules(db, card_id)?;
             let (invoice, moved) = place_on_card(db, &card, &i.date, chosen_month(i), here)?;
             place = Some(Placement {
                 invoice_id: invoice.id,
@@ -973,7 +988,7 @@ pub fn move_to_invoice(db: &Db, id: i64, direction: i64) -> Res<Vec<Transaction>
             Some(c) if direction == -1 || direction == 1 => c,
             _ => return Err(AppError::validation(&["fatura"])),
         };
-        let card = get_card(db, card_id)?;
+        let card = card_for_rules(db, card_id)?;
         let invoices = list_invoices(db, card.id)?;
         let rows = match &stored.installment {
             Some(inst) => group_rows(db, inst.group, 1)?,
@@ -1018,7 +1033,7 @@ pub fn move_to_invoice(db: &Db, id: i64, direction: i64) -> Res<Vec<Transaction>
 /// uma fatura já quitada) é aceito.
 pub fn pay_invoice(db: &Db, p: &PaymentInput, today: &str) -> Res<Transaction> {
     db.transaction(|| {
-        let cards = list_cards(db)?;
+        let cards = cards_for_validation(db)?;
         let card = cards.iter().find(|c| c.id == p.card_id);
         let invoices = match card {
             Some(c) => list_invoices(db, c.id)?,
@@ -1098,7 +1113,7 @@ fn restore_errors(db: &Db, t: &Transaction) -> Res<Vec<String>> {
         let found = validate_payment(
             &payment,
             &accounts,
-            &list_cards(db)?,
+            &cards_for_validation(db)?,
             &list_invoices(db, dest_card)?,
             TX_DATE_MAX,
         );
@@ -1121,8 +1136,8 @@ fn restore_errors(db: &Db, t: &Transaction) -> Res<Vec<String>> {
     }
     let (accounts, categories, cards) = (
         accounts_for_validation(db)?,
-        list_categories(db)?,
-        list_cards(db)?,
+        categories_for_validation(db)?,
+        cards_for_validation(db)?,
     );
     let ctx = TxCtx {
         accounts: &accounts,

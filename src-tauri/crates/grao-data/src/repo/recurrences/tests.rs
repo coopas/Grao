@@ -308,7 +308,7 @@ fn relogio_voltado_nao_cria_nada_nem_volta_o_cursor_e_pede_atencao() {
     assert_eq!(generate_due(&e.db, "2027-01-10"), 1);
     let s = run_generation(&e.db, "2026-12-20");
     assert_eq!(s.created, 0);
-    assert_eq!(s.blocked, [(r.id, ATTENTION_REASON.to_string())]);
+    assert_eq!(s.blocked, [(r.id, Some(ATTENTION_REASON.to_string()))]);
     assert!(s.failed.is_empty());
     assert_eq!(e.cursor_of(r.id).as_deref(), Some("2027-01-10"));
     let v = e.view(r.id, "2026-12-20");
@@ -332,7 +332,9 @@ fn cursor_que_nao_e_data_fica_como_esta_ate_o_reparo() {
         let stored = e.cursor_of(r.id);
         let s = run_generation(&e.db, "2027-03-10");
         assert_eq!(s.created, 0);
-        assert!(s.blocked.contains(&(r.id, ATTENTION_REASON.to_string())));
+        assert!(s
+            .blocked
+            .contains(&(r.id, Some(ATTENTION_REASON.to_string()))));
         assert!(s.failed.is_empty(), "{:?}", s.failed);
         assert_eq!(e.cursor_of(r.id), stored);
         assert_eq!(e.rows_of(r.id).len(), 1);
@@ -385,7 +387,7 @@ fn reparar_poe_o_cursor_em_ontem_e_cobra_a_de_hoje() {
     e.break_cursor(r.id, "'2027-06-30'");
     assert_eq!(
         run_generation(&e.db, "2027-02-05").blocked,
-        [(r.id, ATTENTION_REASON.to_string())]
+        [(r.id, Some(ATTENTION_REASON.to_string()))]
     );
     assert_eq!(e.rows_of(r.id).len(), 1);
     let back = repair_recurrence(&e.db, r.id, "2027-02-05").unwrap();
@@ -476,7 +478,7 @@ fn bloqueada_segura_o_dia_de_hoje_so_se_ha_cobranca_hoje() {
     let s = run_generation(&e.db, "2027-03-05");
     assert_eq!(
         s.blocked,
-        [(r.id, "O cartão Nubank está arquivado.".to_string())]
+        [(r.id, Some("O cartão Nubank está arquivado.".to_string()))]
     );
     assert_eq!(e.cursor_of(r.id).as_deref(), Some("2027-03-04"));
     archive(false, "2027-03-05");
@@ -1562,4 +1564,496 @@ fn linha_fora_das_regras_na_geracao_e_na_lista() {
     assert_eq!(generate_due(&e.db, "2027-02-10"), 2);
     let st: Vec<TxStatus> = e.rows_of(id).iter().map(|t| t.status).collect();
     assert_eq!(st, [TxStatus::Pendente; 3]);
+}
+
+// ---- Fix round 1: leituras que não podem parar a geração, e os mutantes que sobreviviam ----
+
+/// Muda o banco como um arquivo mexido de fora: CHECKs e chaves estrangeiras desligadas.
+fn tamper(e: &Env, sql: &str) {
+    e.db.exec(&format!(
+        "PRAGMA ignore_check_constraints = ON; PRAGMA foreign_keys = OFF; {sql}; PRAGMA foreign_keys = ON; PRAGMA ignore_check_constraints = OFF"
+    ))
+    .unwrap();
+}
+
+fn transfer(e: &Env) -> RecurrenceInput {
+    e.rec(|i| {
+        i.kind = TxKind::Transferencia;
+        i.dest_account_id = Some(e.destino);
+        i.category_id = None;
+        i.description = "Reserva".into();
+        i.auto = false;
+    })
+}
+
+fn on_card(e: &Env) -> RecurrenceInput {
+    RecurrenceInput {
+        card_id: Some(e.cartao.id),
+        ..e.streaming.clone()
+    }
+}
+
+/// Conta, cartão e categoria com valores que o TS lê sem falhar (saldo REAL, nome em blob): a geração cria as
+/// mesmas cobranças do TS, a lista e cada mutador se comportam como lá. Valores do TS num rascunho (`node`).
+#[test]
+fn conta_cartao_ou_categoria_fora_do_tipo_nao_param_a_geracao_nem_os_mutadores() {
+    for sql in [
+        "UPDATE accounts SET initial_balance_cents = 10.5 WHERE id = 1",
+        "UPDATE accounts SET name = X'4142' WHERE id = 1",
+        "UPDATE categories SET name = X'4142' WHERE name = 'Mercado'",
+        "UPDATE cards SET name = X'4142' WHERE id = 1",
+    ] {
+        let e = env();
+        let a = e.create(&e.internet, "2026-12-10");
+        let b = e.create(&on_card(&e), "2026-12-10");
+        let c = e.create(&transfer(&e), "2026-12-10");
+        tamper(&e, sql);
+        let s = run_generation(&e.db, "2027-03-10");
+        assert_eq!(
+            (s.created, s.blocked.len(), s.failed.len()),
+            (9, 0, 0),
+            "{sql}: {s:?}"
+        );
+        assert_eq!(
+            e.dates_of(a.id),
+            ["2026-12-05", "2027-01-05", "2027-02-05", "2027-03-05"],
+            "{sql}"
+        );
+        assert_eq!(
+            e.dates_of(b.id),
+            ["2027-01-05", "2027-02-05", "2027-03-05"],
+            "{sql}"
+        );
+        assert_eq!(e.dates_of(c.id).len(), 4, "{sql}");
+        let views: Vec<(RecurrenceState, Option<String>)> = list_recurrences(&e.db, "2027-03-10")
+            .unwrap()
+            .into_iter()
+            .map(|v| (v.state, v.next_date))
+            .collect();
+        assert_eq!(
+            views,
+            vec![(RecurrenceState::Ativa, Some("2027-04-05".to_string())); 3],
+            "{sql}"
+        );
+        assert!(
+            set_paused(&e.db, a.id, true, "2027-03-10").unwrap().paused,
+            "{sql}"
+        );
+        let resumed = set_paused(&e.db, a.id, false, "2027-03-10").unwrap();
+        assert_eq!(
+            resumed.generated_through.as_deref(),
+            Some("2027-03-10"),
+            "{sql}"
+        );
+        let patch = RecurrencePatch {
+            kind: TxKind::Despesa,
+            account_id: e.internet.account_id,
+            card_id: None,
+            dest_account_id: None,
+            category_id: e.internet.category_id,
+            description: "Fibra".into(),
+            notes: String::new(),
+            unit: RecurrenceUnit::Mes,
+            every: 1,
+            start_date: "2026-12-05".into(),
+            end_date: None,
+            auto: true,
+        };
+        assert_eq!(
+            update_recurrence(&e.db, a.id, &patch, "2027-03-10")
+                .unwrap()
+                .description,
+            "Fibra"
+        );
+        let ended = end_recurrence(&e.db, b.id, Some("2027-03-31"), "2027-03-10").unwrap();
+        assert_eq!(ended.end_date.as_deref(), Some("2027-03-31"));
+        assert_eq!(
+            change_amount(&e.db, c.id, "2027-04-01", 100)
+                .unwrap()
+                .amounts
+                .len(),
+            2
+        );
+        assert_eq!(
+            e.create(&e.rec(|i| i.description = "Nova".into()), "2027-03-10")
+                .id,
+            4
+        );
+        let paid = settle_occurrence(
+            &e.db,
+            c.id,
+            "2027-04-05",
+            "2027-03-10",
+            e.conta,
+            "2027-03-10",
+        )
+        .unwrap();
+        assert_eq!(paid.amount_cents, 100);
+        // Compra no cartão (lançamentos usam as mesmas leituras de validação e de regra).
+        let purchase = create_transaction(
+            &e.db,
+            &TransactionInput {
+                kind: TxKind::Despesa,
+                status: TxStatus::Pago,
+                date: "2027-03-10".into(),
+                amount_cents: 100,
+                account_id: None,
+                card_id: Some(e.cartao.id),
+                dest_account_id: None,
+                category_id: Some(e.mercado),
+                description: "x".into(),
+                notes: String::new(),
+                tags: vec![],
+                invoice_month: None,
+                installments: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(purchase.invoice_id, Some(4), "{sql}");
+    }
+}
+
+/// O motivo escreve o nome como `${name}`: um blob sai como os bytes separados por vírgula.
+#[test]
+fn motivo_do_bloqueio_com_nome_em_blob_e_o_do_ts() {
+    for (sql, blocked_id, reason) in [
+        (
+            "UPDATE accounts SET name = X'4142', archived = 1 WHERE id = 1",
+            1,
+            "A conta 65,66 está arquivada.",
+        ),
+        (
+            "UPDATE cards SET name = X'4142', archived = 1 WHERE id = 1",
+            2,
+            "O cartão 65,66 está arquivado.",
+        ),
+    ] {
+        let e = env();
+        e.create(&e.internet, "2026-12-10");
+        e.create(&on_card(&e), "2026-12-10");
+        tamper(&e, sql);
+        let s = run_generation(&e.db, "2027-03-10");
+        assert_eq!((s.created, s.failed.len()), (3, 0), "{sql}");
+        assert_eq!(s.blocked, [(blocked_id, Some(reason.to_string()))]);
+        let v = e.view(blocked_id, "2027-03-10");
+        assert_eq!(
+            (v.state, v.paused_reason.as_deref()),
+            (RecurrenceState::Pausada, Some(reason))
+        );
+    }
+}
+
+/// "Repetir todo mês" sem descrição e com a categoria de nome em blob: o TS lança (`.trim` de um `Uint8Array`);
+/// com descrição, o nome nem é lido.
+#[test]
+fn repetir_com_categoria_de_nome_em_blob_so_falha_sem_descricao() {
+    let e = env();
+    let tx = |description: &str| {
+        create_transaction(
+            &e.db,
+            &TransactionInput {
+                kind: TxKind::Despesa,
+                status: TxStatus::Pago,
+                date: "2026-12-10".into(),
+                amount_cents: 1_500,
+                account_id: Some(e.conta),
+                card_id: None,
+                dest_account_id: None,
+                category_id: Some(e.mercado),
+                description: description.into(),
+                notes: String::new(),
+                tags: vec![],
+                invoice_month: None,
+                installments: None,
+            },
+        )
+        .unwrap()
+    };
+    let (empty, named) = (tx("  "), tx("Feira"));
+    tamper(
+        &e,
+        "UPDATE categories SET name = X'4142' WHERE name = 'Mercado'",
+    );
+    assert!(matches!(
+        from_transaction(&e.db, empty.id, true, "2026-12-10"),
+        Err(AppError::Internal(_))
+    ));
+    assert_eq!(e.count(), 0);
+    assert_eq!(
+        from_transaction(&e.db, named.id, true, "2026-12-10")
+            .unwrap()
+            .description,
+        "Feira"
+    );
+}
+
+/// Colunas de `recurrences` sem CHECK: a geração faz o que o TS faz; UTF-8 inválido lê como U+FFFD; um valor que o
+/// tipo não guarda numa linha não impede os mutadores de outra; a lista com essa linha falha fechada.
+#[test]
+fn colunas_sem_check_da_recorrencia_na_geracao_na_lista_e_nos_mutadores() {
+    let rows = |e: &Env| -> Vec<(i64, String, String)> {
+        let mut st = e
+            .db
+            .conn()
+            .prepare("SELECT recurrence_id, date, CAST(description AS BLOB) FROM transactions ORDER BY recurrence_id, date")
+            .unwrap();
+        st.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                String::from_utf8_lossy(&r.get::<_, Vec<u8>>(2)?).into_owned(),
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    };
+    for (sql, created, failed, listed) in [
+        (
+            "UPDATE recurrences SET description = X'4142' WHERE id = 2",
+            4,
+            vec![],
+            false,
+        ),
+        (
+            "UPDATE recurrences SET description = CAST(X'41FF42' AS TEXT) WHERE id = 1",
+            4,
+            vec![],
+            true,
+        ),
+        (
+            "UPDATE recurrences SET account_id = 'abc' WHERE id = 2",
+            2,
+            vec![(2, "FOREIGN KEY constraint failed".to_string())],
+            false,
+        ),
+        (
+            "UPDATE recurrences SET notes = X'00' WHERE id = 2",
+            4,
+            vec![],
+            false,
+        ),
+    ] {
+        let e = env();
+        let a = e.create(&e.internet, "2026-12-10");
+        e.create(&e.rec(|i| i.description = "Celular".into()), "2026-12-10");
+        tamper(&e, sql);
+        let s = run_generation(&e.db, "2027-02-10");
+        assert_eq!(
+            (s.created, s.failed.clone(), s.blocked.len()),
+            (created, failed, 0),
+            "{sql}"
+        );
+        if sql.contains("41FF42") {
+            let r = rows(&e);
+            assert_eq!(
+                r[1],
+                (1, "2027-01-05".to_string(), "A\u{FFFD}B".to_string())
+            );
+        }
+        match list_recurrences(&e.db, "2027-02-10") {
+            Ok(v) if listed => assert_eq!(v[0].recurrence.description, "A\u{FFFD}B"),
+            Err(AppError::Internal(_)) if !listed => {}
+            other => panic!("{sql}: {other:?}"),
+        }
+        // Mutadores na outra recorrência (ou na própria, quando o valor é só texto inválido) funcionam.
+        let paused = set_paused(&e.db, a.id, true, "2027-02-10").unwrap();
+        assert_eq!(
+            paused.description,
+            if listed { "A\u{FFFD}B" } else { "Internet" }
+        );
+        let end = end_recurrence(&e.db, a.id, Some("2027-03-31"), "2027-02-10").unwrap();
+        assert_eq!(end.end_date.as_deref(), Some("2027-03-31"));
+        assert_eq!(
+            remove_recurrence(&e.db, a.id, false)
+                .unwrap()
+                .unlinked
+                .len(),
+            3,
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn encerrada_hoje_ainda_esta_ativa_na_lista() {
+    let e = env();
+    let r = e.create(&e.internet, "2026-12-10");
+    end_recurrence(&e.db, r.id, Some("2027-01-10"), "2027-01-10").unwrap();
+    let v = e.view(r.id, "2027-01-10");
+    assert_eq!(
+        (v.state, v.next_date, v.recurrence.end_date.as_deref()),
+        (RecurrenceState::Ativa, None, Some("2027-01-10"))
+    );
+}
+
+#[test]
+fn retomar_com_o_cursor_no_futuro_mantem_o_cursor() {
+    let e = env();
+    let r = e.create(&e.internet, "2026-12-10");
+    set_paused(&e.db, r.id, true, "2026-12-10").unwrap();
+    e.db.run(
+        "UPDATE recurrences SET generated_through = '2027-06-30' WHERE id = ?",
+        [r.id],
+    )
+    .unwrap();
+    let back = set_paused(&e.db, r.id, false, "2027-02-05").unwrap();
+    assert_eq!(
+        (back.paused, back.generated_through.as_deref()),
+        (false, Some("2027-06-30"))
+    );
+    assert_eq!(e.rows_of(r.id).len(), 1);
+}
+
+#[test]
+fn reparar_nao_apaga_as_cobrancas_feitas_depois_de_hoje() {
+    let e = env();
+    let r = e.create(&e.internet, "2026-12-10");
+    generate_due(&e.db, "2027-03-10");
+    let back = repair_recurrence(&e.db, r.id, "2027-01-20").unwrap();
+    assert_eq!(back.generated_through.as_deref(), Some("2027-01-20"));
+    assert_eq!(
+        e.dates_of(r.id),
+        ["2026-12-05", "2027-01-05", "2027-02-05", "2027-03-05"]
+    );
+    assert_eq!(generate_due(&e.db, "2027-03-10"), 0);
+}
+
+#[test]
+fn desfazer_religa_sem_carimbar_a_linha() {
+    let (e, stamp) = clocked();
+    stamp.set("2026-12-10 08:00:00");
+    let r = e.create(&e.internet, "2026-12-10");
+    let removal = remove_recurrence(&e.db, r.id, false).unwrap();
+    stamp.set("2030-01-01 00:00:00");
+    restore_recurrence(&e.db, &removal).unwrap();
+    let (updated, link): (String, i64) =
+        e.db.conn()
+            .query_row(
+                "SELECT updated_at, recurrence_id FROM transactions",
+                [],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )
+            .unwrap();
+    assert_eq!((updated.as_str(), link), ("2026-12-10 08:00:00", r.id));
+    assert_eq!(
+        one::<String>(&e.db, "SELECT created_at FROM recurrences"),
+        "2030-01-01 00:00:00"
+    );
+}
+
+#[test]
+fn no_cartao_a_cobranca_do_dia_do_fechamento_vai_para_a_fatura_seguinte() {
+    let e = env();
+    let mut months = Vec::new();
+    for start in ["2027-01-09", "2027-01-10", "2027-01-11"] {
+        let r = e.create(
+            &RecurrenceInput {
+                start_date: start.into(),
+                ..on_card(&e)
+            },
+            start,
+        );
+        months.push(r.id);
+    }
+    generate_due(&e.db, "2027-03-11");
+    let month_of = |id: i64| -> Vec<(String, String)> {
+        let inv = list_invoices(&e.db, e.cartao.id).unwrap();
+        e.rows_of(id)
+            .into_iter()
+            .map(|t| {
+                (
+                    t.date,
+                    inv.iter()
+                        .find(|i| Some(i.id) == t.invoice_id)
+                        .unwrap()
+                        .close_month
+                        .clone(),
+                )
+            })
+            .collect()
+    };
+    let pairs = |v: &[(&str, &str)]| {
+        v.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        month_of(months[0]),
+        pairs(&[
+            ("2027-01-09", "2027-01"),
+            ("2027-02-09", "2027-02"),
+            ("2027-03-09", "2027-03")
+        ])
+    );
+    assert_eq!(
+        month_of(months[1]),
+        pairs(&[
+            ("2027-01-10", "2027-02"),
+            ("2027-02-10", "2027-03"),
+            ("2027-03-10", "2027-04")
+        ])
+    );
+    assert_eq!(
+        month_of(months[2]),
+        pairs(&[
+            ("2027-01-11", "2027-02"),
+            ("2027-02-11", "2027-03"),
+            ("2027-03-11", "2027-04")
+        ])
+    );
+}
+
+#[test]
+fn desfazer_a_exclusao_de_uma_pausada_volta_pausada() {
+    let e = env();
+    let r = e.create(&e.internet, "2026-12-10");
+    set_paused(&e.db, r.id, true, "2026-12-10").unwrap();
+    let removal = remove_recurrence(&e.db, r.id, false).unwrap();
+    let back = restore_recurrence(&e.db, &removal).unwrap();
+    assert!(back.paused);
+    assert_eq!(e.view(r.id, "2026-12-10").state, RecurrenceState::Pausada);
+    assert_eq!(generate_due(&e.db, "2027-02-10"), 0);
+}
+
+#[test]
+fn reativar_encerrada_hoje_nao_refaz_a_cobranca_de_hoje() {
+    let e = env();
+    let r = e.create(&e.internet, "2027-01-05");
+    end_recurrence(&e.db, r.id, Some("2027-01-05"), "2027-01-05").unwrap();
+    let jan = e
+        .rows_of(r.id)
+        .into_iter()
+        .find(|t| t.date == "2027-01-05")
+        .unwrap();
+    crate::repo::transactions::remove_transaction(&e.db, jan.id).unwrap();
+    let back = end_recurrence(&e.db, r.id, None, "2027-01-05").unwrap();
+    assert_eq!(
+        (back.end_date, back.generated_through.as_deref()),
+        (None, Some("2027-01-05"))
+    );
+    assert_eq!(e.dates_of(r.id), ["2026-12-05"]);
+}
+
+/// O que ainda falha fechado na leitura das referências (uma coluna presa por CHECK, gravada fora dela: aqui o dia
+/// de fechamento em texto) nunca para a geração calada: cada recorrência devida fica em `failed`, com o motivo. O
+/// TS seguiria (com uma fatura sem sentido para a do cartão); ver o relatório.
+#[test]
+fn referencia_que_ainda_falha_na_leitura_vai_para_failed() {
+    let e = env();
+    let a = e.create(&e.internet, "2026-12-10");
+    let b = e.create(&on_card(&e), "2026-12-10");
+    tamper(&e, "UPDATE cards SET closing_day = 'x' WHERE id = 1");
+    let s = run_generation(&e.db, "2027-03-10");
+    assert_eq!(s.created, 0);
+    assert_eq!(
+        s.failed.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [a.id, b.id]
+    );
+    assert!(
+        s.failed.iter().all(|(_, m)| !m.is_empty()),
+        "{:?}",
+        s.failed
+    );
+    assert_eq!(e.cursor_of(a.id).as_deref(), Some("2026-12-10"));
 }

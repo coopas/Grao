@@ -87,6 +87,36 @@ fn to_category(r: CategoryRow) -> Res<Category> {
     })
 }
 
+/// `listCategories(db)` para as regras de lançamentos e recorrências (validação, nome de reserva de "Repetir todo
+/// mês"): id, tipo, `archived` e o nome como `${c.name}` o escreve. Nunca falha por causa de uma coluna sem CHECK
+/// (nome, mãe, arte), como o TS, que devolve o valor cru; mãe e arte que o tipo não guarda vêm `None` (nenhuma
+/// dessas regras as olha). Uma linha com o tipo fora da lista (só com as CHECKs desligadas) fica de fora: para a
+/// validação, categoria ausente e categoria de outro tipo dão o mesmo código 'categoria'.
+pub(crate) fn categories_for_validation(db: &Db) -> Res<Vec<Category>> {
+    let mut st = db
+        .conn()
+        .prepare(&format!("SELECT {COLUMNS} FROM categories ORDER BY id"))?;
+    let rows = st.query_map([], read_row)?;
+    let mut out = Vec::new();
+    for r in rows {
+        let r = r?;
+        let kind = match r.kind.text() {
+            Some("despesa") => CategoryKind::Despesa,
+            Some("receita") => CategoryKind::Receita,
+            _ => continue,
+        };
+        out.push(Category {
+            id: r.id,
+            kind,
+            parent_id: r.parent_id.to_opt_int("").unwrap_or(None),
+            archived: r.archived.is_one(),
+            name: super::cards::js_text(&r.name),
+            art_key: r.art_key.into_opt_text("").unwrap_or(None),
+        });
+    }
+    Ok(out)
+}
+
 /// `db.get(SELECT ... WHERE id = ?)`: a linha ou nada. O id vai como o TS o passa (inclusive a mãe crua de uma
 /// linha, que, sendo quebrada, texto ou blob, não acha nada).
 fn find_row(db: &Db, id: &dyn ToSql) -> Res<Option<CategoryRow>> {

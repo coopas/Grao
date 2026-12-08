@@ -79,6 +79,54 @@ pub fn list_cards(db: &Db) -> Res<Vec<Card>> {
     rows.map(|r| to_card(r?)).collect()
 }
 
+/// `${v}` do JS: o texto como está; número, blob (`Uint8Array`: os bytes separados por vírgula) e `null` como o
+/// template literal os escreve.
+pub(crate) fn js_text(v: &JsValue) -> String {
+    use crate::shared::text::js_number_text;
+    match v {
+        JsValue::Null => "null".into(),
+        JsValue::Int(i) => i.to_string(),
+        JsValue::Real(f) => js_number_text(*f),
+        JsValue::Text(s) => s.clone(),
+        JsValue::Blob(b) => b
+            .iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>()
+            .join(","),
+    }
+}
+
+/// O cartão como as regras o usam (validação, fatura da regra, descrição do pagamento): id, dias, `archived` e
+/// o nome como `${card.name}` o escreve. Nunca falha por causa de uma coluna sem CHECK (nome, conta que paga,
+/// arte), como o `listCards`/`getCard` do TS, que devolve o valor cru; o que o tipo não guarda vem zerado (conta
+/// que paga e arte `None`), e nenhuma regra que usa esta leitura olha esses dois campos.
+fn card_for_rules_of(r: CardRow) -> Card {
+    Card {
+        id: r.id,
+        name: js_text(&r.name),
+        limit_cents: r.limit_cents,
+        closing_day: r.closing_day,
+        due_day: r.due_day,
+        pay_account_id: r.pay_account_id.to_opt_int("").unwrap_or(None),
+        art_key: r.art_key.into_opt_text("").unwrap_or(None),
+        archived: r.archived.is_one(),
+    }
+}
+
+/// `listCards(db)` para as regras de lançamentos e recorrências (ver [`card_for_rules_of`]).
+pub(crate) fn cards_for_validation(db: &Db) -> Res<Vec<Card>> {
+    let mut st = db
+        .conn()
+        .prepare(&format!("SELECT {CARD_COLUMNS} FROM cards ORDER BY id"))?;
+    let rows = st.query_map([], read_card)?;
+    rows.map(|r| Ok(card_for_rules_of(r?))).collect()
+}
+
+/// `getCard(db, id)` para as regras (ver [`card_for_rules_of`]); cartão que não existe → `NotFound("Cartão")`.
+pub(crate) fn card_for_rules(db: &Db, id: i64) -> Res<Card> {
+    Ok(card_for_rules_of(get_row(db, id)?))
+}
+
 /// O `getCard` do TS antes do `toCard`.
 fn get_row(db: &Db, id: i64) -> Res<CardRow> {
     db.conn()
