@@ -192,3 +192,349 @@ fn pagamento_com_data_futura_tem_codigo_e_explicado_troca_a_frase() {
         "{got}"
     );
 }
+
+/// As oito leituras que geram antes (`fresh()`, `ipc.ts:150-154` e os handlers que a chamam).
+const GENERATING_READS: [&str; 8] = [
+    "grao:accounts.list",
+    "grao:transactions.list",
+    "grao:transactions.daySums",
+    "grao:cards.list",
+    "grao:cards.invoices",
+    "grao:recurrences.list",
+    "grao:calendar.get",
+    "grao:dashboard.get",
+];
+
+/// Um banco de 08/12 com tudo o que os 46 canais precisam para uma chamada que passa nas guardas: a conta 1 com
+/// a conta fixa automática que cobra em 10/12 (a única cuja cobrança se conta), a conta 2, um cartão com uma
+/// compra parcelada, um lançamento com etiqueta, uma conta fixa futura na conta 2 e os pacotes de desfazer de
+/// um lançamento, de um grupo e de uma conta fixa. Depois, o relógio vai para 12/12 (a cobrança de 10/12 é
+/// devida e ainda não foi gerada).
+struct Fixture {
+    db: Db,
+    clock: FixedClock,
+    cat: Value,
+    spare_cats: Vec<Value>,
+    card: Value,
+    group_tx: Value,
+    invoice: Value,
+    tx: Value,
+    future_rec: Value,
+    removed_tx: Value,
+    removed_group: Value,
+    removed_rec: Value,
+}
+
+fn value(v: Value) -> Value {
+    assert_eq!(v["ok"], true, "{v}");
+    v["value"].clone()
+}
+
+fn recurrence_input(account: i64, cat: &Value, start: &str, auto: bool) -> Value {
+    json!({
+        "kind": "despesa", "accountId": account, "cardId": null, "destAccountId": null, "categoryId": cat,
+        "description": "Conta fixa", "unit": "mes", "every": 1, "startDate": start, "endDate": null,
+        "auto": auto, "amountCents": 5000
+    })
+}
+
+fn fixture() -> Fixture {
+    let db = mem();
+    let clock = FixedClock::at("2026-12-08T09:00:00").unwrap();
+    let c = |channel: &str, args: Value| call(&db, &clock, channel, args).unwrap();
+    for name in ["Conta", "Outra"] {
+        value(c(
+            "grao:accounts.create",
+            json!([{ "name": name, "type": "corrente", "initialBalanceCents": 0 }]),
+        ));
+    }
+    let cats = c("grao:categories.list", json!([]));
+    let roots: Vec<Value> = cats
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == "despesa" && c["parentId"].is_null())
+        .map(|c| c["id"].clone())
+        .collect();
+    let cat = roots[0].clone();
+    let spare_cats = vec![
+        value(c(
+            "grao:categories.create",
+            json!([{ "name": "Sobra 1", "kind": "despesa" }]),
+        ))["id"]
+            .clone(),
+        value(c(
+            "grao:categories.create",
+            json!([{ "name": "Sobra 2", "kind": "despesa" }]),
+        ))["id"]
+            .clone(),
+    ];
+    let card = value(c(
+        "grao:cards.create",
+        json!([{ "name": "Cartão", "limitCents": 1000000, "closingDay": 1, "dueDay": 10, "payAccountId": 2 }]),
+    ))["id"]
+        .clone();
+    let buy = |installments: i64| {
+        value(c(
+            "grao:transactions.create",
+            json!([{ "kind": "despesa", "status": "pago", "date": "2026-12-01", "amountCents": 3000,
+                "accountId": null, "cardId": card, "categoryId": cat, "installments": installments }]),
+        ))
+    };
+    let group = buy(3);
+    let group_tx = group["id"].clone();
+    let invoice = group["invoiceId"].clone();
+    let spend = || {
+        value(c(
+            "grao:transactions.create",
+            json!([{ "kind": "despesa", "status": "pago", "date": "2026-12-01", "amountCents": 100,
+                "accountId": 2, "categoryId": cat, "tags": ["casa"] }]),
+        ))
+    };
+    let tx = spend()["id"].clone();
+    let gone = spend()["id"].clone();
+    let removed_tx = value(c("grao:transactions.remove", json!([gone])));
+    let other_group = buy(2)["id"].clone();
+    let removed_group = value(c("grao:transactions.removeGroup", json!([other_group])));
+    let r = value(c(
+        "grao:recurrences.create",
+        json!([recurrence_input(1, &cat, "2026-12-10", true)]),
+    ));
+    assert_eq!(r["id"], 1);
+    let future_rec = value(c(
+        "grao:recurrences.create",
+        json!([recurrence_input(2, &cat, "2027-06-01", false)]),
+    ))["id"]
+        .clone();
+    let gone_rec = value(c(
+        "grao:recurrences.create",
+        json!([recurrence_input(2, &cat, "2027-06-05", false)]),
+    ))["id"]
+        .clone();
+    let removed_rec = value(c("grao:recurrences.remove", json!([gone_rec, false])));
+    assert_eq!(charges(&db), 0);
+    clock.set("2026-12-12T09:00:00").unwrap();
+    Fixture {
+        db,
+        clock,
+        cat,
+        spare_cats,
+        card,
+        group_tx,
+        invoice,
+        tx,
+        future_rec,
+        removed_tx,
+        removed_group,
+        removed_rec,
+    }
+}
+
+/// As cobranças da conta fixa 1 (a devida).
+fn charges(db: &Db) -> i64 {
+    one(
+        db,
+        "SELECT COUNT(*) FROM transactions WHERE recurrence_id = 1",
+    )
+}
+
+/// Uma chamada que passa nas guardas, para cada canal de dados.
+fn valid_args(f: &Fixture, channel: &str) -> Value {
+    let rec = |start: &str| recurrence_input(2, &f.cat, start, false);
+    let spend = json!({ "kind": "despesa", "status": "pago", "date": "2026-12-11", "amountCents": 100,
+        "accountId": 2, "categoryId": f.cat });
+    let on_card = json!({ "kind": "despesa", "status": "pago", "date": "2026-12-01", "amountCents": 3000,
+        "accountId": null, "cardId": f.card, "categoryId": f.cat });
+    match channel {
+        "grao:accounts.list" => json!([]),
+        "grao:accounts.create" => {
+            json!([{ "name": "Nova", "type": "corrente", "initialBalanceCents": 0 }])
+        }
+        "grao:accounts.update" => json!([2, { "name": "Outra 2" }]),
+        "grao:categories.list" => json!([]),
+        "grao:categories.create" => json!([{ "name": "Nova", "kind": "despesa" }]),
+        "grao:categories.update" => json!([f.cat, { "name": "Renomeada" }]),
+        "grao:categories.setArchived" => json!([f.spare_cats[0], true]),
+        "grao:categories.usage" => json!([f.cat]),
+        "grao:categories.remove" => json!([f.spare_cats[1]]),
+        "grao:transactions.list" => json!([]),
+        "grao:transactions.create" => json!([spend]),
+        "grao:transactions.update" => json!([f.tx, spend]),
+        "grao:transactions.remove" => json!([f.tx]),
+        "grao:transactions.restore" => json!([f.removed_tx]),
+        "grao:transactions.updateGroup" => json!([f.group_tx, on_card]),
+        "grao:transactions.removeGroup" => json!([f.group_tx]),
+        "grao:transactions.restoreMany" => json!([f.removed_group]),
+        "grao:transactions.daySums" => json!(["2026-12-01", "2026-12-31"]),
+        "grao:transactions.move" => json!([f.group_tx, 1]),
+        "grao:tags.list" | "grao:tags.listWithUsage" => json!([]),
+        "grao:tags.rename" => json!(["casa", "lar"]),
+        "grao:tags.remove" => json!(["casa"]),
+        "grao:cards.list" => json!([]),
+        "grao:cards.create" => {
+            json!([{ "name": "Outro", "limitCents": 1000, "closingDay": 5, "dueDay": 15,
+            "payAccountId": null }])
+        }
+        "grao:cards.update" => json!([f.card, { "name": "Novo nome" }]),
+        "grao:cards.invoices" => json!([f.card]),
+        "grao:cards.choices" => json!([f.card, "2026-12-11"]),
+        "grao:cards.previewPayment" => json!([f.card, 100, "2026-12-11"]),
+        "grao:cards.pay" => json!([{ "cardId": f.card, "invoiceId": f.invoice, "accountId": 2,
+            "amountCents": 100, "date": "2026-12-11" }]),
+        "grao:recurrences.list" => json!([]),
+        "grao:recurrences.create" => json!([rec("2027-07-01")]),
+        "grao:recurrences.update" => json!([f.future_rec, rec("2027-06-01")]),
+        "grao:recurrences.setPaused" => json!([f.future_rec, true]),
+        "grao:recurrences.end" => json!([f.future_rec]),
+        "grao:recurrences.changeAmount" => json!([f.future_rec, "2027-07-01", 200]),
+        "grao:recurrences.move" => {
+            json!([f.future_rec, { "lastDate": "2027-06-01", "input": rec("2027-08-01"), "steps": [] }])
+        }
+        "grao:recurrences.repair" => json!([f.future_rec]),
+        "grao:recurrences.settle" => {
+            json!([f.future_rec, "2027-06-01", { "date": "2026-12-11", "accountId": 2 }])
+        }
+        "grao:recurrences.fromTransaction" => json!([f.tx, false]),
+        "grao:recurrences.remove" => json!([f.future_rec, false]),
+        "grao:recurrences.restore" => json!([f.removed_rec]),
+        "grao:calendar.get" => json!(["2026-12-01", "2026-12-31"]),
+        "grao:dashboard.get" => json!(["mes", "2026-12-12"]),
+        "grao:settings.get" => json!(["ultimaConta"]),
+        "grao:settings.set" => json!(["ultimaConta", "1"]),
+        other => panic!("sem argumentos para {other}"),
+    }
+}
+
+/// A guarda recusou: a rejeição de um simples, ou o envelope sem códigos com "Dados inválidos".
+fn guard_refused(got: &Result<Value, String>) -> bool {
+    match got {
+        Err(m) => m.starts_with("Dados inválidos"),
+        Ok(v) => {
+            v["ok"] == false
+                && v.get("codes").is_none()
+                && v["error"]
+                    .as_str()
+                    .is_some_and(|e| e.starts_with("Dados inválidos"))
+        }
+    }
+}
+
+#[test]
+fn so_as_oito_leituras_geram_e_so_depois_da_guarda() {
+    // O arquivamento também gera (`archiving`): `categories.setArchived` sempre passa por ele; os outros três
+    // canais que arquivam são chamados sem `archived` e não geram.
+    const ARCHIVING: [&str; 1] = ["grao:categories.setArchived"];
+    for channel in DATA_CHANNELS {
+        let f = fixture();
+        let got = call(&f.db, &f.clock, channel, valid_args(&f, channel));
+        assert!(!guard_refused(&got), "{channel}: {got:?}");
+        let generates = GENERATING_READS.contains(&channel) || ARCHIVING.contains(&channel);
+        assert_eq!(charges(&f.db), i64::from(generates), "{channel}: {got:?}");
+    }
+    // Recusada pela guarda, uma leitura que gera não gera (as três sem argumento não têm guarda).
+    let refused: [(&str, Value); 5] = [
+        ("grao:transactions.list", json!([[]])),
+        ("grao:transactions.daySums", json!([null, "2026-12-31"])),
+        ("grao:cards.invoices", json!([null])),
+        ("grao:calendar.get", json!(["2026-12-01", null])),
+        ("grao:dashboard.get", json!([null, "2026-12-12"])),
+    ];
+    for (channel, args) in refused {
+        let f = fixture();
+        let before = crate::db::dump::dump(f.db.conn(), false).unwrap();
+        let got = call(&f.db, &f.clock, channel, args);
+        assert!(guard_refused(&got), "{channel}: {got:?}");
+        assert_eq!(
+            crate::db::dump::dump(f.db.conn(), false).unwrap(),
+            before,
+            "{channel}"
+        );
+    }
+}
+
+/// Conta 2 com uma conta fixa automática que cobra em 10/12, arquivada em 08/12; o relógio em 10/12 (o dia
+/// da cobrança: desarquivando hoje, ela entra uma vez).
+fn archived_with_charge_today() -> (Db, FixedClock) {
+    let db = mem();
+    let clock = FixedClock::at("2026-12-08T09:00:00").unwrap();
+    let c = |channel: &str, args: Value| call(&db, &clock, channel, args).unwrap();
+    value(c(
+        "grao:accounts.create",
+        json!([{ "name": "Conta", "type": "corrente", "initialBalanceCents": 0 }]),
+    ));
+    let cats = c("grao:categories.list", json!([]));
+    let cat = cats
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["kind"] == "despesa" && c["parentId"].is_null())
+        .unwrap()["id"]
+        .clone();
+    value(c(
+        "grao:recurrences.create",
+        json!([recurrence_input(1, &cat, "2026-12-10", true)]),
+    ));
+    value(c("grao:accounts.update", json!([1, { "archived": true }])));
+    clock.set("2026-12-10T09:00:00").unwrap();
+    (db, clock)
+}
+
+#[test]
+fn desarquivar_que_falha_nao_gera_e_o_que_da_certo_gera() {
+    let (db, clock) = archived_with_charge_today();
+    let got = call(
+        &db,
+        &clock,
+        "grao:accounts.update",
+        json!([1, { "archived": false, "name": "" }]),
+    )
+    .unwrap();
+    assert_eq!(got["codes"], json!(["nome"]), "{got}");
+    assert_eq!(charges(&db), 0);
+    // Categoria que não existe: nada muda.
+    let got = call(
+        &db,
+        &clock,
+        "grao:categories.setArchived",
+        json!([99999, false]),
+    )
+    .unwrap();
+    assert_eq!(got["codes"], json!(["nao-encontrado"]), "{got}");
+    assert_eq!(charges(&db), 0);
+    // Desarquivar de verdade no dia da cobrança: a geração depois do `apply` cobra o dia.
+    let got = call(
+        &db,
+        &clock,
+        "grao:accounts.update",
+        json!([1, { "archived": false }]),
+    )
+    .unwrap();
+    assert_eq!(got["ok"], true, "{got}");
+    assert_eq!(charges(&db), 1);
+}
+
+#[test]
+fn pagar_antes_com_dois_codigos_nao_troca_a_frase() {
+    // `explained` só troca com UM código: com dois, a frase de "Confira os dados".
+    let f = fixture();
+    value(
+        call(
+            &f.db,
+            &f.clock,
+            "grao:categories.setArchived",
+            json!([f.cat, true]),
+        )
+        .unwrap(),
+    );
+    let got = call(
+        &f.db,
+        &f.clock,
+        "grao:recurrences.settle",
+        json!([f.future_rec, "2027-06-01", { "date": "2026-12-11", "accountId": 999 }]),
+    )
+    .unwrap();
+    assert_eq!(
+        got,
+        json!({ "ok": false, "error": "Confira os dados: a conta é inválida; a categoria é inválida.", "codes": ["conta", "categoria"] })
+    );
+}

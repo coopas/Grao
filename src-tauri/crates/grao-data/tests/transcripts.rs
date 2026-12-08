@@ -236,6 +236,7 @@ impl Replay {
                     r.tally(channel, &got);
                     r.checked += 1;
                     unverified = true;
+                    after_skipped_call = false; // o `dump` seguinte é desta chamada: comparado
                     let same = match (s.get("threw"), &got) {
                         (Some(t), Err(m)) => t.as_str() == Some(m.as_str()),
                         (None, Ok(v)) => json_eq(v, &s["result"]),

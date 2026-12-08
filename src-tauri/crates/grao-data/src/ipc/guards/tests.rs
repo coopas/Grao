@@ -499,3 +499,16 @@ fn caminhos_so_os_guardados() {
         "Dados inválidos: cópia automática."
     );
 }
+
+#[test]
+fn filtro_aceita_datas_iso_fora_da_faixa_dos_lancamentos() {
+    // `txFilter` confere `from`/`to` com `isISODate`, não com `isTxDate` (ipc-guards.ts:331-332).
+    let f = tx_filter(Some(&json!({ "from": "1800-01-01", "to": "3001-01-01" }))).unwrap();
+    assert_eq!(f.from.as_deref(), Some("1800-01-01"));
+    assert_eq!(f.to.as_deref(), Some("3001-01-01"));
+    // Data que não existe continua recusada.
+    assert_eq!(
+        refused(tx_filter(Some(&json!({ "to": "2026-02-30" })))),
+        "Dados inválidos: data final."
+    );
+}
