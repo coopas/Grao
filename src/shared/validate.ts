@@ -1,12 +1,13 @@
 import { MAX_CENTS } from './money'
-import { isTxDate } from './dates'
+import { isTxDate, type ISODate } from './dates'
 import { INSTALLMENTS_MAX } from './limits'
 import { ART_KEYS } from './art-manifest'
 import type {
-  Account, AccountType, Card, CardInput, Category, CategoryKind, MonthKey, Transaction, TransactionInput
+  Account, AccountType, Card, CardInput, Category, CategoryKind, Invoice, MonthKey, PaymentInput, Transaction, TransactionInput
 } from './types'
 
 export type TxError = 'valor' | 'data' | 'conta' | 'destino' | 'categoria' | 'descricao' | 'cartao' | 'fatura' | 'parcelas'
+export type PaymentError = 'valor' | 'data' | 'conta' | 'cartao' | 'fatura'
 export type AccountError = 'nome' | 'tipo' | 'saldo'
 export type CategoryError = 'nome' | 'pai'
 export type CardError = 'nome' | 'limite' | 'fechamento' | 'vencimento' | 'conta' | 'arte'
@@ -79,6 +80,19 @@ export function validateTransaction(
   if (i.invoiceMonth !== undefined && i.invoiceMonth !== null) {
     if (!onCard || !isMonthKey(i.invoiceMonth)) push('fatura')
   }
+  return errors
+}
+
+/** Cartão existente (arquivado aceito: ainda se paga o que ficou), fatura desse cartão, conta ativa, valor e data até hoje. */
+export function validatePayment(
+  p: PaymentInput, ctx: { accounts: Account[]; cards: Card[]; invoices: Invoice[]; today: ISODate }
+): PaymentError[] {
+  const errors: PaymentError[] = []
+  if (!Number.isInteger(p.amountCents) || p.amountCents < 1 || p.amountCents > MAX_CENTS) errors.push('valor')
+  if (typeof p.date !== 'string' || !isTxDate(p.date) || p.date > ctx.today) errors.push('data')
+  if (!ctx.accounts.some((a) => a.id === p.accountId && !a.archived)) errors.push('conta')
+  if (!ctx.cards.some((c) => c.id === p.cardId)) errors.push('cartao')
+  if (!ctx.invoices.some((i) => i.id === p.invoiceId && i.cardId === p.cardId)) errors.push('fatura')
   return errors
 }
 

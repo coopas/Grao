@@ -50,6 +50,8 @@ export interface TransactionInput {
   /** Só ao criar despesa no cartão: 1 a 24; `amountCents` é o total. */
   installments?: number
 }
+/** Pagamento de fatura: transferência paga da conta para o cartão, na fatura escolhida. */
+export interface PaymentInput { cardId: number; invoiceId: number; accountId: number; amountCents: number; date: ISODate }
 export interface TxFilter {
   from?: ISODate; to?: ISODate; accountId?: number; categoryId?: number
   tag?: string; kind?: TxKind; status?: TxStatus; search?: string; limit?: number; offset?: number

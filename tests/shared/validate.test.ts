@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import { validateAccount, validateCard, validateTransaction } from '../../src/shared/validate'
+import { validateAccount, validateCard, validatePayment, validateTransaction } from '../../src/shared/validate'
 import { MAX_CENTS } from '../../src/shared/money'
 import { createCard, updateCard } from '../../src/main/repo/cards'
-import type { Card, CardInput, Transaction } from '../../src/shared/types'
+import type { Card, CardInput, Invoice, PaymentInput, Transaction } from '../../src/shared/types'
 import { makeEnv } from '../main/repo/fixtures'
 
 const { db, conta, arquivadaId, despesa, transf, compra, cartao, reembolso, salarioId, ctx: mkCtx } = makeEnv()
@@ -104,6 +104,28 @@ describe('validateCard', () => {
     expect(validateCard({ ...cartaoInput, payAccountId: arquivadaId }, { ...ctx, stored })).toEqual([])
     expect(validateCard({ ...cartaoInput, payAccountId: arquivadaId }, { ...ctx, stored: { ...stored, payAccountId: conta.id } })).toContain('conta')
   })
+})
+
+describe('validatePayment', () => {
+  const invoices: Invoice[] = [
+    { id: 1, cardId: cartao.id, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20' },
+    { id: 2, cardId: arquivado.id, closeMonth: '2026-12', closingDate: '2026-12-05', dueDate: '2026-12-15' }
+  ]
+  const pctx = { ...ctx, invoices, today: '2026-12-15' }
+  const ok: PaymentInput = { cardId: cartao.id, invoiceId: 1, accountId: conta.id, amountCents: 100, date: '2026-12-15' }
+  test('válido, inclusive no limite do valor e em cartão arquivado', () => {
+    expect(validatePayment(ok, pctx)).toEqual([])
+    expect(validatePayment({ ...ok, amountCents: MAX_CENTS }, pctx)).toEqual([])
+    expect(validatePayment({ ...ok, cardId: arquivado.id, invoiceId: 2 }, pctx)).toEqual([])
+  })
+  test.each([
+    ['valor', { amountCents: 0 }], ['valor', { amountCents: 1.5 }], ['valor', { amountCents: MAX_CENTS + 1 }],
+    ['data', { date: '2026-12-16' }], ['data', { date: '2026-02-30' }], ['data', { date: '1899-12-31' }],
+    ['conta', { accountId: arquivadaId }], ['conta', { accountId: 9999 }],
+    ['fatura', { invoiceId: 2 }], ['fatura', { invoiceId: 9999 }]
+  ])('pagamento: %s em %o', (code, patch) => expect(validatePayment({ ...ok, ...patch } as PaymentInput, pctx)).toEqual([code]))
+  test('cartão que não existe: a fatura também não é dele', () =>
+    expect(validatePayment({ ...ok, cardId: 9999 }, pctx)).toEqual(['cartao', 'fatura']))
 })
 
 describe('validateAccount', () => {
