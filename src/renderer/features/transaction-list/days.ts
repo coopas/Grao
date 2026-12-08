@@ -1,5 +1,6 @@
 import { localDate, todayLocal, yesterdayLocal, type ISODate } from '@shared/dates'
 import type { Transaction } from '@shared/types'
+import { dayMonth, dayMonthYear, dayNumber, weekdayName } from '../../dateWords'
 
 export interface DayGroup {
   date: ISODate
@@ -29,27 +30,21 @@ export function groupByDay(rows: Transaction[]): DayGroup[] {
   return groups
 }
 
-const DAY = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: 'numeric', month: 'long' })
-const DAY_YEAR = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })
 
 /** "Hoje", "Ontem" ou "sex., 4 de dezembro" (com o ano, se não for o atual). */
 export function dayLabel(date: ISODate, now: Date = new Date()): string {
   if (date === todayLocal(now)) return 'Hoje'
   if (date === yesterdayLocal(now)) return 'Ontem'
-  const local = localDate(date)
-  return (local.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(local)
+  const sameYear = Number(date.slice(0, 4)) === now.getFullYear()
+  return `${weekdayName(date, true)}, ${sameYear ? dayMonth(date) : dayMonthYear(date)}`
 }
-
-const DAY_MONTH = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' })
-const DAY_MONTH_YEAR = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
 
 /** "8 de dezembro", "6 a 12 de dezembro", "29 de novembro a 5 de dezembro" (com o ano se cruzar o ano). */
 export function rangeLabel({ from, to }: { from: ISODate; to: ISODate }): string {
-  const [a, b] = [localDate(from), localDate(to)]
-  if (from === to) return DAY_MONTH.format(a)
-  if (a.getFullYear() !== b.getFullYear()) return `${DAY_MONTH_YEAR.format(a)} a ${DAY_MONTH_YEAR.format(b)}`
-  if (a.getMonth() === b.getMonth()) return `${a.getDate()} a ${DAY_MONTH.format(b)}`
-  return `${DAY_MONTH.format(a)} a ${DAY_MONTH.format(b)}`
+  if (from === to) return dayMonth(from)
+  if (from.slice(0, 4) !== to.slice(0, 4)) return `${dayMonthYear(from)} a ${dayMonthYear(to)}`
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${dayNumber(Number(from.slice(8, 10)))} a ${dayMonth(to)}`
+  return `${dayMonth(from)} a ${dayMonth(to)}`
 }
 
 const MONTH = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })

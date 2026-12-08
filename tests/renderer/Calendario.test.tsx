@@ -772,7 +772,7 @@ test('virando o mês, quem olhava o mês de hoje passa para o novo', async () =>
   await grid()
   vi.setSystemTime(new Date(2027, 0, 1, 9))
   await act(async () => window.dispatchEvent(new Event('focus')))
-  expect(await day('1 de janeiro', 'Janeiro de 2027')).toHaveAttribute('aria-current', 'date')
+  expect(await day('1º de janeiro', 'Janeiro de 2027')).toHaveAttribute('aria-current', 'date')
 })
 
 test('célula: duas marcas num orçamento de cinco linhas ficam com duas linhas cada; três não', () => {

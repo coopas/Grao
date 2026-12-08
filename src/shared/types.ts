@@ -141,6 +141,11 @@ export interface RecurrenceInput {
   auto: boolean; amountCents: number                 // valor a partir de startDate (só na criação)
 }
 export type RecurrencePatch = Omit<RecurrenceInput, 'amountCents'>
+/**
+ * "Mudar o dia ou onde cobra" de uma conta fixa que já cobrou: a antiga para em `lastDate`, a nova nasce com
+ * `input` (a data final é a da antiga) e recebe as mudanças de valor `steps`. Tudo ou nada.
+ */
+export interface RecurrenceMove { lastDate: ISODate; input: Omit<RecurrenceInput, 'endDate'>; steps: AmountStep[] }
 export type RecurrenceState = 'ativa' | 'pausada' | 'encerrada'
 export interface RecurrenceView extends Recurrence {
   state: RecurrenceState

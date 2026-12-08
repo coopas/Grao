@@ -16,13 +16,20 @@ export function chargedToday(r: Schedule, today: ISODate): boolean {
  * "Mudar o dia ou onde cobra": a antiga para de cobrar em `lastDate` (ontem; hoje, se a de hoje já entrou, e
  * ela fica) e a nova começa a partir de `floor`. Sem nenhuma cobrança feita ainda, a mesma conta fixa só muda
  * (sem encerrar): `charged` é falso.
+ *
+ * Só a antiga mensal (todo mês) tem "o mês que ainda ia cobrar" (`monthly`; ver `moveStart`). Nas outras
+ * frequências a mudança é simples: a antiga faz o que cobra até hoje e para (`lastDate` = hoje), e a nova
+ * começa na primeira cobrança depois de hoje (`floor` = amanhã) — nunca uma cobrança atrasada num mês que a
+ * antiga já cobriu do jeito dela.
  */
 export function movePlan(r: Schedule, today: ISODate) {
   const charged = r.generatedThrough !== null && r.generatedThrough >= r.startDate
   const todayIn = charged && chargedToday(r, today)
+  const monthly = r.unit === 'mes' && r.every === 1
+  if (charged && !monthly) return { charged, chargedToday: todayIn, monthly, lastDate: today, floor: addDays(today, 1) }
   const lastDate = todayIn ? today : addDays(today, -1)
   const floor = charged ? addDays(lastDate, 1) : today
-  return { charged, chargedToday: todayIn, lastDate, floor }
+  return { charged, chargedToday: todayIn, monthly, lastDate, floor }
 }
 
 const monthOf = (d: ISODate) => d.slice(0, 7)

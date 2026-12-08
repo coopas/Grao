@@ -47,6 +47,7 @@ const api: GraoApi = {
     setPaused: (id, paused) => call('recurrences.setPaused', id, paused),
     end: (id, lastDate) => call('recurrences.end', id, lastDate),
     changeAmount: (id, fromDate, amountCents) => call('recurrences.changeAmount', id, fromDate, amountCents),
+    move: (id, plan) => call('recurrences.move', id, plan),
     repair: (id) => call('recurrences.repair', id),
     settle: (id, occurrence, pay) => call('recurrences.settle', id, occurrence, pay),
     fromTransaction: (txId, auto) => call('recurrences.fromTransaction', txId, auto),

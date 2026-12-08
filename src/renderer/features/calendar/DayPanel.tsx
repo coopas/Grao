@@ -5,6 +5,7 @@ import type { ArtKey } from '@shared/art-manifest'
 import { localDate, type ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { Account, Category, InvoiceView, Transaction } from '@shared/types'
+import { dayMonthNear } from '../../dateWords'
 import { useTransactions } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
@@ -17,13 +18,9 @@ import { describeItem, inDayTotal, itemCents, type ItemContext } from './items'
 import styles from './DayPanel.module.css'
 
 const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
-const DAY_MONTH = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' })
-
 /** "sábado, 5 de dezembro" (com o ano quando não é o ano de hoje). */
 export function dayWords(date: ISODate, today: ISODate): string {
-  const local = localDate(date)
-  const year = date.slice(0, 4) === today.slice(0, 4) ? '' : ` de ${date.slice(0, 4)}`
-  return `${WEEKDAYS[local.getDay()]}, ${DAY_MONTH.format(local)}${year}`
+  return `${WEEKDAYS[localDate(date).getDay()]}, ${dayMonthNear(date, today)}`
 }
 
 interface DayPanelProps {

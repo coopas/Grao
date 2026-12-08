@@ -8,7 +8,7 @@ import { useToday } from '../../today'
 import { Button } from '../../ui/Button'
 import { dayLabel, groupByDay } from '../transaction-list/days'
 import { TransactionRow, type RowActions } from '../transaction-list/TransactionRow'
-import { dayMonth } from './invoiceText'
+import { dayMonth } from '../../dateWords'
 import styles from './InvoiceView.module.css'
 
 /** Pagamentos de uma fatura, todos (são poucos), à parte da paginação das compras. */

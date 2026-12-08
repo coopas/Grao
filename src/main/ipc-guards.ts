@@ -1,7 +1,7 @@
 import { addDays, isISODate, isTxDate, type ISODate, type PeriodKind } from '@shared/dates'
 import { SETTING_KEYS, type AccountInput, type AccountPatch, type CategoryInput, type CategoryPatch, type SettingKey } from '@shared/api'
 import type {
-  AmountStep, CardInput, CardPatch, Installment, MonthKey, PaymentInput, Recurrence, RecurrenceInput, RecurrencePatch,
+  AmountStep, CardInput, CardPatch, Installment, MonthKey, PaymentInput, Recurrence, RecurrenceInput, RecurrenceMove, RecurrencePatch,
   RecurrenceRemoval, RecurrenceUnit, Transaction, TransactionInput, TxFilter, TxKind, TxStatus
 } from '@shared/types'
 import { CALENDAR_SPAN_MAX, INSTALLMENTS_MAX, NOTES_MAX, RESTORE_ROWS_MAX, SEARCH_MAX, TAG_MAX, TAGS_PER_TX_MAX } from '@shared/limits'
@@ -261,11 +261,18 @@ export function recurrenceInput(v: unknown): RecurrenceInput {
   return { ...recurrencePatch(v), amountCents: int(obj(v).amountCents, 'valor') }
 }
 
-function amountSteps(v: unknown): AmountStep[] {
-  return list(v, 'valores', RESTORE_ROWS_MAX, 1).map((s) => {
+function amountSteps(v: unknown, min = 1): AmountStep[] {
+  return list(v, 'valores', RESTORE_ROWS_MAX, min).map((s) => {
     const o = obj(s, 'valor')
     return { fromDate: txDate(o.fromDate, 'data do valor'), amountCents: int(o.amountCents, 'valor') }
   })
+}
+
+/** "Mudar o dia": a última data da antiga, a nova (sem data final: ela leva a da antiga) e as mudanças de valor. */
+export function recurrenceMove(v: unknown): RecurrenceMove {
+  const o = obj(v)
+  const { endDate: _end, ...input } = recurrenceInput({ ...obj(o.input, 'nova conta fixa'), endDate: null })
+  return { lastDate: txDate(o.lastDate, 'última cobrança'), input, steps: amountSteps(o.steps, 0) }
 }
 
 function recurrence(v: unknown): Recurrence {

@@ -10,7 +10,8 @@ import { useToday } from '../../today'
 import { Art } from '../../ui/Art'
 import { Picker, type PickerOption } from '../../ui/Picker'
 import { cardArt } from '../card-form/cardArt'
-import { dayMonth, invoiceName } from '../invoice/invoiceText'
+import { dayMonth } from '../../dateWords'
+import { invoiceName } from '../invoice/invoiceText'
 import styles from './TransactionForm.module.css'
 
 interface WhereFieldProps {
@@ -77,15 +78,18 @@ const monthWord = (d: ISODate) => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-/** O que dizer de uma fatura já fechada ou paga (a compra, ou o estorno, entra nela assim mesmo). */
-export function stateNote(view: InvoiceView | undefined, closingDate: ISODate, today: ISODate, refund: boolean): string | null {
+/** O que entra na fatura: uma compra, um estorno ou a cobrança de uma conta fixa. */
+export type InvoiceNoun = 'compra' | 'estorno' | 'cobrança'
+
+/** O que dizer de uma fatura já fechada ou paga (a compra, o estorno ou a cobrança entra nela assim mesmo). */
+export function stateNote(view: InvoiceView | undefined, closingDate: ISODate, today: ISODate, noun: InvoiceNoun): string | null {
   if (view?.state === 'paga') {
-    return refund
+    return noun === 'estorno'
       ? 'Essa fatura já foi paga: este estorno abate a fatura assim mesmo.'
-      : 'Essa fatura já foi paga: com esta compra, ela volta a ter o que pagar.'
+      : `Essa fatura já foi paga: com esta ${noun}, ela volta a ter o que pagar.`
   }
   if (today >= closingDate) {
-    return refund ? 'Essa fatura já fechou: este estorno abate a fatura assim mesmo.' : 'Essa fatura já fechou: o total dela muda.'
+    return noun === 'estorno' ? 'Essa fatura já fechou: este estorno abate a fatura assim mesmo.' : 'Essa fatura já fechou: o total dela muda.'
   }
   return null
 }
@@ -130,7 +134,7 @@ export function InvoiceLine({ card, kind, date, chosen, onChoose, stored, change
   const view = invoices?.find((v) => v.closeMonth === shown.closeMonth)
   const name = invoiceName(shown, today)
   const verb = keep ? 'Está na' : kind === 'receita' ? 'Estorno ou crédito: abate a' : 'Entra na'
-  const note = keep && !changed ? null : stateNote(view, shown.closingDate, today, kind === 'receita')
+  const note = keep && !changed ? null : stateNote(view, shown.closingDate, today, kind === 'receita' ? 'estorno' : 'compra')
   const currentMonth = keep ? storedInvoice?.closeMonth : month
 
   return (

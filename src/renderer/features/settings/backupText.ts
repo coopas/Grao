@@ -1,11 +1,10 @@
 import { COPY_KIND_TEXT, type AutoBackup, type InspectReason, type KeptCopy } from '@shared/backup'
-import { localDate, type ISODate } from '@shared/dates'
+import type { ISODate } from '@shared/dates'
+import { dayMonthYear, weekdayName } from '../../dateWords'
 
-const LONG = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-
-/** "segunda-feira, 7 de dezembro de 2026". */
+/** "segunda-feira, 7 de dezembro de 2026" · "terça-feira, 1º de dezembro de 2026". */
 export function longDate(date: ISODate): string {
-  return LONG.format(localDate(date))
+  return `${weekdayName(date)}, ${dayMonthYear(date)}`
 }
 
 /** "07/12/2026". */

@@ -1,7 +1,7 @@
 import type { ISODate, PeriodKind } from './dates'
 import type {
   Account, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Recurrence,
-  RecurrenceInput, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind
+  RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind
 } from './types'
 import type { spendingByCategory } from '../core/summary'
 import type { AutoBackup, PickResult, RecoveryStatus } from './backup'
@@ -204,6 +204,12 @@ export interface GraoApi {
     end(id: number, lastDate: ISODate | null): Promise<Result<Recurrence>>
     /** Valor novo a partir de `fromDate` (depois da última cobrança; senão `valor-data`); cobranças já feitas nunca mudam. */
     changeAmount(id: number, fromDate: ISODate, amountCents: number): Promise<Result<Recurrence>>
+    /**
+     * "Mudar o dia ou onde cobra", numa transação: encerra a antiga em `plan.lastDate`, cria a nova (com a data
+     * final da antiga) e passa para ela as mudanças de valor. Qualquer recusa deixa as duas como estavam. A antiga
+     * já parada em `lastDate` ou antes → código `encerrada` (um segundo envio nunca cria outra nova).
+     */
+    move(id: number, plan: RecurrenceMove): Promise<Result<Recurrence>>
     /** Tira do estado "precisa de atenção": volta a cobrar de hoje em diante, sem o período desconhecido. */
     repair(id: number): Promise<Result<Recurrence>>
     /** Paga antes do dia uma ocorrência ainda não lançada. */

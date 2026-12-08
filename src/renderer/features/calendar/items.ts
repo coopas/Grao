@@ -4,7 +4,7 @@ import { formatBRL } from '@shared/money'
 import type { Account, InvoiceView, MonthKey } from '@shared/types'
 import { dueText, relativeDay } from '../../dueText'
 import { modeWords } from '../recurrence-form/billInfo'
-import { dayMonth } from '../invoice/invoiceText'
+import { dayMonth } from '../../dateWords'
 
 // O que cada item do calendário quer dizer, em palavras: a marca curta da grade, a linha do painel do dia e a
 // frase inteira (o nome acessível). Os valores vêm da API como estão; nada é recalculado aqui.

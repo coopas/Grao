@@ -23,7 +23,7 @@ import {
 import { ExpectedError, InvalidDestinationError, NotFoundError } from './repo/errors'
 import { createCard, getCard, updateCard } from './repo/cards'
 import {
-  changeAmount, createRecurrence, endRecurrence, fromTransaction, generateDue, prepareArchive, prepareUnarchive, removeRecurrence,
+  changeAmount, createRecurrence, endRecurrence, fromTransaction, generateDue, moveRecurrence, prepareArchive, prepareUnarchive, removeRecurrence,
   repairRecurrence, restoreRecurrence, setPaused, settleOccurrence, updateRecurrence
 } from './repo/recurrences'
 import { calendar, cardInvoices, cardSummaries, dashboard, invoiceOptions, recurrenceSummaries } from './views'
@@ -240,6 +240,8 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
       safe(() => endRecurrence(getDb(), guard.id(id), guard.optionalDate(lastDate, 'última cobrança'), today())),
     'grao:recurrences.changeAmount': (id, fromDate, amountCents) =>
       safe(() => changeAmount(getDb(), guard.id(id), guard.day(fromDate, 'a partir de'), guard.cents(amountCents))),
+    'grao:recurrences.move': (id, plan) =>
+      safe(() => moveRecurrence(getDb(), guard.id(id), guard.recurrenceMove(plan), today())),
     'grao:recurrences.repair': (id) => safe(() => repairRecurrence(getDb(), guard.id(id), today())),
     'grao:recurrences.settle': (id, occurrence, pay) => safe(() => explained(() =>
       settleOccurrence(getDb(), guard.id(id), guard.day(occurrence, 'ocorrência'), guard.settlement(pay), today()), SETTLE_TEXT)),

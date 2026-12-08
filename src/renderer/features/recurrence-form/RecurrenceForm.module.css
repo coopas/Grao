@@ -176,20 +176,6 @@
   color: var(--accent);
 }
 
-/* A antiga encerrada e a nova por criar: como ficou e o botão que completa. */
-.halfDone {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--s-3);
-  padding: var(--s-4);
-  border-radius: var(--r-md);
-  background: var(--negative-soft);
-  font-size: var(--fs-label);
-  line-height: 1.5;
-  color: var(--ink);
-}
-
 .actions {
   display: flex;
   justify-content: flex-end;

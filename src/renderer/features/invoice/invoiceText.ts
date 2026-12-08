@@ -1,5 +1,6 @@
 import { localDate, type ISODate } from '@shared/dates'
 import type { Invoice, InvoiceState, InvoiceView, MonthKey } from '@shared/types'
+import { dayMonth } from '../../dateWords'
 import { dueText } from '../../dueText'
 
 const MONTH_LONG = new Intl.DateTimeFormat('pt-BR', { month: 'long' })
@@ -26,10 +27,6 @@ export function dueWords(dueDate: ISODate, today: ISODate): string {
 /** Dia do mês de uma data, sem zero à esquerda. */
 export const dayOf = (d: ISODate): number => Number(d.slice(8, 10))
 
-const DAY_MONTH = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' })
-
-/** "3 de dezembro" */
-export const dayMonth = (d: ISODate): string => DAY_MONTH.format(localDate(d))
 
 /** "fechou em 3 de dezembro · vence em 15 de dezembro" (no passado quando a data já chegou). */
 export function invoiceDates(inv: Pick<Invoice, 'closingDate' | 'dueDate'>, today: ISODate): string {

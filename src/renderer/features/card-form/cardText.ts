@@ -1,12 +1,10 @@
 import type { ISODate } from '@shared/dates'
 import type { InvoiceView } from '@shared/types'
 import { closingDate, dueDate, type CardDays } from '@core/cycle'
-import { localDate, monthKey } from '@shared/dates'
+import { monthKey } from '@shared/dates'
+import { dayMonth } from '../../dateWords'
 import { dayOf } from '../invoice/invoiceText'
 
-const MONTH_LONG = new Intl.DateTimeFormat('pt-BR', { month: 'long' })
-/** "20 de janeiro": o vencimento pode cair noutro mês, então vai com o mês. */
-const dayMonth = (d: ISODate): string => `${dayOf(d)} de ${MONTH_LONG.format(localDate(d))}`
 
 // Textos do formulário do cartão que explicam, na hora, o que os dias escolhidos fazem. Saem das
 // mesmas regras de `core/cycle` que o processo principal usa (fatura pelo fechamento; vencimento

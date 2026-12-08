@@ -1,14 +1,14 @@
 import type { Db } from '../db/connection'
 import { addDays, isISODate, isTxDate, type ISODate } from '@shared/dates'
 import type {
-  Account, AmountStep, Card, Category, Recurrence, RecurrenceInput, RecurrencePatch, RecurrenceRemoval, RecurrenceState,
+  Account, AmountStep, Card, Category, Recurrence, RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceState,
   RecurrenceUnit, RecurrenceView, Transaction, TxKind
 } from '@shared/types'
 import { MAX_CENTS } from '@shared/money'
 import { AmountDateError, ValidationError, validateRecurrence, type RecurrenceError, type TxError } from '@shared/validate'
 import { amountOn, dueForGeneration, nextOccurrence, occurrences, type Schedule } from '@core/recurrence'
 import { invoiceMonthFor } from '@core/cycle'
-import { NotFoundError } from './errors'
+import { ExpectedError, NotFoundError } from './errors'
 import { listAccounts } from './accounts'
 import { listCategories } from './categories'
 import { ensureInvoice, listCards, listInvoices } from './cards'
@@ -508,6 +508,27 @@ export function changeAmount(db: Db, id: number, fromDate: ISODate, amountCents:
       id, fromDate, amountCents
     )
     return getRecurrence(db, id)
+  })
+}
+
+/**
+ * "Mudar o dia ou onde cobra" numa transação só: encerra a antiga em `m.lastDate` (regra de `endRecurrence`),
+ * cria a nova com a data final da antiga (regra de `createRecurrence`) e passa para ela as mudanças de valor
+ * (regra de `changeAmount`). Qualquer recusa desfaz tudo. A antiga que já para em `lastDate` ou antes →
+ * 'encerrada': um segundo envio do mesmo pedido nunca cria outra nova. Devolve a nova.
+ */
+export function moveRecurrence(db: Db, id: number, m: RecurrenceMove, today: ISODate): Recurrence {
+  return db.transaction(() => {
+    const old = getRecurrence(db, id)
+    if (old.endDate !== null && old.endDate <= m.lastDate) {
+      throw new ExpectedError('Esta conta fixa já foi encerrada nessa data, e nada foi mudado agora. Feche e abra de novo para ver como ela está.', ['encerrada'])
+    }
+    assertEndDate(m.lastDate, old.startDate, today)
+    applyEnd(db, old, m.lastDate, today)
+    generateNow(db, id, today)
+    const created = createRecurrence(db, { ...m.input, endDate: old.endDate }, today)
+    for (const step of m.steps) changeAmount(db, created.id, step.fromDate, step.amountCents)
+    return getRecurrence(db, created.id)
   })
 }
 

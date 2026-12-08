@@ -965,3 +965,78 @@ describe('calendário e painel com a mesma definição (rodada 6)', () => {
     await expect(call('grao:calendar.get', '2026-12-01', '2026-12-31', {})).resolves.toEqual(expect.any(Array))
   })
 })
+
+describe('mudar o dia: um canal só (recurrences.move)', () => {
+  // Hoje 15/12. Conta fixa do dia 5 (05/12 cobrada), com valor novo marcado para 01/03 e fim em 30/06.
+  async function stored() {
+    const r = await ok('grao:recurrences.create', { ...conta, startDate: '2026-11-05', endDate: '2027-06-30' })
+    await ok('grao:recurrences.changeAmount', r.id, '2027-03-01', 11_990)
+    return r
+  }
+  const plan = (over: object = {}) => ({
+    lastDate: '2026-12-14',
+    input: { ...conta, startDate: '2026-12-20', amountCents: 9_990 },
+    steps: [{ fromDate: '2027-03-01', amountCents: 11_990 }],
+    ...over
+  })
+  const snapshot = () => ({
+    recurrences: env.db.all('SELECT * FROM recurrences ORDER BY id'),
+    amounts: env.db.all('SELECT * FROM recurrence_amounts ORDER BY recurrence_id, from_date'),
+    rows: env.db.all('SELECT id, date, amount_cents, recurrence_id FROM transactions ORDER BY id')
+  })
+
+  test('encerra a antiga, cria a nova com a data final dela e passa as mudanças de valor, numa transação', async () => {
+    const r = await stored()
+    const created = await ok('grao:recurrences.move', r.id, plan())
+    expect(created).toMatchObject({
+      startDate: '2026-12-20', endDate: '2027-06-30',
+      amounts: [{ fromDate: '2026-12-20', amountCents: 9_990 }, { fromDate: '2027-03-01', amountCents: 11_990 }]
+    })
+    expect(created.id).not.toBe(r.id)
+    const list = await call('grao:recurrences.list')
+    expect(list.find((v: any) => v.id === r.id)).toMatchObject({ endDate: '2026-12-14', state: 'encerrada' })
+    expect(list.find((v: any) => v.id === created.id)).toMatchObject({ state: 'ativa', nextDate: '2026-12-20' })
+  })
+
+  test('cada recusa deixa as duas como estavam (tudo ou nada)', async () => {
+    const r = await stored()
+    const before = snapshot()
+    const cases: [string, object][] = [
+      ['fim', { lastDate: '2026-12-01' }],
+      ['nome', { input: { ...conta, description: ' ', startDate: '2026-12-20', amountCents: 9_990 } }],
+      ['valor-data', { steps: [{ fromDate: '2026-12-10', amountCents: 11_990 }] }],
+      ['fim', { input: { ...conta, startDate: '2027-07-05', amountCents: 9_990 }, steps: [] }],
+      ['conta', { input: { ...conta, accountId: env.arquivadaId, startDate: '2026-12-20', amountCents: 9_990 } }]
+    ]
+    for (const [code, over] of cases) {
+      const res = await call('grao:recurrences.move', r.id, plan(over))
+      expect(res, code).toMatchObject({ ok: false, codes: [code] })
+      expect(snapshot(), code).toEqual(before)
+    }
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  test('chamar de novo com o mesmo pedido é recusado: nunca cria a nova duas vezes', async () => {
+    const r = await stored()
+    await ok('grao:recurrences.move', r.id, plan())
+    const before = snapshot()
+    const again = await call('grao:recurrences.move', r.id, plan())
+    expect(again).toMatchObject({ ok: false, codes: ['encerrada'] })
+    expect(again.error).toMatch(/já foi encerrada/)
+    expect(snapshot()).toEqual(before)
+    expect(await call('grao:recurrences.move', 999, plan())).toMatchObject({ ok: false, codes: ['nao-encontrado'] })
+  })
+
+  test('formas erradas nunca chegam ao banco', async () => {
+    const r = await stored()
+    const run = vi.spyOn(env.db, 'run')
+    for (const bad of [
+      null, 'x', plan({ lastDate: '2026-02-30' }), plan({ input: 'x' }), plan({ steps: 'x' }), plan({ steps: [{ fromDate: '2027-03-01', amountCents: '1' }] }),
+      plan({ input: { ...conta, startDate: '2026-12-20', amountCents: 1.5 } })
+    ]) {
+      expect(await call('grao:recurrences.move', r.id, bad)).toMatchObject({ ok: false })
+    }
+    expect(await call('grao:recurrences.move', 'x', plan())).toMatchObject({ ok: false })
+    expect(run).not.toHaveBeenCalled()
+  })
+})

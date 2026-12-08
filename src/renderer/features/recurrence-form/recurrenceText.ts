@@ -1,12 +1,12 @@
 import { addDays, localDate, type ISODate } from '@shared/dates'
 import type { Recurrence, RecurrenceState } from '@shared/types'
 import { occurrences } from '@core/recurrence'
+import { dayMonthNear } from '../../dateWords'
 import { relativeDay } from '../../dueText'
 
 // Textos e contas de data das contas fixas, para a tela e o formulário (sem nada da api).
 
 const WEEKDAY = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' })
-const DAY_MONTH = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' })
 
 const dayOfMonth = (d: ISODate): number => Number(d.slice(8, 10))
 
@@ -26,11 +26,8 @@ export function frequencyText(r: Pick<Recurrence, 'unit' | 'every' | 'startDate'
 
 export const STATE_LABEL: Record<RecurrenceState, string> = { ativa: 'Ativa', pausada: 'Pausada', encerrada: 'Encerrada' }
 
-/** "13 de dezembro"; com o ano quando não é o ano de hoje ("1 de março de 2027"). */
-export function dateWords(d: ISODate, today: ISODate): string {
-  const text = DAY_MONTH.format(localDate(d))
-  return d.slice(0, 4) === today.slice(0, 4) ? text : `${text} de ${d.slice(0, 4)}`
-}
+/** "13 de dezembro"; com o ano quando não é o ano de hoje ("1º de março de 2027"). */
+export const dateWords = (d: ISODate, today: ISODate): string => dayMonthNear(d, today)
 
 /** "próxima em 5 dias · 13 de dezembro" (a mesma forma de dizer os dias que os vencimentos). */
 export function nextChargeText(date: ISODate, today: ISODate): string {
