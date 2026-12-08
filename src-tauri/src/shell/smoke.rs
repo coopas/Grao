@@ -342,10 +342,26 @@ pub fn grant(app: &AppHandle) -> tauri::Result<()> {
 
 /// O roteiro conta por onde anda: `{ kind: "script", stage }` quando começa a rodar numa carga, `{ kind: "start" |
 /// "ok", name }` em cada passo e `{ kind: "fail", name, error }`. Só registra (para o diagnóstico de um tempo
-/// esgotado); quem decide o resultado é `smoke_done`.
+/// esgotado); quem decide o resultado é `smoke_done`. A exceção é `{ kind: "fail", final: true }`: o envio do
+/// `smoke_done` foi recusado, então ele nunca chega; a fumaça acaba na hora com código 1, sem esperar o vigia.
 #[tauri::command]
 pub fn smoke_step(smoke: State<'_, Arc<Smoke>>, event: Value) {
+    let last = final_failure(&event);
     record_step(&mut smoke.progress(), event);
+    if let Some(error) = last {
+        smoke.finish(json!({ "ok": false, "error": error }), 1);
+    }
+}
+
+/// O erro de um aviso `fail` marcado `final` (o roteiro não tem mais como chamar `smoke_done`).
+fn final_failure(event: &Value) -> Option<String> {
+    (event["kind"] == "fail" && event["final"] == true).then(|| {
+        format!(
+            "{}: {}",
+            event["name"].as_str().unwrap_or("?"),
+            event["error"].as_str().unwrap_or("?")
+        )
+    })
 }
 
 fn record_step(p: &mut Progress, event: Value) {

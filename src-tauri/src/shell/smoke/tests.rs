@@ -730,3 +730,26 @@ fn fumaca_sem_pasta_descartavel_sai_com_3_antes_de_tudo() {
     ]);
     assert_eq!(code, Some(99));
 }
+
+#[test]
+fn falha_final_encerra_na_hora_e_as_outras_so_registram() {
+    let ev = |v: Value| final_failure(&v);
+    assert_eq!(
+        ev(
+            json!({ "kind": "fail", "name": "smoke_done (envio)", "error": "negado", "final": true })
+        ),
+        Some("smoke_done (envio): negado".to_string())
+    );
+    assert_eq!(
+        ev(json!({ "kind": "fail", "name": "tela", "error": "x" })),
+        None
+    );
+    assert_eq!(
+        ev(json!({ "kind": "fail", "name": "tela", "error": "x", "final": false })),
+        None
+    );
+    assert_eq!(
+        ev(json!({ "kind": "ok", "name": "tela", "final": true })),
+        None
+    );
+}

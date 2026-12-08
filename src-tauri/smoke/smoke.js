@@ -406,6 +406,8 @@
           PAGE_MS
         )
         const categoryName = option.textContent.trim()
+        // Os textos da opção (o nome da categoria e, se houver, a dica): a categoria gravada tem de ser esta.
+        const optionTexts = [...option.querySelectorAll('span')].map((span) => span.textContent.trim())
         option.click()
         await waitFor(`a categoria "${categoryName}" ficar escolhida`, () => category.textContent.includes(categoryName), PAGE_MS)
         const submit = dialog.querySelector('button[type="submit"]') ?? document.querySelector(`button[type="submit"][form="${dialog.querySelector('form').id}"]`)
@@ -426,6 +428,12 @@
           found.total === 1 && row.amountCents === 1234 && row.kind === 'despesa' && row.status === 'pago' && row.date === state.today &&
             row.accountId === created.accountId && row.cardId === null && row.categoryId !== null,
           `o lançamento da tela, lido pela ponte: ${JSON.stringify(found)}`
+        )
+        const categories = await call('categories.list()', grao.categories.list())
+        const saved = categories.find((c) => c.id === row.categoryId)
+        expect(
+          saved && optionTexts.includes(saved.name),
+          `a categoria gravada (${JSON.stringify(saved)}) não é a escolhida no formulário (${JSON.stringify(optionTexts)})`
         )
         created.screenTxId = row.id
         return { screenTxId: row.id, category: categoryName }
@@ -449,14 +457,15 @@
   if (state.ok && localToday() !== state.today) {
     state.ok = false
     state.error = `${DAY_CHANGED} (${state.today} → ${localToday()})`
-    state.steps.push({ name: 'depois', ok: false, error: state.error })
+    state.steps.push({ name: 'data', ok: false, error: state.error })
   }
   // `importing` só servia à passagem entre os estágios.
   delete state.importing
   try {
     await invoke('smoke_done', { result: state })
   } catch (error) {
-    await report({ kind: 'fail', name: 'smoke_done (envio)', error: String(error) })
+    // `final`: o Rust encerra a fumaça na hora (código 1) em vez de esperar o vigia do tempo.
+    await report({ kind: 'fail', name: 'smoke_done (envio)', error: String(error), final: true })
   }
 })().catch((error) => {
   // Um erro fora dos passos (nem `report` existe aqui): só o console; o vigia do Rust encerra.
