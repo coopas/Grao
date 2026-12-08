@@ -39,6 +39,10 @@ pub fn js_len(s: &str) -> usize {
 
 /// `s.toLocaleLowerCase('pt-BR')` (o português não tem regra própria: é o `toLowerCase` do Unicode, com o
 /// sigma final).
+///
+/// Segue a versão do Unicode do Rust, não a do ICU do V8. As duas só divergem no contexto do sigma final
+/// (Final_Sigma) junto de código recém-atribuído ou Case_Ignorable numa das versões: a revisão achou 302
+/// textos assim, nenhum de um caractere só. Nomes e etiquetas reais não chegam perto disso.
 pub fn lower(s: &str) -> String {
     s.to_lowercase()
 }
@@ -132,48 +136,12 @@ fn is_decimal_literal(t: &str) -> bool {
     i == b.len()
 }
 
-/// `String(n)` do JavaScript (Number::toString): `NaN`, `Infinity`, `-0` → `0`, inteiros sem `.0`, e notação
-/// exponencial (`1e+21`, `1e-7`) fora de 1e-6 ≤ |n| < 1e21.
+/// `String(n)` do JavaScript (Number::toString): `NaN`, `Infinity`, `-0` → `0`, inteiros sem `.0`, notação
+/// exponencial (`1e+21`, `1e-7`) fora de 1e-6 ≤ |n| < 1e21, e os dígitos mais curtos com o desempate da
+/// especificação (o mais perto do valor; empatado, o dígito par), que o `{:e}` do Rust não faz (ele arredonda
+/// o empate para cima). Por isso o `ryu-js`, que implementa o Number::toString.
 pub fn js_number_text(n: f64) -> String {
-    if n.is_nan() {
-        return "NaN".to_string();
-    }
-    if n.is_infinite() {
-        return if n > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
-    }
-    if n == 0.0 {
-        return "0".to_string();
-    }
-    let sign = if n < 0.0 { "-" } else { "" };
-    // `{:e}` dá os dígitos mais curtos que voltam ao mesmo número (como o JS): "d.ddde<exp>".
-    let sci = format!("{:e}", n.abs());
-    let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let k = digits.len() as i64;
-    // n = 0.digits × 10^point (o `n` da especificação).
-    let point = exp.parse::<i64>().unwrap_or(0) + 1;
-    let body = if k <= point && point <= 21 {
-        format!("{digits}{}", "0".repeat((point - k) as usize))
-    } else if 0 < point && point <= 21 {
-        let (a, b) = digits.split_at(point as usize);
-        format!("{a}.{b}")
-    } else if -6 < point && point <= 0 {
-        format!("0.{}{digits}", "0".repeat((-point) as usize))
-    } else {
-        let e = point - 1;
-        let e = if e >= 0 {
-            format!("+{e}")
-        } else {
-            e.to_string()
-        };
-        let (first, rest) = digits.split_at(1);
-        if rest.is_empty() {
-            format!("{first}e{e}")
-        } else {
-            format!("{first}.{rest}e{e}")
-        }
-    };
-    format!("{sign}{body}")
+    ryu_js::Buffer::new().format(n).to_string()
 }
 
 #[cfg(test)]
@@ -230,6 +198,27 @@ mod tests {
         );
         assert_eq!(js_number_text(f64::NAN), "NaN");
         assert_eq!(js_number_text(f64::NEG_INFINITY), "-Infinity");
+    }
+
+    #[test]
+    fn string_do_js_nos_empates_e_nas_bordas() {
+        // Esperado tirado do Node (`String(x)`).
+        let cases: [(f64, &str); 11] = [
+            (f64::from_bits(0xc231_c180_0124_c400), "-76260835620.76562"),
+            (f64::from_bits(0x430c_6bf5_2634_0002), "1000000000000000.2"), // 1000000000000000.25
+            (f64::from_bits(0x4265_e500_6f28_e100), "752290593095.0312"),  // 752290593095.03125
+            (-0.0, "0"),
+            (1e21, "1e+21"),
+            (1e-7, "1e-7"),
+            (5e-324, "5e-324"),
+            (9007199254740992.0, "9007199254740992"),
+            (f64::NAN, "NaN"),
+            (f64::INFINITY, "Infinity"),
+            (f64::NEG_INFINITY, "-Infinity"),
+        ];
+        for (n, text) in cases {
+            assert_eq!(js_number_text(n), text, "bits {:016x}", n.to_bits());
+        }
     }
 
     #[test]

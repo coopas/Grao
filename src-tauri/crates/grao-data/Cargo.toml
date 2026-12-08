@@ -8,9 +8,12 @@ publish = false
 [dependencies]
 # Tipos da ponte (argumentos e resultados em JSON, camelCase).
 serde = { version = "1", features = ["derive"] }
+# `String(número)` do JavaScript (Number::toString exato, com o desempate para o dígito par que o `{:e}` do
+# Rust não faz): as datas montam o texto com ele.
+ryu-js = "1"
 # Só a hora local (SystemClock): o std do Rust não converte para o fuso local.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]
 # Leitura das fixtures de conformidade (vai para [dependencies] quando a ponte for portada).
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }

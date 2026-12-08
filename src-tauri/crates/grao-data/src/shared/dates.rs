@@ -76,11 +76,17 @@ fn make_day(year: f64, month: f64, date: f64) -> f64 {
     month_start as f64 + date.trunc() - 1.0
 }
 
-/// Dias de 1970-01-01 até 1º de janeiro do ano `y` (gregoriano proléptico).
+/// Dias de 1970-01-01 até 1º de janeiro do ano `y`, com a fórmula do V8 (`MakeDay`): `kYearDelta = 399999` e
+/// divisão inteira que TRUNCA. Para anos abaixo de −399 999 o termo `y + kYearDelta` fica negativo e a
+/// truncagem dá um dia a mais que o calendário proléptico: o V8 erra ali, e o TS herda (`addDays('-9e5-01-01',
+/// 330000000)` dá `'3509-04-26'`).
 fn days_from_year(y: i64) -> i64 {
-    let y1 = y - 1;
-    365 * (y - 1970) + y1.div_euclid(4) - y1.div_euclid(100) + y1.div_euclid(400)
-        - (1969 / 4 - 1969 / 100 + 1969 / 400)
+    const YEAR_DELTA: i64 = 399_999;
+    const BASE_DAY: i64 = 365 * (1970 + YEAR_DELTA) + (1970 + YEAR_DELTA) / 4
+        - (1970 + YEAR_DELTA) / 100
+        + (1970 + YEAR_DELTA) / 400;
+    let yd = y + YEAR_DELTA;
+    365 * yd + yd / 4 - yd / 100 + yd / 400 - BASE_DAY
 }
 
 /// `Date.UTC(y, m, d)` em milissegundos (NaN fora da faixa do `Date`): ano de 0 a 99 vira 1900 + ano; `TimeClip`.
@@ -284,6 +290,17 @@ mod tests {
             ("1000-00-01".into(), "1000-00-31".into())
         );
         assert_eq!(month_key(s), "10000-0");
+    }
+
+    #[test]
+    fn anos_muito_negativos_com_a_truncagem_do_v8() {
+        // Esperado tirado do Node.
+        assert_eq!(add_days("-9e5-01-01", 330_000_000), "3509-04-26");
+        assert_eq!(add_days("-5e5-01-01", 183_000_000), "1036-12-26");
+        assert_eq!(
+            date_utc(-1_000_000.0, 0.0, 400_000_000.0),
+            2_940_880_780_800_000.0
+        );
     }
 
     #[test]

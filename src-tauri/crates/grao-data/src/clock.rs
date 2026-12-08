@@ -15,8 +15,9 @@ pub struct LocalNow {
 }
 
 impl LocalNow {
-    /// Lê `AAAA-MM-DDTHH:MM:SS` (o formato de `stampOf` das fixtures). Data que não existe ou hora fora de
-    /// 00:00:00–23:59:59 → `None` (o `new Date(...)` do JS normalizaria; aqui um relógio errado é erro).
+    /// Lê `AAAA-MM-DDTHH:MM:SS` (o formato de `stampOf` das fixtures). De propósito mais estrito que o
+    /// `parseLocal` do JavaScript: data que não existe ou hora fora de 00:00:00–23:59:59 → `None`, onde o
+    /// `new Date(...)` do JS normalizaria (`2026-02-30` viraria 2 de março). Um relógio de teste errado é erro.
     pub fn parse(s: &str) -> Option<LocalNow> {
         let b = s.as_bytes();
         if b.len() != 19 || b[10] != b'T' || b[13] != b':' || b[16] != b':' {

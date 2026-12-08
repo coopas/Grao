@@ -49,12 +49,16 @@ pub fn conformance_json(rel: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{rel}: JSON inválido: {e}"))
 }
 
-/// Igualdade canônica: objetos sem ordem de chaves, listas em ordem, números pelo valor (`1 == 1.0`).
+/// Igualdade canônica: objetos sem ordem de chaves, listas em ordem, números pelo valor (`1 == 1.0`); dois
+/// inteiros comparam exatos (sem passar por `f64`, que confundiria 2^53 com 2^53 + 1).
 pub fn json_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Number(x), Value::Number(y)) => match (x.as_f64(), y.as_f64()) {
+        (Value::Number(x), Value::Number(y)) => match (integer(x), integer(y)) {
             (Some(x), Some(y)) => x == y,
-            _ => x == y,
+            _ => match (x.as_f64(), y.as_f64()) {
+                (Some(x), Some(y)) => x == y,
+                _ => x == y,
+            },
         },
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(x, y)| json_eq(x, y))
@@ -68,10 +72,82 @@ pub fn json_eq(a: &Value, b: &Value) -> bool {
     }
 }
 
+fn integer(n: &serde_json::Number) -> Option<i128> {
+    n.as_i64()
+        .map(i128::from)
+        .or_else(|| n.as_u64().map(i128::from))
+}
+
 /// Roda cada vetor de `conformance/golden/<file>`; `run` devolve `None` quando os argumentos não cabem na
-/// assinatura Rust. Devolve quantos pulou. Falha (com o primeiro vetor divergente) se algum diverge.
+/// assinatura Rust. Devolve quantos pulou. Falha (com o primeiro vetor divergente) se algum diverge, se o
+/// arquivo não tem vetor nenhum ou se todos foram pulados.
 pub fn run_golden(file: &str, run: impl Fn(&str, &[Value]) -> Outcome) -> usize {
     run_vectors(file, &golden_vectors(file), run)
+}
+
+/// Como [`run_golden`], mas confere QUAIS vetores foram pulados: `expected` é a lista de [`vector_key`] deles
+/// (um pulo novo e um pulo perdido não se compensam). A falha lista as chaves a mais e as que faltaram.
+pub fn run_golden_skipping(file: &str, expected: &[&str], run: impl Fn(&str, &[Value]) -> Outcome) {
+    let skipped = run_collect(file, &golden_vectors(file), run);
+    let got: Vec<&str> = skipped.iter().map(|(key, _)| key.as_str()).collect();
+    let extra: Vec<&(String, String)> = skipped
+        .iter()
+        .filter(|(key, _)| !expected.contains(&key.as_str()))
+        .collect();
+    let missing: Vec<&&str> = expected.iter().filter(|key| !got.contains(*key)).collect();
+    if !extra.is_empty() || !missing.is_empty() {
+        let extra: Vec<String> = extra
+            .iter()
+            .map(|(key, what)| format!("  {key:?}, // {what}"))
+            .collect();
+        panic!(
+            "{file}: os vetores pulados não são os declarados.\nPulados e não declarados:\n{}\nDeclarados e não pulados: {missing:?}",
+            extra.join("\n")
+        );
+    }
+}
+
+/// Chave estável de um vetor: `fn#` + FNV-1a de 64 bits do JSON canônico (chaves em ordem) dos argumentos. Não
+/// depende da posição no arquivo nem da ordem das chaves.
+pub fn vector_key(f: &str, args: &[Value]) -> String {
+    let mut text = String::new();
+    canonical(&Value::Array(args.to_vec()), &mut text);
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{f}#{hash:016x}")
+}
+
+fn canonical(v: &Value, out: &mut String) {
+    match v {
+        Value::Array(list) => {
+            out.push('[');
+            for (i, x) in list.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                canonical(x, out);
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (i, k) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(k.clone()).to_string());
+                out.push(':');
+                canonical(&map[k], out);
+            }
+            out.push('}');
+        }
+        _ => out.push_str(&v.to_string()),
+    }
 }
 
 /// O mesmo que [`run_golden`], sobre uma lista já lida (`name` só aparece nas mensagens).
@@ -80,7 +156,19 @@ pub fn run_vectors(
     vectors: &[Value],
     run: impl Fn(&str, &[Value]) -> Outcome,
 ) -> usize {
-    let mut skipped = 0;
+    run_collect(name, vectors, run).len()
+}
+
+/// Roda e devolve os pulados: (chave, `fn` e argumentos para ler).
+fn run_collect(
+    name: &str,
+    vectors: &[Value],
+    run: impl Fn(&str, &[Value]) -> Outcome,
+) -> Vec<(String, String)> {
+    if vectors.is_empty() {
+        panic!("{name}: nenhum vetor (arquivo vazio?)");
+    }
+    let mut skipped = Vec::new();
     let mut wrong = 0;
     let mut first: Option<String> = None;
     for (i, v) in vectors.iter().enumerate() {
@@ -98,12 +186,14 @@ pub fn run_vectors(
             _ => panic!("{name} #{i} ({f}): vetor sem \"result\" nem \"threw\""),
         };
         let Some(actual) = run(f, args) else {
-            skipped += 1;
-            // `GRAO_GOLDEN_SKIPS=1 cargo test ... -- --nocapture` lista os pulados (para escrever o comentário
-            // da constante `*_SKIPS`).
+            let key = vector_key(f, args);
+            let what = format!("#{i} {f} {}", Value::Array(args.clone()));
+            // `GRAO_GOLDEN_SKIPS=1 cargo test ... -- --nocapture` lista os pulados (para escrever a lista ou a
+            // constante de pulos).
             if std::env::var_os("GRAO_GOLDEN_SKIPS").is_some() {
-                eprintln!("{name} #{i} pulado: {f} {}", Value::Array(args.clone()));
+                eprintln!("{name} pulado: {key} {what}");
             }
+            skipped.push((key, what));
             continue;
         };
         let same = match (&expected, &actual) {
@@ -126,6 +216,12 @@ pub fn run_vectors(
     if let Some(first) = first {
         panic!(
             "{name}: {wrong} de {} vetores divergem. O primeiro:\n{first}",
+            vectors.len()
+        );
+    }
+    if skipped.len() == vectors.len() {
+        panic!(
+            "{name}: todos os {} vetores foram pulados (nada foi conferido)",
             vectors.len()
         );
     }
@@ -232,6 +328,40 @@ pub fn fn_table(v: &Value) -> Option<&Map<String, Value>> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn inteiros_comparam_exatos() {
+        assert!(!json_eq(
+            &json!(9007199254740992_i64),
+            &json!(9007199254740993_i64)
+        ));
+        assert!(json_eq(&json!(u64::MAX), &json!(u64::MAX)));
+        assert!(!json_eq(&json!(-1), &json!(u64::MAX)));
+        assert!(json_eq(&json!(2), &json!(2.0)));
+    }
+
+    #[test]
+    #[should_panic(expected = "nenhum vetor")]
+    fn arquivo_vazio_falha() {
+        run_vectors("teste", &[], |f, _| unknown(f));
+    }
+
+    #[test]
+    #[should_panic(expected = "todos os 1 vetores foram pulados")]
+    fn tudo_pulado_falha() {
+        let vectors = [json!({"fn": "m.f", "args": ["x"], "result": 1})];
+        run_vectors("teste", &vectors, |_, a| ok(arg::<i64>(a, 0)?));
+    }
+
+    #[test]
+    fn chave_estavel_nao_depende_da_ordem_das_chaves() {
+        let a = vector_key("m.f", &[json!({"a": 1, "b": [true, null]})]);
+        let b = vector_key("m.f", &[json!({"b": [true, null], "a": 1})]);
+        assert_eq!(a, b);
+        assert!(a.starts_with("m.f#") && a.len() == "m.f#".len() + 16);
+        assert_ne!(a, vector_key("m.g", &[json!({"a": 1, "b": [true, null]})]));
+        assert_ne!(a, vector_key("m.f", &[json!({"a": 2, "b": [true, null]})]));
+    }
 
     #[test]
     fn json_eq_canonico() {

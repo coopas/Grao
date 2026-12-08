@@ -46,15 +46,33 @@ use serde_json::{json, Value};
 /// devolvem `Date`) não têm vetor, e todo argumento das outras cabe na assinatura Rust.
 const DATES_SKIPS: usize = 0;
 
-/// Vetores de validate.json cujos argumentos o tipo Rust não representa (a guarda da ponte recusa antes; a
-/// lista sai com `GRAO_GOLDEN_SKIPS=1`):
-/// - 12 com número quebrado ou NaN onde o Rust tem inteiro: `amountCents` 1,5 (recorrência, lançamento,
-///   pagamento) e NaN (lançamento), `every` 2,5, `limitCents` 1,5 (duas vezes) e NaN, `closingDay` 10,5,
-///   `dueDay` 1,5 e 2,5, `installments` 1,5;
-/// - 4 com texto fora do enum: `unit` 'mês', `kind` 'x', `type` 'cofre' e 'x' (o código 'tipo' é da guarda);
-/// - 4 com um não texto onde o Rust tem texto: `validateCategoryName(5)`, `validateCategoryName(null)`,
-///   `isMonthKey(202612)`, `isMonthKey(null)`.
-const VALIDATE_SKIPS: usize = 20;
+/// Vetores de validate.json cujos argumentos o tipo Rust não representa (a guarda da ponte recusa antes), pela
+/// chave estável ([`vector_key`]); `GRAO_GOLDEN_SKIPS=1 ... -- --nocapture` lista os pulados com a chave.
+const VALIDATE_SKIPPED: [&str; 20] = [
+    // Número quebrado ou NaN onde o Rust tem inteiro.
+    "validate.validateRecurrence#f0dcb60b30b3297d", // amountCents 1.5
+    "validate.validateRecurrence#265248f4155fb540", // every 2.5
+    "validate.validateCard#003455c3c61ab646",       // limitCents 1.5
+    "validate.validateCard#314b6fd3dcc85280",       // dueDay 1.5
+    "validate.validateTransaction#4dc0e76130110985", // amountCents 1.5
+    "validate.validateTransaction#f52538a2016b68bc", // amountCents NaN
+    "validate.validateTransaction#54958b64c7b9515b", // installments 1.5
+    "validate.validateCard#21dfead1d51ca8b8",       // limitCents 1.5
+    "validate.validateCard#1487c605b863fb65",       // limitCents NaN
+    "validate.validateCard#69336621c4097f1e",       // closingDay 10.5
+    "validate.validateCard#c12c248630704a6a",       // dueDay 2.5
+    "validate.validatePayment#dfed54c06bb83afc",    // amountCents 1.5
+    // Texto fora do enum (o código 'tipo' da conta é da guarda).
+    "validate.validateRecurrence#7067ebc2b93babc6", // unit 'mês'
+    "validate.validateRecurrence#56d832355bc8105d", // kind 'x'
+    "validate.validateAccount#f0e78a56d2d7a06f",    // type 'cofre'
+    "validate.validateAccount#4052d82226d7303c",    // type 'x'
+    // Um não texto onde o Rust tem texto.
+    "validate.validateCategoryName#dc7fd61a20f2bd80", // 5
+    "validate.validateCategoryName#b8a2851ef31701e2", // null
+    "validate.isMonthKey#69dc3daa1926b4b2",           // 202612
+    "validate.isMonthKey#b8a2851ef31701e2",           // null
+];
 
 #[test]
 fn golden_text() {
@@ -68,7 +86,7 @@ fn golden_dates() {
 
 #[test]
 fn golden_validate() {
-    assert_eq!(run_golden("validate.json", validate_fn), VALIDATE_SKIPS);
+    run_golden_skipping("validate.json", &VALIDATE_SKIPPED, validate_fn);
 }
 
 #[test]
