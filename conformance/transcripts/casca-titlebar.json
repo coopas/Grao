@@ -1,0 +1,9 @@
+{"name":"casca-titlebar","source":"casca","steps":[
+{"op":"call","channel":"grao:window.titleBar","args":["normal"],"now":"2026-12-08T12:00:00","result":null},
+{"op":"call","channel":"grao:window.titleBar","args":["scrim"],"now":"2026-12-08T12:00:00","result":null},
+{"op":"call","channel":"grao:window.titleBar","args":["scrim-reduced"],"now":"2026-12-08T12:00:00","result":null},
+{"op":"call","channel":"grao:window.titleBar","args":["x"],"now":"2026-12-08T12:00:00","threw":"Dados inválidos: faixa da janela."},
+{"op":"call","channel":"grao:window.titleBar","args":[5],"now":"2026-12-08T12:00:00","threw":"Dados inválidos: faixa da janela."},
+{"op":"call","channel":"grao:window.titleBar","args":[null],"now":"2026-12-08T12:00:00","threw":"Dados inválidos: faixa da janela."},
+{"op":"call","channel":"grao:window.titleBar","args":["NORMAL"],"now":"2026-12-08T12:00:00","threw":"Dados inválidos: faixa da janela."}
+]}

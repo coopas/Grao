@@ -1,0 +1,38 @@
+﻿data;tipo;situacao;descricao;categoria;conta;conta_destino;valor;etiquetas;observacao;cartao;fatura;parcela;total_parcelas_restantes;fatura_movida;conta_fixa
+01/09/2026;despesa;pago;Curso;Aluguel;Conta;;-200,00;;;;;;;;Curso
+02/09/2026;despesa;pago;No velho;Mercado;;;-30,00;;;Velho;10/2026;;;;
+05/09/2026;despesa;pago;Aluguel;Aluguel;Conta;;-1500,00;;;;;;;;Aluguel
+10/09/2026;despesa;pago;Academia;Aluguel;Conta;;-99,00;;;;;;;;Academia
+01/10/2026;despesa;pago;Antiga;Mercado;Antiga;;-42,00;casa;;;;;;;
+01/10/2026;despesa;pago;Curso;Aluguel;Conta;;-200,00;;;;;;;;Curso
+05/10/2026;despesa;pago;Aluguel;Aluguel;Conta;;-1500,00;;;;;;;;Aluguel
+07/10/2026;despesa;pago;Streaming;Aluguel;;;-39,90;;;Nubank;10/2026;;;;Streaming
+10/10/2026;despesa;pago;Academia;Aluguel;Conta;;-99,00;;;;;;;;Academia
+15/10/2026;despesa;pago;Cadeira;Mercado;;;-100,00;;;Inter;10/2026;1 de 4;-200,00;;
+15/10/2026;despesa;pendente;Luz;Aluguel;Conta;;-180,00;;;;;;;;Luz
+01/11/2026;despesa;pago;Curso;Aluguel;Conta;;-200,00;;;;;;;;Curso
+01/11/2026;despesa;pago;Revista;Aluguel;Conta;;-25,00;;;;;;;;Revista
+03/11/2026;despesa;pago;Padaria;Mercado;Conta;;-15,00;casa;;;;;;;
+05/11/2026;receita;pago;Salário;Salário;Conta;;5000,00;;;;;;;;
+05/11/2026;despesa;pago;Livros;Mercado;;;-120,00;;;Nubank;11/2026;;;;
+05/11/2026;despesa;pago;Aluguel;Aluguel;Conta;;-1500,00;;;;;;;;Aluguel
+06/11/2026;transferencia;pago;Reserva;;Conta;Poupança;200,00;;;;;;;;
+07/11/2026;despesa;pago;Streaming;Aluguel;;;-39,90;;;Nubank;11/2026;;;;Streaming
+08/11/2026;despesa;pago;Tênis;Mercado;;;-80,00;;;Nubank;12/2026;;;sim;
+10/11/2026;despesa;pago;Academia;Aluguel;Conta;;-99,00;;;;;;;;Academia
+12/11/2026;receita;pago;Estorno;Reembolso;;;20,00;;;Nubank;12/2026;;;;
+15/11/2026;despesa;pago;Cadeira;Mercado;;;-100,00;;;Inter;11/2026;2 de 4;-200,00;;
+15/11/2026;despesa;pendente;Luz;Aluguel;Conta;;-180,00;;;;;;;;Luz
+20/11/2026;despesa;pago;Fone;Mercado;;;-33,34;eletrônicos;;Nubank;12/2026;1 de 3;-100,00;;
+25/11/2026;transferencia;pago;Pagamento da fatura · Nubank;;Conta;;50,00;;;Nubank;11/2026;;;;
+01/12/2026;despesa;pago;Curso;Aluguel;Conta;;-200,00;;;;;;;;Curso
+01/12/2026;despesa;pago;Revista;Aluguel;Conta;;-25,00;;;;;;;;Revista
+01/12/2026;despesa;pago;Some;Aluguel;Conta;;-10,00;;;;;;;;
+01/12/2026;despesa;pago;x;Mercado;;;-1,00;;;"'=HIPERLINK(""x"")";12/2026;;;;
+01/12/2026;despesa;pago;'-Fixa;Mercado;Outra;;-1,00;;;;;;;;'-Fixa
+02/12/2026;transferencia;pago;Pagamento da fatura · Nubank;;Poupança;;10,00;;;Nubank;12/2026;;;;
+05/12/2026;despesa;pago;Aluguel;Aluguel;Conta;;-1500,00;;;;;;;;Aluguel
+07/12/2026;despesa;pago;Streaming;Aluguel;;;-39,90;;;Nubank;12/2026;;;;Streaming
+20/12/2026;despesa;pendente;Feira do mês;Mercado;Conta;;-99,00;casa, mês;;;;;;;
+20/12/2026;despesa;pago;Fone;Mercado;;;-33,33;eletrônicos;;Nubank;01/2027;2 de 3;-100,00;;
+20/01/2027;despesa;pago;Fone;Mercado;;;-33,33;eletrônicos;;Nubank;02/2027;3 de 3;-100,00;;

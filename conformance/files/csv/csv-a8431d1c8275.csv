@@ -1,0 +1,5 @@
+﻿data;tipo;situacao;descricao;categoria;conta;conta_destino;valor;etiquetas;observacao;cartao;fatura;parcela;total_parcelas_restantes;fatura_movida;conta_fixa
+28/11/2026;despesa;pendente;Feira açaí;Mercado;Conta Corrente;;-1234,56;;;;;;;;
+03/12/2026;despesa;pago;"'=SOMA(A1);""teste""";Mercado;Conta Corrente;;-86,40;casa, mês;"linha 1
+linha 2";;;;;;
+05/12/2026;receita;pago;Salário de dezembro;Salário;Conta Corrente;;5000,00;;;;;;;;
