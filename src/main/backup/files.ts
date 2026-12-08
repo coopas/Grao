@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
@@ -49,7 +49,12 @@ const canonical = (p: string): string => {
   try {
     full = realpathSync.native(full)
   } catch {
-    // não existe: fica o caminho resolvido
+    // Não existe (um destino a criar): resolve a pasta, que costuma existir.
+    try {
+      full = join(realpathSync.native(dirname(full)), basename(full))
+    } catch {
+      // nem a pasta: fica o caminho resolvido
+    }
   }
   return process.platform === 'win32' || process.platform === 'darwin' ? full.toLowerCase() : full
 }
@@ -64,14 +69,36 @@ export function touchesLive(path: string, livePath: string): boolean {
   return [livePath, ...sideFiles(livePath)].some((p) => samePath(path, p))
 }
 
+/** O caminho fica dentro de `dir` (ou é a própria pasta). */
+export function isInside(path: string, dir: string): boolean {
+  const rel = relative(canonical(dir), canonical(path))
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+/**
+ * URI `file:` para o SQLite. Caminho de rede (`\\servidor\pasta\arquivo`) vira `file:////servidor/...`:
+ * o SQLite recusa URI com servidor (`file://servidor/...`), e `pathToFileURL` ainda descarta
+ * `localhost`. Com quatro barras o servidor fica no caminho e o Windows abre como UNC.
+ * (`\\?\` e `\\.\` ficam de fora: seguem pelo caminho comum.)
+ */
+export function readOnlyUrl(path: string): URL {
+  let url: URL
+  if (/^[\\/]{2}[^\\/?.]/.test(path)) {
+    const parts = path.slice(2).split(/[\\/]+/).filter(Boolean)
+    url = new URL(`file:////${parts.map(encodeURIComponent).join('/')}`)
+  } else {
+    url = pathToFileURL(resolve(path))
+  }
+  url.searchParams.set('immutable', '1')
+  return url
+}
+
 /**
  * Abre um arquivo de outra origem só para leitura e sem trava (`immutable`): o SQLite não cria
  * `-wal` nem `-shm` ao lado e não escreve nada, mesmo se o arquivo estiver em modo WAL.
  */
 export function openReadOnly(path: string): DatabaseSync {
-  const url = pathToFileURL(resolve(path))
-  url.searchParams.set('immutable', '1')
-  return new DatabaseSync(url, { readOnly: true })
+  return new DatabaseSync(readOnlyUrl(path), { readOnly: true })
 }
 
 /**

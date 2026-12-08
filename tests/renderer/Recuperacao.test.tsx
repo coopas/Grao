@@ -2,10 +2,12 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { GraoApi } from '../../src/shared/api'
-import type { RecoveryStatus } from '../../src/shared/backup'
+import type { AutoBackup, RecoveryStatus } from '../../src/shared/backup'
 
 const api = vi.hoisted(() => ({
-  recovery: { status: vi.fn(), restore: vi.fn(), startFresh: vi.fn(), openFolder: vi.fn() }
+  recovery: {
+    status: vi.fn(), retry: vi.fn(), restore: vi.fn(), pick: vi.fn(), importBackup: vi.fn(), startFresh: vi.fn(), openFolder: vi.fn()
+  }
 }))
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
@@ -17,49 +19,65 @@ import { MotionPrefsProvider } from '../../src/renderer/ui/motion'
 // Só a ponte de recuperação existe: qualquer chamada de dados quebraria o teste.
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, { recovery: api.recovery })
 
-const AUTOS = [
-  { path: 'C:\dados\backups\auto-2026-12-07.db', date: '2026-12-07' },
-  { path: 'C:\dados\backups\auto-2026-12-06.db', date: '2026-12-06' }
-]
+const info = (transactions: number, accounts = 1) => ({
+  schemaVersion: 1, transactions, accounts, firstDate: transactions ? '2026-11-02' : null, lastDate: transactions ? '2026-12-06' : null
+})
+const copy = (date: string, over: Partial<AutoBackup> = {}): AutoBackup => ({
+  path: `C:\\dados\\backups\\auto-${date}.db`, date, check: { ok: true, info: info(42) }, ...over
+})
+const AUTOS = [copy('2026-12-07'), copy('2026-12-06')]
 const status = (over: Partial<RecoveryStatus> = {}): RecoveryStatus => ({
-  reason: 'corrompido', detail: 'O arquivo de dados está danificado e não pôde ser aberto.', autoBackups: AUTOS, dataDir: 'C:\dados', ...over
+  reason: 'corrompido', detail: 'O arquivo de dados está danificado e não pôde ser aberto.', autoBackups: AUTOS, dataDir: 'C:\\dados', ...over
 })
 const renderScreen = (s: RecoveryStatus) => render(<MotionPrefsProvider><Recuperacao status={s} /></MotionPrefsProvider>)
+const BACKUP = 'C:\\pendrive\\grao-backup-2026-12-01.grao'
 
 beforeEach(() => {
   for (const fn of Object.values(api.recovery)) fn.mockReset()
   api.recovery.restore.mockResolvedValue({ ok: true, value: undefined })
+  api.recovery.importBackup.mockResolvedValue({ ok: true, value: undefined })
   api.recovery.startFresh.mockResolvedValue({ ok: true, value: undefined })
   api.recovery.openFolder.mockResolvedValue(undefined)
+  api.recovery.status.mockResolvedValue(status())
 })
 
-test('diz o que houve, que nada foi apagado, e lista as cópias com data', () => {
+test('diz o que houve, que nada foi apagado, e lista as cópias com data e conteúdo', () => {
   renderScreen(status())
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Os seus dados não abriram')
   expect(screen.getByText('O arquivo de dados está danificado e não pôde ser aberto.')).toBeInTheDocument()
   expect(screen.getByText(/Nada foi apagado/)).toBeInTheDocument()
   expect(screen.getByText('segunda-feira, 7 de dezembro de 2026')).toBeInTheDocument()
+  expect(screen.getAllByText('42 lançamentos, de 02/11/2026 a 06/12/2026.')).toHaveLength(2)
   expect(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })).toHaveLength(2)
+  expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Importar um backup (.grao)' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Começar do zero' })).not.toBeInTheDocument()
+  expect(document.body.textContent).not.toMatch(/AAAAMMDD|corrompido-/)
 })
 
-test('restaurar pede confirmação e só então chama recovery.restore', async () => {
+test('restaurar pede confirmação (com o limite do dia e onde o arquivo fica) e só então chama recovery.restore', async () => {
   renderScreen(status())
   await userEvent.click(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })[0])
   expect(api.recovery.restore).not.toHaveBeenCalled()
   const dialog = await screen.findByRole('dialog', { name: 'Restaurar esta cópia?' })
-  expect(dialog).toHaveTextContent(/corrompido-AAAAMMDD-HHMMSS\.db/)
+  expect(dialog).toHaveTextContent(/primeira vez que o Grão abre no dia/)
+  expect(dialog).toHaveTextContent(/com a data e a hora de hoje no nome/)
+  expect(dialog).not.toHaveTextContent(/AAAAMMDD/)
   await userEvent.click(within(dialog).getByRole('button', { name: 'Restaurar esta cópia' }))
   expect(api.recovery.restore).toHaveBeenCalledWith(AUTOS[0].path)
   expect(await screen.findByRole('status')).toHaveTextContent(/abrindo os seus dados/)
 })
 
-test('falha ao restaurar mostra o erro', async () => {
-  api.recovery.restore.mockResolvedValue({ ok: false, error: 'Este backup está danificado e não pode ser usado.' })
+test('falha ao restaurar mostra o erro e atualiza a lista e o motivo', async () => {
+  api.recovery.restore.mockResolvedValue({ ok: false, error: 'A cópia foi colocada no lugar, mas o Grão ainda não conseguiu abrir os dados.' })
+  api.recovery.status.mockResolvedValue(status({ detail: 'Outro motivo, depois da troca.', autoBackups: [copy('2026-12-06')] }))
   renderScreen(status())
-  await userEvent.click(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })[1])
+  await userEvent.click(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })[0])
   await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Restaurar esta cópia' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Este backup está danificado')
+  expect(await screen.findByRole('alert')).toHaveTextContent('ainda não conseguiu abrir')
+  expect(await screen.findByText('Outro motivo, depois da troca.')).toBeInTheDocument()
+  expect(api.recovery.status).toHaveBeenCalled()
+  expect(screen.getAllByRole('button', { name: /^Restaurar esta cópia:/ })).toHaveLength(1)
 })
 
 test('sem cópias: diz isso, abre a pasta e oferece começar do zero com confirmação', async () => {
@@ -75,9 +93,76 @@ test('sem cópias: diz isso, abre a pasta e oferece começar do zero com confirm
   expect(api.recovery.startFresh).toHaveBeenCalled()
 })
 
-test('versão mais nova sem cópias: não oferece começar do zero', () => {
-  renderScreen(status({ reason: 'migracao', detail: 'O arquivo de dados foi feito por uma versão mais nova do Grão.', autoBackups: [] }))
-  expect(screen.getByText(/versão mais nova/)).toBeInTheDocument()
+test('cópias que não dão para usar aparecem marcadas, sem botão, e começar do zero volta a valer', () => {
+  renderScreen(status({
+    autoBackups: [copy('2026-12-07', { check: { ok: false, reason: 'corrompido' } }), copy('2026-12-06', { check: { ok: false, reason: 'ilegivel' } })]
+  }))
+  expect(screen.getByText('Não dá para usar: o arquivo está danificado.')).toBeInTheDocument()
+  expect(screen.getByText(/Nenhuma das cópias dá para usar/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Restaurar esta cópia/ })).not.toBeInTheDocument()
+  expect(screen.queryByText('mais recente')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Começar do zero' })).toBeInTheDocument()
+})
+
+test('cópia vazia é dita vazia; a com data no futuro não é a mais recente', () => {
+  renderScreen(status({
+    autoBackups: [copy('2026-12-07', { check: { ok: true, info: info(0, 0) } }), copy('2026-12-05'), copy('2031-01-01', { future: true })]
+  }))
+  expect(screen.getByText('Vazia: sem contas nem lançamentos.')).toBeInTheDocument()
+  expect(screen.getByText('data no futuro')).toBeInTheDocument()
+  const latest = screen.getByText('mais recente').closest('li')!
+  expect(latest).toHaveTextContent('7 de dezembro de 2026')
+})
+
+test('arquivo ausente: título próprio; com cópia boa, sem começar do zero', () => {
+  renderScreen(status({ reason: 'ausente', detail: 'O arquivo de dados não foi encontrado na pasta dos dados, ou está vazio.' }))
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('O arquivo de dados não foi encontrado')
+  expect(screen.getByText(/As cópias continuam guardadas/)).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })).toHaveLength(2)
   expect(screen.queryByRole('button', { name: 'Começar do zero' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Abrir a pasta dos dados' })).toBeInTheDocument()
+})
+
+test('arquivo inacessível: só "Tentar de novo" e "Abrir a pasta dos dados"; tentar de novo chama retry', async () => {
+  api.recovery.retry.mockResolvedValueOnce(status({ reason: 'inacessivel', detail: 'Ainda ocupado.' })).mockResolvedValueOnce(null)
+  renderScreen(status({ reason: 'inacessivel', detail: 'O arquivo de dados não pôde ser aberto agora; talvez outro programa esteja usando o arquivo.', autoBackups: [] }))
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('ocupado agora')
+  expect(screen.getByText(/Nada foi mudado no arquivo/)).toBeInTheDocument()
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Tentar de novo', 'Abrir a pasta dos dados'])
+  await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Ainda não deu para abrir')
+  expect(screen.getByText('Ainda ocupado.')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+  expect(await screen.findByRole('status')).toHaveTextContent(/abrindo os seus dados/)
+  expect(api.recovery.retry).toHaveBeenCalledTimes(2)
+})
+
+test('versão mais nova: pede para atualizar; voltar a uma cópia é secundário e avisa que substitui dados mais novos', async () => {
+  renderScreen(status({ reason: 'migracao', newerVersion: true, detail: 'O arquivo de dados foi feito por uma versão mais nova do Grão.' }))
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Atualize o Grão')
+  expect(screen.getByText(/os seus dados estão bem/i)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Se não der para atualizar agora')
+  expect(screen.queryByRole('button', { name: 'Começar do zero' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getAllByRole('button', { name: /Restaurar esta cópia/ })[0])
+  const dialog = await screen.findByRole('dialog', { name: 'Voltar a uma cópia mais antiga?' })
+  expect(dialog).toHaveTextContent(/dados mais novos deste arquivo são substituídos/)
+})
+
+test('importar um backup: diálogo do processo principal, resumo, confirmação e só então importa', async () => {
+  api.recovery.pick.mockResolvedValue({ path: BACKUP, result: { ok: true, info: info(128, 3) } })
+  renderScreen(status({ autoBackups: [] }))
+  await userEvent.click(screen.getByRole('button', { name: 'Importar um backup (.grao)' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Importar este backup?' })
+  expect(dialog).toHaveTextContent('grao-backup-2026-12-01.grao: 128 lançamentos, 3 contas, 02/11/2026 a 06/12/2026.')
+  expect(api.recovery.importBackup).not.toHaveBeenCalled()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Importar este backup' }))
+  expect(api.recovery.importBackup).toHaveBeenCalledWith(BACKUP)
+})
+
+test('importar um arquivo recusado mostra o motivo e não importa', async () => {
+  api.recovery.pick.mockResolvedValue({ path: BACKUP, result: { ok: false, reason: 'versao-mais-nova' } })
+  renderScreen(status())
+  await userEvent.click(screen.getByRole('button', { name: 'Importar um backup (.grao)' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/versão mais nova do Grão/)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(api.recovery.importBackup).not.toHaveBeenCalled()
 })

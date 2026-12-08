@@ -12,6 +12,9 @@ import { TITLE_BAR_COLOR, titleBarOverlay } from './title-bar'
 const SHOTS_DIR = import.meta.env.DEV && !app.isPackaged ? process.env['GRAO_SHOTS'] || null : null
 const SHOTS_FLOW = process.env['GRAO_SHOTS_FLOW']
 const devShots = import.meta.env.DEV && SHOTS_DIR ? import('./dev-shots') : null
+// GRAO_SHOTS_HIDDEN=1: a janela nunca aparece (nem rouba o foco); as capturas saem de
+// `capturePage` e os cliques são feitos no próprio DOM. Para conferir com o computador em uso.
+const SHOTS_HIDDEN = SHOTS_DIR !== null && process.env['GRAO_SHOTS_HIDDEN'] === '1'
 
 // Pasta de dados alternativa (testes e verificações), para não tocar nos dados reais.
 // Precisa ser definida antes de qualquer uso de `userData`, inclusive do bloqueio de instância única.
@@ -91,11 +94,16 @@ function createWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.cjs'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Capturas escondidas: renderização fora da tela, sem janela nem foco, mas com quadros de
+      // verdade (animações e requestAnimationFrame andam, ao contrário de uma janela só oculta).
+      ...(SHOTS_HIDDEN ? { offscreen: true } : {})
     }
   })
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    if (!SHOTS_HIDDEN) win.show()
+  })
   if (devShots && SHOTS_DIR)
     win.webContents.once('did-finish-load', () =>
       devShots.then((m) => m.runShotFlow(win, SHOTS_DIR, SHOTS_FLOW)).catch((e) => console.error('capturas:', e))

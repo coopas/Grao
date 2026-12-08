@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { freePath, removeWithSideFiles, renameRetrying, sideFiles, stamp } from './files'
-import { assertImportable, stageReplacement, swapIn } from './import'
+import { assertImportable, DataAtRiskError, ReplaceUndoneError, stageReplacement, swapIn } from './import'
 
 // Saídas da tela de recuperação. O banco que não abre nunca é apagado: é renomeado ao lado,
 // junto com os seus -wal/-shm, e continua na pasta dos dados.
@@ -42,9 +42,17 @@ export function recoverFromBackup(opts: { livePath: string; backupPath: string; 
     aside = setAside(livePath, now, prefix)
     swapIn(temp, livePath)
   } catch (e) {
+    console.error('recuperação: a troca falhou', e)
     removeWithSideFiles(temp)
-    if (aside && !existsSync(livePath)) putBack(aside, livePath)
-    throw e
+    if (!aside) throw e // nada foi movido
+    if (existsSync(livePath)) throw new DataAtRiskError(aside, e) // não deveria acontecer: algo ocupou o lugar
+    try {
+      putBack(aside, livePath)
+    } catch (back) {
+      console.error('recuperação: não foi possível devolver o arquivo', back)
+      throw new DataAtRiskError(aside, back)
+    }
+    throw new ReplaceUndoneError('A cópia não pôde ser colocada no lugar. O arquivo de dados ficou como estava.', e)
   }
   return { setAside: aside }
 }

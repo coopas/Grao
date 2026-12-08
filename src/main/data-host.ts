@@ -27,10 +27,13 @@ export interface DataHost {
   db(): Db
   /** `null` com o banco aberto; o motivo, se a abertura falhou. */
   status(): RecoveryStatus | null
-  /** Abre o banco (na partida do app). */
+  /** Abre o banco (na partida do app, e em "Tentar de novo" na recuperação). */
   start(): void
-  /** Fecha a conexão, roda `work` e reabre, mesmo se `work` falhar (o erro sobe depois). */
-  swap(work: () => void): void
+  /**
+   * Fecha a conexão, roda `work` e reabre, mesmo se `work` falhar (o erro sobe depois).
+   * `allowFresh`: reabre criando um banco vazio se o arquivo não estiver lá ("Começar do zero").
+   */
+  swap(work: () => void, options?: { allowFresh?: boolean }): void
   close(): void
 }
 
@@ -39,21 +42,21 @@ export function createDataHost(dataDir: string, now: () => Date = () => new Date
   let current: Db | null = null
   let failure: RecoveryStatus | null = null
 
-  function open(): void {
+  function open(allowFresh = false): void {
     try {
-      const s = startup(dataDir, now())
+      const s = startup(dataDir, now(), { allowFresh })
       if (s.ok) {
         current = s.db
         failure = null
       } else {
-        failure = { reason: s.reason, detail: s.detail, autoBackups: s.autoBackups, dataDir }
+        failure = { reason: s.reason, detail: s.detail, autoBackups: s.autoBackups, dataDir, ...(s.newerVersion ? { newerVersion: true } : {}) }
       }
     } catch (e) {
       // Último recurso: a tela de recuperação aparece mesmo com um erro que ninguém previu.
       console.error('abertura: falha inesperada', e)
       let autoBackups: RecoveryStatus['autoBackups'] = []
       try {
-        autoBackups = listAutoBackups(backupsDir)
+        autoBackups = listAutoBackups(backupsDir, now())
       } catch {
         // sem lista
       }
@@ -75,23 +78,26 @@ export function createDataHost(dataDir: string, now: () => Date = () => new Date
       if (!current) throw new MaintenanceError()
       return current
     },
-    status: () => (failure ? { ...failure, autoBackups: listAutoBackupsQuiet(backupsDir) } : null),
-    start: open,
-    swap(work) {
+    status: () => (failure ? { ...failure, autoBackups: listAutoBackupsQuiet(backupsDir, now()) } : null),
+    start() {
+      close()
+      open()
+    },
+    swap(work, options) {
       close()
       try {
         work()
       } finally {
-        open()
+        open(options?.allowFresh === true)
       }
     },
     close
   }
 }
 
-function listAutoBackupsQuiet(dir: string): RecoveryStatus['autoBackups'] {
+function listAutoBackupsQuiet(dir: string, now: Date): RecoveryStatus['autoBackups'] {
   try {
-    return listAutoBackups(dir)
+    return listAutoBackups(dir, now)
   } catch {
     return []
   }

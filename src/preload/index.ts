@@ -42,7 +42,10 @@ const api: GraoApi = {
   window: { titleBar: (state) => call('window.titleBar', state) },
   recovery: {
     status: () => call('recovery.status'),
+    retry: () => call('recovery.retry'),
     restore: (path) => call('recovery.restore', path),
+    pick: () => call('recovery.pick'),
+    importBackup: (path) => call('recovery.import', path),
     startFresh: () => call('recovery.startFresh'),
     openFolder: () => call('recovery.openFolder')
   }

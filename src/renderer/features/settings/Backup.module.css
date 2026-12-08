@@ -92,7 +92,8 @@
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  min-height: 44px;
+  min-height: 52px;
+  padding: var(--s-1) 0;
 }
 
 .copy + .copy {
@@ -104,9 +105,25 @@
   color: var(--faint);
 }
 
+.copyText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
 .copyDate {
   font-size: var(--fs-body);
   color: var(--ink);
+}
+
+.copyInfo {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.copy[data-unusable] .copyDate {
+  color: var(--muted);
 }
 
 .copyDate::first-letter {
@@ -122,8 +139,18 @@
   white-space: nowrap;
 }
 
+.badgeMuted {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--chip);
+  color: var(--ink-soft);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
 .copyAction {
   margin-left: auto;
+  flex: none;
 }
 
 .path {

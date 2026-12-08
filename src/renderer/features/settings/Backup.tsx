@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { DatabaseBackup, FileSpreadsheet, FolderOpen, History, Upload } from 'lucide-react'
 import type { Result } from '@shared/api'
-import { REFUSAL_TEXT, type AutoBackup, type PickResult } from '@shared/backup'
+import { latestUsable, REFUSAL_TEXT, type AutoBackup, type PickResult } from '@shared/backup'
 import { callApi, GENERIC_ERROR, grao } from '../../api'
 import { Button } from '../../ui/Button'
 import { Modal } from '../../ui/Modal'
 import { useToast } from '../../ui/Toast'
-import { fileName, longDate, plural, rangeText } from './backupText'
+import { copySummary, fileName, inlineSummary, longDate, plural, rangeText, SAME_DAY_NOTE } from './backupText'
 import styles from './Backup.module.css'
 
 const backupKeys = { auto: ['backup', 'auto'] as const, folder: ['backup', 'folder'] as const }
@@ -56,6 +56,7 @@ export function Backup() {
   }
 
   const copies = autos.data ?? []
+  const best = latestUsable(copies)
 
   return (
     <div className={styles.stack}>
@@ -101,26 +102,35 @@ export function Backup() {
         <h2 id="bk-auto" className={styles.heading}>
           Cópias automáticas
         </h2>
-        <p className={styles.intro}>Ao abrir, o Grão guarda uma cópia por dia e mantém as 7 mais recentes.</p>
+        <p className={styles.intro}>
+          Ao abrir, o Grão guarda uma cópia por dia e mantém as 7 mais recentes. {SAME_DAY_NOTE} Antes de uma mudança grande
+          (importar, apagar muita coisa), use Exportar backup.
+        </p>
         {autos.isError && <p className={styles.hint}>Não foi possível listar as cópias.</p>}
         {autos.isSuccess && copies.length === 0 && (
           <p className={styles.hint}>Nenhuma cópia ainda. A primeira é feita na próxima vez que o Grão abrir.</p>
         )}
         {copies.length > 0 && (
           <ul className={styles.copies} aria-label="Cópias automáticas">
-            {copies.map((copy, i) => (
-              <li key={copy.path} className={styles.copy}>
+            {copies.map((copy) => (
+              <li key={copy.path} className={styles.copy} data-unusable={!copy.check.ok || undefined}>
                 <History size={16} strokeWidth={1.75} aria-hidden className={styles.copyIcon} />
-                <span className={styles.copyDate}>{longDate(copy.date)}</span>
-                {i === 0 && <span className={styles.badge}>mais recente</span>}
-                <Button
-                  variant="ghost"
-                  className={styles.copyAction}
-                  aria-label={`Restaurar a cópia de ${longDate(copy.date)}`}
-                  onClick={() => setDialog({ kind: 'restore', copy })}
-                >
-                  Restaurar
-                </Button>
+                <span className={styles.copyText}>
+                  <span className={styles.copyDate}>{longDate(copy.date)}</span>
+                  <span className={styles.copyInfo}>{copySummary(copy)}</span>
+                </span>
+                {copy === best && <span className={styles.badge}>mais recente</span>}
+                {copy.future && <span className={styles.badgeMuted}>data no futuro</span>}
+                {copy.check.ok && (
+                  <Button
+                    variant="ghost"
+                    className={styles.copyAction}
+                    aria-label={`Restaurar a cópia de ${longDate(copy.date)}`}
+                    onClick={() => setDialog({ kind: 'restore', copy })}
+                  >
+                    Restaurar
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -252,7 +262,7 @@ function RestoreBody({ copy, onClose }: { copy: AutoBackup; onClose(): void }) {
   return (
     <>
       <p className={styles.body}>
-        Os seus dados voltam a ser como estavam quando o Grão abriu em <strong>{longDate(copy.date)}</strong>. O que foi lançado depois disso sai.
+        Os seus dados voltam a ser como estavam em <strong>{longDate(copy.date)}</strong> ({inlineSummary(copy)}). {SAME_DAY_NOTE}{' '}
         Antes, o Grão guarda uma cópia de segurança do estado atual na pasta backups.
       </p>
       {replace.error && (

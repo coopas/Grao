@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Db } from '../../../src/main/db/connection'
 import { APP_ID, SCHEMA_VERSION } from '../../../src/main/db/migrate'
 import { allTransactions, createTransaction, removeTransaction } from '../../../src/main/repo/transactions'
 import { exportBackup } from '../../../src/main/backup/export'
 import { BackupRefusedError, importBackup, inspectBackup } from '../../../src/main/backup/import'
-import { listAutoBackups, runAutoBackup } from '../../../src/main/backup/auto'
+import { readOnlyUrl } from '../../../src/main/backup/files'
+import { listAutoBackups, pruneAutoBackups, runAutoBackup } from '../../../src/main/backup/auto'
+import { latestUsable } from '../../../src/shared/backup'
 import { transactionsCsv } from '../../../src/main/backup/csv'
 import { emptyGraoFile, hash, makeSandbox, newerSql, rawSqlite, seedGraoFile } from './helpers'
 
@@ -168,32 +170,101 @@ describe('exportar e importar', () => {
   })
 })
 
+describe('arquivos de outras origens', () => {
+  test('cópia crua de um banco aberto (com -wal ao lado) é recusada como incompleta; o .grao exportado não', () => {
+    dbA = open(livePath)
+    exportBackup(dbA, file)
+    const raw = join(dir, 'copiado.db')
+    copyFileSync(livePath, raw)
+    writeFileSync(`${raw}-wal`, Buffer.alloc(4096, 1))
+    expect(inspectBackup(raw)).toEqual({ ok: false, reason: 'incompleto' })
+    expect(() => importBackup({ livePath: pathB, backupPath: raw, backupsDir, now })).toThrow(/Exportar backup/)
+    writeFileSync(`${raw}-wal`, '') // -wal vazio: nada pendente
+    expect(inspectBackup(raw).ok).toBe(true)
+    expect(inspectBackup(file).ok).toBe(true)
+  })
+  test('caminho de rede vira URI com quatro barras (o SQLite recusa servidor na URI)', () => {
+    expect(readOnlyUrl(String.raw`\\servidor\pasta\Meus backups\grao #1.grao`).href).toBe(
+      'file:////servidor/pasta/Meus%20backups/grao%20%231.grao?immutable=1'
+    )
+    expect(readOnlyUrl('//servidor/pasta/b.grao').href).toBe('file:////servidor/pasta/b.grao?immutable=1')
+    expect(readOnlyUrl(join(dir, 'a.grao')).href).toMatch(/^file:\/\/\/.+a\.grao\?immutable=1$/)
+  })
+  test('caminho de rede de verdade abre (compartilhamento administrativo local, se existir)', () => {
+    dbA = open(livePath)
+    exportBackup(dbA, file)
+    const unc = '\\\\localhost\\' + file.replace(':', '$')
+    if (process.platform !== 'win32' || !existsSync(unc)) return // sem compartilhamento: só o teste da URI acima
+    expect(inspectBackup(unc)).toMatchObject({ ok: true, info: { transactions: 3 } })
+  })
+})
+
 describe('cópias automáticas', () => {
+  const day = (d: number, h = 10) => new Date(2026, 11, d, h)
+  const autoName = (d: number) => `auto-2026-12-${String(d).padStart(2, '0')}.db`
   test('automática: uma por dia, mantém 7', () => {
     const db = open(livePath)
     for (let d = 1; d <= 9; d++) runAutoBackup(db, backupsDir, new Date(2026, 11, d, 10))
     expect(runAutoBackup(db, backupsDir, new Date(2026, 11, 9, 18))).toBeNull()
-    expect(listAutoBackups(backupsDir).map(b => b.date)).toEqual(['2026-12-09','2026-12-08','2026-12-07','2026-12-06','2026-12-05','2026-12-04','2026-12-03'])
+    expect(listAutoBackups(backupsDir, day(9, 18)).map(b => b.date)).toEqual(['2026-12-09','2026-12-08','2026-12-07','2026-12-06','2026-12-05','2026-12-04','2026-12-03'])
   })
   test('as cópias pre-importacao e pre-migracao não entram na conta nem são apagadas', () => {
     const db = open(livePath)
     writeFileSync(join(backupsDir, 'pre-importacao-20261201-100000.db'), 'x')
     writeFileSync(join(backupsDir, 'pre-migracao-v1.db'), 'x')
-    for (let d = 1; d <= 9; d++) runAutoBackup(db, backupsDir, new Date(2026, 11, d, 10))
-    expect(listAutoBackups(backupsDir)).toHaveLength(7)
+    for (let d = 1; d <= 9; d++) runAutoBackup(db, backupsDir, day(d))
+    expect(listAutoBackups(backupsDir, day(9))).toHaveLength(7)
     expect(readdirSync(backupsDir)).toEqual(expect.arrayContaining(['pre-importacao-20261201-100000.db', 'pre-migracao-v1.db']))
   })
-  test('a cópia automática devolve o caminho e tem os dados', () => {
+  test('a cópia automática devolve o caminho, tem os dados e vem com o resumo', () => {
     const db = open(livePath)
     const path = runAutoBackup(db, backupsDir, now)
     expect(path).toBe(join(backupsDir, 'auto-2026-12-07.db'))
-    expect(listAutoBackups(backupsDir)).toEqual([{ path, date: '2026-12-07' }])
+    expect(listAutoBackups(backupsDir, now)).toEqual([
+      { path, date: '2026-12-07', check: { ok: true, info: expect.objectContaining({ transactions: 3, accounts: 1, firstDate: '2026-11-28', lastDate: '2026-12-05' }) } }
+    ])
     expect(allTransactions(open(path!))).toHaveLength(3)
   })
   test('pasta de cópias que não existe: lista vazia, e a cópia cria a pasta', () => {
     const missing = join(dir, 'sem', 'pasta')
-    expect(listAutoBackups(missing)).toEqual([])
+    expect(listAutoBackups(missing, now)).toEqual([])
     expect(runAutoBackup(open(livePath), missing, now)).toBe(join(missing, 'auto-2026-12-07.db'))
+  })
+  test('banco sem contas nem lançamentos não gera cópia', () => {
+    const empty = join(dir, 'vazio.db')
+    emptyGraoFile(empty)
+    expect(runAutoBackup(open(empty), backupsDir, now)).toBeNull()
+    expect(readdirSync(backupsDir)).toEqual([])
+  })
+  test('uma semana de cópias vazias não tira a última cópia boa', () => {
+    const db = open(livePath)
+    runAutoBackup(db, backupsDir, day(1)) // a boa
+    for (let d = 2; d <= 9; d++) emptyGraoFile(join(backupsDir, autoName(d))) // vazias (de antes da regra, ou dados apagados)
+    pruneAutoBackups(backupsDir, day(9))
+    const dates = listAutoBackups(backupsDir, day(9)).map((b) => b.date)
+    expect(dates).toContain('2026-12-01')
+    expect(dates).toHaveLength(8) // 7 mais novas + a boa
+    expect(dates).not.toContain('2026-12-02') // a vazia mais antiga sai
+  })
+  test('cópia que não abre aparece como inutilizável e não protege a boa', () => {
+    const db = open(livePath)
+    runAutoBackup(db, backupsDir, day(1))
+    for (let d = 2; d <= 9; d++) writeFileSync(join(backupsDir, autoName(d)), 'estragada')
+    pruneAutoBackups(backupsDir, day(9))
+    const list = listAutoBackups(backupsDir, day(9))
+    expect(list[0].check).toEqual({ ok: false, reason: 'ilegivel' })
+    expect(list.map((b) => b.date)).toContain('2026-12-01')
+  })
+  test('cópia com data no futuro: listada no fim, marcada, nunca a mais recente e nunca apagada pela rotação', () => {
+    const db = open(livePath)
+    runAutoBackup(db, backupsDir, day(1))
+    copyFileSync(join(backupsDir, autoName(1)), join(backupsDir, 'auto-2030-01-01.db'))
+    for (let d = 2; d <= 9; d++) runAutoBackup(db, backupsDir, day(d))
+    const list = listAutoBackups(backupsDir, day(9))
+    expect(list[0].date).toBe('2026-12-09')
+    expect(latestUsable(list)?.date).toBe('2026-12-09')
+    expect(list.at(-1)).toMatchObject({ date: '2030-01-01', future: true })
+    expect(list.filter((b) => !b.future)).toHaveLength(7)
   })
 })
 

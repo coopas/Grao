@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { GraoApi } from '../../src/shared/api'
-import { REFUSAL_TEXT, type RefusalReason } from '../../src/shared/backup'
+import { REFUSAL_TEXT, type AutoBackup, type RefusalReason } from '../../src/shared/backup'
 
 const api = vi.hoisted(() => ({
   backup: {
@@ -23,9 +23,10 @@ import { ToastProvider } from '../../src/renderer/ui/Toast'
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, { backup: api.backup })
 
 const FILE = 'C:\\Users\\ana\\Documentos\\grao-backup-2026-12-01.grao'
-const AUTOS = [
-  { path: 'C:\\dados\\backups\\auto-2026-12-07.db', date: '2026-12-07' },
-  { path: 'C:\\dados\\backups\\auto-2026-12-06.db', date: '2026-12-06' }
+const INFO = { schemaVersion: 1, transactions: 12, accounts: 2, firstDate: '2026-11-02', lastDate: '2026-12-06' }
+const AUTOS: AutoBackup[] = [
+  { path: 'C:/dados/backups/auto-2026-12-07.db', date: '2026-12-07', check: { ok: true, info: INFO } },
+  { path: 'C:/dados/backups/auto-2026-12-06.db', date: '2026-12-06', check: { ok: true, info: INFO } }
 ]
 
 function renderTab() {
@@ -99,7 +100,7 @@ test('fechar o diálogo de abrir não mostra nada', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
-test.each(['ilegivel', 'nao-e-grao', 'versao-mais-nova', 'corrompido', 'banco-atual'] as RefusalReason[])(
+test.each(['ilegivel', 'nao-e-grao', 'versao-mais-nova', 'corrompido', 'incompleto', 'banco-atual'] as RefusalReason[])(
   'recusa "%s" tem mensagem própria e não oferece importar',
   async (reason) => {
     api.backup.pick.mockResolvedValue({ path: FILE, result: { ok: false, reason } })
@@ -135,6 +136,8 @@ test('restaurar uma cópia automática pede confirmação antes', async () => {
   expect(api.backup.restoreAuto).not.toHaveBeenCalled()
   const dialog = await screen.findByRole('dialog', { name: 'Restaurar esta cópia?' })
   expect(dialog).toHaveTextContent(/domingo, 6 de dezembro de 2026/)
+  expect(dialog).toHaveTextContent(/12 lançamentos/)
+  expect(dialog).toHaveTextContent(/primeira vez que o Grão abre no dia/)
   expect(dialog).toHaveTextContent(/cópia de segurança/)
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
   expect(api.backup.restoreAuto).not.toHaveBeenCalled()
@@ -162,4 +165,29 @@ test('sem cópias automáticas ainda: diz quando a primeira será feita', async 
   api.backup.listAuto.mockResolvedValue([])
   renderTab()
   expect(await screen.findByText(/Nenhuma cópia ainda/)).toBeInTheDocument()
+})
+
+test('cada cópia mostra o conteúdo; a vazia e a que não abre ficam visíveis e distintas, sem Restaurar na inutilizável', async () => {
+  api.backup.listAuto.mockResolvedValue([
+    { ...AUTOS[0], check: { ok: true, info: { ...INFO, transactions: 0, accounts: 0, firstDate: null, lastDate: null } } },
+    AUTOS[1],
+    { path: 'C:/dados/backups/auto-2026-12-05.db', date: '2026-12-05', check: { ok: false, reason: 'corrompido' } },
+    { path: 'C:/dados/backups/auto-2031-01-01.db', date: '2031-01-01', check: { ok: true, info: INFO }, future: true }
+  ])
+  renderTab()
+  const list = await screen.findByRole('list', { name: 'Cópias automáticas' })
+  const rows = within(list).getAllByRole('listitem')
+  expect(rows[0]).toHaveTextContent('Vazia: sem contas nem lançamentos.')
+  expect(rows[1]).toHaveTextContent('12 lançamentos, de 02/11/2026 a 06/12/2026.')
+  expect(rows[2]).toHaveTextContent('Não dá para usar: o arquivo está danificado.')
+  expect(within(rows[2]).queryByRole('button')).toBeNull()
+  expect(rows[3]).toHaveTextContent('data no futuro')
+  expect(rows[3]).not.toHaveTextContent('mais recente')
+})
+
+test('o texto das cópias diz o limite do dia e recomenda exportar antes de mudanças grandes', async () => {
+  renderTab()
+  const intro = await screen.findByText(/mantém as 7 mais recentes/)
+  expect(intro).toHaveTextContent(/primeira vez que o Grão abre no dia/)
+  expect(intro).toHaveTextContent(/use Exportar backup/)
 })

@@ -14,8 +14,14 @@ const asParams = (params: unknown[]) => params as SQLInputValue[]
 
 export function openDb(path: string): Db {
   const db = new DatabaseSync(path)
-  if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
-  db.exec('PRAGMA foreign_keys = ON')
+  try {
+    if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
+    db.exec('PRAGMA foreign_keys = ON')
+  } catch (e) {
+    // Arquivo que não é banco: sem fechar aqui, o Windows não deixa mover nem apagar o arquivo depois.
+    db.close()
+    throw e
+  }
   let depth = 0
 
   return {

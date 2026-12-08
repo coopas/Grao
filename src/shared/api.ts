@@ -70,8 +70,14 @@ export interface GraoApi {
   recovery: {
     /** `null` com o banco aberto normalmente. */
     status(): Promise<RecoveryStatus | null>
+    /** Abre de novo (depois de fechar o programa que usava o arquivo, por exemplo). `null`: abriu, a janela recarrega. */
+    retry(): Promise<RecoveryStatus | null>
     /** Só aceita um caminho de `status().autoBackups`. */
     restore(path: string): Promise<Result<void>>
+    /** Diálogo de abrir um backup .grao, como em Configurações › Backup. */
+    pick(): Promise<{ path: string; result: PickResult } | null>
+    /** Só aceita o caminho devolvido pelo último `pick`. */
+    importBackup(path: string): Promise<Result<void>>
     /** Guarda o arquivo danificado de lado e abre um banco vazio. */
     startFresh(): Promise<Result<void>>
     openFolder(): Promise<void>

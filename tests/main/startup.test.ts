@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Db } from '../../src/main/db/connection'
@@ -14,7 +14,7 @@ const now = new Date(2026, 11, 7, 8, 15, 0)
 const started: Db[] = []
 
 function run(migrations?: Migration[]) {
-  const s = startup(dir, now, migrations)
+  const s = startup(dir, now, { migrations })
   if (s.ok) started.push(s.db)
   return s
 }
@@ -32,12 +32,18 @@ afterEach(() => {
 })
 
 describe('abertura com sucesso', () => {
-  test('banco novo: cria, migra e faz a cópia automática do dia', () => {
+  test('banco novo (primeira abertura): cria e migra, sem cópia de um banco vazio', () => {
     const s = run()
     expect(s.ok).toBe(true)
+    expect(readdirSync(join(dir, 'backups'))).toEqual([])
+  })
+  test('banco com dados: faz a cópia automática do dia', () => {
+    seedGraoFile(live)
+    expect(run().ok).toBe(true)
     expect(readdirSync(join(dir, 'backups'))).toEqual(['auto-2026-12-07.db'])
   })
   test('falha na cópia automática não impede a abertura', () => {
+    seedGraoFile(live)
     // "backups" ocupado por um arquivo: a pasta não pode ser criada.
     const backups = join(dir, 'backups')
     rmSync(backups, { recursive: true })
@@ -69,6 +75,64 @@ describe('abertura com sucesso', () => {
   })
 })
 
+describe('banco ausente', () => {
+  /** Um dia de uso: banco com dados e a cópia do dia. */
+  function usedYesterday(): void {
+    seedGraoFile(live)
+    const s = startup(dir, new Date(2026, 11, 6, 9))
+    if (!s.ok) throw new Error('devia abrir')
+    s.db.close()
+  }
+  test('arquivo sumiu e há cópias: ausente, nada é criado e as cópias continuam', () => {
+    usedYesterday()
+    rmSync(live)
+    const s = run()
+    expect(s).toMatchObject({ ok: false, reason: 'ausente' })
+    if (!s.ok) expect(s.autoBackups.map((b) => b.date)).toEqual(['2026-12-06'])
+    expect(existsSync(live)).toBe(false)
+    expect(readdirSync(join(dir, 'backups'))).toEqual(['auto-2026-12-06.db'])
+  })
+  test('arquivo com zero bytes e há cópias: ausente, e o arquivo fica como está', () => {
+    usedYesterday()
+    writeFileSync(live, '')
+    expect(run()).toMatchObject({ ok: false, reason: 'ausente' })
+    expect(readFileSync(live).length).toBe(0)
+  })
+  test('só um arquivo guardado de lado (corrompido-*) também conta como dados guardados', () => {
+    writeFileSync(join(dir, 'corrompido-20261206-101010.db'), 'x')
+    expect(run()).toMatchObject({ ok: false, reason: 'ausente' })
+  })
+  test('com allowFresh ("Começar do zero") cria o banco vazio mesmo havendo cópias', () => {
+    usedYesterday()
+    rmSync(live)
+    const s = startup(dir, now, { allowFresh: true })
+    expect(s.ok).toBe(true)
+    if (s.ok) s.db.close()
+  })
+})
+
+describe('arquivo inacessível', () => {
+  test('banco travado por outro programa: inacessivel (não corrompido), arquivo intacto, abre depois de liberado', () => {
+    seedGraoFile(live)
+    const other = new DatabaseSync(live)
+    other.exec(`PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; INSERT INTO accounts (name, type) VALUES ('x', 'corrente');`)
+    try {
+      const s = run()
+      expect(s).toMatchObject({ ok: false, reason: 'inacessivel' })
+      if (!s.ok) expect(s.detail).toMatch(/não pôde ser aberto agora/)
+    } finally {
+      other.exec('ROLLBACK')
+      other.close()
+    }
+    expect(readdirSync(dir).filter((f) => f.startsWith('corrompido-'))).toEqual([])
+    expect(run().ok).toBe(true)
+  })
+  test('uma pasta no lugar do arquivo: inacessivel', () => {
+    mkdirSync(live)
+    expect(run()).toMatchObject({ ok: false, reason: 'inacessivel' })
+  })
+})
+
 describe('falhas', () => {
   test('banco corrompido: startup não apaga e lista as cópias', () => {
     seedGraoFile(live)
@@ -80,7 +144,9 @@ describe('falhas', () => {
     expect(s).toMatchObject({ ok: false, reason: 'corrompido' })
     expect(readFileSync(join(dir, 'grao.db'), 'utf8')).toBe('isto não é um banco')
     if (s.ok) return
-    expect(s.autoBackups).toEqual([{ path: join(dir, 'backups', 'auto-2026-12-07.db'), date: '2026-12-07' }])
+    expect(s.autoBackups).toEqual([
+      { path: join(dir, 'backups', 'auto-2026-12-07.db'), date: '2026-12-07', check: { ok: true, info: expect.objectContaining({ transactions: 3 }) } }
+    ])
   })
   test('banco com páginas estragadas é corrompido e fica intacto', () => {
     seedGraoFile(live)
@@ -98,7 +164,7 @@ describe('falhas', () => {
     rawSqlite(live, newerSql)
     const before = hash(live)
     const s = run()
-    expect(s).toMatchObject({ ok: false, reason: 'migracao' })
+    expect(s).toMatchObject({ ok: false, reason: 'migracao', newerVersion: true })
     if (!s.ok) expect(s.detail).toContain('feito por uma versão mais nova do Grão')
     expect(hash(live)).toBe(before)
   })
@@ -122,6 +188,13 @@ describe('falhas', () => {
     expect(raw.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION })
     raw.close()
     expect(existsSync(join(dir, 'backups', `pre-migracao-v${SCHEMA_VERSION}.db`))).toBe(true)
+    expect(s).not.toHaveProperty('newerVersion')
+  })
+  test('migração que falha a cada abertura reaproveita a cópia pré-migração (não cria uma por vez)', () => {
+    seedGraoFile(live)
+    const bad: Migration = { version: SCHEMA_VERSION + 1, up: () => { throw new Error('quebrou') } }
+    for (let i = 0; i < 3; i++) expect(run([...MIGRATIONS, bad])).toMatchObject({ ok: false, reason: 'migracao' })
+    expect(readdirSync(join(dir, 'backups')).filter((f) => f.startsWith('pre-migracao'))).toEqual([`pre-migracao-v${SCHEMA_VERSION}.db`])
   })
   test('arquivo vazio (zero bytes) vira banco novo', () => {
     writeFileSync(live, '')

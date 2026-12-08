@@ -15,6 +15,29 @@ export class BackupRefusedError extends Error {
   }
 }
 
+/**
+ * A troca falhou no meio e nem a volta automática deu certo: o banco vivo pode ter mudado. A mensagem
+ * diz onde estão os dados guardados e precisa chegar à pessoa como está.
+ */
+export class DataAtRiskError extends Error {
+  constructor(public keptAt: string, cause: unknown) {
+    super(
+      `A troca dos dados não terminou e o Grão não conseguiu voltar sozinho ao estado anterior. ` +
+        `Os seus dados de antes estão guardados em ${keptAt}. Não apague esse arquivo; feche o Grão e abra de novo.`,
+      { cause }
+    )
+    this.name = 'DataAtRiskError'
+  }
+}
+
+/** A troca falhou depois de começar, mas o estado anterior voltou: a mensagem diz isso à pessoa. */
+export class ReplaceUndoneError extends Error {
+  constructor(message: string, cause: unknown) {
+    super(message, { cause })
+    this.name = 'ReplaceUndoneError'
+  }
+}
+
 const SQLITE_MAGIC = 'SQLite format 3\0'
 const SQLITE_CORRUPT = 11
 
@@ -29,6 +52,14 @@ function looksLikeSqlite(path: string): boolean {
     } finally {
       closeSync(fd)
     }
+  } catch {
+    return false
+  }
+}
+
+function hasPendingWal(path: string): boolean {
+  try {
+    return statSync(`${path}-wal`).size > 0
   } catch {
     return false
   }
@@ -62,6 +93,8 @@ function summary(db: DatabaseSync, schemaVersion: number): BackupInfo {
  */
 export function inspectBackup(path: string): InspectResult {
   if (!looksLikeSqlite(path)) return { ok: false, reason: 'ilegivel' }
+  // Cópia crua de um banco aberto: o que está no -wal ao lado não entraria (o arquivo é aberto imutável).
+  if (hasPendingWal(path)) return { ok: false, reason: 'incompleto' }
   let db: DatabaseSync | null = null
   try {
     db = openReadOnly(path)
@@ -174,19 +207,24 @@ export function importBackup(opts: { livePath: string; backupPath: string; backu
     swapIn(temp, livePath)
     checkLive(livePath)
   } catch (e) {
+    console.error('importação: a troca falhou, voltando a cópia de segurança', e)
     removeWithSideFiles(temp)
     restoreSafetyCopy(safetyCopy, livePath, now, e)
-    throw e
+    throw new ReplaceUndoneError(
+      `A troca dos dados não terminou e o Grão voltou os seus dados ao estado anterior. A cópia de segurança fica em ${safetyCopy}.`,
+      e
+    )
   }
   return { safetyCopy }
 }
 
-/** Volta a cópia de segurança para o lugar do banco. Se nem isso der, avisa onde ela está. */
+/** Volta a cópia de segurança para o lugar do banco. Se nem isso der, lança dizendo onde ela está. */
 function restoreSafetyCopy(safetyCopy: string, livePath: string, now: Date, cause: unknown): void {
   try {
     swapIn(stageReplacement(safetyCopy, livePath, now), livePath)
+    checkLive(livePath)
   } catch (e) {
     console.error('importação: não foi possível voltar a cópia de segurança', e, 'causa:', cause)
-    throw new Error(`A troca falhou e a cópia de segurança não pôde voltar sozinha. Seus dados estão em ${safetyCopy}.`, { cause: e })
+    throw new DataAtRiskError(safetyCopy, e)
   }
 }

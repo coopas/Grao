@@ -1,3 +1,4 @@
+import type { AutoBackup, InspectReason } from '@shared/backup'
 import type { ISODate } from '@shared/dates'
 
 const LONG = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -26,3 +27,29 @@ export function fileName(path: string): string {
 }
 
 export const plural = (n: number, one: string, many: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`
+
+const UNUSABLE: Record<InspectReason, string> = {
+  ilegivel: 'o arquivo não se lê como banco de dados',
+  corrompido: 'o arquivo está danificado',
+  'nao-e-grao': 'o arquivo não é do Grão',
+  'versao-mais-nova': 'feita por uma versão mais nova do Grão',
+  incompleto: 'o arquivo está incompleto'
+}
+
+/** Uma linha sobre o conteúdo da cópia: dá para ver de longe a vazia e a que não abre. */
+export function copySummary(b: AutoBackup): string {
+  if (!b.check.ok) return `Não dá para usar: ${UNUSABLE[b.check.reason]}.`
+  const { transactions, accounts, firstDate, lastDate } = b.check.info
+  if (transactions + accounts === 0) return 'Vazia: sem contas nem lançamentos.'
+  if (transactions === 0) return `${plural(accounts, 'conta', 'contas')}, nenhum lançamento.`
+  return `${plural(transactions, 'lançamento', 'lançamentos')}, de ${rangeText(firstDate, lastDate)}.`
+}
+
+/** O limite da cópia do dia, dito igual em todo lugar. */
+export const SAME_DAY_NOTE = 'A cópia é feita na primeira vez que o Grão abre no dia: o que foi lançado depois disso não está nela.'
+
+/** O resumo dentro de uma frase: sem o ponto final e começando em minúscula. */
+export function inlineSummary(b: AutoBackup): string {
+  const s = copySummary(b).replace(/\.$/, '')
+  return s.charAt(0).toLowerCase() + s.slice(1)
+}

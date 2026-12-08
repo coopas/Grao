@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { FolderOpen, History, LifeBuoy, RotateCcw } from 'lucide-react'
+import { FolderOpen, History, LifeBuoy, RefreshCw, RotateCcw, Upload } from 'lucide-react'
 import type { Result } from '@shared/api'
-import type { AutoBackup, RecoveryStatus } from '@shared/backup'
-import { callApi } from '../api'
-import { longDate } from '../features/settings/backupText'
+import { FRESH_START_REASONS, hasData, latestUsable, REFUSAL_TEXT, type AutoBackup, type BackupInfo, type RecoveryStatus } from '@shared/backup'
+import { callApi, GENERIC_ERROR } from '../api'
+import { copySummary, fileName, inlineSummary, longDate, plural, rangeText, SAME_DAY_NOTE } from '../features/settings/backupText'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
@@ -12,29 +12,105 @@ import styles from './Recuperacao.module.css'
 // Mostrada no lugar do app quando o banco não abre. Não usa nenhuma chamada de dados:
 // só `window.grao.recovery`, que funciona sem banco.
 
-const TITLE: Record<RecoveryStatus['reason'], string> = {
-  corrompido: 'Os seus dados não abriram',
-  migracao: 'Esta versão do Grão não abriu os seus dados',
-  erro: 'O Grão não conseguiu abrir os seus dados'
+function title(s: RecoveryStatus): string {
+  if (s.newerVersion) return 'Atualize o Grão para abrir os seus dados'
+  switch (s.reason) {
+    case 'corrompido':
+      return 'Os seus dados não abriram'
+    case 'ausente':
+      return 'O arquivo de dados não foi encontrado'
+    case 'inacessivel':
+      return 'O arquivo de dados está ocupado agora'
+    case 'migracao':
+      return 'A atualização dos dados não deu certo'
+    default:
+      return 'O Grão não conseguiu abrir os seus dados'
+  }
 }
 
-type Confirm = null | { kind: 'restore'; copy: AutoBackup } | { kind: 'fresh' }
+/** A segunda frase: o que continua a salvo. */
+function reassurance(s: RecoveryStatus): string {
+  if (s.newerVersion) return 'Os seus dados estão bem; é esta versão do app que é mais antiga. Instale a versão mais recente do Grão e toque em "Tentar de novo".'
+  if (s.reason === 'inacessivel') return 'Nada foi mudado no arquivo. Feche o programa que pode estar usando o arquivo (um antivírus ou um programa de sincronização, por exemplo) e toque em "Tentar de novo".'
+  if (s.reason === 'ausente') return 'Nada foi apagado pelo Grão. As cópias continuam guardadas na pasta dos dados.'
+  return 'Nada foi apagado: o arquivo continua na pasta dos dados.'
+}
 
-export function Recuperacao({ status }: { status: RecoveryStatus }) {
+const KEPT = 'O arquivo atual não é apagado: fica guardado na pasta dos dados, com a data e a hora de hoje no nome.'
+
+type Confirm =
+  | null
+  | { kind: 'restore'; copy: AutoBackup }
+  | { kind: 'import'; path: string; info: BackupInfo }
+  | { kind: 'fresh' }
+
+export function Recuperacao({ status: initial }: { status: RecoveryStatus }) {
   const recovery = window.grao.recovery
+  const [status, setStatus] = useState(initial)
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const copies = status.autoBackups
-  const asideName = status.reason === 'corrompido' ? 'corrompido-' : 'anterior-'
+  const best = latestUsable(copies)
+  /** A sugerida (botão principal): a mais recente com dados; uma cópia vazia não traz nada de volta. */
+  const suggested = copies.find((b) => !b.future && hasData(b))
+  const newer = status.newerVersion === true
+  const locked = status.reason === 'inacessivel'
+  // Com o arquivo sumido não há nada para guardar de lado.
+  const kept = status.reason === 'ausente' ? '' : KEPT
+  const canStartFresh = FRESH_START_REASONS.includes(status.reason) && !best
+
+  /** Depois de uma falha, a lista e o motivo podem ter mudado (a cópia foi para o lugar e ainda assim não abriu). */
+  async function refresh(): Promise<void> {
+    try {
+      const next = await recovery.status()
+      if (next) setStatus(next)
+    } catch {
+      // fica o que está na tela
+    }
+  }
 
   async function run(fn: () => Promise<Result<void>>): Promise<void> {
     setBusy(true)
     setError(null)
     const r = await callApi(fn)
-    if (r.ok) setDone(true) // o processo principal recarrega a janela com os dados de volta
-    else (setError(r.error), setBusy(false))
+    if (r.ok) {
+      setDone(true) // o processo principal recarrega a janela com os dados de volta
+      return
+    }
+    setError(r.error)
+    setBusy(false)
+    await refresh()
+  }
+
+  async function retry(): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      const next = await recovery.retry()
+      if (next === null) {
+        setDone(true)
+        return
+      }
+      setStatus(next)
+      setError('Ainda não deu para abrir os dados.')
+    } catch {
+      setError(GENERIC_ERROR)
+    }
+    setBusy(false)
+  }
+
+  async function pickBackup(): Promise<void> {
+    setError(null)
+    try {
+      const picked = await recovery.pick()
+      if (!picked) return
+      if (!picked.result.ok) return setError(`${fileName(picked.path)}: ${REFUSAL_TEXT[picked.result.reason]}`)
+      setConfirm({ kind: 'import', path: picked.path, info: picked.result.info })
+    } catch {
+      setError(GENERIC_ERROR)
+    }
   }
 
   async function openFolder(): Promise<void> {
@@ -45,52 +121,82 @@ export function Recuperacao({ status }: { status: RecoveryStatus }) {
     }
   }
 
+  const copyList = (
+    <ul className={styles.copies}>
+      {copies.map((copy) => (
+        <li key={copy.path} className={styles.copy} data-unusable={!copy.check.ok || undefined}>
+          <History size={16} strokeWidth={1.75} aria-hidden className={styles.copyIcon} />
+          <span className={styles.copyText}>
+            <span className={styles.copyDate}>{longDate(copy.date)}</span>
+            <span className={styles.copyInfo}>{copySummary(copy)}</span>
+          </span>
+          {copy === best && <span className={styles.badge}>mais recente</span>}
+          {copy.future && <span className={styles.badgeMuted}>data no futuro</span>}
+          {copy.check.ok && (
+            <Button
+              variant={copy === suggested && !newer ? 'primary' : 'secondary'}
+              icon={RotateCcw}
+              className={styles.copyAction}
+              disabled={busy}
+              aria-label={`Restaurar esta cópia: ${longDate(copy.date)}`}
+              onClick={() => setConfirm({ kind: 'restore', copy })}
+            >
+              Restaurar esta cópia
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+
   return (
     <div className={styles.page}>
       <div className={styles.titlebar} aria-hidden />
       <main className={styles.sheet}>
         <div className={styles.content}>
-          <Art name={copies.length ? 'nino/lupa' : 'nino/preocupado'} size={132} fallbackIcon={LifeBuoy} label="Nino" className={styles.art} />
-          <h1 className={styles.title}>{TITLE[status.reason]}</h1>
+          <Art name={best && !locked ? 'nino/lupa' : 'nino/preocupado'} size={132} fallbackIcon={LifeBuoy} label="Nino" className={styles.art} />
+          <h1 className={styles.title}>{title(status)}</h1>
           <p className={styles.lead}>{status.detail}</p>
-          <p className={styles.safe}>
-            Nada foi apagado: o arquivo continua na pasta dos dados.
-          </p>
+          <p className={styles.safe}>{reassurance(status)}</p>
 
-          {copies.length > 0 ? (
+          <div className={styles.actions}>
+            <Button variant={locked || newer ? 'primary' : 'secondary'} icon={RefreshCw} disabled={busy} onClick={retry}>
+              Tentar de novo
+            </Button>
+            <Button icon={FolderOpen} onClick={openFolder}>
+              Abrir a pasta dos dados
+            </Button>
+          </div>
+
+          {!locked && (
             <section className={styles.panel} aria-labelledby="rec-copias">
               <h2 id="rec-copias" className={styles.heading}>
-                Cópias automáticas
+                {newer ? 'Se não der para atualizar agora' : 'Cópias automáticas'}
               </h2>
-              <p className={styles.hint}>
-                Você pode voltar a uma delas. O arquivo atual não é apagado: fica guardado ao lado, com o nome {asideName}…
-              </p>
-              <ul className={styles.copies}>
-                {copies.map((copy, i) => (
-                  <li key={copy.path} className={styles.copy}>
-                    <History size={16} strokeWidth={1.75} aria-hidden className={styles.copyIcon} />
-                    <span className={styles.copyDate}>{longDate(copy.date)}</span>
-                    {i === 0 && <span className={styles.badge}>mais recente</span>}
-                    <Button
-                      variant={i === 0 ? 'primary' : 'secondary'}
-                      icon={RotateCcw}
-                      className={styles.copyAction}
-                      disabled={busy}
-                      aria-label={`Restaurar esta cópia: ${longDate(copy.date)}`}
-                      onClick={() => setConfirm({ kind: 'restore', copy })}
-                    >
-                      Restaurar esta cópia
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : (
-            <section className={styles.panel} aria-labelledby="rec-copias">
-              <h2 id="rec-copias" className={styles.heading}>
-                Cópias automáticas
-              </h2>
-              <p className={styles.hint}>Não há cópias automáticas para restaurar.</p>
+              {newer && (
+                <p className={styles.hint}>
+                  Dá para voltar a uma cópia mais antiga ou importar um backup, mas os dados mais novos deste arquivo ficam de fora.
+                </p>
+              )}
+              {copies.length > 0 ? (
+                <>
+                  {!newer && <p className={styles.hint}>Você pode voltar a uma delas. {kept}</p>}
+                  {!best && <p className={styles.hint}>Nenhuma das cópias dá para usar.</p>}
+                  {copyList}
+                </>
+              ) : (
+                <p className={styles.hint}>Não há cópias automáticas para restaurar.</p>
+              )}
+              <div className={styles.panelActions}>
+                <Button variant="ghost" icon={Upload} disabled={busy} onClick={pickBackup}>
+                  Importar um backup (.grao)
+                </Button>
+                {canStartFresh && (
+                  <Button variant="ghost" disabled={busy} onClick={() => setConfirm({ kind: 'fresh' })}>
+                    Começar do zero
+                  </Button>
+                )}
+              </div>
             </section>
           )}
 
@@ -104,28 +210,19 @@ export function Recuperacao({ status }: { status: RecoveryStatus }) {
               Pronto. O Grão está abrindo os seus dados…
             </p>
           )}
-
-          <div className={styles.actions}>
-            <Button icon={FolderOpen} onClick={openFolder}>
-              Abrir a pasta dos dados
-            </Button>
-            {copies.length === 0 && status.reason === 'corrompido' && (
-              <Button variant="ghost" disabled={busy} onClick={() => setConfirm({ kind: 'fresh' })}>
-                Começar do zero
-              </Button>
-            )}
-          </div>
           <p className={styles.folder}>{status.dataDir}</p>
         </div>
       </main>
 
-      <Modal open={confirm?.kind === 'restore'} onClose={() => setConfirm(null)} title="Restaurar esta cópia?">
+      <Modal open={confirm?.kind === 'restore'} onClose={() => setConfirm(null)} title={newer ? 'Voltar a uma cópia mais antiga?' : 'Restaurar esta cópia?'}>
         {confirm?.kind === 'restore' && (
           <>
             <p className={styles.body}>
-              Os seus dados voltam a ser como estavam quando o Grão abriu em <strong>{longDate(confirm.copy.date)}</strong>. O arquivo atual fica
-              guardado na pasta dos dados como {asideName}AAAAMMDD-HHMMSS.db.
+              {newer && 'Os dados mais novos deste arquivo são substituídos por esta cópia, feita por uma versão anterior. '}
+              Os seus dados voltam a ser como estavam em <strong>{longDate(confirm.copy.date)}</strong> ({inlineSummary(confirm.copy)}).{' '}
+              {SAME_DAY_NOTE}
             </p>
+            {kept && <p className={styles.body}>{kept}</p>}
             <div className={styles.modalActions}>
               <Button variant="ghost" onClick={() => setConfirm(null)}>
                 Cancelar
@@ -144,10 +241,39 @@ export function Recuperacao({ status }: { status: RecoveryStatus }) {
           </>
         )}
       </Modal>
+      <Modal open={confirm?.kind === 'import'} onClose={() => setConfirm(null)} title="Importar este backup?">
+        {confirm?.kind === 'import' && (
+          <>
+            <p className={styles.body}>
+              <strong>{fileName(confirm.path)}</strong>: {plural(confirm.info.transactions, 'lançamento', 'lançamentos')},{' '}
+              {plural(confirm.info.accounts, 'conta', 'contas')}, {rangeText(confirm.info.firstDate, confirm.info.lastDate).toLowerCase()}.
+            </p>
+            <p className={styles.body}>
+              {newer && 'Os dados mais novos deste arquivo são substituídos pelos do backup. '}
+              {kept}
+            </p>
+            <div className={styles.modalActions}>
+              <Button variant="ghost" onClick={() => setConfirm(null)}>
+                Cancelar
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const path = confirm.path
+                  setConfirm(null)
+                  void run(() => recovery.importBackup(path))
+                }}
+              >
+                Importar este backup
+              </Button>
+            </div>
+          </>
+        )}
+      </Modal>
       <Modal open={confirm?.kind === 'fresh'} onClose={() => setConfirm(null)} title="Começar do zero?">
         <p className={styles.body}>
-          O Grão abre vazio, sem contas nem lançamentos. O arquivo danificado não é apagado: fica guardado na pasta dos dados
-          como corrompido-AAAAMMDD-HHMMSS.db.
+          O Grão abre vazio, sem contas nem lançamentos.{' '}
+          {status.reason === 'ausente' ? 'As cópias continuam na pasta dos dados.' : KEPT}
         </p>
         <div className={styles.modalActions}>
           <Button variant="ghost" onClick={() => setConfirm(null)}>
