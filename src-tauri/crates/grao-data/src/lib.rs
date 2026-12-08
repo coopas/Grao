@@ -5,6 +5,7 @@ pub mod core;
 pub mod db;
 pub mod repo;
 pub mod shared;
+pub mod views;
 
 /// Versão do pacote, a mesma do app.
 pub fn version() -> &'static str {

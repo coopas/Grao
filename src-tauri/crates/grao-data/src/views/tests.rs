@@ -1,0 +1,814 @@
+//! Testes de `views` (os 10 do plano e alguns a mais). Os valores esperados são os de
+//! `tests/main/ipc-cards.test.ts` e `tests/main/ipc.test.ts` (o mesmo `makeEnv`, a conta com 100.000 e o
+//! `seed()`), e dos roteiros gravados deles.
+
+use super::*;
+use crate::repo::accounts::{create_account, update_account, AccountInput, AccountPatch};
+use crate::repo::cards::{create_card, list_invoices, update_card};
+use crate::repo::categories::list_categories;
+use crate::repo::recurrences::{create_recurrence, set_paused, settle_occurrence};
+use crate::repo::test_db::{mem, one};
+use crate::repo::transactions::{all_transactions, create_transaction, pay_invoice};
+use crate::shared::api::AgendaItem;
+use crate::shared::money::MAX_CENTS;
+use crate::shared::types::{
+    AccountType, Card, CardInput, CardPatch, CategoryKind, InvoiceState, PaymentInput,
+    RecurrenceInput, RecurrenceUnit, TransactionInput, TxKind, TxStatus,
+};
+use serde_json::json;
+
+const DEZ15: &str = "2026-12-15";
+
+struct Env {
+    db: Db,
+    conta: i64,
+    destino: i64,
+    mercado: i64,
+    restaurante: i64,
+    salario: i64,
+    cartao: Card,
+    /// `env.despesa`: paga, na conta, Mercado.
+    despesa: TransactionInput,
+    /// `env.compra`: no cartão, Mercado.
+    compra: TransactionInput,
+    /// `conta` de `ipc-cards.test.ts`: Internet, mensal, automática, 9.990 a partir de 05/01/2027.
+    internet: RecurrenceInput,
+}
+
+/// `makeEnv()` + `updateAccount(conta, { initialBalanceCents: 100_000 })` do `beforeEach` de `ipc-cards`.
+fn env() -> Env {
+    let db = mem();
+    let account = |name: &str, type_| {
+        let i = AccountInput {
+            name: name.into(),
+            type_,
+            initial_balance_cents: 0.0,
+        };
+        create_account(&db, &i).unwrap().id
+    };
+    let conta = account("Conta", AccountType::Corrente);
+    let destino = account("Poupança", AccountType::Poupanca);
+    let antiga = account("Antiga", AccountType::Dinheiro);
+    let archive = AccountPatch {
+        archived: Some(true),
+        ..Default::default()
+    };
+    update_account(&db, antiga, &archive).unwrap();
+    let cats = list_categories(&db).unwrap();
+    let cat = |name: &str, kind| {
+        cats.iter()
+            .find(|c| c.name == name && c.kind == kind)
+            .unwrap()
+            .id
+    };
+    let mercado = cat("Mercado", CategoryKind::Despesa);
+    let restaurante = cat("Restaurante", CategoryKind::Despesa);
+    let salario = cat("Salário", CategoryKind::Receita);
+    let internet_cat = cat("Internet e telefone", CategoryKind::Despesa);
+    let cartao = create_card(
+        &db,
+        &CardInput {
+            name: "Nubank".into(),
+            limit_cents: 500_000,
+            closing_day: 10,
+            due_day: 20,
+            pay_account_id: Some(conta),
+            art_key: None,
+        },
+    )
+    .unwrap();
+    let balance = AccountPatch {
+        initial_balance_cents: Some(100_000.0),
+        ..Default::default()
+    };
+    update_account(&db, conta, &balance).unwrap();
+    let despesa = TransactionInput {
+        kind: TxKind::Despesa,
+        status: TxStatus::Pago,
+        date: "2026-12-01".into(),
+        amount_cents: 1500,
+        account_id: Some(conta),
+        card_id: None,
+        dest_account_id: None,
+        category_id: Some(mercado),
+        description: "Padaria do bairro".into(),
+        notes: String::new(),
+        tags: vec![],
+        invoice_month: None,
+        installments: None,
+    };
+    let compra = TransactionInput {
+        amount_cents: 30_000,
+        account_id: None,
+        card_id: Some(cartao.id),
+        description: "Fone de ouvido".into(),
+        ..despesa.clone()
+    };
+    let internet = RecurrenceInput {
+        kind: TxKind::Despesa,
+        account_id: Some(conta),
+        card_id: None,
+        dest_account_id: None,
+        category_id: Some(internet_cat),
+        description: "Internet".into(),
+        notes: String::new(),
+        unit: RecurrenceUnit::Mes,
+        every: 1,
+        start_date: "2027-01-05".into(),
+        end_date: None,
+        auto: true,
+        amount_cents: 9_990,
+    };
+    Env {
+        db,
+        conta,
+        destino,
+        mercado,
+        restaurante,
+        salario,
+        cartao,
+        despesa,
+        compra,
+        internet,
+    }
+}
+
+impl Env {
+    fn tx(&self, base: &TransactionInput, f: impl FnOnce(&mut TransactionInput)) -> i64 {
+        let mut i = base.clone();
+        f(&mut i);
+        create_transaction(&self.db, &i).unwrap().id
+    }
+
+    fn buy(&self, date: &str, cents: i64) -> i64 {
+        self.tx(&self.compra, |i| {
+            i.date = date.into();
+            i.amount_cents = cents;
+        })
+    }
+
+    fn pending(&self, date: &str, cents: i64) -> i64 {
+        self.tx(&self.despesa, |i| {
+            i.status = TxStatus::Pendente;
+            i.date = date.into();
+            i.amount_cents = cents;
+        })
+    }
+
+    fn invoice_id(&self, card: i64, month: &str) -> i64 {
+        list_invoices(&self.db, card)
+            .unwrap()
+            .into_iter()
+            .find(|i| i.close_month == month)
+            .unwrap()
+            .id
+    }
+
+    fn pay(&self, month: &str, cents: i64, date: &str, today: &str) {
+        let p = PaymentInput {
+            card_id: self.cartao.id,
+            invoice_id: self.invoice_id(self.cartao.id, month),
+            account_id: self.conta,
+            amount_cents: cents,
+            date: date.into(),
+        };
+        pay_invoice(&self.db, &p, today).unwrap();
+    }
+
+    /// `seed()`: 30.000 no cartão em 20/11 (fatura de dezembro, fecha 10/12) e 10.000 em 3x em 12/12.
+    fn seed(&self) {
+        self.buy("2026-11-20", 30_000);
+        self.tx(&self.compra, |i| {
+            i.date = "2026-12-12".into();
+            i.amount_cents = 10_000;
+            i.installments = Some(3);
+        });
+    }
+
+    fn months(&self) -> Vec<String> {
+        list_invoices(&self.db, self.cartao.id)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.close_month)
+            .collect()
+    }
+}
+
+fn brief(items: &[CalendarEntry]) -> Vec<(String, String)> {
+    items
+        .iter()
+        .map(|i| {
+            let v = serde_json::to_value(i).unwrap();
+            (
+                v["type"].as_str().unwrap().to_string(),
+                v["date"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
+}
+
+fn net_worth(d: &Dashboard) -> Vec<(String, i64)> {
+    d.net_worth
+        .iter()
+        .map(|p| (p.month.clone(), p.cents))
+        .collect()
+}
+
+#[test]
+fn painel_saldo_total_e_contas_menos_devido() {
+    let e = env();
+    e.seed();
+    let d = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    assert_eq!(
+        (
+            d.accounts_cents,
+            d.cards_owed_cents,
+            d.cards_committed_cents,
+            d.total_cents
+        ),
+        (100_000, 33_334, 6_666, 66_666)
+    );
+    // jul a out: só a conta; nov: − 30.000 (já devida em 30/11); dez: − 33.334 (só a 1ª parcela).
+    assert_eq!(
+        net_worth(&d),
+        [
+            ("2026-07".to_string(), 100_000),
+            ("2026-08".to_string(), 100_000),
+            ("2026-09".to_string(), 100_000),
+            ("2026-10".to_string(), 100_000),
+            ("2026-11".to_string(), 70_000),
+            ("2026-12".to_string(), 66_666),
+        ]
+    );
+    // A compra de 20/11 conta em novembro; em dezembro, só a 1ª parcela.
+    assert_eq!((d.income_cents, d.expense_cents), (0, 3_334));
+}
+
+#[test]
+fn pagar_a_fatura_nao_muda_o_saldo_total() {
+    let e = env();
+    e.seed();
+    let before = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    e.pay("2026-12", 30_000, DEZ15, DEZ15);
+    let after = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    assert_eq!(after.total_cents, before.total_cents);
+    assert_eq!(net_worth(&after), net_worth(&before));
+    assert_eq!(
+        (after.accounts_cents, after.cards_owed_cents),
+        (70_000, 3_334)
+    );
+    assert_eq!(
+        (after.income_cents, after.expense_cents),
+        (before.income_cents, before.expense_cents)
+    );
+    // Dezembro está pago; a aberta não é conta a vencer: a agenda fica sem fatura.
+    assert!(!after
+        .agenda
+        .iter()
+        .any(|i| matches!(i, AgendaItem::Fatura { .. })));
+}
+
+#[test]
+fn agenda_tem_no_maximo_seis_e_o_contador_conta_todos_os_pendentes() {
+    // `ipc.test.ts`: sete pendentes de 10 a 16/12 e um pago; hoje 07/12.
+    let e = env();
+    for d in 10..=16 {
+        e.pending(&format!("2026-12-{d}"), 1_000);
+    }
+    e.tx(&e.despesa, |i| {
+        i.date = "2026-12-03".into();
+        i.amount_cents = 500;
+    });
+    let d = dashboard(&e.db, PeriodKind::Mes, "2026-12-07", "2026-12-07").unwrap();
+    assert_eq!(d.agenda.len(), 6);
+    assert_eq!(d.pending_count, 7);
+    let dates: Vec<&str> = d
+        .agenda
+        .iter()
+        .map(|i| match i {
+            AgendaItem::Lancamento { date, .. } => date.as_str(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        dates,
+        [
+            "2026-12-10",
+            "2026-12-11",
+            "2026-12-12",
+            "2026-12-13",
+            "2026-12-14",
+            "2026-12-15"
+        ]
+    );
+
+    // `ipc-cards`: a aberta de outro cartão vence antes das contas e nunca toma um dos 6 lugares (fica de fora
+    // antes do limite).
+    let e = env();
+    e.seed();
+    let outro = create_card(
+        &e.db,
+        &CardInput {
+            name: "Outro".into(),
+            limit_cents: 100_000,
+            closing_day: 1,
+            due_day: 5,
+            pay_account_id: Some(e.conta),
+            art_key: None,
+        },
+    )
+    .unwrap();
+    e.tx(&e.compra, |i| {
+        i.card_id = Some(outro.id);
+        i.date = "2026-12-12".into();
+        i.amount_cents = 2_000;
+    });
+    for d in 6..=12 {
+        e.pending(&format!("2027-01-{d:02}"), 1_000 + d);
+    }
+    let d = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    let got: Vec<(String, String)> = d
+        .agenda
+        .iter()
+        .map(|i| match i {
+            AgendaItem::Lancamento { date, .. } => ("lancamento".to_string(), date.clone()),
+            AgendaItem::Fatura { date, .. } => ("fatura".to_string(), date.clone()),
+            AgendaItem::Previsto { date, .. } => ("previsto".to_string(), date.clone()),
+        })
+        .collect();
+    assert_eq!(
+        got,
+        pairs(&[
+            ("fatura", "2026-12-20"),
+            ("lancamento", "2027-01-06"),
+            ("lancamento", "2027-01-07"),
+            ("lancamento", "2027-01-08"),
+            ("lancamento", "2027-01-09"),
+            ("lancamento", "2027-01-10"),
+        ])
+    );
+    assert_eq!(d.pending_count, 7);
+    // O devido dos dois cartões continua inteiro (as abertas contam no cartão, não na agenda).
+    assert_eq!(d.cards_owed_cents, 30_000 + 3_334 + 2_000);
+}
+
+#[test]
+fn cartao_arquivado_vem_zerado_sem_fatura_aberta_nem_a_pagar() {
+    let e = env();
+    e.seed();
+    let archive = CardPatch {
+        archived: Some(true),
+        ..Default::default()
+    };
+    update_card(&e.db, e.cartao.id, &archive, DEZ15).unwrap();
+    let list = card_summaries(&e.db, DEZ15).unwrap();
+    assert_eq!(list.len(), 1);
+    let v = serde_json::to_value(&list[0]).unwrap();
+    assert_eq!(v["archived"], json!(true));
+    assert_eq!(v["current"], json!(null));
+    assert_eq!(v["due"], json!(null));
+    // `availableCents: 0`, não `null`; o mês aberto é calculado.
+    assert_eq!(
+        v["position"],
+        json!({ "owedCents": 0, "committedCents": 0, "availableCents": 0, "openMonth": "2027-01" })
+    );
+    assert_eq!(
+        (v["unallocatedCents"].clone(), v["advanceCents"].clone()),
+        (json!(0), json!(0))
+    );
+    // Arquivado não grava faturas, nem lendo bem depois.
+    let before = e.months();
+    let later = card_summaries(&e.db, "2027-06-15").unwrap();
+    assert_eq!(later[0].position.open_month, "2027-07");
+    let card = crate::repo::cards::get_card(&e.db, e.cartao.id).unwrap();
+    assert_eq!(card_invoices(&e.db, &card, "2027-06-15").unwrap().len(), 4);
+    assert_eq!(e.months(), before);
+    // O painel tira o devido dele do saldo total.
+    let d = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    assert_eq!((d.cards_owed_cents, d.total_cents), (0, 100_000));
+}
+
+#[test]
+fn ler_as_faturas_cria_as_linhas_que_faltam_ate_a_aberta() {
+    // "fatura seguinte nunca gravada": só novembro existe; a leitura em 15/12 grava dezembro e janeiro.
+    let e = env();
+    e.buy("2026-11-05", 30_000);
+    assert_eq!(e.months(), ["2026-11"]);
+    let views = card_invoices(&e.db, &e.cartao, DEZ15).unwrap();
+    assert_eq!(e.months(), ["2026-11", "2026-12", "2027-01"]);
+    let got: Vec<(String, InvoiceState, bool, i64)> = views
+        .iter()
+        .map(|v| {
+            (
+                v.invoice.close_month.clone(),
+                v.state,
+                v.rolled_over,
+                v.due_cents,
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("2026-11".to_string(), InvoiceState::Fechada, true, 0),
+            ("2026-12".to_string(), InvoiceState::Fechada, false, 30_000),
+            ("2027-01".to_string(), InvoiceState::Aberta, false, 0),
+        ]
+    );
+    // A de novembro vencida ainda é a pagar em dezembro, pela de dezembro.
+    let list = card_summaries(&e.db, DEZ15).unwrap();
+    let due = list[0].due.as_ref().unwrap();
+    assert_eq!(
+        (due.invoice.close_month.as_str(), due.due_cents),
+        ("2026-12", 30_000)
+    );
+
+    // Se a gravação falhar, a leitura segue com o que há.
+    e.db.exec(
+        "CREATE TEMP TRIGGER falha BEFORE INSERT ON invoices BEGIN SELECT RAISE(ABORT, 'disco cheio'); END",
+    )
+    .unwrap();
+    let views = card_invoices(&e.db, &e.cartao, "2027-04-15").unwrap();
+    assert_eq!(views.len(), 3);
+    assert_eq!(e.months(), ["2026-11", "2026-12", "2027-01"]);
+    let list = card_summaries(&e.db, "2027-04-15").unwrap();
+    assert!(list[0].current.is_none());
+    dashboard(&e.db, PeriodKind::Mes, "2027-04-15", "2027-04-15").unwrap();
+    calendar(&e.db, "2027-04-01", "2027-04-30", "2027-04-15", false).unwrap();
+    e.db.exec("DROP TRIGGER falha").unwrap();
+    // De volta: a cadeia inteira até a aberta (maio), sem pular mês.
+    card_invoices(&e.db, &e.cartao, "2027-04-15").unwrap();
+    assert_eq!(
+        e.months(),
+        ["2026-11", "2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05"]
+    );
+}
+
+#[test]
+fn calendario_com_dias_traz_o_total_so_ate_hoje() {
+    let e = env();
+    e.tx(&e.despesa, |i| {
+        i.date = "2026-12-03".into();
+        i.amount_cents = 1_000;
+    });
+    e.tx(&e.despesa, |i| {
+        i.date = "2026-12-03".into();
+        i.amount_cents = 500;
+    });
+    e.buy("2026-12-03", 2_000);
+    e.tx(&e.compra, |i| {
+        i.kind = TxKind::Receita;
+        i.date = "2026-12-03".into();
+        i.amount_cents = 300;
+    });
+    e.tx(&e.despesa, |i| {
+        i.kind = TxKind::Receita;
+        i.category_id = Some(e.salario);
+        i.date = "2026-12-05".into();
+        i.amount_cents = 9_000;
+    });
+    e.tx(&e.despesa, |i| {
+        i.kind = TxKind::Transferencia;
+        i.dest_account_id = Some(e.destino);
+        i.category_id = None;
+        i.date = "2026-12-05".into();
+        i.amount_cents = 5_000;
+    });
+    e.pay("2026-12", 100, "2026-12-05", DEZ15);
+    e.pending("2026-12-06", 77);
+    // Hoje conta; depois de hoje, não.
+    e.tx(&e.despesa, |i| {
+        i.date = DEZ15.into();
+        i.amount_cents = 250;
+    });
+    e.tx(&e.despesa, |i| {
+        i.date = "2026-12-20".into();
+        i.amount_cents = 400;
+    });
+    let mut fixa = e.internet.clone();
+    fixa.start_date = "2026-12-07".into();
+    create_recurrence(&e.db, &fixa, DEZ15).unwrap();
+
+    let items = calendar(&e.db, "2026-12-01", "2026-12-31", DEZ15, true).unwrap();
+    let days: Vec<serde_json::Value> = items
+        .iter()
+        .filter(|i| matches!(i, CalendarEntry::Day(_)))
+        .map(|i| serde_json::to_value(i).unwrap())
+        .collect();
+    assert_eq!(
+        days,
+        [
+            json!({ "type": "dia", "date": "2026-12-03", "spentCents": 3_200, "receivedCents": 0, "count": 4, "amountCents": 3_200 }),
+            json!({ "type": "dia", "date": "2026-12-05", "spentCents": 0, "receivedCents": 9_000, "count": 1, "amountCents": 0 }),
+            json!({ "type": "dia", "date": "2026-12-07", "spentCents": 9_990, "receivedCents": 0, "count": 1, "amountCents": 9_990 }),
+            json!({ "type": "dia", "date": "2026-12-15", "spentCents": 250, "receivedCents": 0, "count": 1, "amountCents": 250 }),
+        ]
+    );
+    // No mesmo dia o total vem antes do lançamento (a conta fixa continua item).
+    let b = brief(&items);
+    let at = |t: &str, d: &str| b.iter().position(|x| x.0 == t && x.1 == d).unwrap();
+    assert_eq!(at("lancamento", "2026-12-07"), at("dia", "2026-12-07") + 1);
+    // Sem `days`, nenhum total; com a faixa toda depois de hoje, também nenhum.
+    let plain = calendar(&e.db, "2026-12-01", "2026-12-31", DEZ15, false).unwrap();
+    assert!(!plain.iter().any(|i| matches!(i, CalendarEntry::Day(_))));
+    assert_eq!(plain.len() + days.len(), items.len());
+    let ahead = calendar(&e.db, "2027-01-01", "2027-01-31", DEZ15, true).unwrap();
+    assert!(!ahead.iter().any(|i| matches!(i, CalendarEntry::Day(_))));
+}
+
+#[test]
+fn fatura_que_passou_o_resto_adiante_nao_marca_vencimento() {
+    // Dez: 30.000 com 10.000 pagos (sobram 20.000); jan: 5.000 de compras novas. Hoje 20/01: jan vence hoje.
+    let e = env();
+    e.buy("2026-11-20", 30_000);
+    e.pay("2026-12", 10_000, DEZ15, DEZ15);
+    e.buy("2026-12-20", 5_000);
+    let jan20 = "2027-01-20";
+    let cal = calendar(&e.db, "2026-12-01", "2027-01-31", jan20, false).unwrap();
+    let faturas: Vec<serde_json::Value> = cal
+        .iter()
+        .filter(|i| matches!(i, CalendarEntry::Agenda(AgendaItem::Fatura { .. })))
+        .map(|i| serde_json::to_value(i).unwrap())
+        .collect();
+    assert_eq!(faturas.len(), 1, "{faturas:?}");
+    assert_eq!(faturas[0]["date"], json!("2027-01-20"));
+    assert_eq!(faturas[0]["amountCents"], json!(25_000));
+    assert_eq!(faturas[0]["state"], json!("fechada"));
+    let dez = card_invoices(&e.db, &e.cartao, jan20).unwrap();
+    assert!(dez[0].rolled_over);
+    let d = dashboard(&e.db, PeriodKind::Mes, jan20, jan20).unwrap();
+    let agenda: Vec<(i64, i64)> = d
+        .agenda
+        .iter()
+        .filter_map(|i| match i {
+            AgendaItem::Fatura {
+                invoice_id,
+                amount_cents,
+                ..
+            } => Some((*invoice_id, *amount_cents)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(agenda, [(e.invoice_id(e.cartao.id, "2027-01"), 25_000)]);
+    assert_eq!((d.month_to_pay_cents, d.cards_owed_cents), (25_000, 25_000));
+}
+
+#[test]
+fn fechamento_leva_o_valor_ate_agora_e_null_depois_de_fechar() {
+    let e = env();
+    e.seed(); // dez fechada (30.000); jan aberta (3.334); fev, mar futuras
+    let items = calendar(&e.db, "2026-12-01", "2027-01-31", DEZ15, false).unwrap();
+    assert_eq!(
+        brief(&items),
+        pairs(&[
+            ("fechamento", "2026-12-10"),
+            ("fatura", "2026-12-20"),
+            ("fechamento", "2027-01-10"),
+            ("fatura", "2027-01-20"),
+        ])
+    );
+    let v: Vec<serde_json::Value> = items
+        .iter()
+        .map(|i| serde_json::to_value(i).unwrap())
+        .collect();
+    assert_eq!(v[0]["soFarCents"], json!(null));
+    assert_eq!(v[0]["amountCents"], json!(0));
+    assert_eq!(v[1]["amountCents"], json!(30_000));
+    assert_eq!(v[1]["state"], json!("fechada"));
+    assert_eq!(v[2]["soFarCents"], json!(3_334));
+    assert_eq!(v[2]["amountCents"], json!(3_334));
+    assert_eq!(v[3]["amountCents"], json!(3_334));
+    assert_eq!(v[3]["state"], json!("aberta"));
+    for i in &v {
+        assert!(i["amountCents"].is_i64(), "{i}");
+        assert!(i.get("remainingCents").is_none(), "{i}");
+    }
+}
+
+#[test]
+fn total_do_mes_da_recorrencia_soma_o_cobrado_e_o_previsto() {
+    let e = env();
+    let mut semanal = e.internet.clone();
+    semanal.unit = RecurrenceUnit::Semana;
+    semanal.start_date = "2026-12-01".into();
+    semanal.amount_cents = 1_000;
+    let r = create_recurrence(&e.db, &semanal, DEZ15).unwrap();
+    // 01, 08 e 15 já cobrados; 22 e 29 ainda caem em dezembro.
+    let month = |e: &Env| {
+        recurrence_summaries(&e.db, DEZ15)
+            .unwrap()
+            .into_iter()
+            .find(|s| s.view.recurrence.id == r.id)
+            .unwrap()
+    };
+    let s = month(&e);
+    assert_eq!((s.month_cents, s.attention), (5_000, false));
+    set_paused(&e.db, r.id, true, DEZ15).unwrap();
+    assert_eq!(month(&e).month_cents, 3_000);
+    // O JSON leva os campos da recorrência, `monthCents` e `attention`.
+    let v = serde_json::to_value(month(&e)).unwrap();
+    assert_eq!(
+        (
+            v["monthCents"].clone(),
+            v["attention"].clone(),
+            v["state"].clone()
+        ),
+        (json!(3_000), json!(false), json!("pausada"))
+    );
+}
+
+#[test]
+fn previa_de_pagamento_com_valor_zero_ou_data_futura_recusa() {
+    let e = env();
+    // Cartão sem fatura guardada: nada a abater, tudo vira crédito.
+    assert_eq!(
+        serde_json::to_value(card_payment_preview(&e.db, e.cartao.id, 700, DEZ15, DEZ15).unwrap())
+            .unwrap(),
+        json!({ "movements": [], "unallocatedCents": 700 })
+    );
+    e.seed(); // dez fechada 30.000; jan aberta 3.334; fev 3.333; mar 3.333
+    let rows = all_transactions(&e.db).unwrap().len();
+    let months = e.months();
+    let p = card_payment_preview(&e.db, e.cartao.id, 45_000, DEZ15, DEZ15).unwrap();
+    assert_eq!(
+        serde_json::to_value(p).unwrap(),
+        json!({
+            "movements": [
+                { "toMonth": "2026-12", "cents": 30_000 }, { "toMonth": "2027-01", "cents": 3_334 },
+                { "toMonth": "2027-02", "cents": 3_333 }, { "toMonth": "2027-03", "cents": 3_333 }
+            ],
+            "unallocatedCents": 5_000
+        })
+    );
+    let codes =
+        |cents: i64, date: &str| match card_payment_preview(&e.db, e.cartao.id, cents, date, DEZ15)
+        {
+            Err(AppError::Validation(c)) => c,
+            other => panic!("{other:?}"),
+        };
+    assert_eq!(codes(0, DEZ15), ["valor"]);
+    assert_eq!(codes(-5, DEZ15), ["valor"]);
+    assert_eq!(codes(MAX_CENTS + 1, DEZ15), ["valor"]);
+    assert_eq!(codes(100, "2026-12-16"), ["data"]);
+    assert_eq!(codes(0, "2026-12-16"), ["valor", "data"]);
+    assert!(card_payment_preview(&e.db, e.cartao.id, MAX_CENTS, DEZ15, DEZ15).is_ok());
+    // O cartão é procurado antes de conferir o valor.
+    assert!(matches!(
+        card_payment_preview(&e.db, 999, 0, DEZ15, DEZ15),
+        Err(AppError::NotFound("Cartão"))
+    ));
+    // Só leitura.
+    assert_eq!(all_transactions(&e.db).unwrap().len(), rows);
+    assert_eq!(e.months(), months);
+}
+
+#[test]
+fn estorno_com_data_futura_nao_abate_o_que_pagar_hoje() {
+    // As faturas e a prévia leem as somas até hoje (`asOf` = hoje, nunca o padrão `9999-12-31`).
+    let e = env();
+    e.buy("2026-11-20", 30_000);
+    e.tx(&e.compra, |i| {
+        i.kind = TxKind::Receita;
+        i.date = "2026-12-20".into();
+        i.amount_cents = 10_000;
+    });
+    let facts = |today: &str| {
+        let list = card_summaries(&e.db, today).unwrap();
+        let due = list[0].due.as_ref().map(|d| d.due_cents);
+        (list[0].position.owed_cents, due)
+    };
+    assert_eq!(facts(DEZ15), (30_000, Some(30_000)));
+    assert_eq!(facts("2026-12-20"), (20_000, Some(20_000)));
+    // O estorno de 20/12 cai na fatura de janeiro e aparece à parte (`laterCreditsCents`).
+    let views = card_invoices(&e.db, &e.cartao, DEZ15).unwrap();
+    let jan = views
+        .iter()
+        .find(|v| v.invoice.close_month == "2027-01")
+        .unwrap();
+    assert_eq!(
+        (
+            jan.credits_cents,
+            jan.later_credits_cents,
+            jan.unallocated_cents,
+            jan.allocations.len()
+        ),
+        (0, 10_000, 0, 0)
+    );
+    // A prévia conta só as compras até hoje: a de 20/12 (na aberta) ainda não é devida, e o resto do pagamento
+    // fica de crédito.
+    e.buy("2026-12-20", 5_000);
+    let p = card_payment_preview(&e.db, e.cartao.id, 40_000, DEZ15, DEZ15).unwrap();
+    assert_eq!(
+        serde_json::to_value(p).unwrap(),
+        json!({ "movements": [{ "toMonth": "2026-12", "cents": 30_000 }], "unallocatedCents": 10_000 })
+    );
+}
+
+#[test]
+fn conta_fixa_paga_antes_do_dia_fica_no_dia_da_ocorrencia() {
+    let e = env();
+    let mut fixa = e.internet.clone();
+    fixa.auto = false;
+    let r = create_recurrence(&e.db, &fixa, DEZ15).unwrap();
+    let paid = settle_occurrence(&e.db, r.id, "2027-01-05", DEZ15, e.conta, DEZ15).unwrap();
+    let jan = calendar(&e.db, "2027-01-01", "2027-01-31", DEZ15, false).unwrap();
+    let fifth: Vec<serde_json::Value> = jan
+        .iter()
+        .map(|i| serde_json::to_value(i).unwrap())
+        .filter(|v| v["date"] == json!("2027-01-05"))
+        .collect();
+    assert_eq!(
+        fifth,
+        [
+            json!({ "type": "lancamento", "date": "2027-01-05", "tx": paid, "amountCents": paid.amount_cents })
+        ]
+    );
+    assert!(brief(&jan)
+        .iter()
+        .all(|(_, d)| d.as_str() >= "2027-01-01" && d.as_str() <= "2027-01-31"));
+    // Em dezembro, no dia do pagamento.
+    let dez = calendar(&e.db, "2026-12-01", "2026-12-31", DEZ15, false).unwrap();
+    assert_eq!(brief(&dez), pairs(&[("lancamento", "2026-12-15")]));
+    // As previstas, só de amanhã em diante: a de 05/02 está, a de 05/01 não (já tem linha).
+    let ahead = calendar(&e.db, "2027-01-01", "2027-02-28", DEZ15, false).unwrap();
+    assert_eq!(
+        brief(&ahead),
+        pairs(&[("lancamento", "2027-01-05"), ("previsto", "2027-02-05")])
+    );
+}
+
+#[test]
+fn gasto_por_categoria_empata_na_ordem_de_aparicao() {
+    // `allTransactions` vem da mais recente para a mais antiga: Restaurante (02/12) aparece antes de Mercado
+    // (01/12); no empate, a ordem de primeira aparição fica.
+    let e = env();
+    e.tx(&e.despesa, |i| {
+        i.date = "2026-12-01".into();
+        i.amount_cents = 1_000;
+    });
+    e.tx(&e.despesa, |i| {
+        i.date = "2026-12-02".into();
+        i.amount_cents = 1_000;
+        i.category_id = Some(e.restaurante);
+    });
+    let academia = list_categories(&e.db)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.name == "Academia")
+        .unwrap()
+        .id;
+    e.tx(&e.despesa, |i| {
+        i.date = "2026-12-03".into();
+        i.amount_cents = 2_000;
+        i.category_id = Some(academia);
+    });
+    let d = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    let got: Vec<(i64, i64)> = d
+        .by_category
+        .iter()
+        .map(|c| (c.category_id, c.cents))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (academia, 2_000),
+            (e.restaurante, 1_000),
+            (e.mercado, 1_000)
+        ]
+    );
+    // `recent`: os pagos até hoje, do mais recente.
+    let recent: Vec<&str> = d.recent.iter().map(|t| t.date.as_str()).collect();
+    assert_eq!(recent, ["2026-12-03", "2026-12-02", "2026-12-01"]);
+    assert_eq!(one::<i64>(&e.db, "SELECT COUNT(*) FROM transactions"), 3);
+}
+
+#[test]
+fn escolhas_de_fatura_usam_a_guardada_ou_a_regra() {
+    let e = env();
+    e.seed();
+    let o = invoice_options(&e.db, e.cartao.id, "2026-12-12").unwrap();
+    assert_eq!(
+        serde_json::to_value(o).unwrap(),
+        json!({ "rule": "2027-01", "options": [
+            { "closeMonth": "2026-12", "closingDate": "2026-12-10", "dueDate": "2026-12-20" },
+            { "closeMonth": "2027-01", "closingDate": "2027-01-10", "dueDate": "2027-01-20" },
+            { "closeMonth": "2027-02", "closingDate": "2027-02-10", "dueDate": "2027-02-20" }
+        ] })
+    );
+    // Um mês não guardado sai da regra, e nada é gravado.
+    let months = e.months();
+    let o = invoice_options(&e.db, e.cartao.id, "2027-05-10").unwrap();
+    assert_eq!(o.rule, "2027-06");
+    assert_eq!(o.options[2].due_date, "2027-07-20");
+    assert_eq!(e.months(), months);
+    assert!(matches!(
+        invoice_options(&e.db, 999, "2026-12-12"),
+        Err(AppError::NotFound("Cartão"))
+    ));
+}
