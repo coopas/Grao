@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { openDb, type Db } from './db/connection'
@@ -97,54 +98,41 @@ function probe(livePath: string, latest: number, missingOk: boolean): Probe {
   }
 }
 
-/** Hora da última mudança de um arquivo, ou `-Infinity` se ele não existe. */
-function mtimeMs(path: string): number {
-  try {
-    return statSync(path).mtimeMs
-  } catch {
-    return -Infinity
-  }
-}
-
-/** `AAAAMMDD-HHMMSS` (hora local) em milissegundos. */
-const stampMs = (s: string) =>
-  new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(9, 11), +s.slice(11, 13), +s.slice(13, 15)).getTime()
+/** sha256 dos bytes do arquivo. */
+const fileHash = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
 
 /**
- * Caminho da cópia antes de migrar da `version`: reaproveita a mais nova dessa versão só se ela é
- * mais nova que a última mudança do banco (mtime de grao.db e de grao.db-wal); senão um nome novo.
- * Uma migração que falha a cada abertura não gera uma cópia por vez, e uma cópia velha (o banco mudou
- * depois dela) nunca passa por cópia de agora. Reconhece também o nome antigo `pre-migracao-v<N>.db`.
- *
- * Na dúvida, cópia nova (uma a mais custa disco; uma velha custa dados): a cópia com hora depois de
- * `now` (relógio adiantado quando foi feita) nunca é reaproveitada, e no nome novo a hora do nome,
- * que é o registro de quando a cópia foi feita, também não pode ser depois de `now` nem antes da
- * última mudança do banco (comparada em segundos, a precisão do nome).
+ * Guarda a cópia de antes de migrar da `version` e devolve o caminho da cópia que fica. Nenhum
+ * relógio entra na conta: sempre faz uma cópia nova (`VACUUM INTO`, nome datado só como rótulo);
+ * se outra cópia pré-migração dessa versão (nome novo ou antigo `pre-migracao-v<N>.db`) tem
+ * exatamente os mesmos bytes, a nova é apagada, porque a antiga já protege esses mesmos dados. Uma
+ * migração que falha a cada abertura fica então com uma cópia só, e qualquer mudança nos dados
+ * gera outra. Se a comparação não der para fazer, as duas ficam. Lança se a cópia nova falhar.
  */
-export function preMigrationCopy(backupsDir: string, livePath: string, version: number, now: Date): { path: string; reuse: boolean } {
-  const ofVersion = new RegExp(`^pre-migracao-v${version}(?:-(\\d{8}-\\d{6}))?(-\\d+)?\\.db$`)
-  let newest: { path: string; at: number; named: number | null } | null = null
-  let names: string[] = []
+export function takePreMigrationCopy(backupsDir: string, livePath: string, version: number, now: Date): string {
+  mkdirSync(backupsDir, { recursive: true })
+  const fresh = freePath(backupsDir, `pre-migracao-v${version}-${stamp(now)}`)
+  copyLive(livePath, fresh, now)
+
+  const ofVersion = new RegExp(`^pre-migracao-v${version}(-\\d{8}-\\d{6})?(-\\d+)?\\.db$`)
   try {
-    names = readdirSync(backupsDir)
-  } catch {
-    // sem a pasta: nenhuma cópia ainda
+    const freshHash = fileHash(fresh)
+    for (const name of readdirSync(backupsDir)) {
+      const other = join(backupsDir, name)
+      if (other === fresh || !ofVersion.test(name)) continue
+      try {
+        // Conferido aqui mesmo, logo antes de apagar: a nova só sai se existe outra idêntica.
+        if (fileHash(other) !== freshHash) continue
+      } catch {
+        continue // não deu para ler: não serve de garantia
+      }
+      rmSync(fresh)
+      return other
+    }
+  } catch (e) {
+    console.error('abertura: não deu para comparar a cópia antes da migração; as duas ficam', e)
   }
-  for (const name of names) {
-    const m = ofVersion.exec(name)
-    if (!m) continue
-    const path = join(backupsDir, name)
-    const at = mtimeMs(path)
-    if (!newest || at > newest.at) newest = { path, at, named: m[1] ? stampMs(m[1]) : null }
-  }
-  const changed = Math.max(mtimeMs(livePath), mtimeMs(`${livePath}-wal`))
-  const reusable =
-    newest !== null &&
-    newest.at > changed &&
-    newest.at <= now.getTime() &&
-    (newest.named === null || (newest.named <= now.getTime() && newest.named >= Math.floor(changed / 1000) * 1000))
-  if (reusable) return { path: newest!.path, reuse: true }
-  return { path: freePath(backupsDir, `pre-migracao-v${version}-${stamp(now)}`), reuse: false }
+  return fresh
 }
 
 export interface StartupOptions {
@@ -194,11 +182,7 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
 
   if (found.kind === 'grao' && found.version >= 1 && found.version < latest) {
     try {
-      const copy = preMigrationCopy(backupsDir, livePath, found.version, now)
-      if (!copy.reuse) {
-        mkdirSync(backupsDir, { recursive: true })
-        copyLive(livePath, copy.path, now)
-      }
+      takePreMigrationCopy(backupsDir, livePath, found.version, now)
     } catch (e) {
       console.error('abertura: cópia antes da migração falhou', e)
       return fail('migracao', DETAIL.noSafetyCopy)
