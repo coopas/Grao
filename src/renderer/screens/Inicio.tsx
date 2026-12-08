@@ -146,7 +146,7 @@ export function Inicio() {
     void callApi(async () => {
       await grao.settings.set('periodoInicio', next)
       return { ok: true, value: undefined }
-    }).then((result) => {
+    }, { keepUndo: true }).then((result) => {
       // A escolha continua valendo nesta sessão; só não fica lembrada para a próxima.
       if (!result.ok) console.error('início: não foi possível guardar o período', result.error)
     })

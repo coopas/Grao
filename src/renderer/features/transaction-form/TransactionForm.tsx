@@ -16,7 +16,7 @@ import { Picker } from '../../ui/Picker'
 import { Segmented } from '../../ui/Segmented'
 import { useToast } from '../../ui/Toast'
 import { DateField } from './DateField'
-import { accountOptions, categoryOptions } from './options'
+import { accountOptions, CARD_EDIT_SOON, categoryOptions, isCardRow } from './options'
 import { GONE_MESSAGE, isGone } from './stale'
 import { TagsInput } from './TagsInput'
 import styles from './TransactionForm.module.css'
@@ -235,6 +235,20 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     if (target.tagName === 'INPUT') return // o envio implícito do formulário já cuida
     event.preventDefault()
     void save('close')
+  }
+
+  // Último recurso: o formulário ainda trata toda linha como de conta; salvar uma linha do cartão a tiraria
+  // da fatura. As telas não oferecem editar essas linhas (a Tarefa 12 ensina o formulário).
+  if (stored && isCardRow(stored)) {
+    return (
+      <div className={styles.noAccounts}>
+        <h3>{CARD_EDIT_SOON}</h3>
+        <p>Por enquanto, exclua a compra e lance de novo, ou mova-a de fatura na tela do cartão.</p>
+        <Button variant="secondary" onClick={onCancel}>
+          Fechar
+        </Button>
+      </div>
+    )
   }
 
   if (accounts && active.length === 0 && !stored) {

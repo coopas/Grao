@@ -4,6 +4,8 @@ import { Button } from '../../ui/Button'
 import { isAnyDialogOpen } from '../../ui/dialog'
 import { Drawer } from '../../ui/Drawer'
 import { Modal } from '../../ui/Modal'
+import { useToast } from '../../ui/Toast'
+import { CARD_EDIT_SOON, isCardRow } from './options'
 import { TransactionForm, type Carry } from './TransactionForm'
 import styles from './TransactionForm.module.css'
 
@@ -41,6 +43,14 @@ export function openTransactionEditor(tx: Transaction): void {
 export function QuickEntry() {
   const current = useSyncExternalStore(subscribe, () => entry)
   const [confirming, setConfirming] = useState(false)
+  const toast = useToast()
+  // Linha do cartão: o formulário ainda não sabe editá-la (salvaria como de conta). Nem abre.
+  const refused = current?.mode === 'edit' && isCardRow(current.tx)
+  useEffect(() => {
+    if (!refused) return
+    toast.show(CARD_EDIT_SOON)
+    set(null)
+  }, [refused, toast])
   const dirty = useRef(false)
 
   // Formulário novo, estado limpo.
@@ -75,11 +85,11 @@ export function QuickEntry() {
   return (
     <>
       <Drawer
-        open={current !== null}
+        open={current !== null && !refused}
         onClose={requestClose}
         title={current?.mode === 'edit' ? 'Editar lançamento' : 'Novo lançamento'}
       >
-        {current && (
+        {current && !refused && (
           <TransactionForm
             key={current.key}
             stored={current.mode === 'edit' ? current.tx : undefined}

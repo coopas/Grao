@@ -47,6 +47,10 @@
   cursor: pointer;
 }
 
+.main[data-inert] {
+  cursor: default;
+}
+
 .title {
   max-width: 100%;
   overflow: hidden;

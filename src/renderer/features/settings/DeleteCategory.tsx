@@ -58,7 +58,7 @@ export function DeleteCategory({ category, categories, onClose }: DeleteCategory
 
   useEffect(() => {
     let current = true
-    callApi(() => grao.categories.usage(category.id)).then((result) => {
+    callApi(() => grao.categories.usage(category.id), { keepUndo: true }).then((result) => {
       if (!current) return
       if (result.ok) setUsage(result.value)
       else (setLoadFailed(true), toast.show(result.error))

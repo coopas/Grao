@@ -2,6 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode
 } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
+import { registerUndoRetirer } from '../undoSlot'
 import { useOpenDialogCount } from './dialog'
 import { reducedFade, spring, useReducedMotion } from './motion'
 import styles from './Toast.module.css'
@@ -23,11 +24,11 @@ interface ToastItem {
 }
 
 interface ToastApi {
+  /**
+   * Com ação ("Desfazer"), o aviso ocupa a vaga única do app: o anterior com ação sai do ar, e qualquer
+   * gravação (`callApi`) também o tira. A ação roda uma vez só.
+   */
   show(message: string, action?: ToastAction): void
-  /** Como `show` com ação, devolvendo o id do aviso (para `dismiss`). */
-  showAction(message: string, action: ToastAction): number
-  /** Tira o aviso da tela (um "Desfazer" que deixou de valer). */
-  dismiss(id: number): void
 }
 
 const ToastContext = createContext<ToastApi | null>(null)
@@ -104,27 +105,37 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const reduced = useReducedMotion()
   const placement = useDialogAvoidance(items.length > 0)
 
-  const dismiss = useCallback((id: number) => setItems((list) => list.filter((t) => t.id !== id)), [])
+  // O único aviso com ação que ainda vale (ver `undoSlot`).
+  const live = useRef<number | null>(null)
+  const dismiss = useCallback((id: number) => {
+    if (live.current === id) live.current = null
+    setItems((list) => list.filter((t) => t.id !== id))
+  }, [])
 
-  const api = useMemo<ToastApi>(() => {
-    const push = (message: string, action?: ToastAction): number => {
-      const stamp = nextId.current++
-      setItems((list) => {
-        // Só avisos sem ação se juntam: cada "Desfazer" desfaz uma coisa diferente e precisa ficar.
-        const same = action ? undefined : list.find((t) => t.message === message && !t.action)
-        if (same) return list.map((t) => (t === same ? { ...t, stamp } : t))
-        return [...list, { id: stamp, message, action, stamp }].slice(-MAX_TOASTS)
-      })
-      return stamp
-    }
-    return {
+  useEffect(
+    () =>
+      registerUndoRetirer(() => {
+        if (live.current !== null) dismiss(live.current)
+      }),
+    [dismiss]
+  )
+
+  const api = useMemo<ToastApi>(
+    () => ({
       show(message, action) {
-        push(message, action)
-      },
-      showAction: push,
-      dismiss
-    }
-  }, [dismiss])
+        const stamp = nextId.current++
+        const retired = action ? live.current : null
+        if (action) live.current = stamp
+        setItems((list) => {
+          // Avisos sem ação iguais se juntam; um novo com ação tira do ar o anterior com ação.
+          const same = action ? undefined : list.find((t) => t.message === message && !t.action)
+          if (same) return list.map((t) => (t === same ? { ...t, stamp } : t))
+          return [...list.filter((t) => t.id !== retired), { id: stamp, message, action, stamp }].slice(-MAX_TOASTS)
+        })
+      }
+    }),
+    []
+  )
 
   return (
     <ToastContext.Provider value={api}>
@@ -148,8 +159,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   type="button"
                   className={styles.action}
                   onClick={() => {
-                    item.action?.run()
+                    // Só o aviso vivo desfaz, e uma vez: sai da vaga antes de a ação rodar.
+                    const valid = live.current === item.id
                     dismiss(item.id)
+                    if (valid) item.action?.run()
                   }}
                 >
                   {item.action.label}

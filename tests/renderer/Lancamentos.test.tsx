@@ -252,7 +252,8 @@ test('filtro de categoria lista as arquivadas num grupo "Arquivadas" no fim', as
   await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ categoryId: 12 })))
 })
 
-test('dois "Excluir" seguidos: cada aviso tem o seu Desfazer', async () => {
+test('dois "Excluir" seguidos: só o último "Desfazer" fica valendo', async () => {
+  // Com ids que o banco reaproveita, dois "Desfazer" vivos não são seguros: o último vence.
   const a = tx({ id: 7, description: 'Feira' })
   const b = tx({ id: 8, description: 'Padaria' })
   listWith([a, b])
@@ -261,9 +262,27 @@ test('dois "Excluir" seguidos: cada aviso tem o seu Desfazer', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Excluir Feira' }))
   await screen.findByText('“Feira” foi excluído')
   await userEvent.click(screen.getByRole('button', { name: 'Excluir Padaria' }))
-  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Desfazer' })).toHaveLength(2))
-  await userEvent.click(screen.getAllByRole('button', { name: 'Desfazer' })[0])
-  await waitFor(() => expect(api.transactions.restore).toHaveBeenCalledWith(a))
+  await screen.findByText('“Padaria” foi excluído')
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Desfazer' })).toHaveLength(1))
+  await userEvent.click(screen.getByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(api.transactions.restore).toHaveBeenCalledWith(b))
+  expect(api.transactions.restore).toHaveBeenCalledTimes(1)
+})
+
+test('linhas do cartão (compra e pagamento de fatura) não oferecem editar nem duplicar', async () => {
+  const compra = tx({ id: 30, description: 'Pizza', accountId: null, cardId: 1, invoiceId: 12 })
+  const pagamento = tx({ id: 31, kind: 'transferencia', description: 'Pagamento da fatura', destCardId: 1, invoiceId: 11 })
+  const conta = tx({ id: 32, description: 'Feira' })
+  listWith([compra, pagamento, conta])
+  wrap(<Lancamentos />)
+  await screen.findByText('Pizza')
+  for (const name of ['Pizza', 'Pagamento da fatura']) {
+    expect(screen.queryByRole('button', { name: `Editar ${name}` })).toBeNull()
+    expect(screen.queryByRole('button', { name: `Duplicar ${name}` })).toBeNull()
+    expect(screen.getByRole('button', { name: `Excluir ${name}` })).toBeInTheDocument()
+    expect(screen.getByText(name).closest('button')).toBeNull()
+  }
+  expect(screen.getByRole('button', { name: 'Editar Feira' })).toBeInTheDocument()
 })
 
 test('desfazer "Marcar como pago" de um lançamento que sumiu avisa', async () => {

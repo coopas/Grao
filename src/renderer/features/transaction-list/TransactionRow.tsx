@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Copy, Pencil, Trash2 } from 'lucide-react'
 import type { Account, Category, Transaction } from '@shared/types'
 import { Art } from '../../ui/Art'
-import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
+import { CATEGORY_ICON, categoryArt, isCardRow } from '../transaction-form/options'
 import { amountText } from './amount'
 import styles from './TransactionRow.module.css'
 
@@ -35,12 +35,15 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
   const isTransfer = tx.kind === 'transferencia'
   const where =
     tx.cardId !== null ? (cardName === undefined ? 'Cartão' : cardName)
-    : isTransfer ? `${account} → ${accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta'}`
+    : isTransfer ? `${account} → ${tx.destCardId !== null ? 'Cartão' : (accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta')}`
     : account
   const categoryName = category ? (parent ? `${parent.name} › ${category.name}` : category.name) : ''
   const title = tx.description || (isTransfer ? 'Transferência' : (category?.name ?? 'Lançamento'))
   const pending = tx.status === 'pendente'
   const art = categoryArt(category, categories)
+  // Linha do cartão: o formulário ainda não sabe editá-la (nem duplicá-la), então ela não oferece isso.
+  const editable = !isCardRow(tx)
+  const Main = editable ? 'button' : 'div'
 
   return (
     <li className={styles.row} data-kind={tx.kind} data-pending={pending || undefined}>
@@ -54,7 +57,10 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
         )}
       </span>
 
-      <button type="button" className={styles.main} tabIndex={-1} onClick={() => actions.edit(tx)}>
+      <Main
+        {...(editable ? { type: 'button' as const, tabIndex: -1, onClick: () => actions.edit(tx) } : { 'data-inert': true })}
+        className={styles.main}
+      >
         <span className={styles.title}>{title}</span>
         <span className={styles.meta}>
           {!isTransfer && categoryName && tx.description && <span>{categoryName}</span>}
@@ -76,15 +82,17 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
           ))}
           {tx.tags.length > MAX_TAGS && <span className={styles.tag}>+{tx.tags.length - MAX_TAGS}</span>}
         </span>
-      </button>
+      </Main>
 
       {/* Fim da linha: selo e "Pagar" (pendentes) e o valor, sempre à vista. As ferramentas
           flutuam logo à esquerda deste bloco, sobre o espaço vazio do meio. */}
       <span className={styles.end}>
         <span className={styles.tools}>
-          <button type="button" className={styles.tool} aria-label={`Editar ${title}`} title="Editar" onClick={() => actions.edit(tx)}>
-            <Pencil size={15} strokeWidth={1.75} aria-hidden />
-          </button>
+          {editable && (
+            <button type="button" className={styles.tool} aria-label={`Editar ${title}`} title="Editar" onClick={() => actions.edit(tx)}>
+              <Pencil size={15} strokeWidth={1.75} aria-hidden />
+            </button>
+          )}
           {actions.move && (
             <>
               <button type="button" className={styles.tool} aria-label={`Mover ${title} para a fatura anterior`} title="Mover para a fatura anterior" onClick={() => actions.move?.(tx, -1)}>
@@ -95,7 +103,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
               </button>
             </>
           )}
-          {actions.duplicate && (
+          {actions.duplicate && editable && (
             <button type="button" className={styles.tool} aria-label={`Duplicar ${title}`} title="Duplicar" onClick={() => actions.duplicate?.(tx)}>
               <Copy size={15} strokeWidth={1.75} aria-hidden />
             </button>

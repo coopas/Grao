@@ -18,7 +18,7 @@ vi.hoisted(() => {
 
 import { queryClient } from '../../src/renderer/queries'
 import { TransactionForm } from '../../src/renderer/features/transaction-form/TransactionForm'
-import { QuickEntry, openQuickEntry } from '../../src/renderer/features/transaction-form/QuickEntry'
+import { QuickEntry, openQuickEntry, openTransactionEditor } from '../../src/renderer/features/transaction-form/QuickEntry'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
 
 void (window.grao as GraoApi)
@@ -289,4 +289,21 @@ test('valor ilegível diz "Valor inválido"; vazio diz "Informe um valor"', asyn
   await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
   expect(await screen.findByText('Informe um valor')).toBeInTheDocument()
   expect(api.transactions.create).not.toHaveBeenCalled()
+})
+
+test('linha do cartão não abre no formulário: aviso e nada de gaveta', async () => {
+  wrap(<QuickEntry />)
+  act(() => openTransactionEditor(tx({ accountId: null, cardId: 1, invoiceId: 12 }) as never))
+  expect(await screen.findByText('Editar compras do cartão chega em breve')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull()
+  act(() => openTransactionEditor(tx({ kind: 'transferencia', destCardId: 1, invoiceId: 12 }) as never))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('o formulário recusa editar uma linha do cartão (último recurso)', async () => {
+  wrap(<TransactionForm stored={tx({ accountId: null, cardId: 1 }) as never} onSaved={noop} onCancel={noop} />)
+  expect(await screen.findByText('Editar compras do cartão chega em breve')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull()
+  expect(api.transactions.update).not.toHaveBeenCalled()
 })

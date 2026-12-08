@@ -1,6 +1,6 @@
 import { Shapes } from 'lucide-react'
 import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
-import type { Account, Category, CategoryKind } from '@shared/types'
+import type { Account, Category, CategoryKind, Transaction } from '@shared/types'
 import type { PickerOption } from '../../ui/Picker'
 import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
 
@@ -79,3 +79,9 @@ export function archivedCategoryOptions(categories: Category[]): PickerOption<nu
   }
   return out
 }
+
+/** Linha do cartão (compra, estorno ou pagamento de fatura): o formulário ainda não sabe editá-la. */
+export const isCardRow = (tx: Pick<Transaction, 'cardId' | 'destCardId'>): boolean => tx.cardId != null || tx.destCardId != null
+
+/** Aviso de quando se tenta editar uma linha do cartão. */
+export const CARD_EDIT_SOON = 'Editar compras do cartão chega em breve'

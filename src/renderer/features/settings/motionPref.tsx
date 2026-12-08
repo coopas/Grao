@@ -28,5 +28,5 @@ export function saveReduceMotion(value: boolean) {
   return callApi(async () => {
     await grao.settings.set('reduzirMovimento', String(value))
     return { ok: true as const, value: undefined }
-  })
+  }, { keepUndo: true })
 }
