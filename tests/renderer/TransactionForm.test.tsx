@@ -918,7 +918,7 @@ describe('rodada 1', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
     const ask = await screen.findByRole('dialog', { name: 'Salvar a parcela 2/6' })
     await waitFor(() => expect(ask).toHaveTextContent('cada uma das 5 parcelas passa de R$ 50,00 para R$ 60,00'))
-    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ cardId: 5, from: '2026-12-20', offset: 200 }))
+    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ cardId: 5, offset: 200 }))
   })
 
   test('enquanto conta as parcelas, "Esta e as próximas" espera', async () => {
@@ -967,4 +967,21 @@ describe('rodada 1', () => {
     await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith(52, expect.objectContaining({ amountCents: 6000 })))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
+})
+
+test('com a pergunta aberta, se a contagem dá só esta parcela, salva só esta sem escolha', async () => {
+  const p2 = cardTx({ id: 52, amountCents: 5000, installment: { group: 11, number: 2, count: 6 } })
+  let release: (v: unknown) => void = noop
+  api.transactions.list.mockImplementation(() => new Promise((r) => (release = r)))
+  wrap(<TransactionForm stored={p2 as never} onSaved={noop} onCancel={noop} />)
+  const amount = await screen.findByLabelText(/^Valor/)
+  await userEvent.clear(amount)
+  await userEvent.type(amount, '60,00')
+  await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+  const ask = await screen.findByRole('dialog', { name: 'Salvar a parcela 2/6' })
+  expect(ask).toHaveTextContent('contando as parcelas…')
+  await act(async () => release({ rows: [p2], total: 1 }))
+  await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith(52, expect.objectContaining({ amountCents: 6000 })))
+  expect(api.transactions.updateGroup).not.toHaveBeenCalled()
+  expect(document.body).not.toHaveTextContent('as 1 parcelas')
 })

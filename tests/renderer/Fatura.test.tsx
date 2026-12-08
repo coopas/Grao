@@ -394,6 +394,21 @@ test('todos os pagamentos aparecem, mesmo depois da primeira página das compras
   expect(within(pagamentos).getByText('11 de dezembro')).toBeInTheDocument()
 })
 
+test('pagamentos em três páginas que chegam de uma vez aparecem todos', async () => {
+  const pays = Array.from({ length: 250 }, (_, i) => paid(500 + i, 100 + i))
+  rows = [...pays.map((p) => ({ ...p, invoiceId: 12 }))]
+  api.transactions.list.mockImplementation(async (f: { invoiceId?: number; kind?: string; limit?: number; offset?: number }) => {
+    const found = rows.filter((r) => r.invoiceId === f.invoiceId && (f.kind === undefined || r.kind === f.kind))
+    const offset = f.offset ?? 0
+    return { rows: found.slice(offset, offset + (f.limit ?? 100)), total: found.length }
+  })
+  renderDetail()
+  await pick('Fatura de janeiro de 2027, aberta')
+  const pagamentos = await screen.findByRole('region', { name: 'Pagamentos' })
+  await waitFor(() => expect(within(pagamentos).getAllByRole('listitem')).toHaveLength(250))
+  expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ invoiceId: 12, kind: 'transferencia', offset: 200 }))
+})
+
 async function openPay() {
   renderDetail()
   await userEvent.click(within(await panel('Fatura de dezembro')).getByRole('button', { name: 'Pagar fatura' }))

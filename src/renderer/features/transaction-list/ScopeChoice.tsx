@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { formatBRL } from '@shared/money'
 import type { Transaction, TransactionInput } from '@shared/types'
 import { Button } from '../../ui/Button'
@@ -33,11 +34,21 @@ export function ScopeChoice({ tx, input, following, onChoose, onCancel }: ScopeC
   const amountChanged = input.amountCents !== tx.amountCents
   const dateChanged = input.date !== tx.date
   const k = following?.length ?? null
+  // Contou e só resta esta (o grupo terminou antes): não há escolha, salva só esta, como quando já se sabia.
+  const settled = useRef(false)
+  useEffect(() => {
+    if (k !== null && k <= 1 && !settled.current) {
+      settled.current = true
+      onChoose('so-esta')
+    }
+  }, [k, onChoose])
   const lastNumber = following?.[following.length - 1]?.installment?.number ?? n.count
   const range = <span className={styles.nowrap}>{`${n.number}/${n.count} a ${lastNumber}/${n.count}`}</span>
   const groupText =
     k === null ? (
       'contando as parcelas…'
+    ) : k <= 1 ? (
+      'só resta esta parcela'
     ) : dateChanged ? (
       'A data só muda nesta parcela.'
     ) : amountChanged ? (
@@ -58,7 +69,7 @@ export function ScopeChoice({ tx, input, following, onChoose, onCancel }: ScopeC
         <button
           type="button"
           className={`${styles.scope} ${own.off}`}
-          disabled={k === null || dateChanged}
+          disabled={k === null || k <= 1 || dateChanged}
           aria-busy={k === null || undefined}
           onClick={() => onChoose('esta-e-proximas')}
         >

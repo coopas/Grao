@@ -453,7 +453,23 @@ test('excluir uma parcela num cartão com 250 linhas: lê até o fim e diz quant
   await userEvent.click(await screen.findByRole('button', { name: 'Excluir Fone' }))
   const ask = await screen.findByRole('dialog', { name: 'Excluir a parcela 2/3?' })
   await waitFor(() => expect(ask).toHaveTextContent('as 2 parcelas restantes · R$ 66,66'))
-  expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ cardId: 5, from: p2.date, offset: 200 }))
+  expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ cardId: 5, offset: 200 }))
+})
+
+test('excluir a 2/6 conta pelo número, não pela data: a 3/6 redatada antes dela entra na conta', async () => {
+  const group = [1, 2, 3, 4, 5, 6].map((n) =>
+    cardTx({ id: 60 + n, description: 'Sofá', amountCents: 10_000, date: `2027-0${n}-08`, installment: { group: 12, number: n, count: 6 } })
+  )
+  group[2] = { ...group[2], date: '2026-12-01' } // 3/6 editada em "só esta" para antes da 2/6
+  const p2 = group[1]
+  api.transactions.list.mockImplementation(async (f: { cardId?: number }) =>
+    f?.cardId === 5 ? { rows: group, total: group.length } : { rows: [p2], total: 1 }
+  )
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Excluir Sofá' }))
+  const ask = await screen.findByRole('dialog', { name: 'Excluir a parcela 2/6?' })
+  await waitFor(() => expect(ask).toHaveTextContent('as 5 parcelas restantes · R$ 500,00'))
+  expect(api.transactions.list).not.toHaveBeenCalledWith(expect.objectContaining({ from: expect.anything(), cardId: 5 }))
 })
 
 test('excluir parcela: "Esta e as próximas" espera enquanto conta as parcelas', async () => {

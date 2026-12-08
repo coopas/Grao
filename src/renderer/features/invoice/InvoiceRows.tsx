@@ -15,9 +15,10 @@ import styles from './InvoiceView.module.css'
 export function useInvoicePayments(invoiceId: number): Transaction[] {
   const list = useTransactions({ invoiceId, kind: 'transferencia' })
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list
+  // `rows.length` também: uma página que chega de uma vez pode não deixar ver `isFetchingNextPage` mudar.
   useEffect(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, list.rows.length])
   return useMemo(() => list.rows.filter((t) => t.destCardId !== null), [list.rows])
 }
 
