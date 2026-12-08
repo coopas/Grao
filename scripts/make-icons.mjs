@@ -5,7 +5,7 @@
 // Sem a arte, avisa e sai sem erro: src-tauri/icons/ fica como está.
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
@@ -56,4 +56,30 @@ if (tauriIcon.status !== 0) {
 }
 rmSync(join(iconsDir, 'android'), { recursive: true, force: true })
 rmSync(join(iconsDir, 'ios'), { recursive: true, force: true })
+sortIcns(join(iconsDir, 'icon.icns'))
 console.log('make-icons: src-tauri/icons/')
+
+/**
+ * O `tauri icon` grava as imagens do .icns numa ordem que muda a cada rodada (as imagens são as mesmas):
+ * sem isto, todo `npm run icons` deixaria o icon.icns modificado no git. Reescreve o arquivo com as
+ * entradas em ordem de tipo; o macOS acha cada imagem pelo tipo, a ordem não importa para ele.
+ */
+function sortIcns(path) {
+  const bytes = readFileSync(path)
+  if (bytes.toString('latin1', 0, 4) !== 'icns' || bytes.readUInt32BE(4) !== bytes.length) {
+    console.error('make-icons: icon.icns com cabeçalho inesperado.')
+    process.exit(1)
+  }
+  const entries = []
+  for (let at = 8; at < bytes.length; ) {
+    const size = at + 8 <= bytes.length ? bytes.readUInt32BE(at + 4) : 0
+    if (size < 8 || at + size > bytes.length) {
+      console.error('make-icons: icon.icns com uma entrada cortada.')
+      process.exit(1)
+    }
+    entries.push({ type: bytes.toString('latin1', at, at + 4), data: bytes.subarray(at, at + size) })
+    at += size
+  }
+  entries.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : 0))
+  writeFileSync(path, Buffer.concat([bytes.subarray(0, 8), ...entries.map((entry) => entry.data)]))
+}

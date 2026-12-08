@@ -4,29 +4,50 @@ Finanças pessoais no seu computador: contas, lançamentos, cartões de crédito
 parcelas, contas fixas, calendário do mês, resumo do mês e backup. Tudo fica salvo localmente; o
 app não usa a internet.
 
-## Rodar em desenvolvimento
+A versão 0.3.0 é o mesmo Grão da 0.2 (mesmas telas, mesmos dados, mesmos backups) com a casca
+trocada: saiu o Electron, entrou o [Tauri 2](https://v2.tauri.app). A tela continua em React; a
+parte que grava os dados foi reescrita em Rust. O resultado é um programa bem menor (veja
+"Tamanhos" abaixo).
 
-Precisa do Node 24 (ou mais novo) e do npm.
+**Sistemas:** a 0.3.0 foi construída e testada só no Windows. O macOS e o Linux estão configurados
+(`.dmg` e AppImage), mas nunca foram construídos nem testados: o código próprio do macOS nem chegou a
+ser compilado.
+
+## Requisitos para desenvolver
+
+- **Node 24** (ou mais novo) e npm.
+- **Rust estável** (pelo [rustup](https://rustup.rs)). Não precisa estar no PATH: os scripts do
+  projeto procuram o `cargo` em `%USERPROFILE%\.cargo\bin` (ou `~/.cargo/bin`).
+- Por sistema (o que a [página de pré-requisitos do Tauri 2](https://v2.tauri.app/start/prerequisites/)
+  pede):
+  - **Windows:** Build Tools para Visual Studio com a carga "Desenvolvimento para desktop com C++"
+    (MSVC e o Windows SDK) e o WebView2 Runtime (já vem no Windows 11).
+  - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
+  - **Linux:** `webkit2gtk-4.1` e as bibliotecas que a página lista para a sua distribuição (no
+    Debian/Ubuntu: `libwebkit2gtk-4.1-dev`, `build-essential`, `curl`, `wget`, `file`,
+    `libxdo-dev`, `libssl-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`).
+
+Na primeira compilação o `cargo` baixa as bibliotecas do Rust, e no primeiro `npm run dist` o
+Tauri baixa o NSIS (o gerador do instalador). É rede só na hora de construir: o app não usa a
+internet.
+
+## Comandos
 
 ```bash
 npm install
 npm run dev
 ```
 
-Se o `npm run dev` reclamar que o Electron não está instalado ("Electron failed to install
-correctly"), o download do Electron não aconteceu durante o `npm install`. Rode:
-
-```bash
-node node_modules/electron/install.js
-```
-
-Outros comandos úteis:
-
 | Comando | O que faz |
 | --- | --- |
-| `npm test` | roda os testes |
+| `npm run dev` | abre o app em desenvolvimento (Vite + Tauri, com recarga) |
+| `npm test` | testes do TypeScript (tela, ponte, regras de `src/core` e `src/shared`) |
+| `npm run test:rust` | testes do Rust, inclusive a conformidade (veja abaixo) |
 | `npm run typecheck` | confere os tipos |
-| `npm run build` | compila o app em `out/` |
+| `npm run build` | compila o app de release em `src-tauri/target/release/grao.exe`, sem instalador |
+| `npm run smoke` | a fumaça: compila em depuração e roda o app de ponta a ponta com a janela escondida, numa pasta de dados descartável |
+| `npm run dist` | gera o instalador e o portátil em `dist/` (Windows) |
+| `npm run cargo -- …` / `npm run tauri -- …` | `cargo` e `tauri` com o Rust no PATH |
 
 ## Gerar o instalador e o executável portátil (Windows)
 
@@ -35,19 +56,36 @@ npm install
 npm run dist
 ```
 
-Os arquivos saem em `dist/`:
+O `npm run dist` refaz os ícones (`npm run icons`, a partir de `assets/art/logo/app-icon.png`),
+compila o app de release, gera o instalador NSIS e copia os dois arquivos para `dist/`, com o tamanho
+de cada um:
 
-- `Grao-<versão>-instalador.exe` (por exemplo `Grao-0.2.0-instalador.exe`): instala o Grão no Windows, com atalho na área de trabalho
-  e no menu Iniciar.
-- `Grao-<versão>-portatil.exe`: abre sem instalar (bom para um computador onde você não quer
-  ou não pode instalar). O que vai com ele é só o programa: os dados continuam gravados em cada
-  computador, na pasta de dados (veja abaixo). Para levar os seus dados, use um backup `.grao`.
+- `Grao-<versão>-instalador.exe` (por exemplo `Grao-0.3.0-instalador.exe`): instala o Grão só para o
+  seu usuário (não pede senha de administrador), em português, com atalho na área de trabalho e no menu
+  Iniciar (o da área de trabalho é uma caixa marcada na última tela). Instala em
+  `%LOCALAPPDATA%\Grão`. O Grão precisa do WebView2 Runtime, que já vem no Windows 11; no Windows 10
+  ele pode faltar, e aí o instalador baixa e instala o WebView2 da Microsoft. Sem internet nesse caso,
+  o instalador para antes de copiar o Grão, com a mensagem "Falha ao instalar WebView2! O programa
+  não pode executar sem ele." (rode de novo com internet).
+- `Grao-<versão>-portatil.exe`: abre sem instalar. É um arquivo só, com a tela e as artes dentro.
+  Precisa do WebView2 Runtime já instalado (vem no Windows 11; no Windows 10 pode faltar, e aí o
+  Grão não abre: ele foi feito para avisar isso numa caixa em português, mas essa caixa ainda não foi
+  vista numa máquina sem WebView2). O que vai com ele é só o programa: os dados continuam
+  gravados em cada computador, na pasta de dados (veja abaixo). Para levar os seus dados, use um
+  backup `.grao`.
 
-`npm run dist:dir` gera só a pasta `dist/win-unpacked/` (o app já montado, sem instalador),
-que é mais rápido para testar.
+### Tamanhos
 
-O ícone sai de `assets/art/logo/app-icon.png`; o `npm run dist` gera os arquivos de ícone em
-`build/` sozinho. Sem essa imagem, o pacote usa o ícone padrão do Electron.
+Medidos nesta máquina, 0.2.0 (Electron) e 0.3.0 (Tauri):
+
+| | 0.2.0 | 0.3.0 |
+| --- | --- | --- |
+| Instalador | 130,2 MB | 24,4 MB |
+| Portátil | 120,4 MB | 30,4 MB |
+| Pasta instalada | 334,3 MB | cerca de 30,5 MB (o `grao.exe` e o desinstalador) |
+
+Dos 30,4 MB do executável, 21,5 MB são as artes em PNG, que vão dentro dele; o programa em si é o
+resto. A pasta de dados não muda de tamanho: é o mesmo banco.
 
 ### Aviso do Windows na primeira vez
 
@@ -55,16 +93,64 @@ O Grão não é assinado digitalmente (assinatura custa um certificado pago). Po
 vez que abrir o instalador ou o portátil, o Windows pode mostrar "O Windows protegeu o
 computador" (SmartScreen). Clique em **Mais informações** e depois em **Executar assim mesmo**.
 
+## Quem vem do 0.2
+
+O 0.2 (Electron) e o 0.3 (Tauri) são, para o Windows, dois programas diferentes: o instalador do
+0.3 não remove nem atualiza o 0.2. Os dois usam a mesma pasta de dados. Para trocar:
+
+1. Feche o Grão 0.2.
+2. Desinstale o 0.2 pelo Windows (Configurações › Aplicativos › Grão › Desinstalar). A pasta de
+   dados fica: desinstalar não apaga os seus dados.
+3. Instale o 0.3 e abra. Os seus dados aparecem como estavam, sem pergunta e sem passo de
+   migração.
+
+Desinstale o 0.2 **antes** de instalar o 0.3: os dois criam atalhos com o mesmo nome ("Grão"), e
+desinstalar o 0.2 depois apagaria os atalhos que o 0.3 acabou de criar (o app continua instalado;
+basta reinstalar o 0.3 para refazê-los).
+
+**Não use os dois ao mesmo tempo.** Cada versão só impede uma segunda cópia dela mesma; um 0.2 e um
+0.3 abertos juntos gravariam no mesmo banco sem saber um do outro. Feche o 0.2 antes de abrir o 0.3.
+O mesmo vale para o portátil do 0.2.
+
+Backups `.grao` feitos no 0.1 ou no 0.2 importam no 0.3 (Configurações › Backup › Importar
+backup), e um backup feito no 0.3 importa no 0.2.
+
+### Diferenças que dá para notar
+
+- No Windows a barra de título agora é a do sistema, pintada com a cor do fundo do Grão no Windows
+  11. No Windows 10 ela fica com a cor do sistema.
+- No macOS, fechar a última janela encerra o app.
+- O menu lateral abre aberto na primeira vez (a preferência de aberto/fechado do 0.2 não vem junto).
+- Ao importar, um arquivo escolhido cujo nome termina em ponto ou espaço é recusado como ilegível;
+  ao exportar a planilha, uma pasta de destino cujo nome termina em ponto ou espaço é recusada. O
+  diálogo do Windows não produz esses nomes.
+
 ## Onde ficam os dados
 
-Os dados ficam no arquivo `grao.db`, na pasta de dados do Grão:
+Os dados ficam no arquivo `grao.db`, na pasta de dados do Grão. É **a mesma pasta** do 0.1 e do 0.2:
 
-```
-C:\Users\<seu usuário>\AppData\Roaming\grao\
-```
+| Sistema | Pasta |
+| --- | --- |
+| Windows | `C:\Users\<seu usuário>\AppData\Roaming\grao\` (`%APPDATA%\grao`) |
+| macOS | `~/Library/Application Support/grao/` |
+| Linux | `$XDG_CONFIG_HOME/grao/` (normalmente `~/.config/grao/`) |
 
 Essa pasta é a mesma para o app instalado, para o portátil e para o `npm run dev`. Para abri-la
-pelo app: **Configurações › Backup › Abrir a pasta**. Desinstalar o Grão não apaga essa pasta.
+pelo app: **Configurações › Backup › Abrir a pasta**. Dentro dela: `grao.db` (com `grao.db-wal` e
+`grao.db-shm` enquanto o app está aberto), a pasta `backups/` e, se algum dia o Grão precisou
+recuperar o banco, arquivos `anterior-….db` e `corrompido-….db`. Nada disso deve ser apagado à mão.
+
+Desinstalar o Grão não apaga essa pasta. O desinstalador do 0.3 tem uma caixa "Remover dados do
+programa": ela apaga só `%APPDATA%\app.grao.desktop` e `%LOCALAPPDATA%\app.grao.desktop` (a memória
+do WebView2), nunca a pasta `grao` com os seus dados.
+
+**Restos do Electron.** O 0.2 guardava na pasta de dados também a memória do Chromium que vinha com
+ele. O 0.3 não usa nada disso e não apaga nada. Com o Grão fechado, estas pastas e arquivos podem ser
+apagados: `Cache`, `Code Cache`, `GPUCache`, `DawnCache`, `DawnGraphiteCache`, `DawnWebGPUCache`,
+`Local Storage`, `Session Storage`, `Shared Dictionary`, `blob_storage`, `Network`, `Crashpad`,
+`Local State`, `Preferences`, `SharedStorage` e `Network Persistent State` (nem todos existem em todo
+computador). Não apague `grao.db`, `grao.db-wal`, `grao.db-shm`, `backups/` nem os
+`anterior-…`/`corrompido-…`.
 
 ## Backup
 
@@ -101,11 +187,37 @@ O que você leva é um arquivo de backup:
    **Importar backup** e escolha o arquivo. Os dados que estavam ali são guardados numa cópia
    antes de serem substituídos.
 
+## O que os testes garantem (e o que não)
+
+- **Conformidade com o 0.2.** Antes de o código TypeScript do 0.2 sair, as respostas dele foram
+  gravadas em `conformance/`: vetores das regras puras, 141 roteiros com 2 482 chamadas de canal (com
+  o retrato das tabelas depois de cada mudança), 6 fluxos de backup e recuperação e 149 arquivos
+  `.grao` de verdade (24 que importam e 125 que têm de ser recusados, com o motivo). O `npm run
+  test:rust` refaz tudo isso no Rust e exige o mesmo resultado, a mesma frase de erro e as mesmas
+  linhas no banco; as planilhas CSV são comparadas byte a byte.
+- **A fumaça** (`npm run smoke`) abre o app de verdade (build de depuração) com a janela escondida e
+  uma pasta de dados descartável, e passa pela tela: conta, cartão, compra parcelada, conta fixa,
+  fatura, exportar, apagar, importar o backup e conferir que tudo voltou.
+- **Não é conferido por teste automático** (precisa de alguém olhando a tela): as cores da barra de
+  título, os diálogos de salvar e abrir do sistema, o "Abrir a pasta", a segunda abertura do app
+  trazendo a primeira janela para a frente, as caixas de erro da abertura (inclusive a de WebView2
+  faltando), a virada do dia com o app aberto e a cópia automática de hora em hora. Também não foram
+  conferidos o instalador e o portátil abertos de verdade, nem nada no macOS e no Linux.
+
+### Fixtures congeladas
+
+As fixtures em `conformance/` estão congeladas: o TypeScript que as gerava saiu junto com o Electron
+(o gerador ficou em `conformance/generator/` só como documentação). Para quem mexe no código: se um
+teste de conformidade falha, o erro está no Rust, não na fixture. A única exceção é mudar o produto
+de propósito; aí a fixture é editada à mão, com uma nota em `conformance/README.md` dizendo o que
+mudou, por quê e em que commit.
+
 ## Pasta de dados alternativa (desenvolvimento)
 
 Para testar sem mexer nos seus dados, rode o `npm run dev` com a variável de ambiente
-`GRAO_USER_DATA` apontando para outra pasta. Ela só vale fora do pacote: o app instalado e o
-portátil sempre usam a pasta de dados de verdade. No PowerShell:
+`GRAO_USER_DATA` apontando para outra pasta. Ela só vale no build de depuração (`npm run dev`, a
+fumaça): o app de release, o instalado e o portátil sempre usam a pasta de dados de verdade e
+ignoram a variável. No PowerShell:
 
 ```powershell
 $env:GRAO_USER_DATA = "C:\temp\grao-teste"
