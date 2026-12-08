@@ -5,6 +5,7 @@ import { runBackupShots } from './dev-shots-backup'
 import { runCartoesShots } from './dev-shots-cartoes'
 import { runConfiguracoesShots } from './dev-shots-configuracoes'
 import { runContasShots } from './dev-shots-contas'
+import { runEntrega2Shots } from './dev-shots-entrega2'
 import { runFinalShots } from './dev-shots-final'
 import { runFixShots } from './dev-shots-fix'
 import { runInicioShots } from './dev-shots-inicio'
@@ -26,6 +27,8 @@ function within<T>(promise: Promise<T>, ms = 5000): Promise<T | undefined> {
 /** Escolhe o roteiro pelo GRAO_SHOTS_FLOW; sem ele, o passeio pela casca. */
 export function runShotFlow(win: BrowserWindow, dir: string, flow: string | undefined): Promise<void> {
   if (flow === 'tf') return runFixShots(win, dir)
+  // Conferência final da entrega 2 (Tarefa 16): antes dos roteiros que começam com os mesmos nomes.
+  if (flow?.startsWith('cartoes-final') || flow === 'backup-entrega2') return runEntrega2Shots(win, dir, flow)
   if (flow?.startsWith('revisao')) return runRevisaoShots(win, dir, flow)
   if (flow === 'configuracoes') return runConfiguracoesShots(win, dir)
   if (flow?.startsWith('backup') || flow?.startsWith('recuperacao')) return runBackupShots(win, dir, flow)

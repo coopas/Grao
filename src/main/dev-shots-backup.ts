@@ -41,6 +41,12 @@ function within<T>(promise: Promise<T>, ms = 5000): Promise<T | undefined> {
 /** Respostas dos diálogos falsos; o roteiro preenche antes de clicar. */
 const answers: { save: string | null; open: string | null } = { save: null, open: null }
 
+/** Para outros roteiros: a próxima resposta dos diálogos de salvar e de abrir. */
+export function answerDialogs(next: { save?: string | null; open?: string | null }): void {
+  if (next.save !== undefined) answers.save = next.save
+  if (next.open !== undefined) answers.open = next.open
+}
+
 /** Diálogos trocados por respostas do roteiro; abrir a pasta só registra (não abre o Explorer). */
 export function devBackupUi(real: BackupUi): BackupUi {
   return {
