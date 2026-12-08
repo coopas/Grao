@@ -932,7 +932,6 @@ fn uri_igual_a_do_node() {
             Some("file:///C:/x/a%7Fb%01.grao"),
         ),
         (r"C:\x\%41%2e.grao", Some("file:///C:/x/%2541%252e.grao")),
-        ("D:", Some("file:///D:/")),
     ];
     let mut wrong = Vec::new();
     for (input, href) in cases {
@@ -953,7 +952,18 @@ fn uri_igual_a_do_node() {
         "{cwd}"
     );
     let drive = &cwd[..2];
+    // Só a letra da unidade: a do diretório atual vira o diretório atual; outra unidade (sem um diretório guardado
+    // para ela em `=X:`), a raiz dela. Gravado como `D:` → `file:///D:/` numa máquina com o diretório atual em C:;
+    // nos executores Windows do GitHub o repositório fica em D:.
+    let other = if drive.eq_ignore_ascii_case("D:") {
+        "E:"
+    } else {
+        "D:"
+    };
+    assert!(std::env::var_os(format!("={other}")).is_none());
     for (input, href) in [
+        (drive.to_string(), format!("file:///{cwd}")),
+        (other.to_string(), format!("file:///{other}/")),
         (
             r"relativo\a.grao".to_string(),
             format!("file:///{cwd}/relativo/a.grao"),
