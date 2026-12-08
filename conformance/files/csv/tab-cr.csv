@@ -1,0 +1,12 @@
+﻿data;tipo;situacao;descricao;categoria;conta;conta_destino;valor;etiquetas;observacao;cartao;fatura;parcela;total_parcelas_restantes;fatura_movida;conta_fixa
+01/12/2026;despesa;pago;Célula 0;Mercado;Conta;;-1,00;;'	abc;;;;;;
+02/12/2026;despesa;pago;Célula 1;Mercado;Conta;;-1,01;;"'abc";;;;;;
+03/12/2026;despesa;pago;Célula 2;Mercado;Conta;;-1,02;;'	;;;;;;
+04/12/2026;despesa;pago;Célula 3;Mercado;Conta;;-1,03;;"'
+";;;;;;
+05/12/2026;despesa;pago;Célula 4;Mercado;Conta;;-1,04;;a	b;;;;;;
+06/12/2026;despesa;pago;Célula 5;Mercado;Conta;;-1,05;; 	abc;;;;;;
+07/12/2026;despesa;pago;Célula 6;Mercado;Conta;;-1,06;;" abc";;;;;;
+08/12/2026;despesa;pago;Célula 7;Mercado;Conta;;-1,07;;'	1;;;;;;
+09/12/2026;despesa;pago;Célula 8;Mercado;Conta;;-1,08;;"'-";;;;;;
+20/12/2026;despesa;pago;abc;Mercado;Conta;;-2,00;;;;;;;;

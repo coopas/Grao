@@ -156,6 +156,699 @@
     "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além"
   },
   {
+    "file": "named/sem-check-accounts-archived.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":1,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-accounts-initial_balance_cents.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":1,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-accounts-name.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":1,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-accounts-type.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":1,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-cards-archived.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-cards-art_key.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-cards-closing_day.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-cards-due_day.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-cards-limit_cents.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-cards-name.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-cards-pay_account_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-categories-archived.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-categories-art_key.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-categories-kind.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-categories-name.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-categories-parent_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-invoices-card_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (faturas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-invoices-close_month.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (faturas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-invoices-closing_date.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (faturas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-invoices-due_date.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (faturas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrence_amounts-amount_cents.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (valores das contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrence_amounts-from_date.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (valores das contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrence_amounts-recurrence_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (valores das contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-account_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-auto.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-card_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-category_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-created_at.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-description.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-dest_account_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-end_date.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-every.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-generated_through.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-kind.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-notes.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-paused.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-start_date.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-recurrences-unit.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-settings-key.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (preferências). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-settings-value.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (preferências). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-tags-name.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (etiquetas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transaction_tags-tag_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (etiquetas dos lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transaction_tags-transaction_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (etiquetas dos lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-account_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-amount_cents.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-card_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-category_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-created_at.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-date.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-02-30","lastDate":"2026-02-30"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-description.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-dest_account_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-dest_card_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-installment_count.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-installment_group.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-installment_number.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-invoice_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-invoice_moved.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-kind.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-notes.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-recurrence_date.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-recurrence_id.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-status.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
+    "file": "named/sem-check-transactions-updated_at.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":1,"accounts":0,"firstDate":"2026-12-01","lastDate":"2026-12-01"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > sem CHECK: um arquivo por coluna de COLUMN_SPEC com um valor fora do tipo"
+  },
+  {
     "file": "named/texto-nao-utf8.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
