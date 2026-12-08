@@ -5,7 +5,7 @@ description = "Camada de dados do Grão, sem Tauri"
 edition = "2021"
 authors = ["coopas"]
 license = "MIT"
-repository = "https://github.com/coopas/grao"
+repository = "https://github.com/coopas/Grao"
 publish = false
 
 [dependencies]

@@ -4,13 +4,13 @@
   "description": "Grão: finanças pessoais, local e offline",
   "author": "coopas",
   "license": "MIT",
-  "homepage": "https://github.com/coopas/grao",
+  "homepage": "https://github.com/coopas/Grao",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/coopas/grao.git"
+    "url": "git+https://github.com/coopas/Grao.git"
   },
   "bugs": {
-    "url": "https://github.com/coopas/grao/issues"
+    "url": "https://github.com/coopas/Grao/issues"
   },
   "private": true,
   "type": "module",

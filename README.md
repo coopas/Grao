@@ -1,7 +1,7 @@
 # Grão
 
-[![CI](https://img.shields.io/github/actions/workflow/status/coopas/grao/ci.yml?branch=main&label=CI)](https://github.com/coopas/grao/actions/workflows/ci.yml)
-[![Última versão](https://img.shields.io/github/v/release/coopas/grao?label=vers%C3%A3o)](https://github.com/coopas/grao/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/coopas/Grao/ci.yml?branch=main&label=CI)](https://github.com/coopas/Grao/actions/workflows/ci.yml)
+[![Última versão](https://img.shields.io/github/v/release/coopas/Grao?label=vers%C3%A3o)](https://github.com/coopas/Grao/releases/latest)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
 
 Finanças pessoais no seu computador, sem conta, sem nuvem e sem internet. O Grão guarda as suas contas,
@@ -19,7 +19,7 @@ Capturas da interface com dados de demonstração.
 
 ## Baixar
 
-Os arquivos ficam na página da [última versão](https://github.com/coopas/grao/releases/latest):
+Os arquivos ficam na página da [última versão](https://github.com/coopas/Grao/releases/latest):
 
 | Sistema | Arquivo | Para quem |
 | --- | --- | --- |
