@@ -462,7 +462,7 @@ fn todo_canal_de_dados_foi_exercitado() {
     for (c, t) in &r.by_channel {
         assert!(t.ok > 0, "{c}: {t:?}");
     }
-    assert_eq!(r.calls, 2459);
+    assert_eq!(r.calls, 2482);
     // Os arquivos que ficam de fora são exatamente os fluxos de backup e a casca, e eles não são de dados.
     let left: Vec<String> = all_transcripts()
         .iter()
