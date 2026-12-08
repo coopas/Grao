@@ -6,9 +6,11 @@ Conta fixa com prazo (notas completas em [`docs/notas/v0.4.0.md`](docs/notas/v0.
 
 - "Até quando" na conta fixa nova e na edição: sem fim (como antes), um número de vezes ou até uma data, com as
   datas e o total antes de salvar.
-- "2 de 3" na lista das contas fixas, no detalhe (o que falta e quanto), nas Próximas contas, no calendário e nas
-  linhas de lançamento; a que terminou diz quando ("Terminou em 10 de março (3 de 3)").
-- Mudar o dia de uma conta com prazo mantém o número de cobranças que faltam.
+- "2 de 3" na lista das contas fixas (com o selo "Termina em …"), no detalhe (o que falta e quanto, sem as pagas
+  antes do dia), nas Próximas contas, no painel do dia do calendário e nas linhas de lançamento; a que terminou diz
+  quando ("Terminou em 10 de março (3 de 3)").
+- Mudar o dia de uma conta com prazo mantém o número de cobranças que faltam; um limite de data (Encerrar, ou
+  "Até uma data" fora do dia de cobrança) continua sendo data.
 - Os dados e os backups não mudam: um backup do 0.4 importa no 0.3.
 
 ## 0.3.0 — 2026-12-08
