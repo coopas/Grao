@@ -176,7 +176,8 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   const storedChanged = !!stored && (cents !== stored.amountCents || kind !== stored.kind)
   const showInstallments = onCard && kind === 'despesa' && !stored
   const n = showInstallments ? installmentCount(count) : 1
-  const showRepeat = !stored && kind !== 'transferencia' && !(n > 1) && !(onCard && kind === 'receita')
+  // Transferência entre contas também se repete ("guardar todo mês"); estorno no cartão e parcelada, não.
+  const showRepeat = !stored && !(n > 1) && !(onCard && kind === 'receita')
   // Esta parcela e as seguintes (para perguntar o escopo, com o número e o valor).
   const following = useGroupFollowing(lockedInstallment ? (stored ?? null) : null)
 

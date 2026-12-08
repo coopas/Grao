@@ -315,7 +315,7 @@ function BillRow({ bill, overdue, accounts, cards, categories, today, onOpen }: 
             {where.art && <Art name={where.art} size={16} fallbackIcon={where.icon} label="" />}
             {where.name}
           </span>
-          {bill.kind !== 'transferencia' && <span>{modeWords(bill)}</span>}
+          <span>{modeWords(bill)}</span>
         </span>
         <span className={styles.status}>{status}</span>
         {late && (

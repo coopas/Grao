@@ -1134,3 +1134,18 @@ describe('transactions.daySums: o total de cada dia da lista, pela API', () => {
     }
   })
 })
+
+describe('conta fixa de transferência', () => {
+  test('cria, gera de uma conta para a outra (paga ou à espera) e não entra em "a pagar" nem nas saídas', async () => {
+    const t = { ...conta, kind: 'transferencia', categoryId: null, destAccountId: env.destino.id, description: 'Guardar', startDate: '2026-12-05', amountCents: 30_000 }
+    const auto = await ok('grao:recurrences.create', { ...t, auto: true })
+    const waits = await ok('grao:recurrences.create', { ...t, auto: false, description: 'Guardar à mão', startDate: '2026-12-10' })
+    const rows = allTransactions(env.db).filter((x) => x.recurrence)
+    expect(rows.map((x) => [x.recurrence!.id, x.kind, x.status, x.accountId, x.destAccountId])).toEqual(expect.arrayContaining([
+      [auto.id, 'transferencia', 'pago', contaId, env.destino.id], [waits.id, 'transferencia', 'pendente', contaId, env.destino.id]
+    ]))
+    const d = await call('grao:dashboard.get', 'mes', '2026-12-15')
+    expect(d).toMatchObject({ expenseCents: 0, incomeCents: 0, monthToPayCents: 0, monthToReceiveCents: 0 })
+    expect(await call('grao:recurrences.create', { ...t, destAccountId: contaId })).toMatchObject({ ok: false, codes: ['destino'] })
+  })
+})

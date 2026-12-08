@@ -698,7 +698,20 @@ describe('Repetir todo mês', () => {
     expect(api.transactions.create).toHaveBeenCalledTimes(1)
   })
 
-  test('não aparece em transferência, compra parcelada nem edição', async () => {
+  test('numa transferência nova: repete todo mês, de uma conta para a outra', async () => {
+    api.transactions.create.mockImplementation(async (i) => ({ ok: true, value: { id: 58, ...i } }))
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await userEvent.type(await screen.findByLabelText('Valor'), '500,00')
+    await userEvent.click(screen.getByRole('radio', { name: 'Transferência' }))
+    await pick(/^Para a conta/, 'Carteira')
+    await userEvent.click(screen.getByRole('switch', { name: 'Repetir todo mês' }))
+    await userEvent.click(screen.getByRole('switch', { name: 'Lançar automaticamente' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
+    await waitFor(() => expect(api.recurrences.fromTransaction).toHaveBeenCalledWith(58, true))
+    expect(api.transactions.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'transferencia', accountId: 1, destAccountId: 2 }))
+  })
+
+  test('não aparece em compra parcelada nem na edição', async () => {
     const { unmount } = wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
     expect(await screen.findByRole('switch', { name: 'Repetir todo mês' })).toBeInTheDocument()
     await pick(/^Onde/, 'Roxinho')
@@ -707,7 +720,7 @@ describe('Repetir todo mês', () => {
     await userEvent.type(count, '2')
     expect(screen.queryByRole('switch', { name: 'Repetir todo mês' })).toBeNull()
     await userEvent.click(screen.getByRole('radio', { name: 'Transferência' }))
-    expect(screen.queryByRole('switch', { name: 'Repetir todo mês' })).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Repetir todo mês' })).toBeInTheDocument()
     unmount()
     wrap(<TransactionForm stored={tx() as never} onSaved={noop} onCancel={noop} />)
     await screen.findByRole('button', { name: 'Salvar' })

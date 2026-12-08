@@ -20,7 +20,7 @@ import { Picker } from '../../ui/Picker'
 import { Segmented } from '../../ui/Segmented'
 import { Switch } from '../../ui/Switch'
 import { useToast } from '../../ui/Toast'
-import { categoryOptions, parseWhere, whereOptions, whereValue } from '../transaction-form/options'
+import { accountOptions, categoryOptions, parseWhere, whereOptions, whereValue } from '../transaction-form/options'
 import { repeatText } from '../transaction-form/RepeatField'
 import { stateNote, useInvoiceChoices, WhereField } from '../transaction-form/WhereField'
 import { movePlan, moveStart } from './movePlan'
@@ -35,12 +35,13 @@ export type RecurrenceFormMode =
   | { kind: 'move'; stored: RecurrenceSummary }
 
 /** Erros mostrados junto de um campo (os da api e os daqui). O resto vira aviso. */
-type FieldKey = 'valor' | 'nome' | 'conta' | 'categoria' | 'frequencia' | 'dia' | 'inicio' | 'plano'
+type FieldKey = 'valor' | 'nome' | 'conta' | 'destino' | 'categoria' | 'frequencia' | 'dia' | 'inicio' | 'plano'
 
 const FIELD_MESSAGES: Record<FieldKey, string> = {
   valor: 'Informe um valor',
   nome: 'Dê um nome (até 60 caracteres)',
   conta: 'Escolha a conta ou o cartão',
+  destino: 'Escolha a conta de destino (diferente da origem)',
   categoria: 'Escolha uma categoria',
   frequencia: 'De 1 a 99',
   dia: 'Escolha um dia de 1 a 31',
@@ -52,13 +53,14 @@ const UNREADABLE = 'Valor inválido'
 
 /** Código da api (ou daqui) → campo do formulário. */
 const FIELD_OF: Partial<Record<RecurrenceError | 'dia', FieldKey>> = {
-  valor: 'valor', nome: 'nome', conta: 'conta', cartao: 'conta', categoria: 'categoria', frequencia: 'frequencia',
+  valor: 'valor', nome: 'nome', conta: 'conta', cartao: 'conta', destino: 'destino', categoria: 'categoria', frequencia: 'frequencia',
   'frequencia-paga': 'frequencia', inicio: 'inicio', dia: 'dia', fim: 'plano'
 }
 
 const KINDS = [
   { value: 'despesa', label: 'Despesa' },
-  { value: 'receita', label: 'Receita' }
+  { value: 'receita', label: 'Receita' },
+  { value: 'transferencia', label: 'Transferência' }
 ]
 
 type Freq = 'mes' | 'semana' | 'ano' | 'outra'
@@ -95,7 +97,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   const id = useId()
   const ids = {
     form: `${id}-form`, amount: `${id}-valor`, description: `${id}-descricao`, where: `${id}-onde`, category: `${id}-categoria`,
-    day: `${id}-dia`, start: `${id}-inicio`, every: `${id}-cada`, startNote: `${id}-inicio-nota`
+    day: `${id}-dia`, start: `${id}-inicio`, every: `${id}-cada`, startNote: `${id}-inicio-nota`, dest: `${id}-destino`
   }
 
   const storedFreq: Freq = !stored ? 'mes' : stored.every === 1 && stored.unit !== 'dia' ? stored.unit : 'outra'
@@ -105,6 +107,8 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   const [description, setDescription] = useState(stored?.description ?? '')
   const [categoryId, setCategoryId] = useState<number | null>(stored?.categoryId ?? null)
   const [where, setWhere] = useState<string | null>(stored ? whereValue(stored) : null)
+  /** Transferência: a conta que recebe. */
+  const [destId, setDestId] = useState<number | null>(stored?.destAccountId ?? null)
   const [freq, setFreq] = useState<Freq>(storedFreq)
   const [every, setEvery] = useState(String(stored && storedFreq === 'outra' ? stored.every : 2))
   const [customUnit, setCustomUnit] = useState<RecurrenceUnit>(stored && storedFreq === 'outra' ? stored.unit : 'mes')
@@ -198,6 +202,11 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       }),
     [accounts, cards, kind, stored]
   )
+  // Para a conta: contas ativas (a guardada fica, mesmo arquivada), menos a de origem.
+  const destChoices = useMemo(
+    () => accountOptions(accounts ?? [], [stored?.destAccountId]).filter((o) => o.value !== parsed?.accountId),
+    [accounts, stored, parsed?.accountId]
+  )
   const categoryChoices = useMemo(
     () => (kind === 'transferencia' ? [] : categoryOptions(categories ?? [], kind, stored?.categoryId)),
     [categories, kind, stored]
@@ -230,9 +239,10 @@ export function RecurrenceForm({ mode, onClose }: Props) {
     const k = next as TxKind
     setKind(k)
     setCategoryId(null)
-    clear('categoria', 'conta')
-    // Receita entra numa conta: do cartão, volta para a primeira conta ativa.
-    if (k === 'receita' && onCard) {
+    clear('categoria', 'conta', 'destino')
+    if (k !== 'transferencia') setDestId(null)
+    // Receita e transferência são de uma conta: do cartão, volta para a primeira conta ativa.
+    if (k !== 'despesa' && onCard) {
       const account = accounts?.find((a) => !a.archived)
       setWhere(account ? `conta:${account.id}` : null)
     }
@@ -244,7 +254,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       kind,
       accountId: onCard ? null : (parsed?.accountId ?? null),
       cardId: onCard ? (parsed?.cardId ?? null) : null,
-      destAccountId: transfer ? (stored?.destAccountId ?? null) : null,
+      destAccountId: transfer ? destId : null,
       categoryId: transfer ? null : categoryId,
       description: description.trim(),
       notes: stored?.notes ?? '',
@@ -493,7 +503,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
           type="text"
           autoComplete="off"
           autoFocus={kindLocked}
-          placeholder={kind === 'receita' ? 'Ex.: Salário' : 'Ex.: Internet, streaming, academia'}
+          placeholder={kind === 'receita' ? 'Ex.: Salário' : kind === 'transferencia' ? 'Ex.: Guardar para a reserva' : 'Ex.: Internet, streaming, academia'}
           value={description}
           aria-invalid={errors.nome ? true : undefined}
           aria-describedby={describedBy('nome')}
@@ -521,14 +531,36 @@ export function RecurrenceForm({ mode, onClose }: Props) {
             value={where}
             onChange={(value) => {
               setWhere(value)
-              clear('conta')
+              if (parseWhere(value)?.accountId === destId) setDestId(null)
+              clear('conta', 'destino')
             }}
             invalid={!!errors.conta}
             describedBy={describedBy('conta')}
-            onGoCards={() => {}}
           >
             {error('conta')}
           </WhereField>
+
+          {kind === 'transferencia' && (
+            <div className={styles.field} data-field>
+              <span className={styles.label} id={ids.dest}>
+                Para a conta
+              </span>
+              <Picker
+                labelledBy={ids.dest}
+                options={destChoices}
+                value={destId}
+                onChange={(v: number) => {
+                  setDestId(v)
+                  clear('destino')
+                }}
+                placeholder="Escolha a conta de destino"
+                invalid={!!errors.destino}
+                describedBy={describedBy('destino')}
+                empty="Crie outra conta para transferir"
+              />
+              {error('destino')}
+            </div>
+          )}
 
           {categoryField}
 

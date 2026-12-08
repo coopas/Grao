@@ -24,8 +24,8 @@ interface WhereFieldProps {
   describedBy?: string
   /** Mensagens de erro do campo (conta, cartão). */
   children?: ReactNode
-  /** "Cartões" na dica da transferência: fecha o formulário e vai para a tela. */
-  onGoCards(): void
+  /** "Cartões" na dica da transferência: fecha o formulário e vai para a tela. Sem ele, a dica não aparece. */
+  onGoCards?(): void
 }
 
 /** "Onde": a conta ou o cartão do lançamento (em transferência, a conta de origem). */
@@ -46,7 +46,7 @@ export function WhereField({ labelId, kind, options, value, onChange, invalid, d
         describedBy={describedBy}
       />
       {children}
-      {transfer && (
+      {transfer && onGoCards && (
         <p className={styles.hint}>
           Pagar a fatura de um cartão é na tela{' '}
           <button type="button" className={styles.link} onClick={onGoCards}>

@@ -1050,3 +1050,49 @@ test('o primeiro dia do mês vai como ordinal ("1º de março"), no app inteiro'
   expect(rangeLabel({ from: '2026-12-01', to: '2026-12-07' })).toBe('1º a 7 de dezembro')
   expect(longDate('2026-12-01')).toBe('terça-feira, 1º de dezembro de 2026')
 })
+
+// ---- transferências que se repetem ----
+
+const corrente = { id: 4, name: 'Corrente', type: 'corrente', initialBalanceCents: 0, archived: false, balanceCents: 50_000 }
+
+test('nova conta fixa de transferência: de uma conta para outra (só contas), sem categoria, automática ou à espera', async () => {
+  api.accounts.list.mockResolvedValue([...accounts, corrente])
+  renderScreen()
+  const drawer = await openNew()
+  await userEvent.click(within(drawer).getByRole('radio', { name: 'Transferência' }))
+  expect(within(drawer).queryByRole('button', { name: /^Categoria/ })).toBeNull()
+  await userEvent.type(within(drawer).getByLabelText('Valor'), '300,00')
+  await userEvent.type(within(drawer).getByLabelText('Descrição'), 'Guardar para a reserva')
+  await userEvent.click(within(drawer).getByRole('button', { name: /^De qual conta/ }))
+  const from = within(drawer).getAllByRole('option').map((o) => o.textContent).join('|')
+  expect(from).not.toContain('Roxinho')
+  await userEvent.click(within(drawer).getByRole('option', { name: /Nubank/ }))
+  await pick(drawer, /^Para a conta/, /Corrente/)
+  await userEvent.type(within(drawer).getByLabelText('Dia da cobrança'), '10')
+  expect(within(drawer).getByRole('switch', { name: 'Lançar automaticamente' })).toBeInTheDocument()
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta fixa' }))
+  expect(api.recurrences.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: 'transferencia', accountId: 1, destAccountId: 4, cardId: null, categoryId: null, description: 'Guardar para a reserva',
+      amountCents: 30_000, auto: false, unit: 'mes', every: 1, startDate: '2026-12-10'
+    })
+  )
+})
+
+test('transferência na lista: em "Entradas e transferências", com as duas contas e como entra; fora do total das contas fixas', async () => {
+  api.accounts.list.mockResolvedValue([...accounts, corrente])
+  const reserva = bill({
+    id: 8, kind: 'transferencia', accountId: 1, destAccountId: 4, categoryId: null, description: 'Guardar', auto: true,
+    currentAmountCents: 30_000, monthCents: 30_000, nextDate: '2027-01-10', startDate: '2026-11-10'
+  })
+  api.recurrences.list.mockResolvedValue([internet, reserva])
+  renderScreen()
+  const section = (await screen.findByRole('heading', { name: 'Entradas e transferências' })).closest('section') as HTMLElement
+  const row = within(section).getByRole('button', { name: 'Guardar' }).closest('li') as HTMLElement
+  expect(row).toHaveTextContent('Nubank → Corrente')
+  expect(row).toHaveTextContent('automática')
+  const summary = await screen.findByRole('region', { name: 'Neste mês' })
+  // O total do mês é só o da Internet (99,90); a transferência de 300,00 não é custo.
+  expect(summary).toHaveTextContent(/Neste mês · dezembroR\$\s99,90/)
+  expect(summary).not.toHaveTextContent('399,90')
+})
