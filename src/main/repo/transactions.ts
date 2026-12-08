@@ -29,10 +29,11 @@ function toTransaction(r: TxRow, tags: string[]): Transaction {
     id: r.id, kind: r.kind, status: r.status, date: r.date, amountCents: r.amount_cents,
     accountId: r.account_id, cardId: r.card_id, destAccountId: r.dest_account_id, destCardId: r.dest_card_id,
     invoiceId: r.invoice_id, invoiceMoved: r.invoice_moved === 1,
-    installment: r.installment_group === null
-      ? null
-      : { group: r.installment_group, number: r.installment_number!, count: r.installment_count! },
-    recurrence: r.recurrence_id === null ? null : { id: r.recurrence_id, date: r.recurrence_date! },
+    // O banco garante as três colunas da parcela juntas e a data junto com a recorrência; conferido aqui também.
+    installment: r.installment_group !== null && r.installment_number !== null && r.installment_count !== null
+      ? { group: r.installment_group, number: r.installment_number, count: r.installment_count }
+      : null,
+    recurrence: r.recurrence_id !== null && r.recurrence_date !== null ? { id: r.recurrence_id, date: r.recurrence_date } : null,
     categoryId: r.category_id, description: r.description, notes: r.notes, tags
   }
 }

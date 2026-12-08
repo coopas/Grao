@@ -113,6 +113,73 @@ describe('o banco v2', () => {
     expect(ins('card_id, invoice_id, installment_group, installment_number, installment_count', '1, 1, 1, 1, 25')).toThrow()
     expect(() => db.run("INSERT INTO transactions (kind,status,date,amount_cents,card_id,invoice_id,category_id) VALUES ('despesa','pendente','2026-12-07',100,1,1,1)")).toThrow()
     expect(() => db.run("INSERT INTO transactions (kind,status,date,amount_cents,account_id,dest_card_id,invoice_id) VALUES ('transferencia','pendente','2026-12-07',100,1,1,1)")).toThrow()
+    // parcela com coluna NULL: no SQLite um CHECK que dá NULL passaria
+    const parcela = (g: string, n: string, c: string) => ins('card_id, invoice_id, installment_group, installment_number, installment_count', `1, 1, ${g}, ${n}, ${c}`)
+    expect(parcela('NULL', '1', '3')).toThrow()   // sem grupo
+    expect(parcela('5', 'NULL', '3')).toThrow()   // sem número
+    expect(parcela('5', '2', 'NULL')).toThrow()   // sem total
+    expect(parcela('5', 'NULL', 'NULL')).toThrow()
+    expect(parcela('NULL', 'NULL', '3')).toThrow()
+    expect(parcela('NULL', '2', 'NULL')).toThrow()
+    expect(parcela('5', '4', '3')).toThrow()      // número além do total
+    expect(parcela('5', '0', '3')).toThrow()
+    expect(parcela('5', '1', '1')).toThrow()      // uma parcela só não é parcelamento
+    expect(parcela('5', '1.5', '3')).toThrow()    // não inteiro
+    expect(parcela("'x'", '1', '3')).toThrow()
+    expect(parcela('5', '3', '3')).not.toThrow()
+  })
+
+  test('parcela só em despesa no cartão', () => {
+    const cols = 'installment_group, installment_number, installment_count'
+    expect(() => db.run(`INSERT INTO transactions (kind,status,date,amount_cents,account_id,category_id,${cols}) VALUES ('despesa','pago','2026-12-07',100,1,1,5,1,3)`)).toThrow()
+    expect(() => db.run(`INSERT INTO transactions (kind,status,date,amount_cents,card_id,invoice_id,category_id,${cols}) VALUES ('receita','pago','2026-12-07',100,1,1,25,5,1,3)`)).toThrow()
+  })
+
+  test('ocorrência de recorrência: com recorrência, a data é obrigatória e válida; sem recorrência, a data pode ficar', () => {
+    db.run("INSERT INTO recurrences (kind, account_id, category_id, description, unit, start_date) VALUES ('despesa', 1, 1, 'Aluguel', 'mes', '2026-12-05')")
+    const ins = (rid: string, rdate: string) => () =>
+      db.run(`INSERT INTO transactions (kind,status,date,amount_cents,account_id,category_id,recurrence_id,recurrence_date) VALUES ('despesa','pendente','2027-01-05',100,1,1,${rid},${rdate})`)
+    expect(ins('1', 'NULL')).toThrow()
+    expect(ins('1', "'2027-02-30'")).toThrow()
+    expect(ins('1', "'5/1/2027'")).toThrow()
+    expect(ins('1', "'2027-01-05'")).not.toThrow()
+    expect(ins('1', "'2027-02-05'")).not.toThrow()
+    // linhas que perderam a recorrência (excluída): a data fica e repetir não esbarra no índice
+    expect(ins('NULL', "'2027-01-05'")).not.toThrow()
+    expect(ins('NULL', "'2027-01-05'")).not.toThrow()
+    expect(ins('NULL', 'NULL')).not.toThrow()
+  })
+
+  test('fatura movida só 0 ou 1, e só em linha com fatura', () => {
+    const ins = (cols: string, vals: string) => () =>
+      db.run(`INSERT INTO transactions (kind,status,date,amount_cents,category_id,${cols}) VALUES ('despesa','pago','2026-12-07',100,1,${vals})`)
+    expect(ins('account_id, invoice_moved', '1, 1')).toThrow()
+    expect(ins('card_id, invoice_id, invoice_moved', '1, 1, 2')).toThrow()
+    expect(ins('card_id, invoice_id, invoice_moved', "1, 1, 'sim'")).toThrow()
+    expect(ins('card_id, invoice_id, invoice_moved', '1, 1, 1')).not.toThrow()
+  })
+
+  test('a fatura do lançamento é do próprio cartão (compra, estorno e pagamento)', () => {
+    db.exec(`
+      INSERT INTO cards (name, closing_day, due_day) VALUES ('Outro', 5, 15);
+      INSERT INTO invoices (card_id, close_month, closing_date, due_date) VALUES (2, '2026-12', '2026-12-05', '2026-12-15');
+    `)
+    const compra = (kind: string, cat: number, card: number, inv: number) => () =>
+      db.run(`INSERT INTO transactions (kind,status,date,amount_cents,card_id,invoice_id,category_id) VALUES ('${kind}','pago','2026-12-07',100,${card},${inv},${cat})`)
+    const pagamento = (card: number, inv: number) => () =>
+      db.run(`INSERT INTO transactions (kind,status,date,amount_cents,account_id,dest_card_id,invoice_id) VALUES ('transferencia','pago','2026-12-07',100,1,${card},${inv})`)
+    expect(compra('despesa', 1, 1, 2)).toThrow()
+    expect(compra('receita', 25, 1, 2)).toThrow()
+    expect(pagamento(1, 2)).toThrow()
+    expect(compra('despesa', 1, 1, 99)).toThrow() // fatura que não existe
+    expect(compra('despesa', 1, 1, 1)).not.toThrow()
+    expect(compra('despesa', 1, 2, 2)).not.toThrow()
+    expect(compra('receita', 25, 2, 2)).not.toThrow()
+    expect(pagamento(1, 1)).not.toThrow()
+    expect(pagamento(2, 2)).not.toThrow()
+    expect(db.all('PRAGMA foreign_key_check')).toEqual([])
+    // a fatura com lançamentos não some
+    expect(() => db.run('DELETE FROM invoices WHERE id = 2')).toThrow()
   })
 
   test('o banco aceita as formas certas de lançamento de cartão', () => {
@@ -159,6 +226,65 @@ describe('o banco v2', () => {
     expect(() => db.run("INSERT INTO cards (name, limit_cents, closing_day, due_day) VALUES ('X', -1, 10, 20)")).toThrow()
     expect(() => db.run("INSERT INTO invoices (card_id, close_month, closing_date, due_date) VALUES (1, '2026-12', '2026-12-10', '2026-12-20')")).toThrow() // repetida
     expect(() => db.run("INSERT INTO invoices (card_id, close_month, closing_date, due_date) VALUES (1, '2027-01', '2027-01-10', '2027-01-10')")).toThrow() // vence no fechamento
+  })
+
+  test('cartão: só inteiros nos valores e dias, arquivado 0 ou 1', () => {
+    const card = (cols: string, vals: string) => () => db.run(`INSERT INTO cards (name, ${cols}) VALUES ('X', ${vals})`)
+    expect(card('limit_cents, closing_day, due_day', '1.5, 10, 20')).toThrow()
+    expect(card('limit_cents, closing_day, due_day', "'muito', 10, 20")).toThrow()
+    expect(card('limit_cents, closing_day, due_day', 'NULL, 10, 20')).toThrow()
+    expect(card('closing_day, due_day', '10.5, 20')).toThrow()
+    expect(card('closing_day, due_day', "'dez', 20")).toThrow()
+    expect(card('closing_day, due_day', '10, NULL')).toThrow()
+    expect(card('closing_day, due_day, archived', '10, 20, 2')).toThrow()
+    expect(card('closing_day, due_day, archived', '10, 20, NULL')).toThrow()
+    expect(card('limit_cents, closing_day, due_day, archived', '500000, 31, 1, 1')).not.toThrow()
+  })
+
+  test('fatura: mês e datas que existem, fechamento dentro do mês da fatura', () => {
+    const inv = (m: string, c: string, d: string) => () =>
+      db.run(`INSERT INTO invoices (card_id, close_month, closing_date, due_date) VALUES (1, ${m}, ${c}, ${d})`)
+    expect(inv("'2027-13'", "'2027-01-10'", "'2027-01-20'")).toThrow()
+    expect(inv("'2027-1'", "'2027-01-10'", "'2027-01-20'")).toThrow()
+    expect(inv('NULL', "'2027-01-10'", "'2027-01-20'")).toThrow()
+    expect(inv("'2027-01'", "'2027-02-10'", "'2027-02-20'")).toThrow() // fecha em outro mês
+    expect(inv("'2027-02'", "'2027-02-30'", "'2027-03-10'")).toThrow() // dia que não existe
+    expect(inv("'2027-01'", "'2027-01-10'", "'amanhã'")).toThrow()
+    expect(inv("'2027-01'", "'2027-01-10'", 'NULL')).toThrow()
+    expect(inv("'2027-01'", "'2027-01-31'", "'2027-02-10'")).not.toThrow()
+  })
+
+  test('recorrência: inteiros, interruptores 0 ou 1 e datas que existem', () => {
+    const rec = (cols: string, vals: string) => () =>
+      db.run(`INSERT INTO recurrences (kind, account_id, category_id, description, unit, start_date, ${cols}) VALUES ('despesa', 1, 1, 'x', 'mes', '2026-12-05', ${vals})`)
+    expect(rec('every', '1.5')).toThrow()
+    expect(rec('every', "'2'")).not.toThrow() // texto numérico vira inteiro pela afinidade da coluna
+    expect(rec('every', "'duas'")).toThrow()
+    expect(rec('every', '0')).toThrow()
+    expect(rec('auto', '2')).toThrow()
+    expect(rec('paused', '-1')).toThrow()
+    expect(rec('auto', 'NULL')).toThrow()
+    expect(rec('end_date', "'2027-02-29'")).toThrow()
+    expect(rec('end_date', 'NULL')).not.toThrow()
+    expect(rec('generated_through', "'ontem'")).toThrow()
+    expect(rec('generated_through', "'2026-12-31'")).not.toThrow()
+    expect(() => db.run("INSERT INTO recurrences (kind, account_id, category_id, description, unit, start_date) VALUES ('despesa', 1, 1, 'x', 'mes', '2026-12-32')")).toThrow()
+    expect(() => db.run("INSERT INTO recurrences (kind, account_id, category_id, description, unit, start_date) VALUES ('despesa', 1, 1, 'x', 'quinzena', '2026-12-05')")).toThrow()
+  })
+
+  test('valores da recorrência: um por data, positivos, inteiros, com data que existe', () => {
+    db.run("INSERT INTO recurrences (kind, account_id, category_id, description, unit, start_date) VALUES ('despesa', 1, 1, 'a', 'mes', '2026-12-05')")
+    db.run("INSERT INTO recurrences (kind, account_id, category_id, description, unit, start_date) VALUES ('despesa', 1, 1, 'b', 'mes', '2026-12-05')")
+    const amount = (rid: number, d: string, v: string) => () => db.run(`INSERT INTO recurrence_amounts VALUES (${rid}, ${d}, ${v})`)
+    expect(amount(1, "'2026-12-05'", '1000')).not.toThrow()
+    expect(amount(1, "'2026-12-05'", '2000')).toThrow() // mesma data
+    expect(amount(2, "'2026-12-05'", '2000')).not.toThrow()
+    expect(amount(1, "'2027-01-05'", '0')).toThrow()
+    expect(amount(1, "'2027-01-05'", '10.5')).toThrow()
+    expect(amount(1, "'2027-01-05'", 'NULL')).toThrow()
+    expect(amount(1, "'2027-02-30'", '1000')).toThrow()
+    expect(amount(1, 'NULL', '1000')).toThrow()
+    expect(amount(99, "'2027-01-05'", '1000')).toThrow() // recorrência que não existe
   })
 })
 

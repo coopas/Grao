@@ -12,29 +12,39 @@ import type { Migration } from '../migrate'
 // desligado. Cada passo é um comando separado; qualquer erro desfaz a transação inteira e o banco
 // continua na v1, com tudo o que tinha.
 
+/** Inteiro de verdade (nem texto, nem real, nem NULL). */
+const int = (col: string) => `typeof(${col}) = 'integer'`
+/** 'AAAA-MM-DD' que existe no calendário (o SQLite normaliza 30/02, e a comparação recusa); NULL passa. */
+const date = (col: string) => `date(${col}) IS ${col}`
+/** 'AAAA-MM' de um mês que existe. */
+const month = (col: string) => `length(${col}) = 7 AND date(${col} || '-01') IS ${col} || '-01'`
+
 const STEPS: readonly string[] = [
   // 1. Etiquetas dos lançamentos guardadas fora da tabela que depende de `transactions`.
   'CREATE TABLE transaction_tags_v1 AS SELECT * FROM transaction_tags',
   'DROP TABLE transaction_tags',
 
-  // 2. Tabelas novas.
+  // 2. Tabelas novas. Toda CHECK é escrita para nunca dar NULL (no SQLite, CHECK que dá NULL passa):
+  // cada coluna anulável de que um ramo depende aparece com IS NULL / IS NOT NULL, e `IS` no lugar de `=`.
   `CREATE TABLE cards (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
-    limit_cents INTEGER NOT NULL DEFAULT 0 CHECK (limit_cents >= 0),
-    closing_day INTEGER NOT NULL CHECK (closing_day BETWEEN 1 AND 31),
-    due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+    limit_cents INTEGER NOT NULL DEFAULT 0 CHECK (${int('limit_cents')} AND limit_cents >= 0),
+    closing_day INTEGER NOT NULL CHECK (${int('closing_day')} AND closing_day BETWEEN 1 AND 31),
+    due_day INTEGER NOT NULL CHECK (${int('due_day')} AND due_day BETWEEN 1 AND 31),
     pay_account_id INTEGER REFERENCES accounts(id),
     art_key TEXT,
-    archived INTEGER NOT NULL DEFAULT 0
+    archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
   )`,
   `CREATE TABLE invoices (
     id INTEGER PRIMARY KEY,
     card_id INTEGER NOT NULL REFERENCES cards(id),
-    close_month TEXT NOT NULL,
-    closing_date TEXT NOT NULL,
-    due_date TEXT NOT NULL,
+    close_month TEXT NOT NULL CHECK (${month('close_month')}),
+    closing_date TEXT NOT NULL CHECK (${date('closing_date')}),
+    due_date TEXT NOT NULL CHECK (${date('due_date')}),
     UNIQUE (card_id, close_month),
+    UNIQUE (id, card_id), -- alvo das chaves (fatura, cartão) de transactions
+    CHECK (substr(closing_date, 1, 7) = close_month),
     CHECK (due_date > closing_date)
   )`,
   `CREATE TABLE recurrences (
@@ -47,12 +57,12 @@ const STEPS: readonly string[] = [
     description TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
     unit TEXT NOT NULL CHECK (unit IN ('dia','semana','mes','ano')),
-    every INTEGER NOT NULL DEFAULT 1 CHECK (every BETWEEN 1 AND 99),
-    start_date TEXT NOT NULL,
-    end_date TEXT,
-    auto INTEGER NOT NULL DEFAULT 0,
-    paused INTEGER NOT NULL DEFAULT 0,
-    generated_through TEXT,
+    every INTEGER NOT NULL DEFAULT 1 CHECK (${int('every')} AND every BETWEEN 1 AND 99),
+    start_date TEXT NOT NULL CHECK (${date('start_date')}),
+    end_date TEXT CHECK (${date('end_date')}),
+    auto INTEGER NOT NULL DEFAULT 0 CHECK (auto IN (0, 1)),
+    paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
+    generated_through TEXT CHECK (${date('generated_through')}),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (
       (kind = 'transferencia' AND account_id IS NOT NULL AND dest_account_id IS NOT NULL AND dest_account_id <> account_id
@@ -65,12 +75,13 @@ const STEPS: readonly string[] = [
   )`,
   `CREATE TABLE recurrence_amounts (
     recurrence_id INTEGER NOT NULL REFERENCES recurrences(id) ON DELETE CASCADE,
-    from_date TEXT NOT NULL,
-    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    from_date TEXT NOT NULL CHECK (${date('from_date')}),
+    amount_cents INTEGER NOT NULL CHECK (${int('amount_cents')} AND amount_cents > 0),
     PRIMARY KEY (recurrence_id, from_date)
   )`,
 
   // 3. `transactions` refeita: conta opcional, cartão, fatura, parcelas e ocorrência de recorrência.
+  // As colunas da v1 mantêm as regras da v1 (dados já gravados têm de passar); as novas são estritas.
   `CREATE TABLE transactions_new (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('despesa','receita','transferencia')),
@@ -87,12 +98,16 @@ const STEPS: readonly string[] = [
     card_id INTEGER REFERENCES cards(id),
     dest_card_id INTEGER REFERENCES cards(id),
     invoice_id INTEGER REFERENCES invoices(id),
-    invoice_moved INTEGER NOT NULL DEFAULT 0,
+    invoice_moved INTEGER NOT NULL DEFAULT 0 CHECK (invoice_moved IN (0, 1)),
     installment_group INTEGER,
     installment_number INTEGER,
     installment_count INTEGER,
     recurrence_id INTEGER REFERENCES recurrences(id) ON DELETE SET NULL,
-    recurrence_date TEXT,
+    recurrence_date TEXT CHECK (${date('recurrence_date')}),
+    -- A fatura é do próprio cartão: da compra/estorno (card_id) ou do pagamento (dest_card_id).
+    -- Chave composta com alguma coluna NULL não é conferida: cada uma vale só para o seu tipo de linha.
+    FOREIGN KEY (invoice_id, card_id) REFERENCES invoices (id, card_id),
+    FOREIGN KEY (invoice_id, dest_card_id) REFERENCES invoices (id, card_id),
     CHECK (
       (kind = 'transferencia' AND account_id IS NOT NULL AND card_id IS NULL AND category_id IS NULL AND (
          (dest_account_id IS NOT NULL AND dest_card_id IS NULL AND dest_account_id <> account_id)
@@ -102,8 +117,12 @@ const STEPS: readonly string[] = [
       OR (account_id IS NULL AND card_id IS NOT NULL AND status = 'pago')))
     ),
     CHECK ((card_id IS NULL AND dest_card_id IS NULL) = (invoice_id IS NULL)),
+    CHECK (invoice_moved = 0 OR invoice_id IS NOT NULL),
     CHECK ((installment_group IS NULL AND installment_number IS NULL AND installment_count IS NULL) OR (
-      card_id IS NOT NULL AND kind = 'despesa' AND installment_count BETWEEN 2 AND 24 AND installment_number BETWEEN 1 AND installment_count))
+      ${int('installment_group')} AND ${int('installment_number')} AND ${int('installment_count')}
+      AND card_id IS NOT NULL AND kind = 'despesa'
+      AND installment_count BETWEEN 2 AND 24 AND installment_number BETWEEN 1 AND installment_count)),
+    CHECK (recurrence_id IS NULL OR recurrence_date IS NOT NULL)
   )`,
   `INSERT INTO transactions_new (id, kind, status, date, amount_cents, account_id, dest_account_id, category_id, description, notes, created_at, updated_at)
     SELECT id, kind, status, date, amount_cents, account_id, dest_account_id, category_id, description, notes, created_at, updated_at
