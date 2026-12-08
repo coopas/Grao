@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { ArrowLeftRight, Check, Copy, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Copy, Pencil, Trash2 } from 'lucide-react'
 import type { Account, Category, Transaction } from '@shared/types'
 import { Art } from '../../ui/Art'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
@@ -8,9 +8,12 @@ import styles from './TransactionRow.module.css'
 
 export interface RowActions {
   edit(tx: Transaction): void
-  duplicate(tx: Transaction): void
+  /** Sem ela, a linha não oferece "Duplicar". */
+  duplicate?(tx: Transaction): void
   remove(tx: Transaction): void
-  markPaid(tx: Transaction): void
+  markPaid?(tx: Transaction): void
+  /** Compra no cartão: para a fatura anterior (-1) ou seguinte (1). */
+  move?(tx: Transaction, direction: -1 | 1): void
 }
 
 interface TransactionRowProps {
@@ -18,17 +21,22 @@ interface TransactionRowProps {
   accounts: Map<number, Account>
   categories: Category[]
   actions: RowActions
+  /** Nome do cartão de uma compra no cartão; `null` esconde o "onde" (dentro da própria fatura). */
+  cardName?: string | null
 }
 
 const MAX_TAGS = 3
 
 /** Uma linha da lista. Leve de propósito: sem animação por linha, só CSS. */
-export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions }: TransactionRowProps) {
+export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName }: TransactionRowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const parent = category?.parentId == null ? undefined : categories.find((c) => c.id === category.parentId)
   const account = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
   const isTransfer = tx.kind === 'transferencia'
-  const where = isTransfer ? `${account} → ${accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta'}` : account
+  const where =
+    tx.cardId !== null ? (cardName === undefined ? 'Cartão' : cardName)
+    : isTransfer ? `${account} → ${accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta'}`
+    : account
   const categoryName = category ? (parent ? `${parent.name} › ${category.name}` : category.name) : ''
   const title = tx.description || (isTransfer ? 'Transferência' : (category?.name ?? 'Lançamento'))
   const pending = tx.status === 'pendente'
@@ -50,7 +58,17 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
         <span className={styles.title}>{title}</span>
         <span className={styles.meta}>
           {!isTransfer && categoryName && tx.description && <span>{categoryName}</span>}
-          <span>{where}</span>
+          {where && <span>{where}</span>}
+          {tx.installment && (
+            <span className={styles.badge} title={`Parcela ${tx.installment.number} de ${tx.installment.count}`}>
+              {tx.installment.number}/{tx.installment.count}
+            </span>
+          )}
+          {tx.invoiceMoved && (
+            <span className={styles.badge} title="Movida à mão para outra fatura">
+              movida
+            </span>
+          )}
           {tx.tags.slice(0, MAX_TAGS).map((tag) => (
             <span key={tag} className={styles.tag}>
               {tag}
@@ -67,18 +85,30 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
           <button type="button" className={styles.tool} aria-label={`Editar ${title}`} title="Editar" onClick={() => actions.edit(tx)}>
             <Pencil size={15} strokeWidth={1.75} aria-hidden />
           </button>
-          <button type="button" className={styles.tool} aria-label={`Duplicar ${title}`} title="Duplicar" onClick={() => actions.duplicate(tx)}>
-            <Copy size={15} strokeWidth={1.75} aria-hidden />
-          </button>
+          {actions.move && (
+            <>
+              <button type="button" className={styles.tool} aria-label={`Mover ${title} para a fatura anterior`} title="Mover para a fatura anterior" onClick={() => actions.move?.(tx, -1)}>
+                <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
+              </button>
+              <button type="button" className={styles.tool} aria-label={`Mover ${title} para a fatura seguinte`} title="Mover para a fatura seguinte" onClick={() => actions.move?.(tx, 1)}>
+                <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+              </button>
+            </>
+          )}
+          {actions.duplicate && (
+            <button type="button" className={styles.tool} aria-label={`Duplicar ${title}`} title="Duplicar" onClick={() => actions.duplicate?.(tx)}>
+              <Copy size={15} strokeWidth={1.75} aria-hidden />
+            </button>
+          )}
           <button type="button" className={styles.tool} aria-label={`Excluir ${title}`} title="Excluir" onClick={() => actions.remove(tx)}>
             <Trash2 size={15} strokeWidth={1.75} aria-hidden />
           </button>
         </span>
 
-        {pending && (
+        {pending && actions.markPaid && (
           <>
             <span className={styles.seal}>Pendente</span>
-            <button type="button" className={styles.pay} aria-label="Marcar como pago" onClick={() => actions.markPaid(tx)}>
+            <button type="button" className={styles.pay} aria-label="Marcar como pago" onClick={() => actions.markPaid?.(tx)}>
               <Check size={14} strokeWidth={2} aria-hidden />
               <span className={styles.payLong} aria-hidden>
                 Marcar como pago

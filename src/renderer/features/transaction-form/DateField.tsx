@@ -8,10 +8,12 @@ interface DateFieldProps {
   onChange(value: ISODate): void
   invalid?: boolean
   describedBy?: string
+  /** Última data aceita (ex.: hoje, num pagamento); sem ela, o limite geral dos lançamentos. */
+  max?: ISODate
 }
 
 /** Campo de data do sistema (dd/mm/aaaa em pt-BR, com o calendário dele) e atalhos "Hoje" e "Ontem". */
-export function DateField({ id, value, onChange, invalid, describedBy }: DateFieldProps) {
+export function DateField({ id, value, onChange, invalid, describedBy, max = TX_DATE_MAX }: DateFieldProps) {
   const today = useToday()
   const yesterday = yesterdayLocal(localDate(today))
   return (
@@ -23,7 +25,7 @@ export function DateField({ id, value, onChange, invalid, describedBy }: DateFie
           className={styles.dateInput}
           value={value}
           min={TX_DATE_MIN}
-          max={TX_DATE_MAX}
+          max={max}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
           onChange={(event) => onChange(event.target.value)}

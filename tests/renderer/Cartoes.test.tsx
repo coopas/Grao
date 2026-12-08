@@ -7,7 +7,9 @@ import type { InvoiceView } from '../../src/shared/types'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
-  cards: { list: vi.fn(), create: vi.fn(), update: vi.fn(), invoices: vi.fn(), choices: vi.fn(), pay: vi.fn() }
+  cards: { list: vi.fn(), create: vi.fn(), update: vi.fn(), invoices: vi.fn(), choices: vi.fn(), pay: vi.fn() },
+  categories: { list: vi.fn() },
+  transactions: { list: vi.fn() }
 }))
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
@@ -21,6 +23,8 @@ import { ToastProvider } from '../../src/renderer/ui/Toast'
 const grao = (window as unknown as { grao: Partial<GraoApi> }).grao
 grao.accounts = api.accounts as unknown as GraoApi['accounts']
 grao.cards = api.cards as unknown as GraoApi['cards']
+grao.categories = api.categories as unknown as GraoApi['categories']
+grao.transactions = api.transactions as unknown as GraoApi['transactions']
 
 const nubankConta = { id: 1, name: 'Nubank', type: 'corrente', initialBalanceCents: 100000, archived: false, balanceCents: 100000 }
 
@@ -28,7 +32,7 @@ function invoice(over: Partial<InvoiceView>): InvoiceView {
   return {
     id: 11, cardId: 1, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20',
     purchasesCents: 0, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 0, remainingCents: 0, state: 'aberta',
-    rolledOver: false, rolledToMonth: null,
+    rolledOver: false, rolledToMonth: null, ownRemainingCents: 0, dueCents: 0,
     ...over
   }
 }
@@ -64,6 +68,8 @@ beforeEach(() => {
   api.cards.create.mockReset()
   api.cards.update.mockReset()
   api.cards.invoices.mockReset().mockResolvedValue({ ok: true, value: [] })
+  api.categories.list.mockReset().mockResolvedValue([])
+  api.transactions.list.mockReset().mockResolvedValue({ rows: [], total: 0 })
 })
 
 afterEach(() => {
@@ -134,7 +140,7 @@ test('comprometido negativo ou zero aparece como R$ 0,00; sem limite, "Limite n�
 test('fatura vencida aparece em palavras, na cor dos valores negativos', async () => {
   api.cards.list.mockResolvedValue([
     card({
-      due: invoice({ id: 9, closeMonth: '2026-12', closingDate: '2026-12-01', dueDate: '2026-12-05', remainingCents: 20_000, state: 'vencida' })
+      due: invoice({ id: 9, closeMonth: '2026-12', closingDate: '2026-12-01', dueDate: '2026-12-05', remainingCents: 20_000, dueCents: 20_000, state: 'vencida' })
     })
   ])
   renderCartoes()
@@ -145,7 +151,7 @@ test('fatura vencida aparece em palavras, na cor dos valores negativos', async (
 
 test('fatura com o saldo levado adiante nunca aparece como vencida', async () => {
   const rolled = {
-    ...invoice({ id: 9, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20', totalCents: 30_000, paymentsCents: 10_000, remainingCents: 20_000, state: 'vencida' }),
+    ...invoice({ id: 9, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20', purchasesCents: 30_000, totalCents: 30_000, paymentsCents: 10_000, remainingCents: 20_000, state: 'vencida' }),
     rolledOver: true, rolledToMonth: '2026-12'
   }
   const current = invoice({ id: 11, previousCents: 20_000, totalCents: 25_000, remainingCents: 25_000 })
@@ -157,10 +163,12 @@ test('fatura com o saldo levado adiante nunca aparece como vencida', async () =>
   expect(screen.queryByText(/vencida/)).toBeNull()
 
   await userEvent.click(screen.getByRole('button', { name: 'Roxinho' }))
-  const row = (await screen.findByText('Fatura de novembro')).closest('li') as HTMLElement
-  expect(row).toHaveTextContent('Saldo de R$ 200,00 levado para a fatura de dezembro')
-  expect(within(row).getByText('Fechada')).toBeInTheDocument()
-  expect(within(row).queryByText('Vencida')).toBeNull()
+  await userEvent.click(await screen.findByRole('button', { name: 'Fatura de novembro, fechada' }))
+  const panel = await screen.findByRole('region', { name: 'Fatura de novembro' })
+  expect(panel).toHaveTextContent('Saldo de R$ 200,00 levado para a fatura de dezembro')
+  expect(within(panel).getByText('Fechada')).toBeInTheDocument()
+  expect(within(panel).queryByText('Vencida')).toBeNull()
+  expect(within(panel).queryByRole('button', { name: /Pagar/ })).toBeNull()
 })
 
 test('erro de código vira mensagem no campo e mantém a gaveta aberta', async () => {
@@ -285,25 +293,24 @@ test('arquivados ficam na seção recolhida e voltam sem confirmação', async (
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-test('clicar no cartão abre o detalhe com as faturas por nome, estado e total', async () => {
+test('clicar no cartão abre o detalhe com a faixa das faturas por nome e estado', async () => {
   api.cards.list.mockResolvedValue([card()])
   api.cards.invoices.mockResolvedValue({
     ok: true,
     value: [
       invoice({ id: 10, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20', totalCents: 12_000, state: 'paga' }),
-      invoice({ id: 11, purchasesCents: 30_000, totalCents: 30_000, remainingCents: 30_000 }),
+      invoice({ id: 11, purchasesCents: 30_000, totalCents: 30_000, remainingCents: 30_000, dueCents: 30_000 }),
       invoice({ id: 12, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-20', totalCents: 10_000, state: 'aberta' })
     ]
   })
   renderCartoes()
   await userEvent.click(await screen.findByRole('button', { name: 'Roxinho' }))
   expect(await screen.findByRole('heading', { name: 'Roxinho' })).toBeInTheDocument()
-  const rows = await screen.findAllByRole('listitem')
-  expect(rows[0]).toHaveTextContent('Fatura de novembro')
-  expect(rows[0]).toHaveTextContent('Paga')
-  expect(rows[1]).toHaveTextContent('R$ 300,00')
-  expect(rows[2]).toHaveTextContent('Fatura de janeiro de 2027')
-  expect(rows[2]).toHaveTextContent('Aberta')
+  const strip = await screen.findByRole('navigation', { name: 'Faturas do cartão' })
+  expect(within(strip).getByRole('button', { name: 'Fatura de novembro, paga' })).toBeInTheDocument()
+  expect(within(strip).getByRole('button', { name: 'Fatura de dezembro, aberta' })).toHaveAttribute('aria-current', 'true')
+  expect(within(strip).getByRole('button', { name: 'Fatura de janeiro de 2027, prevista' })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Fatura de dezembro' })).toHaveTextContent('Falta pagarR$ 300,00')
   await userEvent.click(screen.getByRole('button', { name: 'Cartões' }))
   expect(await screen.findByRole('heading', { name: 'Cartões' })).toBeInTheDocument()
 })

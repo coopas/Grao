@@ -24,6 +24,10 @@ interface ToastItem {
 
 interface ToastApi {
   show(message: string, action?: ToastAction): void
+  /** Como `show` com ação, devolvendo o id do aviso (para `dismiss`). */
+  showAction(message: string, action: ToastAction): number
+  /** Tira o aviso da tela (um "Desfazer" que deixou de valer). */
+  dismiss(id: number): void
 }
 
 const ToastContext = createContext<ToastApi | null>(null)
@@ -102,20 +106,25 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const dismiss = useCallback((id: number) => setItems((list) => list.filter((t) => t.id !== id)), [])
 
-  const api = useMemo<ToastApi>(
-    () => ({
+  const api = useMemo<ToastApi>(() => {
+    const push = (message: string, action?: ToastAction): number => {
+      const stamp = nextId.current++
+      setItems((list) => {
+        // Só avisos sem ação se juntam: cada "Desfazer" desfaz uma coisa diferente e precisa ficar.
+        const same = action ? undefined : list.find((t) => t.message === message && !t.action)
+        if (same) return list.map((t) => (t === same ? { ...t, stamp } : t))
+        return [...list, { id: stamp, message, action, stamp }].slice(-MAX_TOASTS)
+      })
+      return stamp
+    }
+    return {
       show(message, action) {
-        const stamp = nextId.current++
-        setItems((list) => {
-          // Só avisos sem ação se juntam: cada "Desfazer" desfaz uma coisa diferente e precisa ficar.
-          const same = action ? undefined : list.find((t) => t.message === message && !t.action)
-          if (same) return list.map((t) => (t === same ? { ...t, stamp } : t))
-          return [...list, { id: stamp, message, action, stamp }].slice(-MAX_TOASTS)
-        })
-      }
-    }),
-    []
-  )
+        push(message, action)
+      },
+      showAction: push,
+      dismiss
+    }
+  }, [dismiss])
 
   return (
     <ToastContext.Provider value={api}>

@@ -1,0 +1,479 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.notice {
+  color: var(--muted);
+  font-size: var(--fs-body);
+}
+
+/* Faixa de faturas: anterior, os meses (pelo vencimento) e a seguinte. */
+.strip {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1);
+  border-radius: var(--r-full);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+}
+
+.step {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.step:hover:not(:disabled) {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.step:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.step:focus-visible,
+.month:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.months {
+  flex: 1;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.month {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 52px;
+  padding: var(--s-1) var(--s-3) 5px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.month:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.month[data-role='prevista'] {
+  color: var(--muted);
+}
+
+.month[aria-current='true'] {
+  background: var(--pill-solid);
+  box-shadow: var(--shadow-pill);
+  color: var(--ink);
+}
+
+.monthName {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.monthName small {
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+  color: var(--muted);
+}
+
+/* Marca do mês: aberta (destaque), a pagar (tinta), vencida (vermelho); as outras, nada. */
+.dot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-full);
+  background: transparent;
+}
+
+.dot[data-mark='aberta'] {
+  background: var(--accent);
+}
+
+.dot[data-mark='deve'] {
+  background: var(--ink-soft);
+}
+
+.dot[data-mark='vencida'] {
+  background: var(--negative);
+}
+
+/* A fatura escolhida */
+.panel {
+  padding: var(--s-6) var(--s-6) var(--s-5);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-card), var(--inset-top);
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-5);
+  flex-wrap: wrap;
+}
+
+.titleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.title {
+  font-size: 22px;
+  font-weight: var(--fw-regular);
+  letter-spacing: -0.01em;
+}
+
+.dates {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.state {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--chip);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
+  color: var(--ink-soft);
+}
+
+.state[data-state='aberta'] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.state[data-state='prevista'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.state[data-state='vencida'] {
+  background: var(--negative-soft);
+  color: var(--negative);
+}
+
+/* O que falta: o ponto focal da fatura. */
+.focal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--s-2);
+  margin-left: auto;
+}
+
+.focalLabel {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.figure {
+  font-size: var(--fs-figure);
+}
+
+.focal[data-kind='credito'] .figure {
+  color: var(--positive);
+}
+
+.focal[data-kind='paga'] .figure,
+.focal[data-kind='nada'] .figure,
+.focal[data-kind='levado'] .figure {
+  color: var(--muted);
+}
+
+/* Extrato: as linhas que somam até o resultado. */
+.statement {
+  display: flex;
+  flex-direction: column;
+  margin: var(--s-5) 0 0;
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line);
+}
+
+.line,
+.result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-2) 0;
+}
+
+.line dt,
+.result dt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+.line dt small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.line dd,
+.result dd {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.result {
+  margin-top: var(--s-1);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line-strong);
+}
+
+.result dt {
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
+}
+
+.result dd {
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-semibold);
+}
+
+.result[data-kind='credito'] dd {
+  color: var(--positive);
+}
+
+.note {
+  margin-top: var(--s-2);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.pay {
+  margin-top: var(--s-2);
+}
+
+/* Fatura vazia: calma, dentro da área da fatura. */
+.calm {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-top: var(--s-5);
+  padding: var(--s-5);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px dashed var(--well-edge);
+  font-size: var(--fs-body);
+  color: var(--muted);
+}
+
+.calm svg {
+  flex: none;
+  color: var(--faint);
+}
+
+/* Compras e pagamentos */
+.list {
+  border-radius: var(--r-lg);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-card), var(--inset-top);
+  overflow: hidden;
+}
+
+.listHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-5) var(--s-2);
+}
+
+.listHeader h3 {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+}
+
+.listHeader span {
+  font-size: var(--fs-label);
+  color: var(--muted);
+  text-align: right;
+}
+
+.day {
+  padding: var(--s-2) var(--s-5) var(--s-1);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--ink-soft);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: var(--s-2) 0 var(--s-3);
+}
+
+.payment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  min-height: 52px;
+  padding: var(--s-2) var(--s-4) var(--s-2) var(--s-5);
+  border-top: 1px solid var(--line);
+}
+
+.paymentText {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-body);
+}
+
+.paymentText small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.paymentAmount {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tool:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.tool:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* Confirmação (excluir parcela, mexer em fatura fechada) */
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.confirmText {
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.confirmAmount {
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.scopes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-2);
+  margin-top: var(--s-1);
+}
+
+.scope {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-md);
+  background: var(--pill);
+  box-shadow: var(--shadow-pill);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.scope small {
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+  color: var(--muted);
+}
+
+.scope:hover {
+  background: var(--pill-solid);
+}
+
+.scope:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.confirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}

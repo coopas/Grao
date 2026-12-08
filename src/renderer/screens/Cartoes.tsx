@@ -2,14 +2,13 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertCircle, Archive, ArchiveRestore, ChevronDown, ChevronLeft, CreditCard, Pencil, Plus } from 'lucide-react'
 import type { CardSummary } from '@shared/api'
-import type { ISODate } from '@shared/dates'
-import type { InvoiceView } from '@shared/types'
 import { formatBRL } from '@shared/money'
 import { callApi, grao } from '../api'
 import { cardArt, CardForm } from '../features/card-form/CardForm'
-import { dayOf, dueWords, invoiceTitle, STATE_TEXT } from '../features/invoice/invoiceText'
+import { dayOf, dueWords, invoiceTitle } from '../features/invoice/invoiceText'
+import { CardInvoices } from '../features/invoice/InvoiceView'
 import { closeCard, openCard, useCardFocus } from '../nav'
-import { invalidateAll, useCards, useInvoices } from '../queries'
+import { invalidateAll, useCards } from '../queries'
 import { useToday } from '../today'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
@@ -25,8 +24,6 @@ import styles from './Cartoes.module.css'
 
 /** `null` fecha a gaveta; `'new'` cria; um cartão edita. */
 type DrawerState = null | 'new' | CardSummary
-
-const SHORT_DATE = (d: ISODate) => `${d.slice(8, 10)}/${d.slice(5, 7)}`
 
 export function Cartoes() {
   const { data: cards, isError } = useCards()
@@ -213,7 +210,7 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
   const used = Math.max(0, owedCents) + Math.max(0, committedCents)
   const over = availableCents !== null && availableCents < 0
   // Só `due` diz o que está a pagar; uma fatura com o saldo levado adiante nunca é cobrada.
-  const due = card.due && !card.due.rolledOver && card.due.remainingCents > 0 ? card.due : null
+  const due = card.due && !card.due.rolledOver && card.due.dueCents > 0 ? card.due : null
 
   return (
     <Card className={styles.tile}>
@@ -247,7 +244,7 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
           {due.state === 'vencida' && <AlertCircle size={15} strokeWidth={1.75} aria-hidden />}
           <span>
             {invoiceTitle(due, today)} {due.state === 'vencida' ? '' : 'fechada · '}
-            {dueWords(due.dueDate, today)} · falta <span className={styles.nowrap}>{formatBRL(due.remainingCents)}</span>
+            {dueWords(due.dueDate, today)} · falta <span className={styles.nowrap}>{formatBRL(due.dueCents)}</span>
           </span>
         </p>
       )}
@@ -310,19 +307,8 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
   )
 }
 
-/** "Saldo de R$ 120,00 levado para a fatura de janeiro", ou `null` se a fatura não teve o saldo levado. */
-function rolledInfo(inv: InvoiceView, all: InvoiceView[], today: ISODate): string | null {
-  if (!inv.rolledOver) return null
-  const target = inv.rolledToMonth ? all.find((v) => v.closeMonth === inv.rolledToMonth) : undefined
-  const where = target ? invoiceTitle(target, today).replace(/^Fatura/, 'fatura') : 'fatura seguinte'
-  return inv.remainingCents > 0 ? `Saldo de ${formatBRL(inv.remainingCents)} levado para a ${where}` : `Saldo levado para a ${where}`
-}
-
-/** Detalhe do cartão (provisório): as faturas com nome, estado e total. A Tarefa 11 troca por a fatura completa. */
+/** Detalhe do cartão: as faturas, uma por vez (ver `CardInvoices`). */
 function CardDetail({ card, invoiceId, onEdit }: { card: CardSummary; invoiceId?: number; onEdit(): void }) {
-  const today = useToday()
-  const { data: invoices, isError } = useInvoices(card.id)
-
   return (
     <>
       <button type="button" className={styles.back} onClick={closeCard}>
@@ -338,38 +324,7 @@ function CardDetail({ card, invoiceId, onEdit }: { card: CardSummary; invoiceId?
           </Button>
         }
       />
-      <Card label="Faturas e as compras de cada uma" className={styles.invoices}>
-        {isError && <p className={styles.notice}>Não foi possível carregar as faturas.</p>}
-        {invoices && invoices.length === 0 && <p className={styles.notice}>Nenhuma fatura ainda.</p>}
-        {invoices && invoices.length > 0 && (
-          <ul className={styles.invoiceList}>
-            {invoices.map((inv) => {
-              const rolled = rolledInfo(inv, invoices, today)
-              // Saldo levado para a fatura seguinte: fechada, nunca vencida nem a pagar.
-              const state = rolled && inv.state === 'vencida' ? 'fechada' : inv.state
-              return (
-                <li key={inv.id} className={styles.invoiceRow} data-selected={inv.id === invoiceId || undefined}>
-                  <span className={styles.invoiceText}>
-                    <span className={styles.invoiceTitle}>{invoiceTitle(inv, today)}</span>
-                    <small>
-                      fecha {SHORT_DATE(inv.closingDate)} · vence {SHORT_DATE(inv.dueDate)}
-                      {(state === 'fechada' || state === 'vencida') && !rolled && inv.remainingCents > 0
-                        ? ` · falta ${formatBRL(inv.remainingCents)}`
-                        : ''}
-                    </small>
-                    {rolled && <small>{rolled}</small>}
-                  </span>
-                  <span className={styles.state} data-state={state}>
-                    {STATE_TEXT[state]}
-                  </span>
-                  {/* As compras da própria fatura: o total de cada uma carrega o saldo da anterior e se repetiria. */}
-                  <span className={styles.amount}>{formatBRL(inv.purchasesCents - inv.creditsCents)}</span>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </Card>
+      <CardInvoices card={card} focusId={invoiceId} />
     </>
   )
 }

@@ -65,17 +65,24 @@
   color: var(--muted);
 }
 
-.meta > span:not(.tag) + span:not(.tag)::before {
+.meta > span:not(.tag, .badge) + span:not(.tag, .badge)::before {
   content: '·';
   margin-right: var(--s-2);
 }
 
-.tag {
+.tag,
+.badge {
   padding: 0 var(--s-2);
   border-radius: var(--r-full);
   background: var(--chip);
   color: var(--ink-soft);
   line-height: 18px;
+}
+
+/* Parcela ("2/6") e "movida": selo quieto, algarismos alinhados. */
+.badge {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-small);
 }
 
 .end {

@@ -1,0 +1,105 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.form [role='radiogroup'] {
+  display: flex;
+  width: 100%;
+}
+
+.form [role='radio'] {
+  flex: 1;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.labelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.label {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.text {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+/* "Total": atalho para o que falta, como as fichas de data. */
+.chip {
+  height: 28px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-full);
+  background: var(--pill);
+  box-shadow: var(--shadow-pill);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover {
+  color: var(--ink);
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+  box-shadow: none;
+}
+
+.chip:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.hint {
+  font-size: var(--fs-label);
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.error {
+  font-size: var(--fs-label);
+  color: var(--negative);
+}
+
+/* O que acontece, numa frase, logo antes de confirmar. */
+.summary {
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.amount {
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-1);
+}
