@@ -297,6 +297,13 @@ export function recurrenceRemoval(v: unknown): RecurrenceRemoval {
 }
 
 /** Faixa do calendário: datas reais, em ordem, de até CALENDAR_SPAN_MAX dias (contando as duas pontas). */
+/** Opções do calendário: `days` (sim/não) pede o total de cada dia até hoje. */
+export function calendarOptions(v: unknown): { days: boolean } {
+  if (v === undefined || v === null) return { days: false }
+  const o = obj(v, 'opções do calendário')
+  return { days: flag(o.days, 'dias') }
+}
+
 export function calendarRange(from: unknown, to: unknown): { from: ISODate; to: ISODate } {
   const f = txDate(from, 'data inicial')
   const t = txDate(to, 'data final')

@@ -1,18 +1,18 @@
 import { addDays, periodRange, type ISODate, type PeriodKind } from '@shared/dates'
-import type { CalendarItem, CardSummary, Dashboard, InvoiceChoice, RecurrenceSummary } from '@shared/api'
+import type { CalendarEntry, CardSummary, Dashboard, InvoiceChoice, RecurrenceSummary } from '@shared/api'
 import type { Card, InvoiceView, MonthKey, Transaction } from '@shared/types'
 import { totalBalance } from '@core/balances'
 import { cardPosition, cardsOwed, invoiceViews, isDue } from '@core/cards'
 import { addMonthsToKey, closingDate, dueDate, invoiceChoices, invoiceMonthFor } from '@core/cycle'
 import {
-  agenda, byAgendaOrder, forecast, monthToPay, netWorthSeries, pendingShown, periodSummary, spendingByCategory, upcoming
+  agenda, byAgendaOrder, forecast, monthFigures, netWorthSeries, pendingShown, periodSummary, spendingByCategory, upcoming
 } from '@core/summary'
 import type { Db } from './db/connection'
 import { listAccounts } from './repo/accounts'
 import { cardFlows, ensureInvoice, getCard, invoiceCredits, invoiceSums, listCards, listInvoices } from './repo/cards'
 import { listCategories } from './repo/categories'
 import { ATTENTION_REASON, listRecurrences } from './repo/recurrences'
-import { allTransactions, listTransactions } from './repo/transactions'
+import { allTransactions, calendarRows, daySums } from './repo/transactions'
 
 // O que as telas leem de uma vez (painel, cartões, calendário, recorrências), montado de agregados SQL e das
 // regras puras de `core/`. Os totais de cartão vêm de `cardFlows`/`invoiceSums`, nunca das linhas.
@@ -52,14 +52,21 @@ export function cardSummaries(db: Db, today: ISODate): CardSummary[] {
   return listCards(db).map((card) => {
     if (card.archived) {
       const openMonth = invoiceMonthFor(today, card.closingDay, listInvoices(db, card.id))
-      return { ...card, position: { owedCents: 0, committedCents: 0, availableCents: 0, openMonth }, current: null, due: null }
+      return {
+        ...card, position: { owedCents: 0, committedCents: 0, availableCents: 0, openMonth }, current: null, due: null,
+        unallocatedCents: 0, advanceCents: 0
+      }
     }
     const views = cardInvoices(db, card, today)
     const position = cardPosition(card, views, flows, today)
     return {
       ...card, position,
       current: views.find((v) => v.closeMonth === position.openMonth) ?? null,
-      due: views.find(isDue) ?? null
+      due: views.find(isDue) ?? null,
+      unallocatedCents: views.reduce((n, v) => n + (v.unallocatedCents ?? 0), 0),
+      // Abatimentos que a regra já pôs em faturas depois da aberta (as futuras).
+      advanceCents: views.filter((v) => v.closeMonth > position.openMonth)
+        .reduce((n, v) => n + (v.allocations ?? []).filter((m) => m.toMonth === v.closeMonth).reduce((k, m) => k + m.cents, 0), 0)
     }
   })
 }
@@ -97,6 +104,7 @@ export function dashboard(db: Db, kind: PeriodKind, ref: ISODate, today: ISODate
   // Pendentes de contas arquivadas não contam como "a pagar" (nem no contador, nem na agenda).
   const hiddenAccounts = new Set(accounts.filter((a) => a.archived).map((a) => a.id))
   const shown = txs.filter((t) => t.status !== 'pendente' || pendingShown(t, hiddenAccounts))
+  const month = monthFigures({ txs, recurrences, invoices, today, hiddenAccounts })
   return {
     totalCents: accountsCents - cardsNow.owedCents,
     accountsCents,
@@ -109,7 +117,10 @@ export function dashboard(db: Db, kind: PeriodKind, ref: ISODate, today: ISODate
     upcoming: upcoming(shown, today, 5),
     pendingCount: shown.filter((t) => t.status === 'pendente').length,
     agenda: agenda({ txs, recurrences, invoices, today, days: 30, limit: 6, hiddenAccounts }),
-    monthToPayCents: monthToPay({ txs, recurrences, invoices, today, hiddenAccounts })
+    monthToPayCents: month.toPayCents,
+    overdueBeforeMonthCents: month.payOverdueBeforeMonthCents,
+    monthToReceiveCents: month.toReceiveCents,
+    receiveOverdueBeforeMonthCents: month.receiveOverdueBeforeMonthCents
   }
 }
 
@@ -123,19 +134,9 @@ function takenBetween(db: Db, from: ISODate, to: ISODate): Set<string> {
   return new Set(rows.map((r) => `${r.id}|${r.d}`))
 }
 
-/** Lançamentos com data em [from, to], em blocos (a faixa já é curta). */
-function rowsBetween(db: Db, from: ISODate, to: ISODate): Transaction[] {
-  const out: Transaction[] = []
-  for (let offset = 0; ; offset += 500) {
-    const { rows } = listTransactions(db, { from, to, limit: 500, offset })
-    out.push(...rows)
-    if (rows.length < 500) return out
-  }
-}
-
-const CALENDAR_ORDER: Record<CalendarItem['type'], number> = { lancamento: 0, previsto: 1, fechamento: 2, fatura: 3 }
-const calendarKey = (i: CalendarItem): number =>
-  i.type === 'lancamento' ? i.tx.id : i.type === 'previsto' ? i.recurrenceId : i.invoiceId
+const CALENDAR_ORDER: Record<CalendarEntry['type'], number> = { dia: 0, lancamento: 1, previsto: 2, fechamento: 3, fatura: 4 }
+const calendarKey = (i: CalendarEntry): number =>
+  i.type === 'lancamento' ? i.tx.id : i.type === 'previsto' ? i.recurrenceId : i.type === 'dia' ? 0 : i.invoiceId
 
 /** Uma fatura sem nada (nem saldo anterior) não marca o calendário. */
 const hasActivity = (v: InvoiceView): boolean =>
@@ -143,20 +144,26 @@ const hasActivity = (v: InvoiceView): boolean =>
 
 /**
  * Itens dos dias de `from` a `to`: pendentes e cobranças de recorrência já lançadas, ocorrências previstas
- * (de amanhã em diante) e o fechamento e o vencimento das faturas dos cartões ativos. Consultas limitadas à
- * faixa, mais a agenda pura das recorrências.
+ * (de amanhã em diante), o fechamento e o vencimento das faturas dos cartões ativos e, com `days`, o total
+ * de cada dia até hoje (`DayItem`). Consultas limitadas à faixa (só as linhas que viram item; o resto do dia
+ * vem somado no SQL), mais a agenda pura das recorrências.
  */
-export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate): CalendarItem[] {
-  const items: CalendarItem[] = []
-  for (const tx of rowsBetween(db, from, to)) {
-    if (tx.status === 'pendente' || tx.recurrence) items.push({ type: 'lancamento', date: tx.date, tx })
+export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate, options: { days?: boolean } = {}): CalendarEntry[] {
+  const items: CalendarEntry[] = []
+  for (const tx of calendarRows(db, from, to)) items.push({ type: 'lancamento', date: tx.date, tx, amountCents: tx.amountCents })
+  if (options.days && from <= today) {
+    for (const d of daySums(db, from, to < today ? to : today)) items.push({ type: 'dia', ...d, amountCents: d.spentCents })
   }
   const tomorrow = addDays(today, 1)
   items.push(...forecast(listRecurrences(db, today), takenBetween(db, from, to), from > tomorrow ? from : tomorrow, to))
   for (const v of activeInvoices(db, listCards(db), today)) {
     if (!hasActivity(v)) continue
     const card = { cardId: v.cardId, cardName: v.cardName, invoiceId: v.id }
-    if (v.closingDate >= from && v.closingDate <= to) items.push({ type: 'fechamento', date: v.closingDate, ...card })
+    // Até fechar, o fechamento leva quanto a fatura tem até agora: o mesmo valor do vencimento dela.
+    const soFarCents = today >= v.closingDate ? null : v.dueCents > 0 ? v.dueCents : Math.max(0, v.ownRemainingCents)
+    if (v.closingDate >= from && v.closingDate <= to) {
+      items.push({ type: 'fechamento', date: v.closingDate, ...card, soFarCents, amountCents: soFarCents ?? 0 })
+    }
     // Vencimento com o que pagar por ela, nunca contando duas vezes: a fechada a pagar e a aberta com o seu
     // `dueCents`; as futuras com as próprias compras; uma fechada antiga só como "paga". A que passou o resto
     // para a seguinte não marca vencimento: o que falta vence com a seguinte.
@@ -164,10 +171,11 @@ export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate): Ca
     const closed = today >= v.closingDate
     if (closed && v.dueCents === 0 && v.state !== 'paga') continue
     const future = !closed && v.dueCents === 0
-    items.push({ type: 'fatura', date: v.dueDate, ...card, remainingCents: future ? Math.max(0, v.ownRemainingCents) : v.dueCents, state: v.state })
+    const amountCents = future ? Math.max(0, v.ownRemainingCents) : v.dueCents
+    items.push({ type: 'fatura', date: v.dueDate, ...card, remainingCents: amountCents, amountCents, state: v.state })
   }
   // Em ordem de data (o calendário não põe vencidos na frente).
-  return items.sort(byAgendaOrder<CalendarItem>('0000-00-00', calendarKey, (i) => CALENDAR_ORDER[i.type]))
+  return items.sort(byAgendaOrder<CalendarEntry>('0000-00-00', calendarKey, (i) => CALENDAR_ORDER[i.type]))
 }
 
 /** Recorrências com o total do mês de hoje (o que já foi lançado nele e o que ainda cai nele) e se pedem reparo. */

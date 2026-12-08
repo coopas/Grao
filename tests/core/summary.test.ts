@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { agenda, monthToPay, netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
-import type { AgendaItem } from '@shared/api'
+import { agenda, calendarMonthTotals, monthFigures, monthToPay, netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
+import type { AgendaItem, CalendarEntry } from '@shared/api'
 import type { CardFlow, InvoiceView } from '@shared/types'
 import { invoiceViews, isDue } from '@core/cards'
 import { A, B, C, cats, dez, pend, tx, txs, txs2 } from './fixtures'
@@ -283,6 +283,12 @@ test('sequências aleatórias: o que pagar soma o devido, nada negativo, no máx
         if (sum !== Math.max(0, c.owed) || c.items.some((i) => i.remainingCents <= 0) || c.views.filter(isDue).length > 1) {
           throw new Error(`run ${run}, ${today}: soma ${sum}, devido ${c.owed}, itens ${JSON.stringify(c.items.map((i) => [i.date, i.remainingCents]))}`)
         }
+        // Crédito do cartão e adiantado: juntos são o devido negativo (e zero quando há o que pagar).
+        const unalloc = c.views.reduce((n, v) => n + v.unallocatedCents!, 0)
+        const openMonth = c.views.find((v) => today < v.closingDate)!.closeMonth
+        const advance = c.views.filter((v) => v.closeMonth > openMonth)
+          .reduce((n, v) => n + v.allocations!.filter((m) => m.toMonth === v.closeMonth).reduce((k, m) => k + m.cents, 0), 0)
+        if (unalloc + advance !== Math.max(0, -c.owed)) throw new Error(`run ${run}, ${today}: crédito ${unalloc} + adiantado ${advance} ≠ −devido ${-c.owed}`)
         // Para onde foi cada abatimento: fecha com as compras, nunca passa do que foi lançado, aparece nas duas pontas.
         const fail = (what: string) => { throw new Error(`run ${run}, ${today}: ${what}`) }
         const key = (m: { kind: string; fromMonth: string; toMonth: string; cents: number }) => JSON.stringify(m)
@@ -327,4 +333,30 @@ test('sequências aleatórias: o que pagar soma o devido, nada negativo, no máx
       }
     }
   }
+})
+
+test('mês de hoje: a pagar e a receber com a parte de antes do mês; outro mês somado dos itens do calendário', () => {
+  const lista = [
+    tx({ kind: 'despesa', status: 'pendente', date: '2026-10-05', amountCents: 1_000, accountId: A.id }),
+    tx({ kind: 'despesa', status: 'pendente', date: '2026-12-30', amountCents: 200, accountId: A.id }),
+    tx({ kind: 'receita', status: 'pendente', date: '2026-11-05', amountCents: 9_000, accountId: A.id }),
+    tx({ kind: 'receita', status: 'pendente', date: '2026-12-20', amountCents: 500, accountId: A.id }),
+    tx({ kind: 'transferencia', status: 'pendente', date: '2026-12-20', amountCents: 7_777, accountId: A.id, destAccountId: B.id })
+  ]
+  const overdueInvoice = fatura({ closeMonth: '2026-11', dueDate: '2026-11-20', dueCents: 3_000, state: 'vencida' })
+  expect(monthFigures({ txs: lista, recurrences: [], invoices: [overdueInvoice], today: '2026-12-15' })).toEqual({
+    toPayCents: 1_000 + 200 + 3_000, payOverdueBeforeMonthCents: 1_000 + 3_000, toReceiveCents: 9_500, receiveOverdueBeforeMonthCents: 9_000
+  })
+  const items: CalendarEntry[] = [
+    { type: 'lancamento', date: '2027-01-05', tx: tx({ kind: 'despesa', status: 'pendente', date: '2027-01-05', amountCents: 100, accountId: A.id }) },
+    { type: 'lancamento', date: '2027-01-06', tx: tx({ kind: 'despesa', status: 'pago', date: '2027-01-06', amountCents: 999, accountId: A.id }) },
+    { type: 'previsto', date: '2027-01-07', recurrenceId: 1, kind: 'despesa', description: 'x', amountCents: 50, accountId: A.id, cardId: null, destAccountId: null, categoryId: null, auto: false },
+    { type: 'previsto', date: '2027-01-08', recurrenceId: 2, kind: 'despesa', description: 'x', amountCents: 70, accountId: null, cardId: 1, destAccountId: null, categoryId: null, auto: true },
+    { type: 'previsto', date: '2027-01-09', recurrenceId: 3, kind: 'receita', description: 'x', amountCents: 400, accountId: A.id, cardId: null, destAccountId: null, categoryId: null, auto: true },
+    { type: 'fatura', date: '2027-01-20', cardId: 1, cardName: 'N', invoiceId: 1, remainingCents: 3_000, amountCents: 3_000, state: 'aberta' },
+    { type: 'fatura', date: '2027-01-21', cardId: 1, cardName: 'N', invoiceId: 2, remainingCents: 0, amountCents: 0, state: 'paga' },
+    { type: 'dia', date: '2027-01-06', spentCents: 999, receivedCents: 0, count: 1, amountCents: 999 },
+    { type: 'lancamento', date: '2027-02-01', tx: tx({ kind: 'despesa', status: 'pendente', date: '2027-02-01', amountCents: 8, accountId: A.id }) }
+  ]
+  expect(calendarMonthTotals(items, '2027-01')).toEqual({ toPayCents: 100 + 50 + 3_000, toReceiveCents: 400 })
 })

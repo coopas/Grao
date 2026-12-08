@@ -791,3 +791,74 @@ describe('a história de uma fatura paga não muda (pelos canais)', () => {
     expect(jan).toMatchObject({ laterCreditsCents: 10_000, unallocatedCents: 0, allocations: [] })
   })
 })
+
+describe('calendário: dias passados, fechamento e valores', () => {
+  test('com days: um total por dia até hoje, com todas as despesas e receitas pagas, sem transferências nem pagamentos de fatura', async () => {
+    await ok('grao:transactions.create', { ...env.despesa, date: '2026-12-03', amountCents: 1_000 })
+    await ok('grao:transactions.create', { ...env.despesa, date: '2026-12-03', amountCents: 500 })
+    await ok('grao:transactions.create', { ...compra, date: '2026-12-03', amountCents: 2_000 }) // compra no cartão
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-03', amountCents: 300 }) // estorno
+    await ok('grao:transactions.create', { ...env.despesa, kind: 'receita', categoryId: env.salarioId, date: '2026-12-05', amountCents: 9_000 })
+    await ok('grao:transactions.create', { ...env.transf, date: '2026-12-05' })
+    await ok('grao:cards.pay', { cardId, invoiceId: invoiceId('2026-12'), accountId: contaId, amountCents: 100, date: '2026-12-05' })
+    await ok('grao:transactions.create', { ...env.despesa, status: 'pendente', date: '2026-12-06', amountCents: 77 })
+    await ok('grao:transactions.create', { ...env.despesa, date: '2026-12-20', amountCents: 400 }) // depois de hoje: sem total
+    await ok('grao:recurrences.create', { ...conta, startDate: '2026-12-07' }) // cobrança paga de conta fixa (item e total)
+    const items = await call('grao:calendar.get', '2026-12-01', '2026-12-31', { days: true })
+    const days = items.filter((i: any) => i.type === 'dia')
+    expect(days).toEqual([
+      { type: 'dia', date: '2026-12-03', spentCents: 3_500, receivedCents: 300, count: 4, amountCents: 3_500 },
+      { type: 'dia', date: '2026-12-05', spentCents: 0, receivedCents: 9_000, count: 1, amountCents: 0 },
+      { type: 'dia', date: '2026-12-07', spentCents: 9_990, receivedCents: 0, count: 1, amountCents: 9_990 }
+    ])
+    expect(items.some((i: any) => i.type === 'lancamento' && i.date === '2026-12-07')).toBe(true) // a conta fixa continua item
+    expect((await call('grao:calendar.get', '2026-12-01', '2026-12-31')).some((i: any) => i.type === 'dia')).toBe(false)
+    await expect(call('grao:calendar.get', '2026-12-01', '2026-12-31', 'x')).rejects.toThrow(/Dados inválidos/)
+    await expect(call('grao:calendar.get', '2026-12-01', '2026-12-31', { days: 'sim' })).rejects.toThrow(/Dados inválidos/)
+  })
+
+  test('fechamento leva quanto a fatura tem até agora; depois de fechar, null; amountCents em todo item', async () => {
+    await seed() // dez fechada (30.000); jan aberta (3.334); fev, mar futuras
+    const items = await call('grao:calendar.get', '2026-12-01', '2027-01-31')
+    const closing = (d: string) => items.find((i: any) => i.type === 'fechamento' && i.date === d)
+    const due = (d: string) => items.find((i: any) => i.type === 'fatura' && i.date === d)
+    expect(closing('2026-12-10')).toMatchObject({ soFarCents: null, amountCents: 0 })
+    expect(closing('2027-01-10')).toMatchObject({ soFarCents: 3_334, amountCents: 3_334 })
+    expect(due('2027-01-20')).toMatchObject({ remainingCents: 3_334, amountCents: 3_334 })
+    for (const i of items) {
+      expect(typeof i.amountCents, i.type).toBe('number')
+      if (i.type === 'lancamento') expect(i.amountCents).toBe(i.tx.amountCents)
+      if (i.type === 'fatura') expect(i.amountCents).toBe(i.remainingCents)
+    }
+    const agenda = (await call('grao:dashboard.get', 'mes', '2026-12-15')).agenda
+    for (const i of agenda) expect(typeof i.amountCents).toBe('number')
+  })
+
+  test('painel: a pagar e a receber com a parte de antes do mês', async () => {
+    await seed()
+    await ok('grao:transactions.create', { ...env.despesa, status: 'pendente', date: '2026-11-05', amountCents: 1_000 })
+    await ok('grao:transactions.create', { ...env.despesa, kind: 'receita', categoryId: env.salarioId, status: 'pendente', date: '2026-10-05', amountCents: 2_000 })
+    await ok('grao:transactions.create', { ...env.despesa, kind: 'receita', categoryId: env.salarioId, status: 'pendente', date: '2026-12-28', amountCents: 500 })
+    const d = await call('grao:dashboard.get', 'mes', '2026-12-15')
+    // a pagar: pendente de nov (1.000) + fatura de dez, que vence em 20/12 (30.000)
+    expect(d).toMatchObject({ monthToPayCents: 31_000, overdueBeforeMonthCents: 1_000, monthToReceiveCents: 2_500, receiveOverdueBeforeMonthCents: 2_000 })
+  })
+})
+
+describe('cartões: crédito e adiantado', () => {
+  test('pagar a mais: o que vai para as parcelas futuras é adiantado, o resto é crédito; juntos são −devido', async () => {
+    await seed() // devido 33.334 (dez 30.000 + 1ª parcela 3.334); comprometido 6.666
+    await ok('grao:cards.pay', { cardId, invoiceId: invoiceId('2026-12'), accountId: contaId, amountCents: 45_000, date: '2026-12-15' })
+    const [card] = await call('grao:cards.list')
+    expect(card.position.owedCents).toBe(-11_666)
+    expect(card).toMatchObject({ advanceCents: 6_666, unallocatedCents: 5_000 })
+    expect(card.advanceCents + card.unallocatedCents).toBe(-card.position.owedCents)
+  })
+
+  test('sem pagar a mais, os dois são zero; cartão arquivado também', async () => {
+    await seed()
+    expect((await call('grao:cards.list'))[0]).toMatchObject({ advanceCents: 0, unallocatedCents: 0 })
+    await ok('grao:cards.update', cardId, { archived: true })
+    expect((await call('grao:cards.list'))[0]).toMatchObject({ advanceCents: 0, unallocatedCents: 0 })
+  })
+})

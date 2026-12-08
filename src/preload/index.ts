@@ -53,7 +53,8 @@ const api: GraoApi = {
     remove: (id, removeUnpaid) => call('recurrences.remove', id, removeUnpaid),
     restore: (r) => call('recurrences.restore', r)
   },
-  calendar: { get: (from, to) => call('calendar.get', from, to) },
+  // Duas assinaturas (com e sem `days`); o canal é um só e o processo principal decide pelos argumentos.
+  calendar: { get: ((from: string, to: string, options?: { days?: boolean }) => call('calendar.get', from, to, options)) as GraoApi['calendar']['get'] },
   events: {
     onDayChange: (listener) => {
       const handler = (_event: unknown, today: string) => listener(today)

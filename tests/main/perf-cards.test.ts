@@ -87,3 +87,24 @@ test('a geração de cada leitura, já em dia, faz poucas consultas mesmo com re
   Object.assign(timings, { generationQueries: queries })
   expect(queries).toBeLessThanOrEqual(8) // número fixo: não cresce com as linhas nem com as passadas
 })
+
+test('mês com 10.000 lançamentos pagos: calendário com o total de cada dia dentro do mesmo limite', async () => {
+  const { db, conta, mercado } = env
+  db.transaction(() => {
+    for (let i = 0; i < 10_000; i++) {
+      db.run(
+        `INSERT INTO transactions (kind, status, date, amount_cents, account_id, category_id, description, notes)
+         VALUES (?, 'pago', ?, ?, ?, ?, 'Mês cheio', '')`,
+        i % 10 === 0 ? 'receita' : 'despesa', addDays('2026-11-01', i % 30), 100 + (i % 7), conta.id, i % 10 === 0 ? env.salarioId : mercado.id
+      )
+    }
+  })
+  await call('grao:calendar.get', '2026-11-01', '2026-11-30', { days: true }) // aquece
+  const t0 = performance.now()
+  const items = await call('grao:calendar.get', '2026-10-25', '2026-12-05', { days: true })
+  const ms = performance.now() - t0
+  Object.assign(timings, { calendarDays10k: Math.round(ms) })
+  expect(items.filter((i: any) => i.type === 'dia').length).toBeLessThanOrEqual(42)
+  expect(items.length).toBeLessThan(400) // um total por dia, não uma linha por lançamento
+  expect(ms).toBeLessThan(300)
+})

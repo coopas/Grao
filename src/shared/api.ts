@@ -18,12 +18,27 @@ export interface CardSummary extends Card {
    * cartão arquivado. A tela mostra `due.dueCents` como "falta pagar".
    */
   due: InvoiceView | null
+  /**
+   * Crédito do cartão: abatimentos (até hoje) que a regra não usou em fatura nenhuma — a soma de
+   * `unallocatedCents` das faturas. Tela: "Crédito no cartão R$ Y". 0 em cartão arquivado. Sempre enviado pela API.
+   */
+  unallocatedCents?: number
+  /**
+   * Adiantado: a parte dos abatimentos que a regra já aplicou em faturas futuras (parcelas e compras que ainda
+   * não são devidas). Tela: "Adiantado R$ X". Com devido < 0: −devido = `unallocatedCents` + `advanceCents`.
+   * 0 em cartão arquivado. Sempre enviado pela API.
+   */
+  advanceCents?: number
 }
 /** Uma fatura possível para uma compra (anterior, a da regra ou a seguinte), com as datas. */
 export interface InvoiceChoice { closeMonth: MonthKey; closingDate: ISODate; dueDate: ISODate }
 /** Item de "Próximas contas" e do calendário. */
 export type AgendaItem =
-  | { type: 'lancamento'; date: ISODate; tx: Transaction }
+  | {
+      type: 'lancamento'; date: ISODate; tx: Transaction
+      /** O valor do item: `tx.amountCents`. Sempre enviado pela API. */
+      amountCents?: number
+    }
   | {
       type: 'previsto'; date: ISODate; recurrenceId: number; kind: TxKind; description: string; amountCents: number
       accountId: number | null; cardId: number | null; destAccountId: number | null; categoryId: number | null
@@ -32,11 +47,45 @@ export type AgendaItem =
     }
   | {
       type: 'fatura'; date: ISODate; cardId: number; cardName: string; invoiceId: number
-      /** O que pagar por este item: o `dueCents` da fatura (a fechada a pagar e a aberta somam o devido do cartão). */
+      /** @deprecated use `amountCents` (mesmo valor); sai quando as telas tiverem trocado. */
       remainingCents: number
+      /**
+       * O que pagar por este item: na fechada a pagar e na aberta, o `dueCents` (as duas somam o devido do
+       * cartão); numa futura (só no calendário), as compras dela ainda não quitadas; numa paga, 0. Sempre enviado pela API.
+       */
+      amountCents?: number
       state: InvoiceState
     }
-export type CalendarItem = AgendaItem | { type: 'fechamento'; date: ISODate; cardId: number; cardName: string; invoiceId: number }
+/** Fechamento de uma fatura no calendário. */
+export interface ClosingItem {
+  type: 'fechamento'; date: ISODate; cardId: number; cardName: string; invoiceId: number
+  /**
+   * Quanto a fatura tem até agora enquanto está aberta ou é futura (o mesmo valor do item de vencimento
+   * dela); null depois que fechou (o valor fica no vencimento). Sempre enviado pela API.
+   */
+  soFarCents?: number | null
+  /** `soFarCents`, ou 0 depois de fechada. Sempre enviado pela API. */
+  amountCents?: number
+}
+/**
+ * O dia inteiro somado (só no calendário com `{ days: true }`, e só até hoje): todos os lançamentos pagos do
+ * dia que não são transferência nem pagamento de fatura, de todas as contas e cartões, arquivados inclusive
+ * (a mesma regra de Entradas e Saídas). Inclui os pagos que também vêm como item (cobranças de conta fixa):
+ * é o total do dia, e a tela não soma os itens por cima. Um por dia com movimento.
+ */
+export interface DayItem {
+  type: 'dia'; date: ISODate
+  /** Despesas na data, em conta e compras no cartão. */
+  spentCents: number
+  /** Receitas na data, em conta e estornos no cartão. */
+  receivedCents: number
+  count: number
+  /** O gasto do dia (`spentCents`), para quem lê todo item pelo mesmo campo. */
+  amountCents: number
+}
+export type CalendarItem = AgendaItem | ClosingItem
+/** O que o calendário devolve com `{ days: true }`: os itens e o total de cada dia. */
+export type CalendarEntry = CalendarItem | DayItem
 /** Recorrência com o total do mês corrente: o que já foi cobrado nele mais o que ainda cai nele. */
 export interface RecurrenceSummary extends RecurrenceView {
   monthCents: number
@@ -61,6 +110,19 @@ export interface Dashboard {
    * transferências e cobranças futuras no cartão.
    */
   monthToPayCents: number
+  /**
+   * Parte de `monthToPayCents` vencida antes do mês de hoje (não aparece na grade do mês): despesas pendentes
+   * com data antes do dia 1 e o `dueCents` da fatura a pagar que venceu antes do dia 1. Sempre enviado pela API.
+   */
+  overdueBeforeMonthCents?: number
+  /**
+   * Ainda a receber até o fim do mês de hoje: receitas pendentes até o fim do mês (vencidas de meses anteriores
+   * inclusive; não as de contas arquivadas) e receitas previstas de recorrências em conta, de amanhã ao fim do
+   * mês. Sem transferências e sem estornos no cartão (abatem a fatura). Sempre enviado pela API.
+   */
+  monthToReceiveCents?: number
+  /** Parte de `monthToReceiveCents` com data antes do dia 1 do mês (receitas pendentes atrasadas). Sempre enviado pela API. */
+  receiveOverdueBeforeMonthCents?: number
   byCategory: ReturnType<typeof spendingByCategory>
   netWorth: { month: string; cents: number }[]      // 6 meses
   recent: Transaction[]                             // 6 últimos pagos
@@ -152,7 +214,11 @@ export interface GraoApi {
     restore(r: RecurrenceRemoval): Promise<Result<Recurrence>>
   }
   /** Itens de cada dia de `from` a `to` (até CALENDAR_SPAN_MAX dias), em ordem de data. */
-  calendar: { get(from: ISODate, to: ISODate): Promise<CalendarItem[]> }
+  calendar: {
+    get(from: ISODate, to: ISODate): Promise<CalendarItem[]>
+    /** Com `days: true`, também o total de cada dia até hoje (`DayItem`). */
+    get(from: ISODate, to: ISODate, options: { days?: boolean }): Promise<CalendarEntry[]>
+  }
   /** Avisos do processo principal. */
   events: {
     /** O dia virou (com o app aberto) e as cobranças do dia novo já foram geradas. Devolve o "parar de ouvir". */

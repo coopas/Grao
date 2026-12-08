@@ -11,7 +11,7 @@ import { invoiceViews } from '@core/cards'
 import { NotFoundError } from './errors'
 import { listAccounts } from './accounts'
 import { listCategories } from './categories'
-import { ensureInvoice, getCard, invoiceSums, listCards, listInvoices } from './cards'
+import { ensureInvoice, getCard, invoiceCredits, invoiceSums, listCards, listInvoices } from './cards'
 import { getSetting, setSetting } from './settings'
 
 export type { TxFilter, PaymentInput, PaymentError }
@@ -104,6 +104,38 @@ export function listTransactions(db: Db, f: TxFilter = {}): { rows: Transaction[
   const total = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM transactions ${clause}`, ...params)!.n
   const rows = db.all<TxRow>(`SELECT ${COLUMNS} FROM transactions ${clause} ${order} LIMIT ? OFFSET ?`, ...params, limit, offset)
   return { rows: hydrate(db, rows), total }
+}
+
+/**
+ * Lançamentos do calendário em [from, to]: os pendentes e os ligados a uma recorrência (pagos ou não), em
+ * ordem de data. Só essas linhas são lidas (o resto do dia vai somado em `daySums`).
+ */
+export function calendarRows(db: Db, from: ISODate, to: ISODate): Transaction[] {
+  return hydrate(db, db.all<TxRow>(
+    `SELECT ${COLUMNS} FROM transactions
+     WHERE date BETWEEN ? AND ? AND (status = 'pendente' OR recurrence_id IS NOT NULL)
+     ORDER BY date, id`,
+    from, to
+  ))
+}
+
+/**
+ * Por dia em [from, to], os lançamentos pagos que não são transferência (nem pagamento de fatura): gasto
+ * (despesas, em conta ou compras no cartão, na data delas), recebido (receitas e estornos no cartão) e
+ * quantos são. Todas as contas e cartões, arquivados inclusive (como Entradas e Saídas do período). Uma
+ * consulta, uma linha por dia com movimento.
+ */
+export function daySums(db: Db, from: ISODate, to: ISODate): { date: ISODate; spentCents: number; receivedCents: number; count: number }[] {
+  return db.all<{ date: ISODate; spentCents: number; receivedCents: number; count: number }>(
+    `SELECT date,
+       SUM(CASE WHEN kind = 'despesa' THEN amount_cents ELSE 0 END) AS spentCents,
+       SUM(CASE WHEN kind = 'receita' THEN amount_cents ELSE 0 END) AS receivedCents,
+       COUNT(*) AS count
+     FROM transactions
+     WHERE date BETWEEN ? AND ? AND status = 'pago' AND kind <> 'transferencia'
+     GROUP BY date ORDER BY date`,
+    from, to
+  )
 }
 
 export function allTransactions(db: Db): Transaction[] {
@@ -439,7 +471,8 @@ export function payInvoice(db: Db, p: PaymentInput, today: ISODate): Transaction
 export function paymentInvoiceFor(db: Db, cardId: number, today: ISODate): Invoice {
   const card = getCard(db, cardId)
   const invoices = listInvoices(db, cardId)
-  const closed = invoiceViews(invoices, invoiceSums(db, cardId, today), today).filter((v) => today >= v.closingDate)
+  const closed = invoiceViews(invoices, invoiceSums(db, cardId, today), today, invoiceCredits(db, cardId, today))
+    .filter((v) => today >= v.closingDate)
   const latest = closed[closed.length - 1]
   if (latest && latest.dueCents > 0) return invoices.find((x) => x.id === latest.id)!
   return ensureInvoice(db, cardId, invoiceMonthFor(today, card.closingDay, invoices))

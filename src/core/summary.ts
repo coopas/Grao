@@ -1,6 +1,6 @@
 import { addDays, addMonths, monthKey, periodRange, type ISODate } from '@shared/dates'
 import type { Account, Category, InvoiceView, RecurrenceView, Transaction } from '@shared/types'
-import type { AgendaItem } from '@shared/api'
+import type { AgendaItem, CalendarEntry } from '@shared/api'
 import { totalBalance } from './balances'
 import { amountOn, occurrences } from './recurrence'
 import { isDue } from './cards'
@@ -126,12 +126,13 @@ export function agenda(input: {
   const { txs, today } = input
   const end = addDays(today, input.days)
   const items: AgendaItem[] = []
-  for (const t of txs) if (pendingShown(t, input.hiddenAccounts) && t.date <= end) items.push({ type: 'lancamento', date: t.date, tx: t })
+  for (const t of txs) if (pendingShown(t, input.hiddenAccounts) && t.date <= end) items.push({ type: 'lancamento', date: t.date, tx: t, amountCents: t.amountCents })
   items.push(...forecast(input.recurrences, takenOccurrences(txs), addDays(today, 1), end))
   for (const v of input.invoices) {
     if (!invoiceToPay(v)) continue
     items.push({
-      type: 'fatura', date: v.dueDate, cardId: v.cardId, cardName: v.cardName, invoiceId: v.id, remainingCents: v.dueCents, state: v.state
+      type: 'fatura', date: v.dueDate, cardId: v.cardId, cardName: v.cardName, invoiceId: v.id, remainingCents: v.dueCents,
+      amountCents: v.dueCents, state: v.state
     })
   }
   return items.sort(byAgendaOrder<AgendaItem>(today, itemKey, (i) => TYPE_ORDER[i.type])).slice(0, Math.max(0, input.limit))
@@ -150,16 +151,73 @@ export function agenda(input: {
 export function monthToPay(input: {
   txs: Transaction[]; recurrences: RecurrenceView[]; invoices: InvoiceView[]; today: ISODate; hiddenAccounts?: ReadonlySet<number>
 }): number {
+  return monthFigures(input).toPayCents
+}
+
+/** O mês de hoje em números: a pagar e a receber, cada um com a parte vencida antes do dia 1. */
+export interface MonthFigures {
+  /** = `monthToPay` (ver lá o que entra). */
+  toPayCents: number
+  /** Parte de `toPayCents` de antes do mês: despesas pendentes com data antes do dia 1 e a fatura a pagar que venceu antes do dia 1. */
+  payOverdueBeforeMonthCents: number
+  /**
+   * A receber até o fim do mês: receitas pendentes com data até o fim do mês (atrasadas inclusive, menos as de
+   * contas arquivadas) e receitas previstas de recorrências em conta, de amanhã ao fim do mês. Transferências e
+   * estornos no cartão ficam de fora (o estorno abate a fatura).
+   */
+  toReceiveCents: number
+  /** Parte de `toReceiveCents` com data antes do dia 1 (receitas pendentes atrasadas). */
+  receiveOverdueBeforeMonthCents: number
+}
+
+export function monthFigures(input: {
+  txs: Transaction[]; recurrences: RecurrenceView[]; invoices: InvoiceView[]; today: ISODate; hiddenAccounts?: ReadonlySet<number>
+}): MonthFigures {
   const { from, to } = periodRange('mes', input.today)
-  let cents = 0
+  const f: MonthFigures = { toPayCents: 0, payOverdueBeforeMonthCents: 0, toReceiveCents: 0, receiveOverdueBeforeMonthCents: 0 }
   for (const t of input.txs) {
-    if (pendingShown(t, input.hiddenAccounts) && t.kind === 'despesa' && t.date <= to) cents += t.amountCents
+    if (!pendingShown(t, input.hiddenAccounts) || t.date > to) continue
+    if (t.kind === 'despesa') {
+      f.toPayCents += t.amountCents
+      if (t.date < from) f.payOverdueBeforeMonthCents += t.amountCents
+    } else if (t.kind === 'receita') {
+      f.toReceiveCents += t.amountCents
+      if (t.date < from) f.receiveOverdueBeforeMonthCents += t.amountCents
+    }
   }
-  const onAccount = input.recurrences.filter((r) => r.kind === 'despesa' && r.cardId === null)
-  for (const f of forecast(onAccount, takenOccurrences(input.txs), addDays(input.today, 1), to)) cents += f.amountCents
+  const onAccount = input.recurrences.filter((r) => r.cardId === null && r.kind !== 'transferencia')
+  for (const p of forecast(onAccount, takenOccurrences(input.txs), addDays(input.today, 1), to)) {
+    if (p.kind === 'despesa') f.toPayCents += p.amountCents
+    else f.toReceiveCents += p.amountCents
+  }
   for (const v of input.invoices) {
     // A fechada a pagar conta se venceu (mesmo em outro mês) ou vence neste mês; a aberta, se vence neste mês.
-    if (isDue(v) ? v.dueDate <= to : v.state === 'aberta' && v.dueCents > 0 && v.dueDate >= from && v.dueDate <= to) cents += v.dueCents
+    if (isDue(v) ? v.dueDate <= to : v.state === 'aberta' && v.dueCents > 0 && v.dueDate >= from && v.dueDate <= to) {
+      f.toPayCents += v.dueCents
+      if (isDue(v) && v.dueDate < from) f.payOverdueBeforeMonthCents += v.dueCents
+    }
   }
-  return cents
+  return f
+}
+
+/**
+ * Os mesmos números de um mês qualquer a partir dos itens do calendário desse mês (para os meses que não são o
+ * de hoje, sem a tela somar à mão): a pagar = despesas pendentes + despesas previstas em conta + o que pagar
+ * nas faturas (`amountCents`, menos as pagas); a receber = receitas pendentes + receitas previstas em conta.
+ * Só itens com data no mês; os de antes dele não estão na grade (para o mês de hoje, use o painel).
+ */
+export function calendarMonthTotals(items: CalendarEntry[], month: string): { toPayCents: number; toReceiveCents: number } {
+  let toPayCents = 0
+  let toReceiveCents = 0
+  for (const i of items) {
+    if (i.date.slice(0, 7) !== month) continue
+    if (i.type === 'lancamento' && i.tx.status === 'pendente') {
+      if (i.tx.kind === 'despesa') toPayCents += i.tx.amountCents
+      else if (i.tx.kind === 'receita') toReceiveCents += i.tx.amountCents
+    } else if (i.type === 'previsto' && i.cardId === null) {
+      if (i.kind === 'despesa') toPayCents += i.amountCents
+      else if (i.kind === 'receita') toReceiveCents += i.amountCents
+    } else if (i.type === 'fatura' && i.state !== 'paga') toPayCents += i.amountCents ?? i.remainingCents
+  }
+  return { toPayCents, toReceiveCents }
 }

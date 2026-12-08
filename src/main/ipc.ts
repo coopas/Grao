@@ -241,9 +241,10 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
       safe(() => removeRecurrence(getDb(), guard.id(id), guard.bool(removeUnpaid, 'apagar os pendentes'))),
     'grao:recurrences.restore': (r) => safe(() => restoreRecurrence(getDb(), guard.recurrenceRemoval(r))),
 
-    'grao:calendar.get': (from, to) => plain(() => {
+    'grao:calendar.get': (from, to, options) => plain(() => {
       const range = guard.calendarRange(from, to)
-      return calendar(fresh(), range.from, range.to, today())
+      const opts = guard.calendarOptions(options)
+      return calendar(fresh(), range.from, range.to, today(), opts)
     }),
 
     'grao:dashboard.get': (kind, ref) => plain(() => {

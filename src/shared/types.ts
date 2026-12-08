@@ -33,6 +33,11 @@ export interface CreditAllocation { kind: CreditKind; fromMonth: MonthKey; toMon
 /**
  * Fatura como as telas leem. As telas NÃO refazem a conta de para onde foi cada abatimento: usam
  * `allocations`, `countedPurchasesCents`, `laterPurchasesCents`, `settledOn`, `ownRemainingCents` e `dueCents`.
+ * Ordem da regra: os abatimentos entram por data (o mais antigo primeiro); no mesmo dia, estornos antes de
+ * pagamentos, depois a fatura em que foram lançados (a mais antiga primeiro); cada um quita a dívida mais
+ * antiga. (`invoiceViews` sem a lista datada de abatimentos só serve para `dueCents`, `ownRemainingCents`,
+ * `remainingCents` e `state`: os campos de alocação saem por ordem de fatura e não valem para a tela. Todo
+ * caminho da API passa a lista.)
  */
 export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId' | 'laterPurchasesCents' | 'laterCreditsCents'> {
   previousCents: number      // saldo anterior (negativo = crédito)
