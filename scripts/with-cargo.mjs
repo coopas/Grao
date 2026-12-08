@@ -38,7 +38,9 @@ env.PATH = [cargoBin, process.env[pathKey] ?? ''].filter(Boolean).join(delimiter
 
 if (isReleaseBuild()) {
   // CARGO_ENCODED_RUSTFLAGS (flags separadas por 0x1f) aceita um caminho com espaço. Ela vale no lugar da
-  // RUSTFLAGS, então as flags que já vinham numa ou noutra seguem junto.
+  // RUSTFLAGS, então as flags que já vinham numa ou noutra seguem junto. Atenção: ela também passa por cima de
+  // qualquer `build.rustflags` da configuração do cargo de quem constrói (`~/.cargo/config.toml`, `.cargo/config.toml`)
+  // nos builds de release; quem precisar de uma flag dessas a põe em RUSTFLAGS, que segue junto.
   const remap = `--remap-path-prefix=${cargoHome}=/cargo`
   const encoded = process.env.CARGO_ENCODED_RUSTFLAGS
   const before = encoded ? encoded.split('\x1f') : (process.env.RUSTFLAGS ?? '').split(/\s+/)

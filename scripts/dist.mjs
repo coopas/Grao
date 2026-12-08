@@ -5,15 +5,18 @@
 // Falta um dos dois (ou há mais de um instalador da mesma versão): diz qual e sai com erro.
 //
 // Antes de copiar, confere os bytes (UTF-8 e UTF-16LE) do executável, do instalador e do conteúdo do instalador
-// (extraído pelo 7-Zip numa pasta temporária, se ele estiver instalado): nenhum pode ter o nome do usuário do
-// Windows (um caminho da máquina que construiu; o `scripts/with-cargo.mjs` remapeia o das crates) nem um texto dos
-// ganchos da fumaça e dos testes, que só existem em build de depuração. Achou: diz onde e sai com erro, sem copiar.
+// (extraído pelo 7-Zip numa pasta temporária): nenhum pode ter o caminho da pasta do usuário desta máquina
+// (`scripts/user-paths.mjs`; o `scripts/with-cargo.mjs` remapeia o das crates) nem um texto dos ganchos da fumaça e
+// dos testes, que só existem em build de depuração. Achou: diz onde e sai com erro, sem copiar.
+// Sem o 7-Zip o conteúdo comprimido do instalador não dá para conferir: erro, a não ser com GRAO_DIST_SEM_7ZIP=1
+// (então só o executável e os bytes crus do instalador são conferidos, com um aviso).
 
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { tmpdir, userInfo } from 'node:os'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { countUserPaths } from './user-paths.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -37,9 +40,7 @@ if (!existsSync(portable)) fail(`não existe ${relative(root, portable)}.`)
 
 // ---- O que não pode estar nos bytes ----
 
-const userName = userInfo().username
 const forbidden = [
-  [userName, 'o nome do usuário do Windows'],
   // Ganchos que só existem em build de depuração (fumaça, pontos de falha, relógio parado).
   ...['GRAO_SMOKE', '__GRAO_SMOKE_STAGE__', 'smoke_done', 'smoke_step', 'allow-smoke', 'SmokeUi', 'GRAO_USER_DATA', 'failpoint', 'FixedClock'].map(
     (text) => [text, 'um gancho de depuração']
@@ -56,6 +57,8 @@ function count(bytes, needle) {
 function leaks(file, label) {
   const bytes = readFileSync(file)
   const found = []
+  const paths = countUserPaths(bytes)
+  if (paths > 0) found.push(`${label}: ${paths}× o caminho da pasta do usuário desta máquina`)
   for (const [text, what] of forbidden) {
     for (const encoding of ['utf8', 'utf16le']) {
       const n = count(bytes, Buffer.from(text, encoding))
@@ -82,7 +85,10 @@ function sevenZip() {
 function payloadLeaks() {
   const exe = sevenZip()
   if (!exe) {
-    console.warn('dist: AVISO: 7-Zip não encontrado; o conteúdo comprimido do instalador não foi conferido (o grao.exe que vai dentro dele foi).')
+    if (process.env.GRAO_DIST_SEM_7ZIP !== '1') {
+      return { found: ['7-Zip não encontrado: sem ele o conteúdo do instalador não é conferido (para seguir sem, GRAO_DIST_SEM_7ZIP=1)'], checked: 0 }
+    }
+    console.warn('dist: AVISO: GRAO_DIST_SEM_7ZIP=1: o conteúdo comprimido do instalador não foi conferido (o grao.exe que vai dentro dele foi).')
     return { found: [], checked: 0 }
   }
   const dir = mkdtempSync(join(tmpdir(), 'grao-dist-'))
@@ -109,7 +115,7 @@ if (found.length > 0) {
   fail('o que saiu do build não pode ser distribuído; nada foi copiado para dist/.')
 }
 console.log(
-  `dist: bytes conferidos (UTF-8 e UTF-16LE): sem o nome do usuário e sem ganchos de depuração no grao.exe, no instalador${payload.checked ? ` e nos ${payload.checked} arquivos de dentro dele` : ''}.`
+  `dist: bytes conferidos (UTF-8 e UTF-16LE): sem o caminho da pasta do usuário e sem ganchos de depuração no grao.exe, no instalador${payload.checked ? ` e nos ${payload.checked} arquivos de dentro dele` : ''}.`
 )
 
 // ---- Cópia ----

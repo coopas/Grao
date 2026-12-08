@@ -87,19 +87,26 @@ impl Watch {
             if !self.sleep(wait) {
                 return;
             }
-            if auto_backup_due(last_auto, Instant::now()) {
-                last_auto = Instant::now();
-                api.auto_backup();
-            }
-            if self.stopped() {
-                return;
-            }
-            if let Some(today) = api.on_day_tick() {
-                // Uma falha de quem é avisado não para o relógio (`day-watch.ts`): vai para o log e o laço segue.
-                let warned =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| notify(today)));
-                if warned.is_err() {
-                    grao_data::report!("virada do dia: o aviso da virada falhou; o vigia continua");
+            // Uma volta inteira protegida: um pânico na cópia, na geração ou no aviso vai para o log e o laço segue
+            // (o vigia nunca para por uma falha de uma volta).
+            let round = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if auto_backup_due(last_auto, Instant::now()) {
+                    last_auto = Instant::now();
+                    api.auto_backup();
+                }
+                if self.stopped() {
+                    return false;
+                }
+                if let Some(today) = api.on_day_tick() {
+                    notify(today);
+                }
+                true
+            }));
+            match round {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(_) => {
+                    grao_data::report!("virada do dia: uma volta do vigia falhou; o vigia continua")
                 }
             }
         }
