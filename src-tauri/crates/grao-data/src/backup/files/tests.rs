@@ -7,7 +7,6 @@ use crate::backup::export::export_backup;
 use crate::db::connection::Db;
 use crate::db::migrate::{migrate, migrations};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 /// Pasta nova no temporário do sistema, apagada ao cair (e os pontos de falha do fio limpos).
 struct Scratch(PathBuf);
@@ -147,21 +146,14 @@ fn renomear_tenta_de_novo_ate_cinco_vezes() {
     let (from, to) = (dir.path().join("a"), dir.path().join("b"));
     fs::write(&from, "x").unwrap();
 
-    // Ocupado o tempo todo: 5 tentativas, 4 esperas de 100 ms, e o erro da última.
+    // Ocupado o tempo todo: 5 tentativas, 4 esperas de 100 ms (a do TS) entre elas, e o erro da última. Conta as
+    // tentativas e as esperas pedidas, não o relógio (que numa máquina carregada mede só a máquina).
     failpoint::fail("rename", 0);
-    let t = Instant::now();
     let e = rename_retrying(&from, &to).unwrap_err();
-    let took = t.elapsed();
     assert_eq!(failpoint::calls("rename"), 5);
     assert!(retriable(&e));
-    // A espera é a do TS (100 ms), e o tempo gasto é o de 4 esperas: de 400 ms até 400 + 500 ms de folga para a
-    // máquina carregada (com 300 ms por espera seriam 1,2 s; com 50 ms, 200 ms).
     assert_eq!(RENAME_DELAY, Duration::from_millis(100));
-    assert!(took >= RENAME_DELAY * 4, "{took:?}");
-    assert!(
-        took < RENAME_DELAY * 4 + Duration::from_millis(500),
-        "{took:?}"
-    );
+    assert_eq!(failpoint::pauses(), [RENAME_DELAY; 4]);
     assert!(from.exists() && !to.exists());
 
     // Solto na quinta: renomeia.
@@ -172,11 +164,10 @@ fn renomear_tenta_de_novo_ate_cinco_vezes() {
 
     // Erro que não é de arquivo ocupado (a origem não existe): uma tentativa só, sem esperar.
     failpoint::fail("rename", usize::MAX); // só conta
-    let t = Instant::now();
     let e = rename_retrying(&from, &dir.path().join("c")).unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::NotFound);
     assert_eq!(failpoint::calls("rename"), 1);
-    assert!(t.elapsed() < Duration::from_millis(100));
+    assert_eq!(failpoint::pauses(), []);
 }
 
 /// No Windows, outro processo (antivírus, indexador) segurando o arquivo sem deixar apagar: o sistema diz
@@ -196,24 +187,32 @@ fn renomear_espera_o_arquivo_ser_solto() {
     let e = fs::rename(&from, &to).unwrap_err();
     assert_eq!(e.raw_os_error(), Some(32), "{e}");
     assert!(retriable(&e));
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(250));
-        drop(held);
+    // Solto durante a segunda espera (depois da segunda tentativa): a terceira renomeia. Sem relógio: o arquivo é
+    // solto num ponto exato do laço, então o teste não depende da carga da máquina.
+    failpoint::fail("rename", usize::MAX); // só conta as tentativas
+    let mut held = Some(held);
+    failpoint::on_pause(move |n| {
+        if n == 1 {
+            drop(held.take());
+        }
     });
     rename_retrying(&from, &to).unwrap();
-    release.join().unwrap();
+    assert_eq!(failpoint::calls("rename"), 3);
+    assert_eq!(failpoint::pauses(), [RENAME_DELAY; 2]);
     assert!(to.exists() && !from.exists());
+    failpoint::clear();
 
-    // Segurado por mais que as cinco tentativas: falha com o erro do sistema.
+    // Segurado por mais que as cinco tentativas: falha com o erro do sistema, depois das quatro esperas.
     let held = fs::OpenOptions::new()
         .read(true)
         .share_mode(0)
         .open(&to)
         .unwrap();
-    let t = Instant::now();
+    failpoint::fail("rename", usize::MAX);
     let e = rename_retrying(&to, &from).unwrap_err();
     assert_eq!(e.raw_os_error(), Some(32));
-    assert!(t.elapsed() >= Duration::from_millis(400));
+    assert_eq!(failpoint::calls("rename"), RENAME_ATTEMPTS);
+    assert_eq!(failpoint::pauses(), [RENAME_DELAY; 4]);
     drop(held);
 }
 
@@ -346,7 +345,6 @@ fn renomear_tenta_cinco_vezes_com_acesso_negado_e_arquivo_em_uso() {
     let p = |n: &str| dir.path().join(n);
     let attempts = |from: &str, to: &str, code: i32, kind: Option<io::ErrorKind>| {
         failpoint::fail("rename", usize::MAX); // só conta as tentativas
-        let t = Instant::now();
         let e = rename_retrying(&p(from), &p(to)).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(code), "{from} → {to}: {e}");
         if let Some(kind) = kind {
@@ -354,7 +352,7 @@ fn renomear_tenta_cinco_vezes_com_acesso_negado_e_arquivo_em_uso() {
         }
         assert!(retriable(&e));
         assert_eq!(failpoint::calls("rename"), RENAME_ATTEMPTS, "{from} → {to}");
-        assert!(t.elapsed() >= RENAME_DELAY * 4, "{from} → {to}");
+        assert_eq!(failpoint::pauses(), [RENAME_DELAY; 4], "{from} → {to}");
     };
     fs::write(p("novo"), "novo").unwrap();
     fs::write(p("vivo"), "vivo").unwrap();

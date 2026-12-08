@@ -526,7 +526,7 @@ pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
                 if attempt + 1 >= RENAME_ATTEMPTS || !retriable(&e) {
                     return Err(e);
                 }
-                std::thread::sleep(RENAME_DELAY);
+                failpoint::pause(RENAME_DELAY);
             }
         }
         attempt += 1;
@@ -537,10 +537,49 @@ pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
 /// e as seguintes falharem; `fail_times` limita quantas falham. `op`: `"rename"` (uma tentativa de renomear),
 /// `"sync"` ([`sync_file`]) e `"check"` (a segunda conferência do destino em [`write_via`], que passa a vê-lo
 /// ocupado). A importação e a recuperação (`backup::import`, `backup::recover`) acrescentam os delas. Só existe em
-/// teste: fora dele, `hit` é sempre `false`.
+/// teste: fora dele, `hit` é sempre `false` e `pause` é só o `sleep`.
+///
+/// As esperas entre tentativas passam por [`failpoint::pause`]: em teste ela registra cada espera ([`pauses`]) e
+/// chama a ação de [`on_pause`] (com o número da espera, do zero) antes de dormir, para um teste soltar um arquivo
+/// num ponto exato em vez de depender do relógio.
+///
+/// [`pauses`]: failpoint::pauses
+/// [`on_pause`]: failpoint::on_pause
 #[cfg(test)]
 pub mod failpoint {
     use std::cell::RefCell;
+    use std::time::Duration;
+
+    type PauseAction = Box<dyn FnMut(usize)>;
+
+    thread_local! {
+        static PAUSES: RefCell<Vec<Duration>> = const { RefCell::new(Vec::new()) };
+        static ON_PAUSE: RefCell<Option<PauseAction>> = const { RefCell::new(None) };
+    }
+
+    /// As esperas desde o último [`fail`]/[`fail_times`]/[`clear`] (ou desde o começo do fio).
+    pub fn pauses() -> Vec<Duration> {
+        PAUSES.with(|p| p.borrow().clone())
+    }
+
+    /// `action(n)` roda antes da espera `n` (do zero), até o próximo [`clear`].
+    pub fn on_pause(action: impl FnMut(usize) + 'static) {
+        ON_PAUSE.with(|a| *a.borrow_mut() = Some(Box::new(action)));
+    }
+
+    pub(crate) fn pause(d: Duration) {
+        let n = PAUSES.with(|p| {
+            let mut p = p.borrow_mut();
+            p.push(d);
+            p.len() - 1
+        });
+        ON_PAUSE.with(|a| {
+            if let Some(action) = a.borrow_mut().as_mut() {
+                action(n);
+            }
+        });
+        std::thread::sleep(d);
+    }
 
     struct Rule {
         op: &'static str,
@@ -558,6 +597,7 @@ pub mod failpoint {
     }
 
     pub fn fail_times(op: &'static str, after: usize, times: usize) {
+        PAUSES.with(|p| p.borrow_mut().clear());
         RULES.with(|r| {
             let mut r = r.borrow_mut();
             r.retain(|x| x.op != op);
@@ -577,6 +617,8 @@ pub mod failpoint {
 
     pub fn clear() {
         RULES.with(|r| r.borrow_mut().clear());
+        PAUSES.with(|p| p.borrow_mut().clear());
+        ON_PAUSE.with(|a| *a.borrow_mut() = None);
     }
 
     pub(crate) fn hit(op: &str) -> bool {
@@ -597,5 +639,10 @@ pub(crate) mod failpoint {
     #[inline(always)]
     pub(crate) fn hit(_op: &str) -> bool {
         false
+    }
+
+    #[inline(always)]
+    pub(crate) fn pause(d: std::time::Duration) {
+        std::thread::sleep(d);
     }
 }
