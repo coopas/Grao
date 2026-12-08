@@ -38,6 +38,15 @@ export function isISODate(s: string): boolean {
   return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m)
 }
 
+/** Faixa aceita para a data de um lançamento (o campo de data e a validação usam a mesma). */
+export const TX_DATE_MIN: ISODate = '1900-01-01'
+export const TX_DATE_MAX: ISODate = '2999-12-31'
+
+/** Data real dentro da faixa de lançamentos. */
+export function isTxDate(s: string): boolean {
+  return isISODate(s) && s >= TX_DATE_MIN && s <= TX_DATE_MAX
+}
+
 /** Soma meses preservando o dia, preso ao último dia do mês de destino. */
 export function addMonths(d: ISODate, n: number): ISODate {
   const [y, m, day] = parts(d)

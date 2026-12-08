@@ -13,6 +13,9 @@ describe('validateTransaction', () => {
   test.each([0, -1, 1.5, MAX_CENTS + 1, NaN])('valor %s inválido', (v) => expect(validateTransaction({ ...despesa, amountCents: v }, ctx)).toContain('valor'))
   test('lançamento válido', () => expect(validateTransaction(despesa, ctx)).toEqual([]))
   test('transferência válida', () => expect(validateTransaction(transf, ctx)).toEqual([]))
+  test.each(['0001-01-01', '1899-12-31', '3000-01-01', '9999-12-31'])('data %s fora de 1900–2999', (d) =>
+    expect(validateTransaction({ ...despesa, date: d }, ctx)).toContain('data'))
+  test.each(['1900-01-01', '2999-12-31'])('data %s no limite vale', (d) => expect(validateTransaction({ ...despesa, date: d }, ctx)).toEqual([]))
   test('data inexistente', () => expect(validateTransaction({ ...despesa, date: '2026-02-30' }, ctx)).toContain('data'))
   test('transferência com categoria', () => expect(validateTransaction({ ...transf, categoryId: despesa.categoryId }, ctx)).toContain('categoria'))
   test('transferência sem destino ou com destino arquivado', () => {

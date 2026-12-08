@@ -157,7 +157,11 @@ export function tagName(v: unknown, what = 'etiqueta'): string {
 
 /** Sim/não opcional (ausente vale não). */
 export function flag(v: unknown, what: string): boolean {
-  if (v === undefined) return false
+  return v === undefined ? false : bool(v, what)
+}
+
+/** Sim/não obrigatório. */
+export function bool(v: unknown, what: string): boolean {
   if (typeof v !== 'boolean') bad(what)
   return v as boolean
 }

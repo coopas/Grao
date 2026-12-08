@@ -9,9 +9,12 @@ import { allTransactions } from '../repo/transactions'
 
 const COLUMNS = ['data', 'tipo', 'situacao', 'descricao', 'categoria', 'conta', 'conta_destino', 'valor', 'etiquetas', 'observacao']
 
-/** Célula de texto: neutraliza fórmula (apóstrofo na frente) e põe entre aspas o que precisa. */
+/**
+ * Célula de texto: neutraliza fórmula (apóstrofo na frente, também antes de tabulação ou retorno de
+ * carro, que a planilha pode descartar antes de ler o "=") e põe entre aspas o que precisa.
+ */
 function text(value: string): string {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
   return quote(safe)
 }
 

@@ -37,6 +37,18 @@ export function dayLabel(date: ISODate, now: Date = new Date()): string {
   return (local.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(local)
 }
 
+const DAY_MONTH = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' })
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+
+/** "8 de dezembro", "6 a 12 de dezembro", "29 de novembro a 5 de dezembro" (com o ano se cruzar o ano). */
+export function rangeLabel({ from, to }: { from: ISODate; to: ISODate }): string {
+  const [a, b] = [localDate(from), localDate(to)]
+  if (from === to) return DAY_MONTH.format(a)
+  if (a.getFullYear() !== b.getFullYear()) return `${DAY_MONTH_YEAR.format(a)} a ${DAY_MONTH_YEAR.format(b)}`
+  if (a.getMonth() === b.getMonth()) return `${a.getDate()} a ${DAY_MONTH.format(b)}`
+  return `${DAY_MONTH.format(a)} a ${DAY_MONTH.format(b)}`
+}
+
 const MONTH = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
 
 /** "Dezembro de 2026" */

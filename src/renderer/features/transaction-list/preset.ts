@@ -6,6 +6,8 @@ import { go } from '../../nav'
 export interface ListPreset {
   /** Qualquer dia do mês a mostrar. */
   month: ISODate
+  /** Só um pedaço do mês (barra do Início em Dia ou Semana): vira a pílula "Período". */
+  range?: { from: ISODate; to: ISODate }
   filters: Pick<TxFilter, 'accountId' | 'categoryId' | 'kind' | 'status' | 'tag'>
 }
 

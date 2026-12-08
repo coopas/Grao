@@ -55,23 +55,14 @@ export function Categorias() {
   const all = categories ?? []
 
   async function setArchived(category: Category, archived: boolean): Promise<void> {
-    const byId = (id: number | null) => all.find((c) => c.id === id)
-    const parent = byId(category.parentId)
+    const parent = all.find((c) => c.id === category.parentId)
     // Arquivar uma mãe leva as subcategorias junto; restaurar uma filha restaura a mãe arquivada.
-    const targets = archived
-      ? [category, ...all.filter((c) => c.parentId === category.id && !c.archived)]
-      : parent?.archived
-        ? [parent, category]
-        : [category]
-    for (const target of targets) {
-      const result = await callApi(() => grao.categories.update(target.id, { archived }))
-      if (!result.ok) {
-        await invalidateAll()
-        toast.show(result.error)
-        return
-      }
-    }
+    const result = await callApi(() => grao.categories.setArchived(category.id, archived))
     await invalidateAll()
+    if (!result.ok) {
+      toast.show(result.error)
+      return
+    }
     if (archived) toast.show(`“${category.name}” foi arquivada`)
     else toast.show(parent?.archived ? `“${category.name}” voltou, junto com “${parent.name}”` : `“${category.name}” voltou para as categorias`)
   }

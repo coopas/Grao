@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Db } from '../../src/main/db/connection'
 import { MIGRATIONS, SCHEMA_VERSION, type Migration } from '../../src/main/db/migrate'
 import { startup } from '../../src/main/startup'
+import { listAutoBackups } from '../../src/main/backup/auto'
 import { hash, makeSandbox, newerSql, rawSqlite, seedGraoFile } from './backup/helpers'
 
 let box: ReturnType<typeof makeSandbox>
@@ -88,7 +89,7 @@ describe('banco ausente', () => {
     rmSync(live)
     const s = run()
     expect(s).toMatchObject({ ok: false, reason: 'ausente' })
-    if (!s.ok) expect(s.autoBackups.map((b) => b.date)).toEqual(['2026-12-06'])
+    expect(listAutoBackups(join(dir, 'backups'), now).map((b) => b.date)).toEqual(['2026-12-06'])
     expect(existsSync(live)).toBe(false)
     expect(readdirSync(join(dir, 'backups'))).toEqual(['auto-2026-12-06.db'])
   })
@@ -134,7 +135,7 @@ describe('arquivo inacessível', () => {
 })
 
 describe('falhas', () => {
-  test('banco corrompido: startup não apaga e lista as cópias', () => {
+  test('banco corrompido: startup não apaga e as cópias continuam lá', () => {
     seedGraoFile(live)
     const ok = run()
     if (!ok.ok) throw new Error('devia abrir')
@@ -143,8 +144,7 @@ describe('falhas', () => {
     const s = startup(dir, now)
     expect(s).toMatchObject({ ok: false, reason: 'corrompido' })
     expect(readFileSync(join(dir, 'grao.db'), 'utf8')).toBe('isto não é um banco')
-    if (s.ok) return
-    expect(s.autoBackups).toEqual([
+    expect(listAutoBackups(join(dir, 'backups'), now)).toEqual([
       { path: join(dir, 'backups', 'auto-2026-12-07.db'), date: '2026-12-07', check: { ok: true, info: expect.objectContaining({ transactions: 3 }) } }
     ])
   })

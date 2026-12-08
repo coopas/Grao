@@ -14,11 +14,13 @@ import { transactionsCsv } from './backup/csv'
 import { exportBackup } from './backup/export'
 import { isInside, removeWithSideFiles, renameRetrying, tempBeside, touchesLive } from './backup/files'
 import { assertImportable, BackupRefusedError, DataAtRiskError, importBackup, inspectBackup, ReplaceUndoneError } from './backup/import'
-import { listKeptCopies } from './backup/kept'
+import { countKeptCopies } from './backup/kept'
 import { recoverFromBackup, startFresh } from './backup/recover'
 import { MaintenanceError, type DataHost } from './data-host'
 import { createAccount, listAccounts, updateAccount } from './repo/accounts'
-import { CategoryInUseError, categoryUsage, createCategory, listCategories, removeCategory, updateCategory } from './repo/categories'
+import {
+  CategoryInUseError, categoryUsage, createCategory, listCategories, removeCategory, setCategoryArchived, updateCategory
+} from './repo/categories'
 import { InvalidDestinationError, NotFoundError } from './repo/errors'
 import { getSetting, setSetting } from './repo/settings'
 import { listTagsWithUsage, removeTag, renameTag, TagExistsError } from './repo/tags'
@@ -109,6 +111,8 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
     'grao:categories.list': () => plain(() => listCategories(getDb())),
     'grao:categories.create': (i) => safe(() => createCategory(getDb(), guard.categoryInput(i))),
     'grao:categories.update': (id, patch) => safe(() => updateCategory(getDb(), guard.id(id), guard.categoryPatch(patch))),
+    'grao:categories.setArchived': (id, archived) =>
+      safe(() => setCategoryArchived(getDb(), guard.id(id), guard.bool(archived, 'arquivada'))),
     'grao:categories.usage': (id) => safe(() => categoryUsage(getDb(), guard.id(id))),
     'grao:categories.remove': (id, moveToId) =>
       safe(() => removeCategory(getDb(), guard.id(id), moveToId === undefined ? undefined : guard.id(moveToId, 'categoria de destino'))),
@@ -294,7 +298,7 @@ export function buildBackupHandlers(host: DataHost, ui: BackupUi, now: () => Dat
       replaceData(() => importBackup({ livePath: host.livePath, backupPath: path, backupsDir: host.backupsDir, now: now() }))
     }, REPLACE_UNKNOWN),
     /** Quantas cópias além das automáticas (de antes de importar, restaurar ou atualizar). */
-    'grao:backup.otherCopies': () => plain(() => listKeptCopies(host.dataDir, host.backupsDir, now()).filter((c) => c.kind !== 'auto').length),
+    'grao:backup.otherCopies': () => plain(() => countKeptCopies(host.dataDir, host.backupsDir)),
     'grao:backup.folder': () => host.dataDir,
     'grao:backup.openFolder': () => ui.openFolder(host.dataDir),
 

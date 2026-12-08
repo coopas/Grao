@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { Dashboard, GraoApi } from '../../src/shared/api'
-import { todayLocal } from '../../src/shared/dates'
+import { periodRange, todayLocal } from '../../src/shared/dates'
 import type { Account, Transaction } from '../../src/shared/types'
 import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '../../src/core/summary'
 import { totalBalance } from '../../src/core/balances'
@@ -165,6 +165,14 @@ test('clicar numa barra abre Lançamentos filtrado pela categoria, no mês', asy
   await userEvent.click(bar)
   expect(listPreset()).toEqual({ month: today, filters: { categoryId: 11 } })
   await waitFor(() => expect(screen.getByTestId('screen')).toHaveTextContent('lancamentos'))
+})
+
+test('em Semana, a barra leva o intervalo da semana (o total da lista bate com o da barra)', async () => {
+  renderInicio()
+  await screen.findByRole('heading', { name: 'Saldo total' })
+  await userEvent.click(screen.getByRole('radio', { name: 'Semana' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Restaurante: R$ 1.410,00. Ver lançamentos' }))
+  expect(listPreset()).toEqual({ month: today, range: periodRange('semana', today), filters: { categoryId: 11 } })
 })
 
 test('próximas contas: vencida em vermelho com "venceu há N dias"', async () => {

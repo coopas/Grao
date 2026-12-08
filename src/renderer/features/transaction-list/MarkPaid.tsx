@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { formatBRL } from '@shared/money'
-import { isISODate, todayLocal, type ISODate } from '@shared/dates'
+import { isTxDate, todayLocal, type ISODate } from '@shared/dates'
 import type { Account, Transaction } from '@shared/types'
 import { Button } from '../../ui/Button'
 import { Picker } from '../../ui/Picker'
@@ -39,7 +39,7 @@ export function MarkPaid({ tx, accounts, busy = false, onConfirm, onCancel }: Ma
   function submit(event: FormEvent): void {
     event.preventDefault()
     if (busy) return
-    if (!isISODate(date)) return setDateError(true)
+    if (!isTxDate(date)) return setDateError(true)
     onConfirm({ date, accountId })
   }
 

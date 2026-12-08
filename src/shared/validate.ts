@@ -1,5 +1,5 @@
 import { MAX_CENTS } from './money'
-import { isISODate } from './dates'
+import { isTxDate } from './dates'
 import type { Account, AccountType, Category, CategoryKind, Transaction, TransactionInput } from './types'
 
 export type TxError = 'valor' | 'data' | 'conta' | 'destino' | 'categoria' | 'descricao'
@@ -27,7 +27,7 @@ export function validateTransaction(
 ): TxError[] {
   const errors: TxError[] = []
   if (!Number.isInteger(i.amountCents) || i.amountCents < 1 || i.amountCents > MAX_CENTS) errors.push('valor')
-  if (typeof i.date !== 'string' || !isISODate(i.date)) errors.push('data')
+  if (typeof i.date !== 'string' || !isTxDate(i.date)) errors.push('data')
   if (typeof i.description !== 'string' || i.description.trim().length > DESCRIPTION_MAX) errors.push('descricao')
 
   // Na edição, uma referência arquivada é aceita se for a mesma que já está gravada no lançamento.

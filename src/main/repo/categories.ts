@@ -40,13 +40,18 @@ function isSelfOrDescendantOf(db: Db, start: CategoryRow, ancestorId: number): b
   return false
 }
 
-/** A mãe precisa existir, ser do mesmo tipo e não pode ser a própria categoria nem uma descendente dela. */
+/**
+ * A mãe precisa existir, ser do mesmo tipo e não pode ser a própria categoria nem uma descendente
+ * dela. A árvore tem dois níveis: a mãe é uma categoria principal, e quem já tem filhas não ganha mãe.
+ */
 function parentErrors(db: Db, kind: string, parentId: number | null, selfId?: number): CategoryError[] {
   if (parentId == null) return []
   if (!Number.isInteger(parentId)) return ['pai']
   const parent = db.get<CategoryRow>(`SELECT ${COLUMNS} FROM categories WHERE id = ?`, parentId)
   if (!parent || parent.kind !== kind) return ['pai']
   if (selfId !== undefined && isSelfOrDescendantOf(db, parent, selfId)) return ['pai']
+  if (parent.parent_id !== null) return ['pai']
+  if (selfId !== undefined && db.get('SELECT 1 FROM categories WHERE parent_id = ? LIMIT 1', selfId) !== undefined) return ['pai']
   return []
 }
 
@@ -71,13 +76,28 @@ export function updateCategory(db: Db, id: number, patch: Partial<Omit<Category,
     artKey: patch.artKey !== undefined ? patch.artKey : current.artKey,
     archived: patch.archived !== undefined ? Boolean(patch.archived) : current.archived
   }
-  const errors = [...validateCategoryName(next.name), ...parentErrors(db, current.kind, next.parentId, id)]
+  // A mãe só é conferida quando muda: um dado antigo fora da regra ainda pode ser renomeado ou arquivado.
+  const parentChanged = next.parentId !== current.parentId
+  const errors = [...validateCategoryName(next.name), ...(parentChanged ? parentErrors(db, current.kind, next.parentId, id) : [])]
   if (errors.length) throw new ValidationError(errors)
   db.run(
     'UPDATE categories SET name = ?, parent_id = ?, art_key = ?, archived = ? WHERE id = ?',
     next.name.trim(), next.parentId, next.artKey, next.archived ? 1 : 0, id
   )
   return getCategory(db, id)
+}
+
+/**
+ * Arquiva ou restaura numa transação só. Arquivar uma mãe leva as subcategorias ativas junto;
+ * restaurar uma subcategoria cuja mãe está arquivada restaura a mãe também.
+ */
+export function setCategoryArchived(db: Db, id: number, archived: boolean): void {
+  db.transaction(() => {
+    const cat = getCategory(db, id)
+    db.run('UPDATE categories SET archived = ? WHERE id = ?', archived ? 1 : 0, id)
+    if (archived) db.run('UPDATE categories SET archived = 1 WHERE parent_id = ?', id)
+    else if (cat.parentId !== null) db.run('UPDATE categories SET archived = 0 WHERE id = ?', cat.parentId)
+  })
 }
 
 /** Quantos lançamentos e subcategorias dependem da categoria (o que a exclusão precisaria mover). */

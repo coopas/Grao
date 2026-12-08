@@ -18,6 +18,8 @@ vi.hoisted(() => {
 
 import { invalidateAll, queryClient } from '../../src/renderer/queries'
 import { Lancamentos } from '../../src/renderer/screens/Lancamentos'
+import { openLancamentosWith } from '../../src/renderer/features/transaction-list/preset'
+import { rangeLabel } from '../../src/renderer/features/transaction-list/days'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
 import { dayLabel, groupByDay } from '../../src/renderer/features/transaction-list/days'
 
@@ -161,6 +163,28 @@ test('"Marcar como pago" cancelado não grava nada', async () => {
   await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(api.transactions.update).not.toHaveBeenCalled()
+})
+
+test('vindo de uma barra de Dia ou Semana: mostra só o período, como pílula que volta ao mês', async () => {
+  listWith([tx({ date: '2026-12-08' })])
+  openLancamentosWith({ month: '2026-12-08', range: { from: '2026-12-06', to: '2026-12-12' }, filters: { categoryId: 11 } })
+  wrap(<Lancamentos />)
+  await waitFor(() =>
+    expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-12-06', to: '2026-12-12', categoryId: 11 }))
+  )
+  const pill = await screen.findByRole('button', { name: 'Remover filtro Período: 6 a 12 de dezembro' })
+  await userEvent.click(pill)
+  await waitFor(() =>
+    expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-12-01', to: '2026-12-31', categoryId: 11 }))
+  )
+  expect(screen.queryByRole('button', { name: /Período:/ })).not.toBeInTheDocument()
+})
+
+test('rótulo do período', () => {
+  expect(rangeLabel({ from: '2026-12-08', to: '2026-12-08' })).toBe('8 de dezembro')
+  expect(rangeLabel({ from: '2026-12-06', to: '2026-12-12' })).toBe('6 a 12 de dezembro')
+  expect(rangeLabel({ from: '2026-11-29', to: '2026-12-05' })).toBe('29 de novembro a 5 de dezembro')
+  expect(rangeLabel({ from: '2026-12-27', to: '2027-01-02' })).toBe('27 de dezembro de 2026 a 2 de janeiro de 2027')
 })
 
 test('filtro vira pílula removível e a busca espera antes de consultar', async () => {

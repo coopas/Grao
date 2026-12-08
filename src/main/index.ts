@@ -18,9 +18,10 @@ const devShots = import.meta.env.DEV && SHOTS_DIR ? import('./dev-shots') : null
 // `capturePage` e os cliques são feitos no próprio DOM. Para conferir com o computador em uso.
 const SHOTS_HIDDEN = import.meta.env.DEV && SHOTS_DIR !== null && process.env['GRAO_SHOTS_HIDDEN'] === '1'
 
-// Pasta de dados alternativa (testes e verificações), para não tocar nos dados reais.
+// Pasta de dados alternativa (testes e verificações), para não tocar nos dados reais. Só fora do
+// pacote: o app instalado sempre usa a pasta de dados de verdade, seja qual for o ambiente.
 // Precisa ser definida antes de qualquer uso de `userData`, inclusive do bloqueio de instância única.
-if (process.env['GRAO_USER_DATA']) app.setPath('userData', process.env['GRAO_USER_DATA'])
+if (!app.isPackaged && process.env['GRAO_USER_DATA']) app.setPath('userData', process.env['GRAO_USER_DATA'])
 
 const RENDERER_FILE = join(__dirname, '../renderer/index.html')
 // O servidor de desenvolvimento só vale fora do pacote: o app instalado sempre carrega (e só

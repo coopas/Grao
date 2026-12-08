@@ -14,6 +14,7 @@ const api: GraoApi = {
     list: () => call('categories.list'),
     create: (i) => call('categories.create', i),
     update: (id, patch) => call('categories.update', id, patch),
+    setArchived: (id, archived) => call('categories.setArchived', id, archived),
     usage: (id) => call('categories.usage', id),
     remove: (id, moveToId) => call('categories.remove', id, moveToId)
   },

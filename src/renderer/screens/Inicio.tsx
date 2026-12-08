@@ -8,6 +8,7 @@ import type { Account, Category, Transaction } from '@shared/types'
 import { callApi, grao } from '../api'
 import { openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { CATEGORY_ICON, categoryArt } from '../features/transaction-form/options'
+import { amountText } from '../features/transaction-list/amount'
 import { dayLabel } from '../features/transaction-list/days'
 import { openLancamentosWith } from '../features/transaction-list/preset'
 import { go } from '../nav'
@@ -76,12 +77,6 @@ function dueText(date: ISODate, today: ISODate): { text: string; overdue: boolea
 function fitEm(cents: number): number {
   const whole = formatBRL(cents).replace(/^− /, '').replace(/^R\$ /, '').split(',')[0]
   return 0.6 * whole.length + 1.5 + (cents < 0 ? 0.7 : 0)
-}
-
-function amountText(tx: Transaction): string {
-  if (tx.kind === 'receita') return formatBRL(tx.amountCents, { sign: true })
-  if (tx.kind === 'despesa') return formatBRL(-tx.amountCents)
-  return formatBRL(tx.amountCents)
 }
 
 function CardHead({ title, hint, action }: { title: string; hint?: string; action?: React.ReactNode }) {
@@ -246,6 +241,8 @@ export function Inicio() {
                   onSelect={(d) =>
                     openLancamentosWith({
                       month: today,
+                      // Em Dia ou Semana a lista mostra o mesmo intervalo da barra, para os totais baterem.
+                      ...(period === 'mes' ? {} : { range: periodRange(period, today) }),
                       filters: { categoryId: Number(d.key) }
                     })
                   }

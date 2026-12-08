@@ -1,4 +1,4 @@
-import { localDate, yesterdayLocal, type ISODate } from '@shared/dates'
+import { localDate, TX_DATE_MAX, TX_DATE_MIN, yesterdayLocal, type ISODate } from '@shared/dates'
 import { useToday } from '../../today'
 import styles from './TransactionForm.module.css'
 
@@ -22,8 +22,8 @@ export function DateField({ id, value, onChange, invalid, describedBy }: DateFie
           type="date"
           className={styles.dateInput}
           value={value}
-          min="1900-01-01"
-          max="2999-12-31"
+          min={TX_DATE_MIN}
+          max={TX_DATE_MAX}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
           onChange={(event) => onChange(event.target.value)}

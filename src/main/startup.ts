@@ -1,10 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { AutoBackup } from '@shared/backup'
 import { openDb, type Db } from './db/connection'
 import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, migrate, type Migration } from './db/migrate'
-import { listAutoBackups, runAutoBackup } from './backup/auto'
+import { runAutoBackup } from './backup/auto'
 import { cleanTemp } from './backup/files'
 import { copyLive } from './backup/import'
 
@@ -12,7 +11,7 @@ export type StartupFailure = 'corrompido' | 'ausente' | 'inacessivel' | 'migraca
 
 export type Startup =
   | { ok: true; db: Db }
-  | { ok: false; reason: StartupFailure; detail: string; autoBackups: AutoBackup[]; newerVersion?: boolean }
+  | { ok: false; reason: StartupFailure; detail: string; newerVersion?: boolean }
 
 export const DB_FILE = 'grao.db'
 export const BACKUPS_DIR = 'backups'
@@ -110,8 +109,8 @@ export interface StartupOptions {
 
 /**
  * Abre `<userDataDir>/grao.db`, migrando se preciso, e faz a cópia automática do dia. Nunca apaga
- * nem sobrescreve o banco: se ele não abrir, devolve o motivo e as cópias automáticas para a tela
- * de recuperação.
+ * nem sobrescreve o banco: se ele não abrir, devolve o motivo (as cópias guardadas, a tela de
+ * recuperação lista pelo DataHost).
  */
 export function startup(userDataDir: string, now: Date, options: StartupOptions = {}): Startup {
   const migrations = options.migrations ?? MIGRATIONS
@@ -119,7 +118,7 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
   const livePath = join(userDataDir, DB_FILE)
   const backupsDir = join(userDataDir, BACKUPS_DIR)
   const fail = (reason: StartupFailure, detail: string, newerVersion?: boolean): Startup => ({
-    ok: false, reason, detail, autoBackups: safeList(backupsDir, now), ...(newerVersion ? { newerVersion } : {})
+    ok: false, reason, detail, ...(newerVersion ? { newerVersion } : {})
   })
 
   // Restos de uma importação ou cópia interrompida no meio.
@@ -177,12 +176,4 @@ export function startup(userDataDir: string, now: Date, options: StartupOptions 
     console.error('abertura: cópia automática falhou', e)
   }
   return { ok: true, db }
-}
-
-function safeList(backupsDir: string, now: Date): AutoBackup[] {
-  try {
-    return listAutoBackups(backupsDir, now)
-  } catch {
-    return []
-  }
 }

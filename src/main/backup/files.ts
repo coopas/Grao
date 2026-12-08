@@ -37,10 +37,15 @@ export function cleanTemp(dir: string): void {
   }
 }
 
-/** Primeiro nome livre: `base.db`, `base-2.db`, `base-3.db`... */
+/**
+ * Primeiro nome livre: `base.db`, `base-2.db`, `base-3.db`... Livre quer dizer sem o arquivo e sem
+ * nenhum anexo (`-wal`, `-shm`, `-journal`): um anexo guardado sozinho com o mesmo nome não pode ser
+ * sobrescrito por outro guardado depois.
+ */
 export function freePath(dir: string, base: string, ext = '.db'): string {
+  const taken = (p: string) => [p, ...sideFiles(p)].some((f) => existsSync(f))
   let path = join(dir, `${base}${ext}`)
-  for (let n = 2; existsSync(path); n++) path = join(dir, `${base}-${n}${ext}`)
+  for (let n = 2; taken(path); n++) path = join(dir, `${base}-${n}${ext}`)
   return path
 }
 

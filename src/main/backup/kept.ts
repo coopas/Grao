@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CopyKind, KeptCopy } from '@shared/backup'
+import { todayLocal } from '@shared/dates'
 import { listAutoBackups } from './auto'
 import { inspectBackup } from './import'
 
@@ -50,9 +51,14 @@ export function listKeptCopies(dataDir: string, backupsDir: string, now: Date): 
     return { ...b, kind: 'auto', at }
   })
 
+  const today = todayLocal(now)
   const add = (path: string, kind: CopyKind, at: string) => {
     const check = inspectBackup(path)
-    if (check.ok) copies.push({ path, date: at.slice(0, 10), check, kind, at })
+    if (!check.ok) return
+    const copy: KeptCopy = { path, date: at.slice(0, 10), check, kind, at }
+    // Relógio errado quando a cópia foi feita: como nas automáticas, vai para o fim e nunca é sugerida.
+    if (copy.date > today) copy.future = true
+    copies.push(copy)
   }
   for (const [dir, names] of [[backupsDir, list(backupsDir)], [dataDir, list(dataDir)]] as const) {
     for (const name of names) {
@@ -70,6 +76,20 @@ export function listKeptCopies(dataDir: string, backupsDir: string, now: Date): 
       }
     }
   }
-  // Mais nova primeiro; as com data no futuro (só automáticas) ficam no fim.
+  // Mais nova primeiro; as com data no futuro ficam no fim.
   return copies.sort((a, b) => Number(!!a.future) - Number(!!b.future) || b.at.localeCompare(a.at))
+}
+
+/**
+ * Quantas cópias guardadas além das automáticas, só pelos nomes (sem abrir nenhuma): é o número da
+ * aba Backup, que não pode conferir arquivo por arquivo a cada vez que abre.
+ */
+export function countKeptCopies(dataDir: string, backupsDir: string): number {
+  let n = 0
+  for (const [dir, names] of [[backupsDir, list(backupsDir)], [dataDir, list(dataDir)]] as const) {
+    for (const name of names) {
+      if (STAMPED.some(([re]) => re.test(name)) || (dir === backupsDir && PRE_MIGRATION.test(name))) n++
+    }
+  }
+  return n
 }

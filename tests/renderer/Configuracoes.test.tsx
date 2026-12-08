@@ -6,7 +6,7 @@ import type { GraoApi } from '../../src/shared/api'
 import type { Category } from '../../src/shared/types'
 
 const api = vi.hoisted(() => ({
-  categories: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), usage: vi.fn() },
+  categories: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), usage: vi.fn(), setArchived: vi.fn() },
   settings: { get: vi.fn(), set: vi.fn() },
   backup: { listAuto: vi.fn(async () => []), folder: vi.fn(async () => 'C:/dados') }
 }))
@@ -53,12 +53,12 @@ function renderScreen() {
 }
 
 beforeEach(() => {
-  window.scrollTo = vi.fn() // o Motion rola a página ao medir o grupo que abre; o jsdom não implementa
   queryClient.clear()
   delete document.documentElement.dataset.reducedMotion
   api.categories.list.mockReset().mockResolvedValue(CATEGORIES)
   api.categories.create.mockReset().mockResolvedValue({ ok: true, value: cat(9, 'Nova', 'despesa') })
   api.categories.update.mockReset().mockResolvedValue({ ok: true, value: CATEGORIES[0] })
+  api.categories.setArchived.mockReset().mockResolvedValue({ ok: true, value: undefined })
   api.categories.remove.mockReset().mockResolvedValue({ ok: true, value: undefined })
   api.categories.usage.mockReset().mockResolvedValue({ ok: true, value: { transactions: 0, children: 0 } })
   api.settings.get.mockReset().mockResolvedValue(null)
@@ -85,7 +85,8 @@ test('as arquivadas ficam num grupo recolhido que abre', async () => {
   await userEvent.click(within(despesas).getByRole('button', { name: 'Arquivadas (1)' }))
   expect(await within(despesas).findByText('Velha')).toBeInTheDocument()
   await userEvent.click(within(despesas).getByRole('button', { name: 'Desarquivar Velha' }))
-  expect(api.categories.update).toHaveBeenCalledWith(7, { archived: false })
+  await waitFor(() => expect(api.categories.setArchived).toHaveBeenCalledWith(7, false))
+  expect(api.categories.update).not.toHaveBeenCalled()
 })
 
 test('criar subcategoria envia a mãe e o tipo dela', async () => {
@@ -192,12 +193,13 @@ test('falha ao excluir avisa e mantém o modal aberto', async () => {
   expect(screen.getByRole('dialog', { name: 'Excluir categoria?' })).toBeInTheDocument()
 })
 
-test('arquivar uma mãe leva as subcategorias junto', async () => {
+test('arquivar uma mãe (com as subcategorias) é uma chamada só', async () => {
   renderScreen()
   await userEvent.click(await screen.findByRole('button', { name: 'Arquivar Mercado' }))
-  await waitFor(() => expect(api.categories.update).toHaveBeenCalledTimes(2))
-  expect(api.categories.update).toHaveBeenNthCalledWith(1, 1, { archived: true })
-  expect(api.categories.update).toHaveBeenNthCalledWith(2, 2, { archived: true })
+  await waitFor(() => expect(api.categories.setArchived).toHaveBeenCalledWith(1, true))
+  expect(api.categories.setArchived).toHaveBeenCalledTimes(1)
+  expect(api.categories.update).not.toHaveBeenCalled()
+  expect(await screen.findByText('“Mercado” foi arquivada')).toBeInTheDocument()
 })
 
 test('Preferências: o interruptor grava e aplica na hora', async () => {

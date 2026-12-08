@@ -10,7 +10,7 @@ import { callApi, grao } from '../api'
 import { openQuickEntry, openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { accountOptions, archivedCategoryOptions, categoryOptions } from '../features/transaction-form/options'
 import { GONE_MESSAGE, isGone } from '../features/transaction-form/stale'
-import { dayLabel, groupByDay, monthLabel } from '../features/transaction-list/days'
+import { dayLabel, groupByDay, monthLabel, rangeLabel } from '../features/transaction-list/days'
 import { clearListPreset, listPreset } from '../features/transaction-list/preset'
 import { MarkPaid, type Payment } from '../features/transaction-list/MarkPaid'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
@@ -78,6 +78,8 @@ export function Lancamentos() {
   // Vindo de outra tela (barra do Início), abre no mês e nos filtros dela.
   const [month, setMonth] = useState<ISODate>(() => periodRange('mes', listPreset()?.month ?? todayLocal()).from)
   const [filters, setFilters] = useState<Filters>(() => ({ ...listPreset()?.filters }))
+  // Pedaço do mês vindo de uma barra do Início em Dia ou Semana; sem ele, o mês inteiro.
+  const [range, setRange] = useState<{ from: ISODate; to: ISODate } | null>(() => listPreset()?.range ?? null)
   useEffect(clearListPreset, [])
 
   // O dia virou: quem olhava o mês corrente passa para o novo mês corrente.
@@ -92,8 +94,8 @@ export function Lancamentos() {
   const [searchText, setSearchText] = useState('')
   const search = useDebounced(searchText.trim(), SEARCH_DELAY_MS)
 
-  const range = periodRange('mes', month)
-  const filter: Omit<TxFilter, 'limit' | 'offset'> = { from: range.from, to: range.to, ...filters, ...(search ? { search } : {}) }
+  const shown = range ?? periodRange('mes', month)
+  const filter: Omit<TxFilter, 'limit' | 'offset'> = { from: shown.from, to: shown.to, ...filters, ...(search ? { search } : {}) }
   const list = useTransactions(filter)
   const { rows, total, hasNextPage, isFetching, isFetchingNextPage, fetchNextPage } = list
   const refreshing = useTransactionsRefreshing()
@@ -221,6 +223,7 @@ export function Lancamentos() {
     })
 
   const pills: { key: string; label: string; clear(): void }[] = []
+  if (range) pills.push({ key: 'periodo', label: `Período: ${rangeLabel(range)}`, clear: () => setRange(null) })
   if (filters.accountId !== undefined)
     pills.push({ key: 'conta', label: `Conta: ${accountMap.get(filters.accountId)?.name ?? '—'}`, clear: () => setFilter('accountId', undefined) })
   if (filters.categoryId !== undefined)
@@ -241,6 +244,7 @@ export function Lancamentos() {
   if (search) pills.push({ key: 'busca', label: `Busca: “${search}”`, clear: () => setSearchText('') })
 
   const clearAll = () => {
+    setRange(null)
     setFilters({})
     setSearchText('')
   }
@@ -248,6 +252,11 @@ export function Lancamentos() {
   const loaded = list.isSuccess && !list.isPlaceholderData
   const nothingAtAll = anyTx.data?.total === 0
   const monthName = monthLabel(month)
+  const shownName = range ? rangeLabel(range) : monthName.toLowerCase()
+  const stepMonth = (n: number) => {
+    setRange(null)
+    setMonth(addMonths(month, n))
+  }
 
   return (
     <>
@@ -264,13 +273,13 @@ export function Lancamentos() {
         <>
           <div className={styles.toolbar}>
             <div className={styles.month} role="group" aria-label="Período">
-              <button type="button" className={styles.monthStep} aria-label="Mês anterior" onClick={() => setMonth(addMonths(month, -1))}>
+              <button type="button" className={styles.monthStep} aria-label="Mês anterior" onClick={() => stepMonth(-1)}>
                 <ChevronLeft size={18} strokeWidth={1.75} aria-hidden />
               </button>
               <span className={styles.monthName} aria-live="polite">
                 {monthName}
               </span>
-              <button type="button" className={styles.monthStep} aria-label="Próximo mês" onClick={() => setMonth(addMonths(month, 1))}>
+              <button type="button" className={styles.monthStep} aria-label="Próximo mês" onClick={() => stepMonth(1)}>
                 <ChevronRight size={18} strokeWidth={1.75} aria-hidden />
               </button>
             </div>
@@ -372,8 +381,8 @@ export function Lancamentos() {
               title="Nada por aqui"
               text={
                 pills.length > 0
-                  ? `Nenhum lançamento de ${monthName.toLowerCase()} combina com esses filtros.`
-                  : `Nenhum lançamento em ${monthName.toLowerCase()}.`
+                  ? `Nenhum lançamento de ${shownName} combina com esses filtros.`
+                  : `Nenhum lançamento em ${shownName}.`
               }
               compact
             />

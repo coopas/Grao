@@ -6,8 +6,8 @@ import { APP_ID, SCHEMA_VERSION } from '../../../src/main/db/migrate'
 import { allTransactions, createTransaction, removeTransaction } from '../../../src/main/repo/transactions'
 import { exportBackup } from '../../../src/main/backup/export'
 import { BackupRefusedError, clearSideFiles, importBackup, inspectBackup } from '../../../src/main/backup/import'
-import { readOnlyUrl } from '../../../src/main/backup/files'
-import { listKeptCopies } from '../../../src/main/backup/kept'
+import { freePath, readOnlyUrl } from '../../../src/main/backup/files'
+import { countKeptCopies, listKeptCopies } from '../../../src/main/backup/kept'
 import { setAside } from '../../../src/main/backup/recover'
 import { listAutoBackups, pruneAutoBackups, runAutoBackup } from '../../../src/main/backup/auto'
 import { bestCopy } from '../../../src/shared/backup'
@@ -292,6 +292,15 @@ describe('csv', () => {
     expect(csv).toContain('03/12/2026;despesa;pago;"\'=SOMA(A1);""teste""";Mercado;Conta Corrente;;-86,40;casa, mês;"linha 1\nlinha 2"')
     expect(csv).toContain('05/12/2026;receita;pago;Salário de dezembro;Salário;Conta Corrente;;5000,00;;')
   })
+  test('csv: célula começando com tabulação ou retorno de carro também ganha apóstrofo', () => {
+    const db = open(livePath)
+    const base = allTransactions(db)[0]
+    createTransaction(db, { ...base, description: 'tab', notes: '\t=1+1', tags: [] })
+    createTransaction(db, { ...base, description: 'cr', notes: '\r=2', tags: [] })
+    const csv = transactionsCsv(db)
+    expect(csv).toContain(";'\t=1+1")
+    expect(csv).toContain(`;"'\r=2"`)
+  })
   test('csv: célula de texto começando com +, - ou @ ganha apóstrofo; valor não', () => {
     const db = open(livePath)
     const base = allTransactions(db)[0]
@@ -332,6 +341,33 @@ describe('todas as cópias guardadas', () => {
     ])
     expect(list.every((c) => c.check.ok)).toBe(true)
   })
+  test('qualquer tipo de cópia com data depois de hoje vai para o fim, marcada, e nunca é sugerida', () => {
+    const db = open(livePath)
+    runAutoBackup(db, backupsDir, new Date(2026, 11, 6, 8))
+    exportBackup(db, join(backupsDir, 'pre-importacao-20300101-120000.db'))
+    exportBackup(db, join(dir, 'anterior-20291231-235959.db'))
+    exportBackup(db, join(backupsDir, 'pre-migracao-v1.db'))
+    utimesSync(join(backupsDir, 'pre-migracao-v1.db'), new Date(2031, 0, 1), new Date(2031, 0, 1))
+    const list = listKeptCopies(dir, backupsDir, now)
+    expect(list[0]).toMatchObject({ kind: 'auto', date: '2026-12-06' })
+    expect(list[0].future).toBeUndefined()
+    expect(list.slice(1).map((c) => [c.kind, c.future])).toEqual([
+      ['pre-migracao', true],
+      ['pre-importacao', true],
+      ['anterior', true]
+    ])
+    expect(bestCopy(list)?.kind).toBe('auto')
+  })
+  test('contar as outras cópias só olha os nomes, sem abrir nenhuma', () => {
+    const db = open(livePath)
+    runAutoBackup(db, backupsDir, new Date(2026, 11, 6, 8))
+    exportBackup(db, join(backupsDir, 'pre-importacao-20261207-093000.db'))
+    exportBackup(db, join(backupsDir, 'pre-migracao-v1.db'))
+    exportBackup(db, join(dir, 'anterior-20261207-101500.db'))
+    writeFileSync(join(dir, 'corrompido-20261207-110000.db'), 'isto não é um banco')
+    writeFileSync(join(dir, 'anterior-20261207-101500.db-wal'), 'anexo não conta')
+    expect(countKeptCopies(dir, backupsDir)).toBe(4)
+  })
   test('a "mais recente" é a mais nova com dados, de qualquer tipo; vazia não é sugerida', () => {
     const db = open(livePath)
     runAutoBackup(db, backupsDir, new Date(2026, 11, 6, 8))
@@ -352,6 +388,22 @@ describe('anexos do SQLite', () => {
     expect(readdirSync(dir).filter((f) => f.startsWith('grao.db-'))).toEqual([])
     expect(readFileSync(join(dir, 'anterior-20261207-143005.db-wal')).length).toBe(4096)
     expect(existsSync(join(dir, 'anterior-20261207-143005.db-shm'))).toBe(false)
+  })
+  test('nome livre considera também os anexos: um -wal guardado sozinho não é sobrescrito', () => {
+    writeFileSync(join(dir, 'anterior-20261207-143005.db-wal'), 'guardado')
+    expect(freePath(dir, 'anterior-20261207-143005')).toBe(join(dir, 'anterior-20261207-143005-2.db'))
+    writeFileSync(join(dir, 'anterior-20261207-143005-2.db-journal'), 'outro')
+    expect(freePath(dir, 'anterior-20261207-143005')).toBe(join(dir, 'anterior-20261207-143005-3.db'))
+  })
+  test('na mesma operação, o -wal guardado antes não é sobrescrito ao guardar o banco de lado', () => {
+    // Primeiro a troca guarda o -wal antigo; depois o banco (com outro -wal) vai para o lado, mesmo segundo.
+    writeFileSync(`${livePath}-wal`, Buffer.alloc(4096, 1))
+    clearSideFiles(livePath, now)
+    writeFileSync(`${livePath}-wal`, Buffer.alloc(2048, 2))
+    const aside = setAside(livePath, now, 'anterior')!
+    expect(aside).toBe(join(dir, 'anterior-20261207-143005-2.db'))
+    expect(readFileSync(join(dir, 'anterior-20261207-143005.db-wal')).length).toBe(4096)
+    expect(readFileSync(`${aside}-wal`).length).toBe(2048)
   })
   test('guardar de lado sem o banco (sumiu) leva os anexos órfãos junto, sem apagar nada', () => {
     rmSync(livePath)

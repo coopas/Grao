@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest'
-import { CategoryInUseError, createCategory, listCategories, removeCategory, updateCategory } from '../../../src/main/repo/categories'
+import { CategoryInUseError, createCategory, listCategories, removeCategory, setCategoryArchived, updateCategory } from '../../../src/main/repo/categories'
 import { createTransaction, listTransactions } from '../../../src/main/repo/transactions'
 import { InvalidDestinationError } from '../../../src/main/repo/errors'
 import { ValidationError } from '../../../src/shared/validate'
@@ -79,7 +79,8 @@ test('destino que é neta da própria categoria é rejeitado e nada muda', () =>
   const { db } = env
   const mae = createCategory(db, { name: 'Mãe', kind: 'despesa', parentId: null, artKey: null })
   const filha = createCategory(db, { name: 'Filha', kind: 'despesa', parentId: mae.id, artKey: null })
-  const neta = createCategory(db, { name: 'Neta', kind: 'despesa', parentId: filha.id, artKey: null })
+  // Árvore de três níveis só existe em dados antigos (o repositório já não deixa criar).
+  const neta = { id: db.run("INSERT INTO categories (name, kind, parent_id) VALUES ('Neta', 'despesa', ?)", filha.id).lastInsertRowid }
   const before = listCategories(db)
   expect(() => removeCategory(db, mae.id, neta.id)).toThrow()
   expect(listCategories(db)).toEqual(before)
@@ -99,4 +100,51 @@ describe('create/update', () => {
     expect(r).toEqual({ ...mercado, name: 'Feira' })
   })
   test('arquivar', () => expect(updateCategory(env.db, env.mercado.id, { archived: true }).archived).toBe(true))
+})
+
+describe('árvore de dois níveis', () => {
+  test('criar sob uma subcategoria é recusado', () => {
+    const { db, mercado } = env
+    const filha = createCategory(db, { name: 'Filha', kind: 'despesa', parentId: mercado.id, artKey: null })
+    const before = listCategories(db)
+    expect(() => createCategory(db, { name: 'Neta', kind: 'despesa', parentId: filha.id, artKey: null })).toThrow(ValidationError)
+    expect(listCategories(db)).toEqual(before)
+  })
+  test('mover para baixo de uma subcategoria é recusado', () => {
+    const { db, mercado, restaurante } = env
+    const filha = createCategory(db, { name: 'Filha', kind: 'despesa', parentId: mercado.id, artKey: null })
+    expect(() => updateCategory(db, restaurante.id, { parentId: filha.id })).toThrow(ValidationError)
+  })
+  test('dar mãe a uma categoria que tem filhas é recusado', () => {
+    const { db, mercado, restaurante } = env
+    createCategory(db, { name: 'Filha', kind: 'despesa', parentId: mercado.id, artKey: null })
+    expect(() => updateCategory(db, mercado.id, { parentId: restaurante.id })).toThrow(ValidationError)
+    // Sem mudar a mãe, o resto da edição continua valendo.
+    expect(updateCategory(db, mercado.id, { name: 'Feira' }).name).toBe('Feira')
+  })
+})
+
+describe('arquivar com as subcategorias, numa vez só', () => {
+  test('arquivar a mãe leva as filhas ativas; restaurar a filha traz a mãe', () => {
+    const { db, mercado } = env
+    const a = createCategory(db, { name: 'A', kind: 'despesa', parentId: mercado.id, artKey: null })
+    const b = createCategory(db, { name: 'B', kind: 'despesa', parentId: mercado.id, artKey: null })
+    setCategoryArchived(db, mercado.id, true)
+    const byId = (id: number) => listCategories(db).find((c) => c.id === id)!
+    expect([byId(mercado.id), byId(a.id), byId(b.id)].map((c) => c.archived)).toEqual([true, true, true])
+    setCategoryArchived(db, a.id, false)
+    expect([byId(mercado.id), byId(a.id), byId(b.id)].map((c) => c.archived)).toEqual([false, false, true])
+  })
+  test('restaurar a mãe não traz as filhas', () => {
+    const { db, mercado } = env
+    const a = createCategory(db, { name: 'A', kind: 'despesa', parentId: mercado.id, artKey: null })
+    setCategoryArchived(db, mercado.id, true)
+    setCategoryArchived(db, mercado.id, false)
+    expect(listCategories(db).find((c) => c.id === a.id)!.archived).toBe(true)
+  })
+  test('categoria que não existe: nada muda', () => {
+    const before = listCategories(env.db)
+    expect(() => setCategoryArchived(env.db, 99_999, true)).toThrow()
+    expect(listCategories(env.db)).toEqual(before)
+  })
 })

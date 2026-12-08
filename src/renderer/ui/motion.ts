@@ -11,7 +11,7 @@ export const spring = {
 export const reducedFade: Transition = { duration: 0.12, ease: 'linear' }
 
 interface MotionPrefs {
-  /** Ajuste do app "Reduzir movimento" (Configurações liga numa tarefa futura). */
+  /** Ajuste do app "Reduzir movimento" (Configurações › Preferências). */
   reduceMotion: boolean
   setReduceMotion(value: boolean): void
 }

@@ -134,6 +134,16 @@ describe('argumentos não confiáveis', () => {
     await refused('grao:tags.rename', 'casa', 'novo', 'sim')
     expect(run).not.toHaveBeenCalled()
   })
+  test('categories.setArchived: mãe e filhas numa chamada, com guardas', async () => {
+    const filha = (await call('grao:categories.create', { name: 'Padaria', kind: 'despesa', parentId: env.mercado.id })).value
+    expect(await call('grao:categories.setArchived', env.mercado.id, true)).toEqual({ ok: true, value: undefined })
+    const list = listCategories(env.db)
+    expect(list.find((c) => c.id === filha.id)!.archived).toBe(true)
+    for (const bad of [[0, true], ['1', true], [env.mercado.id, 'sim'], [env.mercado.id, undefined]]) {
+      await refused('grao:categories.setArchived', ...bad)
+    }
+    expect(await call('grao:categories.setArchived', 99_999, true)).toMatchObject({ ok: false, codes: ['nao-encontrado'] })
+  })
   test('ids inválidos em update/remove', async () => {
     for (const bad of ['1', 0, -3, 1.2, null, undefined, {}]) {
       await refused('grao:transactions.update', bad, tx())

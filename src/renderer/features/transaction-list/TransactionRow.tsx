@@ -1,9 +1,9 @@
 import { memo } from 'react'
 import { ArrowLeftRight, Check, Copy, Pencil, Trash2 } from 'lucide-react'
-import { formatBRL } from '@shared/money'
 import type { Account, Category, Transaction } from '@shared/types'
 import { Art } from '../../ui/Art'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
+import { amountText } from './amount'
 import styles from './TransactionRow.module.css'
 
 export interface RowActions {
@@ -21,12 +21,6 @@ interface TransactionRowProps {
 }
 
 const MAX_TAGS = 3
-
-function amountText(tx: Transaction): string {
-  if (tx.kind === 'receita') return formatBRL(tx.amountCents, { sign: true })
-  if (tx.kind === 'despesa') return formatBRL(-tx.amountCents)
-  return formatBRL(tx.amountCents)
-}
 
 /** Uma linha da lista. Leve de propósito: sem animação por linha, só CSS. */
 export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions }: TransactionRowProps) {

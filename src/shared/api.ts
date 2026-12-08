@@ -34,6 +34,8 @@ export interface GraoApi {
     list(): Promise<Category[]>
     create(i: CategoryInput): Promise<Result<Category>>
     update(id: number, patch: CategoryPatch): Promise<Result<Category>>
+    /** Arquiva com as subcategorias, ou restaura (com a mãe arquivada, se for subcategoria), numa transação só. */
+    setArchived(id: number, archived: boolean): Promise<Result<void>>
     /** Quantos lançamentos e subcategorias a exclusão teria de mover. */
     usage(id: number): Promise<Result<{ transactions: number; children: number }>>
     remove(id: number, moveToId?: number): Promise<Result<void>>
@@ -68,9 +70,9 @@ export interface GraoApi {
     listAuto(): Promise<AutoBackup[]>
     /** Só aceita um caminho de `listAuto`. Depois do sucesso a janela recarrega. */
     restoreAuto(path: string): Promise<Result<void>>
-    /** Pasta dos dados (onde ficam o banco e as cópias). */
     /** Quantas cópias guardadas além das automáticas (de antes de importar, restaurar ou atualizar). */
     otherCopies(): Promise<number>
+    /** Pasta dos dados (onde ficam o banco e as cópias). */
     folder(): Promise<string>
     openFolder(): Promise<void>
   }
