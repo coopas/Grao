@@ -3,7 +3,7 @@ import { addMonths, isISODate, isTxDate, TX_DATE_MAX, type ISODate } from '@shar
 import type {
   Card, Installment, Invoice, MonthKey, PaymentInput, Transaction, TransactionInput, TxFilter, TxKind, TxStatus
 } from '@shared/types'
-import { ValidationError, validatePayment, validateTransaction, type PaymentError, type TxError } from '@shared/validate'
+import { ValidationError, isMonthKey, validatePayment, validateTransaction, type PaymentError, type TxError } from '@shared/validate'
 import { INSTALLMENTS_MAX } from '@shared/limits'
 import { addMonthsToKey, invoiceChoices, invoiceMonthFor } from '@core/cycle'
 import { planInstallments } from '@core/installments'
@@ -12,6 +12,7 @@ import { NotFoundError } from './errors'
 import { listAccounts } from './accounts'
 import { listCategories } from './categories'
 import { ensureInvoice, getCard, invoiceSums, listCards, listInvoices } from './cards'
+import { getSetting, setSetting } from './settings'
 
 export type { TxFilter, PaymentInput, PaymentError }
 
@@ -202,6 +203,40 @@ function invoiceOf(db: Db, cardId: number, invoiceId: number | null): Invoice | 
 }
 
 /**
+ * Próximo número de grupo de parcelas, guardado em `settings` (vai junto no backup; a ponte não expõe a
+ * chave). Nunca volta atrás: o id de linha não serve, porque o SQLite reaproveita ids depois de excluir, e
+ * um grupo apagado que volta pelo "Desfazer" encontraria outra compra com o mesmo número.
+ */
+const GROUP_COUNTER_KEY = 'interno.proximoGrupoParcelas'
+
+/** Valor guardado do contador; sem a chave, começa depois de todo grupo e todo id que já existem. */
+function groupCounter(db: Db): number {
+  const stored = Number(getSetting(db, GROUP_COUNTER_KEY))
+  if (Number.isSafeInteger(stored) && stored >= 1) return stored
+  return db.get<{ n: number }>(
+    'SELECT MAX(COALESCE(MAX(installment_group), 0), COALESCE(MAX(id), 0)) + 1 AS n FROM transactions'
+  )!.n
+}
+
+/** Entrega um número de grupo e avança o contador; dentro da transação que cria as parcelas (desfaz junto). */
+function nextGroup(db: Db): number {
+  const group = groupCounter(db)
+  setSetting(db, GROUP_COUNTER_KEY, String(group + 1))
+  return group
+}
+
+/** Depois de restaurar: o contador fica depois de todo grupo devolvido (um backup antigo pode estar atrás). */
+function keepGroupCounterAbove(db: Db, group: number): void {
+  if (groupCounter(db) <= group) setSetting(db, GROUP_COUNTER_KEY, String(group + 1))
+}
+
+/** Fatura do mês, recusando com 'data' um mês fora da faixa de datas (compra no fim de dezembro de 2999). */
+function invoiceForMonth(db: Db, cardId: number, m: MonthKey): Invoice {
+  if (!isMonthKey(m)) throw new ValidationError<TxError>(['data'])
+  return ensureInvoice(db, cardId, m)
+}
+
+/**
  * Fatura de uma compra/estorno à vista ou da primeira parcela. `current` é onde a linha já está, no mesmo
  * cartão; com `keep` (mesma data), `chosen` ausente ou igual à atual → fica como está. `chosen` ausente →
  * a da regra. Senão só a anterior, a da regra ou a seguinte da data; fora da regra marca "movida".
@@ -214,15 +249,15 @@ function placeOnCard(
 ): { invoice: Invoice; moved: boolean } {
   if (current?.keep && (chosen == null || chosen === current.invoice.closeMonth)) return { invoice: current.invoice, moved: current.moved }
   const { previous, rule, next } = invoiceChoices(date, card.closingDay, listInvoices(db, card.id))
-  if (chosen == null) return { invoice: ensureInvoice(db, card.id, rule), moved: false }
+  if (chosen == null) return { invoice: invoiceForMonth(db, card.id, rule), moved: false }
   if (chosen !== previous && chosen !== rule && chosen !== next) throw new ValidationError<TxError>(['fatura'])
-  return { invoice: ensureInvoice(db, card.id, chosen), moved: chosen !== rule }
+  return { invoice: invoiceForMonth(db, card.id, chosen), moved: chosen !== rule }
 }
 
 /**
  * Em cartão: define a fatura (regra, ou `invoiceMonth` se for a anterior/seguinte, que marca invoiceMoved);
- * com installments > 1 cria o grupo (N linhas em faturas consecutivas, centavos que sobram na primeira, o id
- * da parcela 1 como grupo) e devolve a parcela 1. Tudo numa transação.
+ * com installments > 1 cria o grupo (N linhas em faturas consecutivas, centavos que sobram na primeira, número
+ * de grupo do contador `nextGroup`) e devolve a parcela 1. Tudo numa transação.
  */
 export function createTransaction(db: Db, i: TransactionInput): Transaction {
   return db.transaction(() => {
@@ -236,20 +271,20 @@ export function createTransaction(db: Db, i: TransactionInput): Transaction {
     if (count === 1) return getTransaction(db, insertRow(db, columnsOf(i, { invoiceId: invoice.id, moved, installment: null }), tags))!
 
     // Contagem e valor mínimo já conferidos por validateTransaction (2..INSTALLMENTS_MAX, total ≥ count).
-    // A última parcela também tem de cair na faixa de datas dos lançamentos.
-    if (!isTxDate(addMonths(i.date, count - 1))) throw new ValidationError<TxError>(['data'])
+    // A última parcela (data e fatura) também tem de cair na faixa de datas dos lançamentos.
+    if (!isTxDate(addMonths(i.date, count - 1)) || !isMonthKey(addMonthsToKey(invoice.closeMonth, count - 1))) {
+      throw new ValidationError<TxError>(['data'])
+    }
     const plan = planInstallments({ date: i.date, totalCents: i.amountCents, count, firstMonth: invoice.closeMonth })
-    let group = 0 // a parcela 1 nasce com 0 e recebe o próprio id logo depois
+    const group = nextGroup(db)
+    let first = 0
     for (const p of plan) {
       const inv = p.number === 1 ? invoice : ensureInvoice(db, card.id, p.closeMonth)
       const id = insertRow(db, columnsOf({ ...i, date: p.date, amountCents: p.amountCents },
         { invoiceId: inv.id, moved, installment: { group, number: p.number, count } }), tags)
-      if (p.number === 1) {
-        group = id
-        db.run('UPDATE transactions SET installment_group = ? WHERE id = ?', id, id)
-      }
+      if (p.number === 1) first = id
     }
-    return getTransaction(db, group)!
+    return getTransaction(db, first)!
   })
 }
 
@@ -330,16 +365,17 @@ export function removeGroup(db: Db, id: number): Transaction[] {
  * Fatura da regra da primeira linha de um grupo, tirada das faturas guardadas do grupo (a data de uma
  * parcela pode ter sido editada em "só esta" e não manda). Não movido → a fatura em que está. Movido → a
  * vizinha (anterior ou seguinte) que a maioria das parcelas aponta pela própria data, descontado o número;
- * sem maioria, a fatura em que está.
+ * empate → a da regra pela data da menor parcela presente (nunca a própria fatura movida, que deixaria o
+ * grupo ir a duas faturas da regra).
  */
 function groupRule(rows: Transaction[], monthOf: (r: Transaction) => MonthKey, closingDay: number, invoices: Invoice[]): MonthKey {
   const current = monthOf(rows[0])
   if (!rows[0].invoiceMoved) return current
   const lead = rows[0].installment!.number
+  const ruleOf = (r: Transaction) => addMonthsToKey(invoiceMonthFor(r.date, closingDay, invoices), lead - r.installment!.number)
   const sides = [addMonthsToKey(current, -1), addMonthsToKey(current, 1)]
-  const votes = sides.map((side) => rows.filter((r) =>
-    addMonthsToKey(invoiceMonthFor(r.date, closingDay, invoices), lead - r.installment!.number) === side).length)
-  return votes[0] === votes[1] ? current : sides[votes[0] > votes[1] ? 0 : 1]
+  const votes = sides.map((side) => rows.filter((r) => ruleOf(r) === side).length)
+  return votes[0] === votes[1] ? ruleOf(rows[0]) : sides[votes[0] > votes[1] ? 0 : 1]
 }
 
 /**
@@ -446,7 +482,11 @@ function usableRecurrence(db: Db, r: Transaction['recurrence']): Transaction['re
 
 /**
  * A mesma linha já está lá com o mesmo id (dinheiro, data, conta/cartão, fatura, parcela, categoria e textos
- * iguais): um segundo "Desfazer" do mesmo pacote. O número do grupo não entra: um restauro pode tê-lo refeito.
+ * iguais): um segundo "Desfazer" do mesmo pacote.
+ * Limites conhecidos (a tela usa cada "Desfazer" uma vez só, e é ela que garante isso):
+ * - se o primeiro desfazer teve de dar um id novo à linha (o antigo estava ocupado), um segundo desfazer
+ *   do mesmo pacote não a reconhece e a grava de novo (duplica);
+ * - se uma linha idêntica foi lançada de novo e caiu no mesmo id reaproveitado, o desfazer vira nada.
  */
 const alreadyBack = (live: Transaction, t: Transaction): boolean =>
   live.kind === t.kind && live.status === t.status && live.date === t.date && live.amountCents === t.amountCents &&
@@ -462,13 +502,11 @@ const alreadyBack = (live: Transaction, t: Transaction): boolean =>
  * Compra à vista volta para a fatura em que estava, mesmo que a regra hoje aponte outra e sem marcar
  * "movida": o desfazer devolve exatamente o que havia (uma mudança de fechamento depois pode realocá-la).
  *
- * Ids: quais estão livres é decidido antes de gravar qualquer linha, e as linhas com id livre entram
- * primeiro (o SQLite dá às outras `max(id)+1`, que roubaria um id livre de quem vem depois). Grupo: as
- * parcelas voltam para o grupo que tinham, junto das que ficaram. Se o id do grupo hoje é de uma linha que
- * não é do grupo (reaproveitado por outra compra) ou se outro grupo passou a usar esse número, o grupo
- * passa a ser o id da menor parcela presente — nunca aponta para uma linha estranha. Grupo cujo id não é de
- * linha nenhuma (a parcela 1 apagada sozinha) continua com ele, para que desfazer essa exclusão depois
- * junte as parcelas de novo.
+ * Ids de linha: quais estão livres é decidido antes de gravar qualquer linha, e as linhas com id livre
+ * entram primeiro (o SQLite dá às outras `max(id)+1`, que roubaria um id livre de quem vem depois); as de id
+ * ocupado ganham id novo. O id da linha não diz nada sobre o grupo: toda parcela volta sempre com o número
+ * de grupo que tinha (ele vem de um contador que nunca volta atrás, então nenhuma outra compra o usa), e o
+ * contador é empurrado para depois dele.
  */
 export function restoreMany(db: Db, rows: Transaction[]): Transaction[] {
   return db.transaction(() => {
@@ -476,31 +514,22 @@ export function restoreMany(db: Db, rows: Transaction[]): Transaction[] {
       const errors = restoreErrors(db, t)
       if (errors.length) throw new ValidationError(errors)
     }
+    // Parcelas do mesmo grupo no pacote: mesmo cartão, mesma contagem, números diferentes.
+    const byGroup = new Map<number, Transaction[]>()
+    for (const t of rows) if (t.installment) byGroup.set(t.installment.group, [...(byGroup.get(t.installment.group) ?? []), t])
+    for (const members of byGroup.values()) {
+      const { cardId } = members[0]
+      const { count } = members[0].installment!
+      if (new Set(members.map((m) => m.installment!.number)).size !== members.length ||
+        members.some((m) => m.cardId !== cardId || m.installment!.count !== count)) {
+        throw new ValidationError<TxError>(['parcelas'])
+      }
+    }
     const ids = rows.map((t) => {
       const live = getTransaction(db, t.id)
       return live && alreadyBack(live, t) ? live.id : 0
     })
     const pending = rows.map((t, k) => ({ t, k })).filter(({ k }) => ids[k] === 0)
-
-    // Grupos das linhas: coerentes entre si e com o que ainda está no banco (decidido antes de gravar).
-    interface LiveMember { id: number; card_id: number | null; installment_number: number; installment_count: number }
-    const groups = new Map<number, typeof pending>()
-    for (const p of pending) {
-      if (p.t.installment) groups.set(p.t.installment.group, [...(groups.get(p.t.installment.group) ?? []), p])
-    }
-    const plans = [...groups].map(([group, members]) => {
-      const { cardId } = members[0].t
-      const { count } = members[0].t.installment!
-      const numbers = new Set(members.map((m) => m.t.installment!.number))
-      if (numbers.size !== members.length || members.some((m) => m.t.cardId !== cardId || m.t.installment!.count !== count)) {
-        throw new ValidationError<TxError>(['parcelas'])
-      }
-      const live = db.all<LiveMember>(
-        'SELECT id, card_id, installment_number, installment_count FROM transactions WHERE installment_group = ?', group
-      )
-      const clash = live.some((l) => l.card_id !== cardId || l.installment_count !== count || numbers.has(l.installment_number))
-      return { group, members, live: clash ? [] : live, clash }
-    })
 
     const taken = new Set<number>()
     const free = new Set<number>()
@@ -514,18 +543,7 @@ export function restoreMany(db: Db, rows: Transaction[]): Transaction[] {
       }
       ids[k] = insertRow(db, columns, cleanTags(t.tags), free.has(k) ? t.id : undefined)
     }
-
-    for (const plan of plans) {
-      const members = [
-        ...plan.members.map((m) => ({ id: ids[m.k], number: m.t.installment!.number })),
-        ...plan.live.map((l) => ({ id: l.id, number: l.installment_number }))
-      ]
-      const owner = db.get<{ id: number }>('SELECT id FROM transactions WHERE id = ?', plan.group)
-      const strayOwner = owner !== undefined && !members.some((m) => m.id === plan.group)
-      if (!plan.clash && !strayOwner) continue
-      const lead = members.reduce((a, b) => (b.number < a.number ? b : a))
-      for (const m of members) db.run('UPDATE transactions SET installment_group = ? WHERE id = ?', lead.id, m.id)
-    }
+    if (byGroup.size) keepGroupCounterAbove(db, Math.max(...byGroup.keys()))
     return byIds(db, ids)
   })
 }

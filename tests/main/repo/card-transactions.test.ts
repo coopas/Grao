@@ -6,6 +6,7 @@ import {
 import { cardFlows, createCard, ensureInvoice, invoiceSums, listCards, listInvoices, updateCard } from '../../../src/main/repo/cards'
 import { listAccounts, updateAccount } from '../../../src/main/repo/accounts'
 import { listCategories, setCategoryArchived } from '../../../src/main/repo/categories'
+import { getSetting, setSetting } from '../../../src/main/repo/settings'
 import { accountBalance, totalBalance } from '../../../src/core/balances'
 import { periodSummary, spendingByCategory } from '../../../src/core/summary'
 import { cardPosition, invoiceViews } from '../../../src/core/cards'
@@ -143,9 +144,9 @@ describe('compra parcelada', () => {
     expect(group(first).map((r) => [r.date, invoiceOf(r).closeMonth])).toEqual([
       ['2027-01-31', '2027-02'], ['2027-02-28', '2027-03'], ['2027-03-31', '2027-04']])
   })
-  test('o grupo é o id da parcela 1; todas levam descrição, categoria, observação e etiquetas', () => {
+  test('todas levam o mesmo grupo, descrição, categoria, observação e etiquetas', () => {
     const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3, notes: 'obs', tags: ['Casa', 'casa'] })
-    expect(first.installment).toEqual({ group: first.id, number: 1, count: 3 })
+    expect(first.installment).toMatchObject({ number: 1, count: 3 })
     expect(group(first).map((r) => [r.description, r.categoryId, r.notes, r.tags, r.status, r.accountId])).toEqual(
       Array(3).fill([compra.description, compra.categoryId, 'obs', ['Casa'], 'pago', null]))
   })
@@ -187,6 +188,65 @@ describe('compra parcelada', () => {
   test('cartão arquivado não recebe compra nova', () => {
     updateCard(db, cartao.id, { archived: true }, '2026-12-15')
     expect(codesOf(() => createTransaction(db, compra))).toEqual(['cartao'])
+  })
+})
+
+describe('número do grupo de parcelas', () => {
+  const KEY = 'interno.proximoGrupoParcelas'
+  const parcelado = (o: Partial<TransactionInput> = {}) =>
+    createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3, ...o })
+  test('criar, apagar e criar de novo nunca reaproveita um número de grupo', () => {
+    const created = [0, 1, 2, 3].map(() => parcelado())
+    removeGroup(db, created[3].id) // o último: o SQLite reaproveita os ids dele
+    removeGroup(db, created[1].id)
+    const more = [0, 1, 2].map(() => parcelado())
+    expect(more[0].id).toBe(created[3].id)
+    const seen = [...created, ...more].map((t) => t.installment!.group)
+    expect(new Set(seen).size).toBe(seen.length)
+    expect(seen.slice(4).every((g) => g > Math.max(...seen.slice(0, 4)))).toBe(true)
+    expect(Number(getSetting(db, KEY))).toBe(Math.max(...seen) + 1)
+  })
+  test('sem a chave (banco de antes), começa depois de todo grupo e todo id que existem', () => {
+    const a = parcelado()
+    db.run('UPDATE transactions SET installment_group = 90 WHERE installment_group = ?', a.installment!.group)
+    db.run('DELETE FROM settings WHERE key = ?', KEY)
+    expect(parcelado().installment!.group).toBe(91)
+    // grupos antigos com o id da parcela 1 (como antes do contador): o maior id manda
+    db.run('UPDATE transactions SET installment_group = 1 WHERE installment_group IN (90, 91)')
+    db.run('DELETE FROM settings WHERE key = ?', KEY)
+    const maxId = db.get<{ n: number }>('SELECT MAX(id) AS n FROM transactions')!.n
+    expect(maxId).toBe(6)
+    expect(parcelado().installment!.group).toBe(maxId + 1)
+  })
+  test('falha no meio do parcelamento desfaz o avanço do contador: nem buraco, nem número repetido', () => {
+    const a = parcelado()
+    const counter = getSetting(db, KEY)
+    boom('BEFORE INSERT ON transactions WHEN NEW.installment_number = 3')
+    expect(() => parcelado()).toThrow(/boom/)
+    expect(getSetting(db, KEY)).toBe(counter)
+    db.exec('DROP TRIGGER boom')
+    expect(parcelado().installment!.group).toBe(Number(counter))
+    expect(Number(counter)).toBe(a.installment!.group + 1)
+  })
+  test('desfazer com o contador atrás (backup antigo) empurra o contador para depois do grupo devolvido', () => {
+    const a = parcelado()
+    const removed = removeGroup(db, a.id)
+    setSetting(db, KEY, '1')
+    restoreMany(db, removed)
+    expect(Number(getSetting(db, KEY))).toBe(a.installment!.group + 1)
+    expect(parcelado().installment!.group).not.toBe(a.installment!.group)
+    expect(group(a)).toHaveLength(3)
+  })
+})
+
+describe('fim da faixa de datas', () => {
+  test('compra cuja fatura cairia em 3000-01 é recusada com "data", sem gravar', () => {
+    const before = snapshot()
+    expect(codesOf(() => createTransaction(db, { ...compra, date: '2999-12-20' }))).toEqual(['data'])
+    expect(codesOf(() => createTransaction(db, { ...compra, date: '2999-10-15', amountCents: 300, installments: 3 }))).toEqual(['data'])
+    expect(snapshot()).toEqual(before)
+    expect(createTransaction(db, { ...compra, date: '2999-10-05', amountCents: 300, installments: 3 }).installment!.count).toBe(3)
+    expect(createTransaction(db, { ...compra, date: '2999-12-09' }).date).toBe('2999-12-09')
   })
 })
 
@@ -242,6 +302,18 @@ describe('mover de fatura', () => {
     const t = createTransaction(db, { ...compra, date: '2026-12-12', amountCents: 1_000, invoiceMonth: '2026-12' })
     expect([t.invoiceId, t.invoiceMoved]).toEqual([c.invoiceId, true])
     expect(viewOf('2026-12', '2026-12-15')).toMatchObject({ remainingCents: 1_000, state: 'fechada' })
+  })
+  test('grupo movido com todas as datas editadas e votos empatados: a regra vem da data da menor parcela, nunca da fatura movida', () => {
+    const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 }) // jan, fev, mar
+    moveToInvoice(db, first.id, 1) // fev, mar, abr (movido; regra: jan)
+    const [r1, r2, r3] = group(first)
+    updateTransaction(db, r1.id, { ...asInput(r1), date: '2026-12-20' }) // pela data: jan → voto em jan
+    updateTransaction(db, r2.id, { ...asInput(r2), date: '2027-03-15' }) // abr − 1 = mar → voto em mar
+    updateTransaction(db, r3.id, { ...asInput(r3), date: '2027-03-15' }) // abr − 2 = fev → nenhum lado
+    expect(group(first).map((r) => invoiceOf(r).closeMonth)).toEqual(['2027-02', '2027-03', '2027-04'])
+    expect(codesOf(() => moveToInvoice(db, first.id, 1))).toEqual(['fatura']) // iria a duas da regra
+    expect(moveToInvoice(db, first.id, -1).map((r) => [invoiceOf(r).closeMonth, r.invoiceMoved])).toEqual([
+      ['2027-01', false], ['2027-02', false], ['2027-03', false]])
   })
   test('grupo: a janela vem das faturas guardadas, não da data editada em "só esta"', () => {
     const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 }) // jan, fev, mar
@@ -397,18 +469,20 @@ describe('excluir e desfazer', () => {
     expect(() => restoreMany(db, removed)).toThrow(/boom/)
     expect(snapshot()).toEqual(before)
   })
-  test('id ocupado e grupo reaproveitado por outra compra: volta com ids novos num grupo próprio', () => {
+  test('ids ocupados por outro parcelamento: ids novos, o grupo original de cada um, e os dois continuam separados', () => {
     const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
     const removed = removeGroup(db, first.id)
     const other = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 6_000, installments: 3 })
-    expect(other.id).toBe(first.id) // o SQLite reaproveita o maior id apagado
+    const otherRows = group(other)
+    expect(other.id).toBe(first.id) // o SQLite reaproveita o maior id apagado...
+    expect(other.installment!.group).not.toBe(first.installment!.group) // ...mas o número de grupo não
     const back = restoreMany(db, removed)
     expect(back.map((r) => r.id)).not.toContain(first.id)
-    expect(back.map((r) => r.installment)).toEqual([1, 2, 3].map((number) => ({ group: back[0].id, number, count: 3 })))
-    expect(group(other).map((r) => r.amountCents)).toEqual([2_000, 2_000, 2_000])
-    expect(back.map((r) => [r.amountCents, r.date, r.invoiceId])).toEqual(removed.map((r) => [r.amountCents, r.date, r.invoiceId]))
+    expect(back.map((r) => ({ ...r, id: 0 }))).toEqual(removed.map((r) => ({ ...r, id: 0 })))
+    expect(group(first).map((r) => r.id)).toEqual(back.map((r) => r.id))
+    expect(group(other)).toEqual(otherRows)
   })
-  test('id da parcela 1 tomado por uma compra à vista: as outras mantêm os ids e o grupo nunca aponta para a estranha', () => {
+  test('id da parcela 1 tomado por uma compra à vista: as outras mantêm os ids e todas o grupo original', () => {
     const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
     const removed = removeGroup(db, first.id)
     const [a, b, c] = removed.map((r) => r.id)
@@ -417,19 +491,36 @@ describe('excluir e desfazer', () => {
     const back = restoreMany(db, removed)
     expect(back.map((r) => r.id)).toEqual([back[0].id, b, c])
     expect(back[0].id).not.toBe(a)
-    expect(back.map((r) => r.installment)).toEqual([1, 2, 3].map((number) => ({ group: back[0].id, number, count: 3 })))
-    expect(back.map((r) => [r.amountCents, r.date, r.invoiceId])).toEqual(removed.map((r) => [r.amountCents, r.date, r.invoiceId]))
+    expect(back.map((r) => ({ ...r, id: 0 }))).toEqual(removed.map((r) => ({ ...r, id: 0 })))
     expect(allTransactions(db).find((r) => r.id === a)).toEqual(avulsa)
   })
-  test('parcela 1 apagada sozinha e as outras depois: desfazer na ordem inversa junta o grupo de novo, com os mesmos ids', () => {
-    const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
-    const all = group(first)
-    const one = removeTransaction(db, first.id)
-    const rest = removeGroup(db, all[1].id)
-    expect(restoreMany(db, rest)).toEqual(rest) // grupo continua com o id da parcela 1, que não é de linha nenhuma
-    expect(restoreTransaction(db, one)).toEqual(all[0])
-    expect(group(first)).toEqual(all)
+  test('grupo apagado, outro reaproveita os ids e perde a parcela 1, o primeiro volta: dois grupos separados e completos', () => {
+    const g = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
+    const gRows = group(g)
+    const removed = removeGroup(db, g.id)
+    const h = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 4_000, installments: 2, description: 'H' })
+    expect(group(h).map((r) => r.id)).toEqual([gRows[0].id, gRows[1].id])
+    const h2 = groupRow(h, 2)
+    removeTransaction(db, h.id) // H#1 sozinha
+    const back = restoreMany(db, removed)
+    expect(group(g).map((r) => [r.id, r.description, r.installment!.number])).toEqual(
+      back.map((r) => [r.id, compra.description, r.installment!.number]))
+    expect(group(g).map((r) => ({ ...r, id: 0 }))).toEqual(gRows.map((r) => ({ ...r, id: 0 })))
+    expect(group(h)).toEqual([h2])
+    removeGroup(db, h2.id)
+    expect(group(g)).toHaveLength(3)
+    expect(moveToInvoice(db, back[0].id, 1)).toHaveLength(3)
   })
+  test.each([['3 antes de 1', [1, 0]], ['1 antes de 3', [0, 1]]])(
+    'parcela 1 apagada sozinha e as outras depois; desfazer (%s) volta a um grupo igual ao original', (_, order) => {
+      const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
+      const all = group(first)
+      const one = removeTransaction(db, first.id)
+      const rest = removeGroup(db, all[1].id)
+      const undo = [() => restoreTransaction(db, one), () => restoreMany(db, rest)]
+      for (const k of order) undo[k]()
+      expect(group(first)).toEqual(all)
+    })
   test('desfazer duas vezes o mesmo pacote não duplica: pagamento e parcelas', () => {
     const first = createTransaction(db, { ...compra, date: '2026-12-15', amountCents: 9_000, installments: 3 })
     const removed = removeGroup(db, first.id)
