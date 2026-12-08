@@ -145,6 +145,7 @@ function Happened({ date, total, accounts, categories, cards, invoices, onOpen, 
         {total && (
           <span className={styles.happenedTotal}>
             {total.spentCents > 0 && <span>Gastos {formatBRL(total.spentCents)}</span>}
+            {total.spentCents < 0 && <span className={styles.received}>Estornos {formatBRL(-total.spentCents, { sign: true })}</span>}
             {total.receivedCents > 0 && <span className={styles.received}>Recebido {formatBRL(total.receivedCents, { sign: true })}</span>}
           </span>
         )}

@@ -31,12 +31,25 @@ export function useShortWindow(): boolean {
 const markCents = (cents: number, sign: '' | '+' | '−') => `${sign}${formatBRL(cents).replace(/^R\$\s/, '')}`
 
 /**
- * Linhas do total do dia: o gasto numa, o recebido embaixo (nunca lado a lado: numa célula estreita um deles
- * ficaria cortado na borda).
+ * A linha do total do dia na célula (uma só): o gasto; num dia em que os estornos passam das compras, os
+ * estornos; sem gasto nenhum, o recebido. O total inteiro (gasto e recebido) fica no nome acessível e no painel.
  */
-export function totalLinesOf(total: DayItem | undefined): number {
-  if (!total) return 0
-  return (total.spentCents > 0 ? 1 : 0) + (total.receivedCents > 0 ? 1 : 0)
+export function totalLineOf(total: DayItem | undefined): { kind: 'gasto' | 'estorno' | 'recebido'; cents: number } | null {
+  if (!total) return null
+  if (total.spentCents > 0) return { kind: 'gasto', cents: total.spentCents }
+  if (total.spentCents < 0) return { kind: 'estorno', cents: -total.spentCents }
+  if (total.receivedCents > 0) return { kind: 'recebido', cents: total.receivedCents }
+  return null
+}
+
+/**
+ * Como as linhas da célula se dividem: as marcas (o que pagar e o previsto) ganham as linhas primeiro; o total do
+ * dia entra numa linha só se sobrar uma, e sai quando não sobra (o "+N" conta só as marcas que não couberam).
+ */
+export function cellLayout(marks: number, hasTotal: boolean, lines: number): { marks: number; total: boolean; roomy: boolean } {
+  const shown = Math.min(marks, lines)
+  const total = hasTotal && shown < lines
+  return { marks: shown, total, roomy: isRoomy(shown, total ? 1 : 0, lines) }
 }
 
 /**
@@ -69,12 +82,12 @@ interface DayCellProps {
 export const DayCell = memo(function DayCell({ date, outside, today, selected, focusable, items = [], total, context, lines, onOpen }: DayCellProps) {
   const closings = items.filter((i) => i.type === 'fechamento').map((i) => describeItem(i, context))
   const marks = items.filter((i) => i.type !== 'fechamento' && !inDayTotal(i)).map((i) => ({ item: i, text: describeItem(i, context) }))
-  const hasTotal = total !== undefined && (total.spentCents > 0 || total.receivedCents > 0)
-  const totalLines = totalLinesOf(total)
-  const room = Math.max(0, lines - totalLines)
-  const shown = marks.slice(0, room)
+  const line = totalLineOf(total)
+  const hasTotal = total !== undefined && line !== null
+  const layout = cellLayout(marks.length, hasTotal, lines)
+  const shown = marks.slice(0, layout.marks)
   const more = marks.length - shown.length
-  const roomy = isRoomy(shown.length, totalLines, lines)
+  const roomy = layout.roomy
   const isToday = date === today
 
   const sentences = [...marks.map((m) => m.text.sentence), ...(hasTotal ? [dayTotalSentence(total)] : []), ...closings.map((c) => c.sentence)]
@@ -112,7 +125,7 @@ export const DayCell = memo(function DayCell({ date, outside, today, selected, f
           </span>
         )}
       </div>
-      {(shown.length > 0 || hasTotal) && (
+      {(shown.length > 0 || layout.total) && (
         <ul className={styles.marks} data-wrap={roomy || undefined} aria-hidden>
           {shown.map(({ item, text }) => {
             const amount = text.cents !== null && text.cents !== 0
@@ -130,17 +143,12 @@ export const DayCell = memo(function DayCell({ date, outside, today, selected, f
               </li>
             )
           })}
-          {hasTotal && total.spentCents > 0 && (
+          {layout.total && line && total && (
             <li className={styles.total} title={dayTotalSentence(total)}>
               <Check className={styles.icon} size={10} strokeWidth={2.5} />
-              <span className={styles.amount}>{markCents(total.spentCents, '−')}</span>
-            </li>
-          )}
-          {hasTotal && total.receivedCents > 0 && (
-            <li className={styles.total} title={dayTotalSentence(total)}>
-              <Check className={styles.icon} size={10} strokeWidth={2.5} />
-              <span className={styles.amount} data-income>
-                {markCents(total.receivedCents, '+')}
+              {line.kind === 'estorno' && <span className={styles.label}>Estornos</span>}
+              <span className={styles.amount} data-income={line.kind === 'gasto' ? undefined : true}>
+                {markCents(line.cents, line.kind === 'gasto' ? '−' : '+')}
               </span>
             </li>
           )}

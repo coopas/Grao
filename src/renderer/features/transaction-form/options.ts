@@ -20,8 +20,12 @@ export const CATEGORY_ICON = Shapes
  * Categorias do tipo pedido, cada mãe seguida das suas subcategorias (recuadas).
  * Arquivadas ficam de fora, menos a que o lançamento em edição já usa.
  */
-export function categoryOptions(categories: Category[], kind: CategoryKind, keepId?: number | null): PickerOption<number>[] {
-  const visible = (c: Category) => c.kind === kind && (!c.archived || c.id === keepId)
+/**
+ * Categorias de um tipo (ativas; a arquivada só se for `keepId`, a do lançamento em edição). Com `keepAnyKind`, a
+ * de `keepId` aparece mesmo sendo do outro tipo (um estorno antigo gravado com uma categoria de receita).
+ */
+export function categoryOptions(categories: Category[], kind: CategoryKind, keepId?: number | null, keepAnyKind = false): PickerOption<number>[] {
+  const visible = (c: Category) => (c.kind === kind && (!c.archived || c.id === keepId)) || (keepAnyKind && c.id === keepId)
   const option = (c: Category, depth: 0 | 1): PickerOption<number> => ({
     value: c.id,
     label: c.name,

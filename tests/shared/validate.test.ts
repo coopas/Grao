@@ -48,10 +48,18 @@ describe('validateTransaction com lançamento gravado', () => {
 })
 
 describe('validateTransaction no cartão', () => {
-  test('compra e estorno válidos', () => {
+  test('compra e estorno válidos (o estorno leva uma categoria de despesa: abate o gasto dela)', () => {
     expect(validateTransaction(compra, ctx)).toEqual([])
-    expect(validateTransaction({ ...compra, kind: 'receita', categoryId: reembolso.id }, ctx)).toEqual([])
+    expect(validateTransaction({ ...compra, kind: 'receita' }, ctx)).toEqual([])
     expect(validateTransaction({ ...compra, installments: 24, invoiceMonth: '2027-01' }, ctx)).toEqual([])
+  })
+  test('estorno novo com categoria de receita é recusado; o já gravado com ela continua valendo ao editar e ao desfazer', () => {
+    expect(validateTransaction({ ...compra, kind: 'receita', categoryId: reembolso.id }, ctx)).toEqual(['categoria'])
+    const stored = { ...compra, kind: 'receita' as const, categoryId: reembolso.id, id: 1, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null }
+    expect(validateTransaction({ ...compra, kind: 'receita', categoryId: reembolso.id, amountCents: 900 }, { ...ctx, stored })).toEqual([])
+    // Receita em conta continua com categoria de receita.
+    expect(validateTransaction({ ...despesa, kind: 'receita', categoryId: salarioId }, ctx)).toEqual([])
+    expect(validateTransaction({ ...despesa, kind: 'receita', categoryId: compra.categoryId }, ctx)).toEqual(['categoria'])
   })
   test('despesa com conta e cartão, ou sem nenhum', () => {
     expect(validateTransaction({ ...compra, accountId: conta.id }, ctx)).toContain('conta')
@@ -63,7 +71,7 @@ describe('validateTransaction no cartão', () => {
   test('parcelas: fora de 1..24, em conta, em receita ou na edição', () => {
     expect(validateTransaction({ ...compra, installments: 25 }, ctx)).toContain('parcelas')
     expect(validateTransaction({ ...despesa, installments: 2 }, ctx)).toContain('parcelas')
-    expect(validateTransaction({ ...compra, kind: 'receita', categoryId: reembolso.id, installments: 2 }, ctx)).toContain('parcelas')
+    expect(validateTransaction({ ...compra, kind: 'receita', installments: 2 }, ctx)).toContain('parcelas')
     expect(validateTransaction({ ...compra, installments: 3, amountCents: 2 }, ctx)).toContain('parcelas')
   })
   test('parcelas: zero, fracionária, ou mais de uma ao editar', () => {

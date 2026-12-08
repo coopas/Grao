@@ -760,7 +760,7 @@ describe('o que pagar no cartão soma o devido (pelos canais)', () => {
 
   test('estorno com data futura não abate o que pagar hoje', async () => {
     buy('2026-11-20', 30_000)
-    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-20', amountCents: 10_000 })
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', date: '2026-12-20', amountCents: 10_000 })
     expect(await facts('2026-12-15')).toMatchObject({ owed: 30_000, items: [['2026-12-20', 30_000]], due: ['2026-12', 30_000] })
     expect(await facts('2026-12-20')).toMatchObject({ owed: 20_000, items: [['2026-12-20', 20_000]], due: ['2026-12', 20_000] })
   })
@@ -782,7 +782,7 @@ describe('para onde foi cada abatimento (pelos canais)', () => {
 
   test('estorno com data futura fica fora até o dia dele; cartão arquivado continua com a conta', async () => {
     await seed()
-    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-20', amountCents: 10_000 })
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', date: '2026-12-20', amountCents: 10_000 })
     const jan = (await ok('grao:cards.invoices', cardId)).find((v: any) => v.closeMonth === '2027-01')
     expect(jan.allocations).toEqual([])
     expect(jan).toMatchObject({ countedPurchasesCents: 3_334, laterPurchasesCents: 0 })
@@ -807,7 +807,7 @@ describe('a história de uma fatura paga não muda (pelos canais)', () => {
     const toOut = { kind: 'pagamento', fromMonth: '2026-12', toMonth: '2026-10', cents: 4_000 }
     expect(await view(at(2026, 12, 11), '2026-10')).toMatchObject({ settledOn: '2026-11-05', allocations: [toOut] })
     const nov = ensureInvoice(env.db, cardId, '2026-11')
-    const refund = createTransaction(env.db, { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-12', amountCents: 3_000 })
+    const refund = createTransaction(env.db, { ...compra, kind: 'receita', date: '2026-12-12', amountCents: 3_000 })
     env.db.run('UPDATE transactions SET invoice_id = ?, invoice_moved = 1 WHERE id = ?', nov.id, refund.id) // lançado na fatura de novembro
     const h15 = at(2026, 12, 15)
     expect(await view(h15, '2026-10')).toMatchObject({ settledOn: '2026-11-05', allocations: [toOut] })
@@ -817,18 +817,18 @@ describe('a história de uma fatura paga não muda (pelos canais)', () => {
 
   test('estorno com data depois de hoje aparece à parte em laterCreditsCents', async () => {
     createTransaction(env.db, { ...compra, date: '2026-11-20', amountCents: 30_000 })
-    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-20', amountCents: 10_000 })
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', date: '2026-12-20', amountCents: 10_000 })
     const jan = await view(at(2026, 12, 15), '2027-01')
     expect(jan).toMatchObject({ laterCreditsCents: 10_000, unallocatedCents: 0, allocations: [] })
   })
 })
 
 describe('calendário: dias passados, fechamento e valores', () => {
-  test('com days: um total por dia até hoje, com todas as despesas e receitas pagas, sem transferências nem pagamentos de fatura', async () => {
+  test('com days: um total por dia até hoje, com todas as despesas e receitas pagas (o estorno abate o gasto), sem transferências nem pagamentos de fatura', async () => {
     await ok('grao:transactions.create', { ...env.despesa, date: '2026-12-03', amountCents: 1_000 })
     await ok('grao:transactions.create', { ...env.despesa, date: '2026-12-03', amountCents: 500 })
     await ok('grao:transactions.create', { ...compra, date: '2026-12-03', amountCents: 2_000 }) // compra no cartão
-    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-03', amountCents: 300 }) // estorno
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', date: '2026-12-03', amountCents: 300 }) // estorno
     await ok('grao:transactions.create', { ...env.despesa, kind: 'receita', categoryId: env.salarioId, date: '2026-12-05', amountCents: 9_000 })
     await ok('grao:transactions.create', { ...env.transf, date: '2026-12-05' })
     await ok('grao:cards.pay', { cardId, invoiceId: invoiceId('2026-12'), accountId: contaId, amountCents: 100, date: '2026-12-05' })
@@ -838,7 +838,8 @@ describe('calendário: dias passados, fechamento e valores', () => {
     const items = await call('grao:calendar.get', '2026-12-01', '2026-12-31', { days: true })
     const days = items.filter((i: any) => i.type === 'dia')
     expect(days).toEqual([
-      { type: 'dia', date: '2026-12-03', spentCents: 3_500, receivedCents: 300, count: 4, amountCents: 3_500 },
+      // O estorno de 300 abate o gasto do dia dele (1.000 + 500 + 2.000 − 300); não é recebido.
+      { type: 'dia', date: '2026-12-03', spentCents: 3_200, receivedCents: 0, count: 4, amountCents: 3_200 },
       { type: 'dia', date: '2026-12-05', spentCents: 0, receivedCents: 9_000, count: 1, amountCents: 0 },
       { type: 'dia', date: '2026-12-07', spentCents: 9_990, receivedCents: 0, count: 1, amountCents: 9_990 }
     ])
@@ -948,13 +949,14 @@ describe('calendário e painel com a mesma definição (rodada 6)', () => {
     await seed()
     await ok('grao:transactions.create', { ...env.despesa, date: '2026-11-03', amountCents: 1_000 })
     await ok('grao:transactions.create', { ...env.despesa, kind: 'receita', categoryId: env.salarioId, date: '2026-11-09', amountCents: 9_000 })
-    await ok('grao:transactions.create', { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-11-21', amountCents: 300 })
+    await ok('grao:transactions.create', { ...compra, kind: 'receita', date: '2026-11-21', amountCents: 300 })
     await ok('grao:transactions.create', { ...env.transf, date: '2026-11-10' })
     const days = (await call('grao:calendar.get', '2026-11-01', '2026-11-30', { days: true })).filter((i: any) => i.type === 'dia')
     const nov = await call('grao:dashboard.get', 'mes', '2026-11-15')
     expect(days.reduce((n: number, i: any) => n + i.spentCents, 0)).toBe(nov.expenseCents)
     expect(days.reduce((n: number, i: any) => n + i.receivedCents, 0)).toBe(nov.incomeCents)
-    expect(nov.expenseCents).toBe(31_000) // compra de 20/11 no cartão + 1.000
+    // Compra de 20/11 no cartão + 1.000, menos o estorno de 300 de 21/11 (abate as saídas; as entradas são só os 9.000).
+    expect(nov).toMatchObject({ expenseCents: 30_700, incomeCents: 9_000 })
   })
 
   test('opções do calendário: só { days }; chave desconhecida, nulo ou não objeto são recusados', async () => {
@@ -1038,5 +1040,35 @@ describe('mudar o dia: um canal só (recurrences.move)', () => {
     }
     expect(await call('grao:recurrences.move', 'x', plan())).toMatchObject({ ok: false })
     expect(run).not.toHaveBeenCalled()
+  })
+})
+
+describe('estorno no cartão: abate as saídas no mês e no dia dele, nunca é entrada', () => {
+  const estorno = (over: object = {}) => ({ ...compra, kind: 'receita', date: '2026-12-09', amountCents: 10_000, ...over })
+  const dash = async () => call('grao:dashboard.get', 'mes', '2026-12-15')
+  const days = async () => ((await call('grao:calendar.get', '2026-12-01', '2026-12-31', { days: true })) as any[]).filter((i) => i.type === 'dia')
+
+  test('compra de 100 e o estorno dela no mesmo mês: Entradas, Saídas e a categoria ficam como antes; saldo e devido como sempre', async () => {
+    await ok('grao:transactions.create', { ...env.despesa, kind: 'receita', categoryId: env.salarioId, date: '2026-12-05', amountCents: 50_000 })
+    await ok('grao:transactions.create', { ...env.despesa, date: '2026-12-02', amountCents: 2_000 })
+    const before = await dash()
+    await ok('grao:transactions.create', { ...compra, date: '2026-12-03', amountCents: 10_000 })
+    const withPurchase = await dash()
+    await ok('grao:transactions.create', estorno())
+    const after = await dash()
+    expect(after).toMatchObject({ incomeCents: before.incomeCents, expenseCents: before.expenseCents, byCategory: before.byCategory })
+    expect(after.incomeCents - after.expenseCents).toBe(before.incomeCents - before.expenseCents) // "Sobrou"
+    // O estorno continua abatendo a fatura: o devido e o saldo total voltam ao de antes da compra.
+    expect(after.cardsOwedCents).toBe(withPurchase.cardsOwedCents - 10_000)
+    expect(after.totalCents).toBe(withPurchase.totalCents + 10_000)
+    expect(after.accountsCents).toBe(withPurchase.accountsCents)
+  })
+
+  test('dia do estorno: o gasto do dia fica negativo e nada entra como recebido', async () => {
+    await ok('grao:transactions.create', { ...compra, date: '2026-11-20', amountCents: 10_000 })
+    await ok('grao:transactions.create', estorno({ amountCents: 4_000 }))
+    await ok('grao:transactions.create', { ...compra, date: '2026-12-09', amountCents: 1_000 })
+    expect(await days()).toEqual([{ type: 'dia', date: '2026-12-09', spentCents: -3_000, receivedCents: 0, count: 2, amountCents: -3_000 }])
+    expect((await dash()).expenseCents).toBe(-3_000)
   })
 })

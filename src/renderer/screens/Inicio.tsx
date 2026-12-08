@@ -216,8 +216,10 @@ export function Inicio() {
   }
 
   const hint = periodHint(period, today)
-  // As 7 maiores, a maior em destaque. "Sem categoria" (id 0) não tem filtro em Lançamentos: sem clique.
+  // As 7 maiores, a maior em destaque. "Sem categoria" (id 0) não tem filtro em Lançamentos: sem clique. Uma
+  // categoria só com estorno no período (gasto abaixo de zero, da API) não é gasto: fica fora do gráfico.
   const bars: BarDatum[] = [...(data?.byCategory ?? [])]
+    .filter((c) => c.cents > 0)
     .sort((a, b) => b.cents - a.cents)
     .slice(0, 7)
     .map((c, i) => ({

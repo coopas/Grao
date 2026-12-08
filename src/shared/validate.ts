@@ -82,7 +82,10 @@ export function validateTransaction(
     }
     if (i.destAccountId != null) push('destino')
     const cat = i.categoryId == null ? undefined : ctx.categories.find((c) => c.id === i.categoryId)
-    if (!cat || (cat.archived && !(stored !== undefined && cat.id === stored.categoryId)) || cat.kind !== i.kind) push('categoria')
+    const kept = stored !== undefined && cat !== undefined && cat.id === stored.categoryId
+    // Estorno no cartão abate o gasto: leva uma categoria de despesa (um gravado com a de receita continua valendo).
+    const refund = onCard && i.kind === 'receita'
+    if (!cat || (cat.archived && !kept) || (cat.kind !== (refund ? 'despesa' : i.kind) && !(refund && kept))) push('categoria')
   }
 
   if (i.installments !== undefined && i.installments !== null) {

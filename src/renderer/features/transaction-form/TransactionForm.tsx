@@ -232,9 +232,15 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   )
   const accountChoices = useMemo(() => accountOptions(accounts ?? [], [stored?.accountId, stored?.destAccountId]), [accounts, stored])
   const destChoices = useMemo(() => accountChoices.filter((o) => o.value !== accountId), [accountChoices, accountId])
+  // Estorno no cartão abate o gasto: as categorias são as de despesa (um estorno antigo mantém a dele).
+  const refund = onCard && kind === 'receita'
+  const storedRefund = !!stored && stored.kind === 'receita' && stored.cardId !== null
   const categoryChoices = useMemo(
-    () => (kind === 'transferencia' ? [] : categoryOptions(categories ?? [], kind, stored?.categoryId)),
-    [categories, kind, stored]
+    () =>
+      kind === 'transferencia'
+        ? []
+        : categoryOptions(categories ?? [], refund ? 'despesa' : kind, stored?.categoryId, refund && storedRefund),
+    [categories, kind, stored, refund, storedRefund]
   )
 
   function changeKind(next: TxKind): void {
@@ -257,6 +263,8 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     if (p?.accountId !== null && p?.accountId === destId) setDestId(null)
     setInvoiceMonth(null)
     if (p?.cardId == null) setCount('1')
+    // Receita que passa da conta para o cartão (ou volta): a categoria muda de tipo (estorno leva a de despesa).
+    if (kind === 'receita' && (p?.cardId != null) !== onCard) setCategoryId(null)
   }
 
   function build(): TransactionInput {
@@ -583,6 +591,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
               describedBy={describedBy('categoria')}
             />
             {error('categoria')}
+            {refund && <p className={styles.hint}>O estorno abate o gasto da categoria escolhida.</p>}
           </div>
         )}
 

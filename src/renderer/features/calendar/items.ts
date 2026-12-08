@@ -150,11 +150,15 @@ function closingStatus(item: ClosingItem, today: ISODate): string {
 
 // ---- o total do dia ----
 
-/** "Gastos do dia · R$ 356,80 · recebido R$ 6.200,00" (o total da API, nunca uma soma feita aqui). */
+/**
+ * "Gastos do dia · R$ 356,80 · recebido R$ 6.200,00" (o total da API, nunca uma soma feita aqui). Num dia em
+ * que os estornos no cartão passam das compras, o gasto fica abaixo de zero: "Estornos do dia + R$ 40,00".
+ */
 export function dayTotalSentence(day: DayItem): string {
   return join([
     day.spentCents > 0 && `Gastos do dia ${formatBRL(day.spentCents)}`,
-    day.receivedCents > 0 && `${day.spentCents > 0 ? 'recebido' : 'Recebido no dia'} ${formatBRL(day.receivedCents)}`
+    day.spentCents < 0 && `Estornos do dia ${formatBRL(-day.spentCents, { sign: true })}`,
+    day.receivedCents > 0 && `${day.spentCents !== 0 ? 'recebido' : 'Recebido no dia'} ${formatBRL(day.receivedCents)}`
   ])
 }
 

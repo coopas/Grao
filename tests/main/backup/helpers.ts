@@ -87,7 +87,9 @@ export function seedCardsDb(db: Db): { groups: number[]; deletedGroup: number; d
   createTransaction(db, { ...card, date: '2026-11-05', amountCents: 12_000, description: 'Livros' })
   const moved = createTransaction(db, { ...card, date: '2026-11-08', amountCents: 8_000, description: 'Tênis' })
   moveToInvoice(db, moved.id, 1)
-  createTransaction(db, { ...card, kind: 'receita', date: '2026-11-12', amountCents: 2_000, categoryId: cat('Reembolso', 'receita'), description: 'Estorno' })
+  // Estorno gravado antes da regra de hoje (estorno leva categoria de despesa): com a categoria de receita, que vale.
+  const estorno = createTransaction(db, { ...card, kind: 'receita', date: '2026-11-12', amountCents: 2_000, description: 'Estorno' })
+  db.run('UPDATE transactions SET category_id = ? WHERE id = ?', cat('Reembolso', 'receita'), estorno.id)
   const g1 = createTransaction(db, { ...card, date: '2026-11-20', amountCents: 10_000, installments: 3, description: 'Fone', tags: ['eletrônicos'] })
   const g2 = createTransaction(db, { ...card, cardId: inter.id, date: '2026-10-15', amountCents: 40_000, installments: 4, description: 'Cadeira' })
   const g2Rows = allTransactions(db).filter((t) => t.installment?.group === g2.installment!.group)

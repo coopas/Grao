@@ -122,15 +122,15 @@ export function calendarRows(db: Db, from: ISODate, to: ISODate): Transaction[] 
 
 /**
  * Por dia em [from, to], os lançamentos pagos que não são transferência (nem pagamento de fatura): gasto
- * (despesas, em conta ou compras no cartão, na data delas), recebido (receitas e estornos no cartão) e
- * quantos são. Todas as contas e cartões, arquivados inclusive (como Entradas e Saídas do período). Uma
- * consulta, uma linha por dia com movimento.
+ * (despesas, em conta ou compras no cartão, na data delas, menos os estornos no cartão — `isRefund` do core;
+ * pode ficar abaixo de zero), recebido (receitas em conta) e quantos são. Todas as contas e cartões,
+ * arquivados inclusive (como Entradas e Saídas do período). Uma consulta, uma linha por dia com movimento.
  */
 export function daySums(db: Db, from: ISODate, to: ISODate): { date: ISODate; spentCents: number; receivedCents: number; count: number }[] {
   return db.all<{ date: ISODate; spentCents: number; receivedCents: number; count: number }>(
     `SELECT date,
-       SUM(CASE WHEN kind = 'despesa' THEN amount_cents ELSE 0 END) AS spentCents,
-       SUM(CASE WHEN kind = 'receita' THEN amount_cents ELSE 0 END) AS receivedCents,
+       SUM(CASE WHEN kind = 'despesa' THEN amount_cents WHEN card_id IS NOT NULL THEN -amount_cents ELSE 0 END) AS spentCents,
+       SUM(CASE WHEN kind = 'receita' AND card_id IS NULL THEN amount_cents ELSE 0 END) AS receivedCents,
        COUNT(*) AS count
      FROM transactions
      WHERE date BETWEEN ? AND ? AND status = 'pago' AND kind <> 'transferencia'

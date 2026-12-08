@@ -830,6 +830,23 @@ describe('rodada 1', () => {
     expect(await screen.findByText('Essa fatura já foi paga: com esta compra, ela volta a ter o que pagar.')).toBeInTheDocument()
   })
 
+  test('estorno no cartão escolhe uma categoria de despesa (abate o gasto dela); receita em conta, de receita', async () => {
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await pick(/^Onde/, 'Roxinho')
+    await userEvent.click(screen.getByRole('radio', { name: 'Receita' }))
+    expect(screen.getByText('O estorno abate o gasto da categoria escolhida.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Categoria/ }))
+    let names = screen.getAllByRole('option').map((o) => o.textContent)
+    expect(names.join('|')).toContain('Mercado')
+    expect(names.join('|')).not.toContain('Salário')
+    await userEvent.keyboard('{Escape}')
+    await pick(/^Onde/, 'Nubank')
+    await userEvent.click(screen.getByRole('button', { name: /^Categoria/ }))
+    names = screen.getAllByRole('option').map((o) => o.textContent)
+    expect(names.join('|')).toContain('Salário')
+    expect(names.join('|')).not.toContain('Mercado')
+  })
+
   test('estorno no cartão não oferece "Repetir todo mês"', async () => {
     wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
     await pick(/^Onde/, 'Roxinho')

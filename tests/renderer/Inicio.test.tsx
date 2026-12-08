@@ -667,6 +667,20 @@ test('"Sem categoria" aparece no gráfico, mas sem clique', async () => {
   expect(within(card$('Gastos por categoria')).getByRole('rowheader', { name: 'Sem categoria' })).toBeInTheDocument()
 })
 
+test('categoria que só teve estorno no período (gasto abaixo de zero) não vira barra de gasto', async () => {
+  api.dashboard.get.mockResolvedValue(
+    dashboard({
+      byCategory: [
+        { categoryId: 10, name: 'Mercado', artKey: 'categorias/mercado', cents: 250000 },
+        { categoryId: 12, name: 'Lazer', artKey: null, cents: -4000 }
+      ]
+    })
+  )
+  renderInicio()
+  await screen.findByRole('button', { name: /^Mercado:/ })
+  expect(within(card$('Gastos por categoria')).queryByRole('rowheader', { name: 'Lazer' })).not.toBeInTheDocument()
+})
+
 test('falha ao guardar o período: a troca vale e o erro vai para o log', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   api.settings.set.mockRejectedValue(new Error('ponte caiu'))

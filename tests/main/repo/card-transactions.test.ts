@@ -182,7 +182,7 @@ describe('compra parcelada', () => {
     expect(snapshot()).toEqual(before)
   })
   test('estorno no cartão é receita na fatura da regra', () => {
-    const e = createTransaction(db, { ...compra, kind: 'receita', categoryId: env.reembolso.id, date: '2026-12-09', amountCents: 500 })
+    const e = createTransaction(db, { ...compra, kind: 'receita', date: '2026-12-09', amountCents: 500 })
     expect([e.kind, invoiceOf(e).closeMonth]).toEqual(['receita', '2026-12'])
   })
   test('cartão arquivado não recebe compra nova', () => {
@@ -380,7 +380,7 @@ describe('editar no cartão', () => {
     const two = groupRow(first, 2)
     expect(codesOf(() => updateTransaction(db, two.id, { ...asInput(two), cardId: outro.id }))).toEqual(['parcelas'])
     expect(codesOf(() => updateTransaction(db, two.id, { ...env.despesa }))).toEqual(['parcelas'])
-    expect(codesOf(() => updateTransaction(db, two.id, { ...asInput(two), kind: 'receita', categoryId: env.reembolso.id }))).toEqual(['parcelas'])
+    expect(codesOf(() => updateTransaction(db, two.id, { ...asInput(two), kind: 'receita' }))).toEqual(['parcelas'])
     expect(codesOf(() => updateTransaction(db, two.id, { ...asInput(two), invoiceMonth: '2027-03' }))).toEqual(['parcelas'])
     expect(updateTransaction(db, two.id, { ...asInput(two), invoiceMonth: '2027-02' }).invoiceId).toBe(two.invoiceId)
   })

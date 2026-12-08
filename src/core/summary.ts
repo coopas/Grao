@@ -9,28 +9,43 @@ export interface Range { from: ISODate; to: ISODate }
 
 const inRange = (t: Transaction, r: Range): boolean => t.status === 'pago' && t.date >= r.from && t.date <= r.to
 
+/**
+ * Estorno (ou crédito) no cartão: receita no cartão. Não é entrada: abate as Saídas, e o gasto da categoria de
+ * despesa dele, no mês e no dia da data dele (um estorno maior que as compras deixa o gasto abaixo de zero).
+ * O saldo, o devido e as faturas não mudam por isto: ele continua abatendo a fatura.
+ */
+export const isRefund = (t: Pick<Transaction, 'kind' | 'cardId'>): boolean => t.kind === 'receita' && t.cardId !== null
+
+/** Entradas e Saídas pagas no período; o estorno no cartão abate as Saídas (`isRefund`), que podem ficar abaixo de zero. */
 export function periodSummary(txs: Transaction[], r: Range): { incomeCents: number; expenseCents: number } {
   let incomeCents = 0
   let expenseCents = 0
   for (const t of txs) {
     if (!inRange(t, r)) continue
-    if (t.kind === 'receita') incomeCents += t.amountCents
+    if (isRefund(t)) expenseCents -= t.amountCents
+    else if (t.kind === 'receita') incomeCents += t.amountCents
     else if (t.kind === 'despesa') expenseCents += t.amountCents
   }
   return { incomeCents, expenseCents }
 }
 
-/** Despesas pagas por categoria; a subcategoria soma na mãe. Categoria ausente da lista vira "Sem categoria" (id 0). */
+/**
+ * Despesas pagas por categoria, menos os estornos no cartão (`isRefund`); a subcategoria soma na mãe. Categoria
+ * ausente da lista vira "Sem categoria" (id 0), e também a de receita de um estorno antigo. Uma categoria só com
+ * estorno no período fica abaixo de zero.
+ */
 export function spendingByCategory(
   txs: Transaction[], cats: Category[], r: Range
 ): { categoryId: number; name: string; artKey: string | null; cents: number }[] {
   const byId = new Map(cats.map(c => [c.id, c]))
   const totals = new Map<number, number>()
   for (const t of txs) {
-    if (t.kind !== 'despesa' || !inRange(t, r)) continue
-    const own = t.categoryId === null ? undefined : byId.get(t.categoryId)
+    const refund = isRefund(t)
+    if ((t.kind !== 'despesa' && !refund) || !inRange(t, r)) continue
+    const found = t.categoryId === null ? undefined : byId.get(t.categoryId)
+    const own = found && found.kind === 'despesa' ? found : undefined
     const id = own ? (own.parentId !== null && byId.has(own.parentId) ? own.parentId : own.id) : 0
-    totals.set(id, (totals.get(id) ?? 0) + t.amountCents)
+    totals.set(id, (totals.get(id) ?? 0) + (refund ? -t.amountCents : t.amountCents))
   }
   return [...totals]
     .filter(([, cents]) => cents !== 0)

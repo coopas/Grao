@@ -77,9 +77,13 @@ export interface ClosingItem {
  */
 export interface DayItem {
   type: 'dia'; date: ISODate
-  /** Despesas na data, em conta e compras no cartão. */
+  /**
+   * Despesas na data, em conta e compras no cartão, menos os estornos no cartão da data (o estorno abate o gasto,
+   * nunca é recebido). Pode ser negativo: num dia em que os estornos passam das compras, a tela diz
+   * "Estornos + R$ X".
+   */
   spentCents: number
-  /** Receitas na data, em conta e estornos no cartão. */
+  /** Receitas em conta na data. */
   receivedCents: number
   count: number
   /** O gasto do dia (`spentCents`), para quem lê todo item pelo mesmo campo. */
@@ -97,7 +101,11 @@ export interface RecurrenceSummary extends RecurrenceView {
 
 export interface Dashboard {
   /** Contas − devido nos cartões ativos. */
-  totalCents: number; incomeCents: number; expenseCents: number
+  totalCents: number
+  /** Entradas: receitas pagas em conta no período (o estorno no cartão não é entrada). */
+  incomeCents: number
+  /** Saídas: despesas pagas no período menos os estornos no cartão com data nele; pode ficar abaixo de zero. */
+  expenseCents: number
   accountsCents: number
   /** Faturas fechadas não pagas + a aberta (cartões ativos). */
   cardsOwedCents: number
@@ -125,6 +133,7 @@ export interface Dashboard {
   monthToReceiveCents: number
   /** Parte de `monthToReceiveCents` com data antes do dia 1 do mês (receitas pendentes atrasadas). */
   receiveOverdueBeforeMonthCents: number
+  /** Gasto por categoria (despesas menos estornos no cartão); uma categoria só com estorno vem abaixo de zero. */
   byCategory: ReturnType<typeof spendingByCategory>
   netWorth: { month: string; cents: number }[]      // 6 meses
   recent: Transaction[]                             // 6 últimos pagos

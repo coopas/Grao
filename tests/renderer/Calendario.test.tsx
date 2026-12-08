@@ -25,7 +25,7 @@ vi.mock('../../src/renderer/features/transaction-form/QuickEntry', () => ({
   QuickEntry: () => null
 }))
 
-import { DayCell, isRoomy, totalLinesOf } from '../../src/renderer/features/calendar/DayCell'
+import { cellLayout, DayCell, isRoomy, totalLineOf } from '../../src/renderer/features/calendar/DayCell'
 import { calendarGrid, weeksIn } from '../../src/renderer/features/calendar/grid'
 import { itemCents } from '../../src/renderer/features/calendar/items'
 import { clearBillFocus, closeCard, go, useBillFocus, useCardFocus, useNav } from '../../src/renderer/nav'
@@ -783,10 +783,43 @@ test('célula: duas marcas num orçamento de cinco linhas ficam com duas linhas 
   expect(isRoomy(0, 0, 5)).toBe(false)
 })
 
-test('total do dia com gasto e recebido: duas linhas (uma embaixo da outra), contadas no orçamento', () => {
-  expect(totalLinesOf(undefined)).toBe(0)
-  expect(totalLinesOf({ type: 'dia', date: '2026-12-05', spentCents: 22_148, receivedCents: 0, count: 3, amountCents: 22_148 })).toBe(1)
-  expect(totalLinesOf({ type: 'dia', date: '2026-12-05', spentCents: 22_148, receivedCents: 620_000, count: 4, amountCents: 22_148 })).toBe(2)
+test('célula: as marcas a pagar ganham as linhas primeiro; o total do dia é uma linha só, e sai quando não cabe', () => {
+  // Janela baixa (2 linhas): duas marcas e o total → as duas marcas, sem o total (ele fica no nome e no painel).
+  expect(cellLayout(2, true, 2)).toEqual({ marks: 2, total: false, roomy: false })
+  expect(cellLayout(3, true, 2)).toEqual({ marks: 2, total: false, roomy: false })
+  expect(cellLayout(1, true, 2)).toEqual({ marks: 1, total: true, roomy: false })
+  expect(cellLayout(0, true, 2)).toEqual({ marks: 0, total: true, roomy: false })
+  expect(cellLayout(2, true, 5)).toEqual({ marks: 2, total: true, roomy: true })
+  // A linha do total: o gasto (ou os estornos, quando passam das compras); sem gasto, o recebido.
+  const day = (spentCents: number, receivedCents: number) => ({ type: 'dia' as const, date: '2026-12-05', spentCents, receivedCents, count: 2, amountCents: spentCents })
+  expect(totalLineOf(undefined)).toBeNull()
+  expect(totalLineOf(day(22_148, 620_000))).toEqual({ kind: 'gasto', cents: 22_148 })
+  expect(totalLineOf(day(-4_000, 0))).toEqual({ kind: 'estorno', cents: 4_000 })
+  expect(totalLineOf(day(0, 620_000))).toEqual({ kind: 'recebido', cents: 620_000 })
+  expect(totalLineOf(day(0, 0))).toBeNull()
+})
+
+test('dia vencido com conta a pagar, a fatura de hoje e o total, a 2 linhas: as marcas a pagar ficam à vista', () => {
+  const ctx = { today: '2026-12-20', accounts: new Map([[1, nubank]]), cards: new Map(), invoices: new Map() }
+  const pending = lanc(tx({ id: 71, status: 'pendente', date: '2026-12-20', description: 'Laranjinha' }))
+  const total = { type: 'dia' as const, date: '2026-12-20', spentCents: 22_148, receivedCents: 620_000, count: 4, amountCents: 22_148 }
+  const { container } = render(
+    <DayCell date="2026-12-20" outside={false} today="2026-12-20" selected={false} focusable={false} items={[pending, lanc(luz)]} total={total} context={ctx} lines={2} onOpen={() => {}} />
+  )
+  const rows = [...container.querySelectorAll('li')].map((li) => li.textContent)
+  expect(rows).toHaveLength(2)
+  expect(rows.join('|')).toContain('Laranjinha')
+  expect(container.querySelector('[role="gridcell"]')!.getAttribute('aria-label')).toContain('Gastos do dia')
+})
+
+test('dia em que os estornos passam das compras: "Estornos + R$ X" na célula, no nome e no painel', () => {
+  const ctx = { today: '2026-12-20', accounts: new Map([[1, nubank]]), cards: new Map(), invoices: new Map() }
+  const total = { type: 'dia' as const, date: '2026-12-09', spentCents: -4_000, receivedCents: 0, count: 1, amountCents: -4_000 }
+  const { container } = render(
+    <DayCell date="2026-12-09" outside={false} today="2026-12-20" selected={false} focusable={false} items={[]} total={total} context={ctx} lines={2} onOpen={() => {}} />
+  )
+  expect(container.querySelector('li')).toHaveTextContent('Estornos+40,00')
+  expect(container.querySelector('[role="gridcell"]')!.getAttribute('aria-label')).toContain(brl('Estornos do dia + R$ 40,00'))
 })
 
 test('célula com duas marcas e cinco linhas: marcas com `data-wrap`; com três, não', () => {

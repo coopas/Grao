@@ -46,6 +46,42 @@ test('despesa sem categoria ou com categoria desconhecida vira "Sem categoria"',
 })
 test('gasto por categoria vazio', () => expect(spendingByCategory([], cats, dez)).toEqual([]))
 
+// Estorno no cartão (receita no cartão) não é entrada: abate as Saídas e o gasto da categoria, no mês e no dia
+// da data dele. Saldo, devido e faturas não mudam (o estorno continua abatendo a fatura).
+describe('estorno no cartão abate as saídas, nunca é entrada', () => {
+  const compra = (over: object = {}) => tx({ kind: 'despesa', date: '2026-12-04', amountCents: 10_000, accountId: null, cardId: 1, categoryId: 3, ...over })
+  const estorno = (over: object = {}) => tx({ kind: 'receita', date: '2026-12-09', amountCents: 10_000, accountId: null, cardId: 1, categoryId: 3, ...over })
+  const salario = tx({ kind: 'receita', date: '2026-12-05', amountCents: 500_000, accountId: A.id, categoryId: 4 })
+  const mercado = tx({ kind: 'despesa', date: '2026-12-02', amountCents: 2_000, accountId: A.id, categoryId: 3 })
+
+  test('compra de 100 e o estorno de 100 no mesmo mês deixam Entradas, Saídas e a categoria como antes', () => {
+    const before = [salario, mercado]
+    const after = [...before, compra(), estorno()]
+    expect(periodSummary(after, dez)).toEqual(periodSummary(before, dez))
+    expect(spendingByCategory(after, cats, dez)).toEqual(spendingByCategory(before, cats, dez))
+  })
+  test('o estorno conta no mês dele (o da compra fica como estava), e pode deixar as saídas abaixo de zero', () => {
+    const lista = [compra({ date: '2026-11-20' }), estorno({ date: '2026-12-09', amountCents: 4_000 })]
+    expect(periodSummary(lista, dez)).toEqual({ incomeCents: 0, expenseCents: -4_000 })
+    expect(periodSummary(lista, { from: '2026-11-01', to: '2026-11-30' })).toEqual({ incomeCents: 0, expenseCents: 10_000 })
+    expect(spendingByCategory(lista, cats, dez)).toEqual([{ categoryId: 3, name: 'Mercado', artKey: 'mercado', cents: -4_000 }])
+  })
+  test('estorno antigo com categoria de receita (ou desconhecida) abate "Sem categoria"; receita em conta continua entrada', () => {
+    const lista = [mercado, salario, estorno({ categoryId: 4, amountCents: 500 }), estorno({ categoryId: 999, amountCents: 300 })]
+    expect(periodSummary(lista, dez)).toEqual({ incomeCents: 500_000, expenseCents: 2_000 - 800 })
+    expect(spendingByCategory(lista, cats, dez)).toEqual([
+      { categoryId: 3, name: 'Mercado', artKey: 'mercado', cents: 2_000 },
+      { categoryId: 0, name: 'Sem categoria', artKey: null, cents: -800 }
+    ])
+  })
+  test('Sobrou (Entradas − Saídas) não muda com o estorno virando abatimento', () => {
+    const lista = [salario, mercado, compra(), estorno({ amountCents: 3_000 })]
+    const { incomeCents, expenseCents } = periodSummary(lista, dez)
+    // Antes: entradas 500.000 + 3.000 e saídas 2.000 + 10.000; agora 500.000 e 2.000 + 10.000 − 3.000.
+    expect(incomeCents - expenseCents).toBe(503_000 - 12_000)
+  })
+})
+
 test('patrimônio mês a mês', () => expect(netWorthSeries([A, B], txs, 3, '2026-12-07').map(p => p.month)).toEqual(['2026-10', '2026-11', '2026-12']))
 test('patrimônio: cada mês no último dia, o último ponto em asOf', () => {
   // Em 07/12 já entraram o salário (05), o mercado (03); a transferência (06) é neutra no total.
