@@ -13,7 +13,12 @@ serde = { version = "1", features = ["derive"] }
 ryu-js = "1"
 # Só a hora local (SystemClock): o std do Rust não converte para o fuso local.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# O banco: SQLite próprio (`bundled`, 3.54.1), sem as features padrão (cache de comandos e o SQLite do wasm).
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+# O retrato canônico das tabelas (`db::dump`) e, adiante, os argumentos e resultados da ponte.
+# `float_roundtrip`: o número lido volta exato (a ponte precisa do mesmo).
+serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]
-# Leitura das fixtures de conformidade (vai para [dependencies] quando a ponte for portada).
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# Só nos testes: `create_scalar_function` para o `current_timestamp` do replay (tests/common).
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "functions"] }

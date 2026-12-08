@@ -15,6 +15,8 @@
 // Cada binário de teste usa só uma parte do apoio.
 #![allow(dead_code)]
 
+pub mod replay;
+
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
