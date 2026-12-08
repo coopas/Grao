@@ -23,6 +23,13 @@ deve ser editado.
 | `files/datadir-0.2/` e `files/datadir-0.2.dump.json` | Uma pasta de dados como o 0.2 deixa, e o retrato que se vê dela ao abrir (`startup`) em 2026-12-08 12:00, com o relógio do SQLite em `2026-12-08 12:00:00`. |
 | `coverage.json` | Quantas vezes cada canal deu certo e falhou, quantas vezes cada código apareceu e quantos vetores cada função tem. |
 
+**Nomes por conteúdo:** `files/rec/<sha12>.grao` (e o `-wal` e o `.dump.json` ao lado), `transcripts/csv-<sha12>.json`
+e `files/csv/csv-<sha12>.csv` têm no nome um resumo do conteúdo (o sha256 dos bytes; nos `csv-*`, do retrato `load`
+e da planilha). Eles **mudam de nome sempre que o conteúdo muda** (por exemplo, quando muda o relógio de fora de
+passo). Um teste nunca cita um desses nomes: acha os `rec/` pelo `files/manifest.json` e os `csv-*` listando a pasta
+`transcripts/` (os de nome `csv-*`, cada um com o seu passo `csv`). Os nomes fixos são os de `files/named/`, os
+`files/datadir-0.2*`, os roteiros que não começam com `csv-`, os de `golden/` e `files/csv/` sem `csv-` na frente.
+
 ## Retrato (`Dump`)
 
 ```
@@ -129,6 +136,16 @@ Para cada roteiro de dados:
 5. `dump`: o retrato do banco tem de ser igual ao do passo.
 6. `csv`: os bytes da planilha têm de ser iguais aos do arquivo.
 
+**CHECKs e `load`:** o carregador do replay em TypeScript (`load` em `tests/conformance/replay.gen.test.ts`) só
+desliga as chaves estrangeiras; os CHECKs do esquema ficam ligados e `ignore_check_constraints` não é usado. Nenhum
+`load` de nenhum roteiro traz linha que quebre um CHECK (o replay em TypeScript insere todos assim e passa). As
+linhas fora dos CHECKs existem só em `geracao-e-relogio`, e entram por passos `sql` (56, 71 e 76: cursor `'lixo'`,
+`'2027-02-30'` e o inteiro `20270101` em `recurrences.generated_through`) cujo próprio texto liga
+`PRAGMA ignore_check_constraints = ON` antes do `UPDATE` e desliga depois. Basta executar o texto inteiro como está
+(várias instruções, por exemplo `execute_batch`). Os `dump` seguintes (57 em diante) mostram esses valores; eles são
+comparados, nunca carregados. Quem quiser partir de um desses retratos (fora do algoritmo acima) tem de inserir com
+`PRAGMA ignore_check_constraints = ON`.
+
 Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra no lugar de `{{OUT}}` e de
 `conformance/files` no lugar de `{{FILES}}` (com o separador do sistema). Os passos a mais:
 - `{ "op": "start", "now" }`: a partida do app. Cria o dono da conexão (`createDataHost({{DATA}}, relógio)`), os
@@ -205,6 +222,17 @@ Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra n
   `named/inteiro-2a53-menos-1` (um grupo 2^53−1 e outro −(2^53−1): importa), `named/inteiro-2a53` (2^53) e
   `named/inteiro-menos-2a53` (−2^53): recusados; `named/inteiro-gigante` (2^60 em `transactions.amount_cents`):
   recusado.
+- **Ids, `rowid` e centavos no limite** (todos `dados-ilegiveis` quando recusados, com a tabela na frase):
+  - `named/limites-aceitos` importa e tem retrato: `accounts.id` = 2^53−1 (com todas as referências a ela),
+    `rowid` 2^53−1 em `settings`, `accounts.initial_balance_cents` = `MAX_CENTS` e −`MAX_CENTS`, e
+    `transactions.amount_cents` = `MAX_CENTS`;
+  - recusados: `named/id-2a53` (`accounts.id` = 2^53, contas), `named/rowid-settings-2a53` (preferências),
+    `named/rowid-transaction-tags-2a53` (etiquetas dos lançamentos) e `named/rowid-recurrence-amounts-2a53`
+    (valores das contas fixas), todos com `rowid` = 2^53; `named/centavos-saldo-max-mais-1` e
+    `named/centavos-saldo-menos-max-menos-1` (`initial_balance_cents` = ±(`MAX_CENTS` + 1), contas) e
+    `named/centavos-valor-max-mais-1` (`amount_cents` = `MAX_CENTS` + 1, lançamentos).
+  - O leitor confere o intervalo em toda coluna, inclusive na chave inteira e no `rowid` escondido das tabelas sem
+    ela; os centavos são simétricos onde aceitam negativo (`cents±`: `|v| ≤ MAX_CENTS`).
 - **Texto que não é UTF-8:** entra com perda. Cada sequência inválida vira U+FFFD, sem recusar
   (`named/texto-nao-utf8`).
 - **`.gitattributes`:** `files/**` não passa por conversão de fim de linha (`-text`). O CRLF das planilhas é parte

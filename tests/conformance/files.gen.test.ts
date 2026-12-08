@@ -20,6 +20,7 @@ import { createCard } from '../../src/main/repo/cards'
 import { createTransaction } from '../../src/main/repo/transactions'
 import { migration002AtCf61eab } from '../main/db/fixtures/migration-002-cf61eab'
 import { seedCardsDb } from '../main/backup/helpers'
+import { MAX_CENTS } from '../../src/shared/money'
 
 let dir: string
 beforeAll(() => {
@@ -160,6 +161,38 @@ describe('arquivos nomeados', () => {
     copyFileSync(rico, join(dir, 'forma-errada.grao'))
     raw(join(dir, 'forma-errada.grao'), 'CREATE TABLE extra (x)')
     expect(named('forma-errada.grao').import).toMatchObject({ ok: false, codes: ['nao-e-grao'] })
+  })
+
+  test('fronteiras de leitura: ids e rowid além de 2^53, centavos em MAX_CENTS e além', () => {
+    const rico = join(dir, 'v2-rico.grao')
+    const variant = (name: string, sql: string) => {
+      copyFileSync(rico, join(dir, name))
+      raw(join(dir, name), sql)
+      return named(name)
+    }
+    // Troca o id da conta 1 (e toda referência a ela) por `to`.
+    const accountId = (to: string) => `PRAGMA foreign_keys = OFF;
+      UPDATE accounts SET id = ${to} WHERE id = 1;
+      UPDATE transactions SET account_id = ${to} WHERE account_id = 1;
+      UPDATE transactions SET dest_account_id = ${to} WHERE dest_account_id = 1;
+      UPDATE recurrences SET account_id = ${to} WHERE account_id = 1;
+      UPDATE recurrences SET dest_account_id = ${to} WHERE dest_account_id = 1;
+      UPDATE cards SET pay_account_id = ${to} WHERE pay_account_id = 1;`
+    const MAX = MAX_CENTS
+    // No limite: um arquivo só (se ele importa, cada caso importa).
+    variant('limites-aceitos.grao', `${accountId('9007199254740991')}
+      UPDATE settings SET rowid = 9007199254740991 WHERE key = 'interno.proximaRecorrencia';
+      UPDATE accounts SET initial_balance_cents = ${MAX} WHERE id = 2;
+      UPDATE accounts SET initial_balance_cents = -${MAX} WHERE id = 3;
+      UPDATE transactions SET amount_cents = ${MAX} WHERE id = (SELECT MIN(id) FROM transactions);`)
+    // Um passo além: um arquivo por caso.
+    variant('id-2a53.grao', accountId('9007199254740992'))
+    variant('rowid-settings-2a53.grao', "UPDATE settings SET rowid = 9007199254740992 WHERE key = 'interno.proximaRecorrencia'")
+    variant('rowid-transaction-tags-2a53.grao', 'UPDATE transaction_tags SET rowid = 9007199254740992 WHERE rowid = (SELECT MIN(rowid) FROM transaction_tags)')
+    variant('rowid-recurrence-amounts-2a53.grao', 'UPDATE recurrence_amounts SET rowid = 9007199254740992 WHERE rowid = (SELECT MIN(rowid) FROM recurrence_amounts)')
+    variant('centavos-saldo-max-mais-1.grao', `UPDATE accounts SET initial_balance_cents = ${MAX + 1} WHERE id = 2`)
+    variant('centavos-saldo-menos-max-menos-1.grao', `UPDATE accounts SET initial_balance_cents = -${MAX + 1} WHERE id = 2`)
+    variant('centavos-valor-max-mais-1.grao', `UPDATE transactions SET amount_cents = ${MAX + 1} WHERE id = (SELECT MIN(id) FROM transactions)`)
   })
 
   test('v2-dev-cf61eab: banco criado com o texto antigo da migração 2', () => {
