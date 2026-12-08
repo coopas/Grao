@@ -1,13 +1,14 @@
 import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { recorrentesScreen } from './dev-shots-recorrentes'
 
 // Roteiros escondidos desta entrega (cartões, recorrências, calendário), só em desenvolvimento:
 // GRAO_SHOTS=<pasta> GRAO_SHOTS_FLOW=cartoes-api GRAO_SHOTS_HIDDEN=1 GRAO_USER_DATA=<pasta nova> npm run dev
 // `cartoes-api`: do próprio renderizador, pela ponte `window.grao`, cria uma conta, um cartão, uma compra em
 // 3x, paga parte da fatura, cria uma conta fixa no cartão e outra na conta e lê o painel e o calendário. Grava
 // tudo em `<pasta>/c-9-api.json` e fecha o app. `cartoes` (Tarefa 10), `cartoes-fatura` (Tarefa 11) e
-// `cartoes-lancar` (Tarefa 12): ver abaixo.
+// `cartoes-lancar` (Tarefa 12): ver abaixo. `cartoes-recorrentes` (Tarefa 13): em `dev-shots-recorrentes.ts`.
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -144,7 +145,7 @@ function within<T>(promise: Promise<T>, ms = 5000): Promise<T | undefined> {
 }
 
 /** Ferramentas dos roteiros: só janela escondida e entrada pelo próprio webContents. */
-function tools(win: BrowserWindow, dir: string) {
+export function tools(win: BrowserWindow, dir: string) {
   win.webContents.setBackgroundThrottling(false)
   const js = <T = unknown>(code: string, ms?: number) => within(win.webContents.executeJavaScript(code, true) as Promise<T>, ms)
   const log = (...a: unknown[]) => console.log('cartoes:', ...a)
@@ -589,6 +590,11 @@ async function lancarScreen(win: BrowserWindow, dir: string): Promise<void> {
 export async function runCartoesShots(win: BrowserWindow, dir: string, flow: string): Promise<void> {
   try {
     mkdirSync(dir, { recursive: true })
+    if (flow === 'cartoes-recorrentes') {
+      await wait(1500)
+      await recorrentesScreen(win, dir)
+      return
+    }
     if (flow === 'cartoes-lancar') {
       await wait(1500)
       await lancarScreen(win, dir)
