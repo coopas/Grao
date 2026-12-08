@@ -211,3 +211,10 @@
     display: inline;
   }
 }
+
+/* Cartão no lugar da conta: a arte pequena antes do nome. */
+.where {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}

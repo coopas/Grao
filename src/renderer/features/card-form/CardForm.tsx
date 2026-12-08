@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { CreditCard, Info, Minus, Plus } from 'lucide-react'
 import type { CardSummary } from '@shared/api'
 import type { CardInput } from '@shared/types'
@@ -12,6 +12,7 @@ import { Button } from '../../ui/Button'
 import { DialogFooter } from '../../ui/DialogFooter'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { Picker, type PickerOption } from '../../ui/Picker'
+import { useFocusFirstError } from '../../ui/focusFirstError'
 import { useToast } from '../../ui/Toast'
 import { accountOptions } from '../transaction-form/options'
 import { cycleChange, cycleText, shortMonthText } from './cardText'
@@ -70,6 +71,9 @@ export function CardForm({ card, onClose }: CardFormProps) {
   const [artKey, setArtKey] = useState<string | null>(card?.artKey ?? null)
   const [errors, setErrors] = useState<Partial<Record<CardError, string>>>({})
   const [saving, setSaving] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const [attempt, setAttempt] = useState(0)
+  useFocusFirstError(formRef, attempt)
 
   const closingDay = dayValue(closing)
   const dueDay = dayValue(due)
@@ -111,6 +115,7 @@ export function CardForm({ card, onClose }: CardFormProps) {
     if (limitState === 'invalido') local.limite = UNREADABLE
     if (Object.keys(local).length > 0) {
       setErrors(local)
+      setAttempt((n) => n + 1)
       return
     }
     setSaving(true)
@@ -123,8 +128,10 @@ export function CardForm({ card, onClose }: CardFormProps) {
         return
       }
       const known = (result.codes ?? []).filter(isCardError)
-      if (known.length > 0) setErrors(Object.fromEntries(known.map((code) => [code, FIELD_MESSAGES[code]])))
-      else toast.show(result.error)
+      if (known.length > 0) {
+        setErrors(Object.fromEntries(known.map((code) => [code, FIELD_MESSAGES[code]])))
+        setAttempt((n) => n + 1)
+      } else toast.show(result.error)
     } finally {
       setSaving(false)
     }
@@ -132,7 +139,7 @@ export function CardForm({ card, onClose }: CardFormProps) {
 
   const fieldError = (field: CardError, id?: string) =>
     errors[field] && (
-      <p id={id} className={styles.error} role="alert">
+      <p id={id} className={styles.error} role="alert" data-field-error>
         {errors[field]}
       </p>
     )
@@ -140,7 +147,7 @@ export function CardForm({ card, onClose }: CardFormProps) {
   const shortNote = daysOk ? shortMonthText(closingDay, dueDay) : null
 
   return (
-    <form id={ids.form} className={styles.form} onSubmit={submit} noValidate>
+    <form ref={formRef} id={ids.form} className={styles.form} onSubmit={submit} noValidate>
       <div className={styles.field}>
         <label className={styles.label} htmlFor={ids.name}>
           Nome

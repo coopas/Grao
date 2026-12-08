@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import type { AccountType, Account } from '@shared/types'
 import type { AccountInput } from '@shared/api'
 import { validateAccount, type AccountError } from '@shared/validate'
@@ -8,6 +8,7 @@ import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
 import { DialogFooter } from '../../ui/DialogFooter'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
+import { useFocusFirstError } from '../../ui/focusFirstError'
 import { useToast } from '../../ui/Toast'
 import { ACCOUNT_TYPE_INFO, ACCOUNT_TYPE_ORDER } from './accountTypes'
 import styles from './AccountForm.module.css'
@@ -39,6 +40,9 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
   const [amountState, setAmountState] = useState<MoneyState>(stored === 0 ? 'vazio' : 'ok')
   const [errors, setErrors] = useState<Partial<Record<AccountError, string>>>({})
   const [saving, setSaving] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const [attempt, setAttempt] = useState(0)
+  useFocusFirstError(formRef, attempt)
 
   function clear(field: AccountError): void {
     setErrors((current) => {
@@ -64,6 +68,7 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
     if (amountState === 'invalido') local.saldo = UNREADABLE
     if (Object.keys(local).length > 0) {
       setErrors(local)
+      setAttempt((n) => n + 1)
       return
     }
     setSaving(true)
@@ -76,15 +81,17 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
         return
       }
       const known = (result.codes ?? []).filter(isAccountError)
-      if (known.length > 0) setErrors(Object.fromEntries(known.map((code) => [code, FIELD_MESSAGES[code]])))
-      else toast.show(result.error)
+      if (known.length > 0) {
+        setErrors(Object.fromEntries(known.map((code) => [code, FIELD_MESSAGES[code]])))
+        setAttempt((n) => n + 1)
+      } else toast.show(result.error)
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <form id={ids.form} className={styles.form} onSubmit={submit} noValidate>
+    <form ref={formRef} id={ids.form} className={styles.form} onSubmit={submit} noValidate>
       <div className={styles.field}>
         <label className={styles.label} htmlFor={ids.name}>
           Nome
@@ -105,7 +112,7 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
           }}
         />
         {errors['nome'] && (
-          <p id={ids.nameError} className={styles.error} role="alert">
+          <p id={ids.nameError} className={styles.error} role="alert" data-field-error>
             {errors['nome']}
           </p>
         )}
@@ -139,7 +146,7 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
           })}
         </div>
         {errors['tipo'] && (
-          <p className={styles.error} role="alert">
+          <p className={styles.error} role="alert" data-field-error>
             {errors['tipo']}
           </p>
         )}
@@ -175,7 +182,7 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
           Saldo negativo
         </button>
         {errors['saldo'] && (
-          <p className={styles.error} role="alert">
+          <p className={styles.error} role="alert" data-field-error>
             {errors['saldo']}
           </p>
         )}

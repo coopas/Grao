@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { GraoApi } from '../../src/shared/api'
@@ -183,4 +183,13 @@ test('as ações da gaveta ficam no rodapé fixo, fora do corpo que rola', async
   const submit = within(drawer).getByRole('button', { name: 'Criar conta' })
   expect(submit.closest('[data-dialog-footer]')).not.toBeNull()
   expect(submit.closest('[data-dialog-body]')).toBeNull()
+})
+
+test('falha no envio leva o foco ao primeiro campo inválido', async () => {
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  await userEvent.type(within(drawer).getByLabelText('Nome'), 'Caixa')
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+  await waitFor(() => expect(within(drawer).getAllByRole('radio')[0]).toHaveFocus())
 })

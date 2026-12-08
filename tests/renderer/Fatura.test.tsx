@@ -270,7 +270,7 @@ test('fatura vazia: aviso calmo dentro da fatura', async () => {
   expect(await screen.findByText(/Nada nesta fatura por enquanto. Compras até 9 de janeiro entram nela./)).toBeInTheDocument()
 })
 
-test('linhas: parcela "2/6", "movida", estorno positivo; sem editar (o formulário ainda não sabe de cartão)', async () => {
+test('linhas: parcela "2/6", "movida", estorno positivo; compras se editam pelo formulário', async () => {
   rows = [pizza, { ...casaco, invoiceMoved: true }, estorno]
   renderDetail()
   await pick('Fatura de janeiro de 2027, aberta')
@@ -278,8 +278,8 @@ test('linhas: parcela "2/6", "movida", estorno positivo; sem editar (o formulár
   expect(await within(compras).findByText('2/6')).toBeInTheDocument()
   expect(within(compras).getByText('movida')).toBeInTheDocument()
   expect(within(compras).getByText('+ R$ 30,00')).toBeInTheDocument()
-  expect(within(compras).queryByRole('button', { name: /^Editar/ })).toBeNull()
-  expect(within(compras).getByText('Pizza').closest('button')).toBeNull()
+  expect(within(compras).getByRole('button', { name: 'Editar Pizza' })).toBeInTheDocument()
+  expect(within(compras).getByRole('button', { name: 'Editar Casaco' })).toBeInTheDocument()
   expect(within(compras).getByRole('button', { name: 'Mover Pizza para a fatura anterior' })).toBeInTheDocument()
 })
 

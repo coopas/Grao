@@ -4,15 +4,15 @@ import { ArrowLeftRight, ArrowRight, ChevronRight, Wallet } from 'lucide-react'
 import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
 import { localDate, periodRange, type ISODate, type PeriodKind } from '@shared/dates'
 import { formatBRL } from '@shared/money'
-import type { Account, Category, Transaction } from '@shared/types'
+import type { Account, Card as CardEntity, Category, Transaction } from '@shared/types'
 import { callApi, grao } from '../api'
 import { openTransactionEditor } from '../features/transaction-form/QuickEntry'
-import { CATEGORY_ICON, categoryArt } from '../features/transaction-form/options'
+import { CATEGORY_ICON, categoryArt, isPayment } from '../features/transaction-form/options'
 import { amountText } from '../features/transaction-list/amount'
 import { dayLabel } from '../features/transaction-list/days'
 import { openLancamentosWith } from '../features/transaction-list/preset'
 import { go } from '../nav'
-import { queryClient, useAccounts, useCategories, useDashboard } from '../queries'
+import { queryClient, useAccounts, useCards, useCategories, useDashboard } from '../queries'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -90,19 +90,29 @@ interface RowProps {
   tx: Transaction
   meta: React.ReactNode
   accounts: Map<number, Account>
+  cards: Map<number, CardEntity>
   categories: Category[]
 }
 
-function TxRow({ tx, meta, accounts, categories }: RowProps) {
+function TxRow({ tx, meta, accounts, cards, categories }: RowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const isTransfer = tx.kind === 'transferencia'
   const title = tx.description || (isTransfer ? 'Transferência' : (category?.name ?? 'Lançamento'))
-  const from = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
-  const account = isTransfer ? `${from} → ${accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta'}` : from
+  const cardName = (id: number) => cards.get(id)?.name ?? 'Cartão'
+  const from = tx.cardId != null ? cardName(tx.cardId) : (accounts.get(tx.accountId ?? -1)?.name ?? 'Conta')
+  const to = tx.destCardId != null ? cardName(tx.destCardId) : (accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta')
+  const account = isTransfer ? `${from} → ${to}` : from
   const art = categoryArt(category, categories)
+  // Pagamento de fatura não se edita (exclui e paga de novo, na tela do cartão): a linha só informa.
+  const payment = isPayment(tx)
+  const Main = payment ? 'div' : 'button'
   return (
     <li>
-      <button type="button" className={styles.row} data-kind={tx.kind} onClick={() => openTransactionEditor(tx)}>
+      <Main
+        {...(payment ? { 'data-inert': true } : { type: 'button' as const, onClick: () => openTransactionEditor(tx) })}
+        className={styles.row}
+        data-kind={tx.kind}
+      >
         {art ? (
           <Art name={art} size={36} fallbackIcon={CATEGORY_ICON} label="" />
         ) : (
@@ -118,8 +128,8 @@ function TxRow({ tx, meta, accounts, categories }: RowProps) {
           </span>
         </span>
         <span className={styles.amount}>{amountText(tx)}</span>
-        <ChevronRight className={styles.chevron} size={16} strokeWidth={1.75} aria-hidden />
-      </button>
+        {!payment && <ChevronRight className={styles.chevron} size={16} strokeWidth={1.75} aria-hidden />}
+      </Main>
     </li>
   )
 }
@@ -138,6 +148,8 @@ export function Inicio() {
   const data = dashboard.data
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
+  const { data: cards } = useCards()
+  const cardMap = useMemo(() => new Map((cards ?? []).map((c) => [c.id, c])), [cards])
 
   function choose(value: string): void {
     const next = asPeriod(value)
@@ -259,7 +271,7 @@ export function Inicio() {
               {data.recent.length > 0 ? (
                 <ul className={styles.rows}>
                   {data.recent.map((tx) => (
-                    <TxRow key={tx.id} tx={tx} accounts={accountMap} categories={categories} meta={<span>{dayLabel(tx.date, localDate(today))}</span>} />
+                    <TxRow key={tx.id} tx={tx} accounts={accountMap} cards={cardMap} categories={categories} meta={<span>{dayLabel(tx.date, localDate(today))}</span>} />
                   ))}
                 </ul>
               ) : (
@@ -278,6 +290,7 @@ export function Inicio() {
                         key={tx.id}
                         tx={tx}
                         accounts={accountMap}
+                        cards={cardMap}
                         categories={categories}
                         meta={<span className={due.overdue ? styles.overdue : undefined}>{due.text}</span>}
                       />

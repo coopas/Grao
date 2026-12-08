@@ -1,0 +1,8 @@
+/* "Esta e as próximas" que não vale (data mudada): sem relevo, o texto continua legível. */
+.off:disabled {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  cursor: default;
+}

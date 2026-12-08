@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
+  cards: { list: vi.fn() },
   settings: { get: vi.fn(), set: vi.fn() }
 }))
 vi.hoisted(() => {
@@ -82,6 +83,7 @@ beforeEach(() => {
   api.dashboard.get.mockReset().mockResolvedValue(dashboard())
   api.settings.get.mockReset().mockResolvedValue(null)
   api.settings.set.mockReset().mockResolvedValue(undefined)
+  api.cards.list.mockReset().mockResolvedValue([])
 })
 
 test('os três totais vêm do painel', async () => {
@@ -249,4 +251,25 @@ test('sem conta, o convite traz o Nino grande e nenhum outro', async () => {
   )
   await screen.findByText('Comece pela sua primeira conta')
   expect(screen.getAllByRole('img', { name: 'Nino acenando' })).toHaveLength(1)
+})
+
+test('lançamentos recentes do cartão: compra com o nome do cartão abre o editor; pagamento não tem clique', async () => {
+  api.cards.list.mockResolvedValue([{ id: 5, name: 'Roxinho', closingDay: 10, dueDay: 15, artKey: null, archived: false }])
+  const base = {
+    status: 'pago', date: today, destAccountId: null, destCardId: null, invoiceMoved: false, installment: null, recurrence: null,
+    notes: '', tags: []
+  }
+  const compra = { ...base, id: 1, kind: 'despesa', amountCents: 8990, accountId: null, cardId: 5, invoiceId: 31, categoryId: 10, description: 'Pizza' }
+  const pagamento = {
+    ...base, id: 2, kind: 'transferencia', amountCents: 40000, accountId: 1, cardId: null, destCardId: 5, invoiceId: 31,
+    categoryId: null, description: 'Pagamento da fatura'
+  }
+  api.dashboard.get.mockResolvedValue(dashboard({ recent: [compra, pagamento] as Transaction[] }))
+  renderInicio()
+  const pizza = await screen.findByRole('button', { name: /Pizza/ })
+  await waitFor(() => expect(pizza).toHaveTextContent('Roxinho'))
+  expect(pizza).not.toHaveTextContent('Conta')
+  const pay = screen.getByText('Pagamento da fatura').closest('li') as HTMLElement
+  expect(within(pay).queryByRole('button')).toBeNull()
+  expect(pay).toHaveTextContent('Nubank → Roxinho')
 })

@@ -1,8 +1,9 @@
-import { Shapes } from 'lucide-react'
+import { CreditCard, Shapes } from 'lucide-react'
 import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
-import type { Account, Category, CategoryKind, Transaction } from '@shared/types'
+import type { Account, Card, Category, CategoryKind, Transaction, TxKind } from '@shared/types'
 import type { PickerOption } from '../../ui/Picker'
 import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
+import { cardArt } from '../card-form/CardForm'
 
 const ART_SET = new Set<string>(ART_KEYS)
 
@@ -80,8 +81,63 @@ export function archivedCategoryOptions(categories: Category[]): PickerOption<nu
   return out
 }
 
-/** Linha do cartão (compra, estorno ou pagamento de fatura): o formulário ainda não sabe editá-la. */
-export const isCardRow = (tx: Pick<Transaction, 'cardId' | 'destCardId'>): boolean => tx.cardId != null || tx.destCardId != null
+/** Pagamento de fatura (transferência da conta para o cartão): não se edita; exclui e paga de novo. */
+export const isPayment = (tx: Pick<Transaction, 'destCardId'>): boolean => tx.destCardId != null
 
-/** Aviso de quando se tenta editar uma linha do cartão. */
-export const CARD_EDIT_SOON = 'Editar compras do cartão chega em breve'
+/** Aviso de quando se tenta editar um pagamento de fatura. */
+export const PAYMENT_EDIT = 'Para mudar um pagamento de fatura, exclua e pague de novo.'
+
+/** Onde fica um lançamento: numa conta ou num cartão (nunca nos dois). */
+export type Where = { accountId: number; cardId: null } | { accountId: null; cardId: number }
+
+export const ACCOUNTS_GROUP = 'Contas'
+export const CARDS_GROUP = 'Cartões'
+
+/** Valor do seletor "Onde": 'conta:<id>' ou 'cartao:<id>'. */
+export const whereValue = (w: { accountId: number | null; cardId: number | null }): string | null =>
+  w.cardId != null ? `cartao:${w.cardId}` : w.accountId != null ? `conta:${w.accountId}` : null
+
+/** Lê 'conta:<id>' ou 'cartao:<id>'; qualquer outra coisa vira "nada escolhido" (`null`). */
+export function parseWhere(value: string | null | undefined): Where | null {
+  const m = /^(conta|cartao):(\d+)$/.exec(value ?? '')
+  if (!m) return null
+  const id = Number(m[2])
+  return m[1] === 'conta' ? { accountId: id, cardId: null } : { accountId: null, cardId: id }
+}
+
+/**
+ * O último "Onde" fica na configuração `ultimaConta` (a lista de chaves é fechada): o id da conta, como
+ * sempre foi, ou 'cartao:<id>;<id da última conta>' — o cartão e, para transferências, a última conta.
+ */
+export function readLastWhere(stored: string | null | undefined): { cardId: number | null; accountId: number | null } {
+  const [first = '', second = ''] = (stored ?? '').split(';')
+  const card = parseWhere(first)
+  const account = Number(card ? second : first)
+  return { cardId: card?.cardId ?? null, accountId: Number.isInteger(account) && account > 0 ? account : null }
+}
+
+export function writeLastWhere(where: Where, lastAccountId: number | null): string {
+  if (where.accountId != null) return String(where.accountId)
+  return lastAccountId != null ? `cartao:${where.cardId};${lastAccountId}` : `cartao:${where.cardId}`
+}
+
+/** O cartão com a arte dele (a escolhida ou a padrão) e o substituto do ícone de cartão. */
+export function cardOption(c: Card, hint?: string): PickerOption<string> {
+  return { value: `cartao:${c.id}`, label: c.name, art: cardArt(c.artKey), icon: CreditCard, hint }
+}
+
+/**
+ * Contas ativas e, em despesa e receita, cartões ativos num grupo "Cartões" (com o dia do fechamento);
+ * valor 'conta:<id>' ou 'cartao:<id>'. Arquivados só se forem os que o lançamento em edição já usa.
+ * Sem nenhum cartão para mostrar, a lista fica como antes, só de contas e sem títulos.
+ */
+export function whereOptions(
+  accounts: Account[], cards: Card[], kind: TxKind, keep: { accountId: number | null; cardId: number | null }
+): PickerOption<string>[] {
+  const shownCards = kind === 'transferencia' ? [] : cards.filter((c) => !c.archived || c.id === keep.cardId)
+  const accountGroup = shownCards.length > 0 ? ACCOUNTS_GROUP : undefined
+  return [
+    ...accountOptions(accounts, [keep.accountId]).map((o) => ({ ...o, value: `conta:${o.value}`, group: accountGroup })),
+    ...shownCards.map((c) => ({ ...cardOption(c, c.archived ? 'arquivado' : `fecha dia ${c.closingDay}`), group: CARDS_GROUP }))
+  ]
+}

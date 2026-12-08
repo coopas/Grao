@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, ReceiptText, Search, SearchX, X } from 'lucide-react'
 import { addMonths, localDate, periodRange, todayLocal, type ISODate } from '@shared/dates'
 import { SEARCH_MAX } from '@shared/limits'
 import { formatBRL } from '@shared/money'
 import type { Result } from '@shared/api'
-import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
+import type { InvoiceView, Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
 import { callApi, grao } from '../api'
+import { invoiceRole } from '../features/invoice/invoiceText'
+import { ScopeConfirm, type Scope } from '../features/invoice/ScopeConfirm'
 import { openQuickEntry, openTransactionEditor } from '../features/transaction-form/QuickEntry'
-import { accountOptions, archivedCategoryOptions, categoryOptions } from '../features/transaction-form/options'
+import {
+  accountOptions, ACCOUNTS_GROUP, archivedCategoryOptions, cardOption, CARDS_GROUP, categoryOptions, parseWhere
+} from '../features/transaction-form/options'
 import { GONE_MESSAGE, isGone } from '../features/transaction-form/stale'
 import { dayLabel, groupByDay, monthLabel, rangeLabel } from '../features/transaction-list/days'
 import { clearListPreset, listPreset, onListPreset } from '../features/transaction-list/preset'
 import { MarkPaid, type Payment } from '../features/transaction-list/MarkPaid'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
-import { invalidateAll, keys, useAccounts, useCategories, useTransactions, useTransactionsRefreshing } from '../queries'
+import { invalidateAll, keys, useAccounts, useCards, useCategories, useTransactions, useTransactionsRefreshing } from '../queries'
 import { EmptyState } from '../ui/EmptyState'
 import { Modal } from '../ui/Modal'
 import { Picker, type PickerOption } from '../ui/Picker'
@@ -28,6 +32,7 @@ const ARCHIVED_GROUP = 'Arquivadas'
 
 interface Filters {
   accountId?: number
+  cardId?: number
   categoryId?: number
   kind?: TxKind
   status?: TxStatus
@@ -55,6 +60,20 @@ function useDebounced<T>(value: T, ms: number): T {
 
 const toInput = ({ id: _id, ...rest }: Transaction): TransactionInput => rest
 
+/**
+ * "Duplicar": um lançamento novo com o que a linha tem, na data de hoje. Do cartão, sai uma compra à vista
+ * no mesmo cartão (a fatura é refeita pela data; de uma parcela, só o valor dela, nunca o grupo).
+ */
+const duplicateOf = (tx: Transaction, date: string): Partial<TransactionInput> => ({
+  kind: tx.kind, status: tx.status, date, amountCents: tx.amountCents, accountId: tx.accountId, cardId: tx.cardId,
+  destAccountId: tx.destAccountId, categoryId: tx.categoryId, description: tx.description, notes: tx.notes, tags: tx.tags
+})
+
+type Confirm = { tx: Transaction; closed: boolean }
+
+/** Estável (fora do componente): o resultado só muda quando as faturas mudam. */
+const invoiceData = (results: { data?: InvoiceView[] }[]) => results.map((r) => r.data)
+
 const TOAST_TEXT_MAX = 40
 /** Descrição curta para caber numa linha do aviso. */
 const clamp = (text: string) => (text.length > TOAST_TEXT_MAX ? `${text.slice(0, TOAST_TEXT_MAX - 1).trimEnd()}…` : text)
@@ -72,6 +91,19 @@ export function Lancamentos() {
   const toast = useToast()
   const { data: accounts } = useAccounts()
   const { data: categories } = useCategories()
+  const { data: cards } = useCards()
+  // Faturas de cada cartão: o nome curto na linha ("fatura de jan") e se a fatura já fechou.
+  const invoiceLists = useQueries({
+    queries: (cards ?? []).map((c) => ({
+      queryKey: keys.invoices(c.id),
+      queryFn: async () => {
+        const result = await grao.cards.invoices(c.id)
+        if (!result.ok) throw new Error(result.error)
+        return result.value
+      }
+    })),
+    combine: invoiceData
+  })
   const { data: tags = [] } = useQuery({ queryKey: keys.tags, queryFn: () => grao.tags.list() })
   const anyTx = useQuery({ queryKey: ['transactions', 'any'], queryFn: () => grao.transactions.list({ limit: 1 }) })
 
@@ -113,6 +145,12 @@ export function Lancamentos() {
   const refreshing = useTransactionsRefreshing()
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
+  const cardMap = useMemo(() => new Map((cards ?? []).map((c) => [c.id, c])), [cards])
+  const invoiceMap = useMemo(() => {
+    const map = new Map<number, InvoiceView>()
+    for (const list of invoiceLists) for (const v of list ?? []) map.set(v.id, v)
+    return map
+  }, [invoiceLists])
   const groups = useMemo(() => groupByDay(rows), [rows])
 
   // Próxima página ao chegar perto do fim.
@@ -138,6 +176,20 @@ export function Lancamentos() {
   toastRef.current = toast
 
   const [paying, setPaying] = useState<Transaction | null>(null)
+  const [confirm, setConfirm] = useState<Confirm | null>(null)
+
+  /** A compra está numa fatura que já fechou (a mais recente ou mais antiga): pede confirmação antes de mexer. */
+  const closedRef = useRef<(tx: Transaction) => boolean>(() => false)
+  closedRef.current = (tx) => {
+    const card = tx.cardId === null ? undefined : cardMap.get(tx.cardId)
+    const all = invoiceLists[(cards ?? []).findIndex((c) => c.id === tx.cardId)]
+    const inv = all?.find((v) => v.id === tx.invoiceId)
+    if (!card || !all || !inv) return false
+    const role = invoiceRole(inv, all, card.position.openMonth)
+    return role === 'fechada' || role === 'antiga'
+  }
+  const todayRef = useRef(today)
+  todayRef.current = today
   const [payBusy, setPayBusy] = useState(false)
 
   const failed = useCallback(async (result: Extract<Result<unknown>, { ok: false }>) => {
@@ -177,45 +229,102 @@ export function Lancamentos() {
     }
   }
 
+  /** Aviso com "Desfazer" (a vaga única do app); o "Desfazer" relê tudo e diz como ficou. */
+  const offerUndo = useCallback(
+    (message: string, undo: () => Promise<Result<unknown>>, done: string) =>
+      toastRef.current.show(message, {
+        label: 'Desfazer',
+        async run() {
+          const back = await callApi(undo)
+          await invalidateAll()
+          toastRef.current.show(back.ok ? done : back.error)
+        }
+      }),
+    []
+  )
+
+  const removeNow = useCallback(
+    async (tx: Transaction, scope: Scope) => {
+      if (busy.current.has(tx.id)) return
+      busy.current.add(tx.id)
+      try {
+        if (scope === 'esta-e-proximas') {
+          const result = await callApi(() => grao.transactions.removeGroup(tx.id))
+          if (!result.ok) return void (await failed(result))
+          await invalidateAll()
+          const rows = result.value
+          const what = clamp(tx.description || 'Compra')
+          offerUndo(
+            rows.length === 1 ? `“${what}” foi excluída` : `${rows.length} parcelas de “${what}” excluídas`,
+            () => grao.transactions.restoreMany(rows),
+            rows.length === 1 ? 'Parcela restaurada' : 'Parcelas restauradas'
+          )
+          return
+        }
+        const result = await callApi(() => grao.transactions.remove(tx.id))
+        if (!result.ok) return void (await failed(result))
+        await invalidateAll()
+        const removed = result.value
+        offerUndo(
+          removed.description ? `“${clamp(removed.description)}” foi excluído` : 'Lançamento excluído',
+          () => grao.transactions.restore(removed),
+          'Lançamento restaurado'
+        )
+      } finally {
+        busy.current.delete(tx.id)
+      }
+    },
+    [failed, offerUndo]
+  )
+
   const actions = useMemo<RowActions>(
     () => ({
       edit: (tx) => openTransactionEditor(tx),
-      duplicate: (tx) => openQuickEntry({ ...toInput(tx), date: todayLocal() }),
-      async remove(tx) {
+      duplicate: (tx) => openQuickEntry(duplicateOf(tx, todayRef.current)),
+      remove(tx) {
+        // Parcela pergunta "só esta" ou "esta e as próximas"; compra de fatura fechada pede confirmação.
+        const closed = closedRef.current(tx)
+        if (tx.installment || closed) setConfirm({ tx, closed })
+        else void removeNow(tx, 'so-esta')
+      },
+      // Pede a data e a conta antes de gravar (modal abaixo).
+      markPaid: (tx) => setPaying(tx),
+      async move(tx, direction) {
         if (busy.current.has(tx.id)) return
         busy.current.add(tx.id)
         try {
-          const result = await callApi(() => grao.transactions.remove(tx.id))
+          const result = await callApi(() => grao.transactions.move(tx.id, direction))
           if (!result.ok) return void (await failed(result))
           await invalidateAll()
-          const removed = result.value
-          toastRef.current.show(removed.description ? `“${clamp(removed.description)}” foi excluído` : 'Lançamento excluído', {
-            label: 'Desfazer',
-            async run() {
-              const back = await callApi(() => grao.transactions.restore(removed))
-              await invalidateAll()
-              toastRef.current.show(back.ok ? 'Lançamento restaurado' : back.error)
-            }
-          })
+          const side = direction === 1 ? 'seguinte' : 'anterior'
+          const what = clamp(tx.description || 'Compra')
+          offerUndo(
+            result.value.length > 1 ? `As parcelas de “${what}” foram para a fatura ${side}` : `“${what}” foi para a fatura ${side}`,
+            () => grao.transactions.move(tx.id, direction === 1 ? -1 : 1),
+            'Voltou para a fatura de antes'
+          )
         } finally {
           busy.current.delete(tx.id)
         }
-      },
-      // Pede a data e a conta antes de gravar (modal abaixo).
-      markPaid: (tx) => setPaying(tx)
+      }
     }),
-    [failed]
+    [failed, offerUndo, removeNow]
   )
 
   // Opções dos filtros
   // Arquivadas também filtram (lançamentos antigos), num grupo à parte no fim.
-  const accountChoices = useMemo(() => {
-    const all = accountOptions(accounts ?? [], (accounts ?? []).map((a) => a.id))
+  // "Onde": contas e cartões, cada um no seu grupo (sem cartões, só as contas, sem título).
+  const whereChoices = useMemo<PickerOption<string>[]>(() => {
+    const all = accountOptions(accounts ?? [], (accounts ?? []).map((a) => a.id)).map((o) => ({ ...o, value: `conta:${o.value}` }))
+    const allCards = cards ?? []
+    const accountGroup = allCards.length > 0 ? ACCOUNTS_GROUP : undefined
     return [
-      ...all.filter((o) => !o.hint),
-      ...all.filter((o) => o.hint).map((o) => ({ ...o, hint: undefined, group: ARCHIVED_GROUP }))
+      ...all.filter((o) => !o.hint).map((o) => ({ ...o, group: accountGroup })),
+      ...allCards.filter((c) => !c.archived).map((c) => ({ ...cardOption(c), group: CARDS_GROUP })),
+      ...all.filter((o) => o.hint).map((o) => ({ ...o, hint: undefined, group: ARCHIVED_GROUP })),
+      ...allCards.filter((c) => c.archived).map((c) => ({ ...cardOption(c), group: ARCHIVED_GROUP }))
     ]
-  }, [accounts])
+  }, [accounts, cards])
   const categoryChoices = useMemo(() => {
     const all = categories ?? []
     return [
@@ -238,6 +347,8 @@ export function Lancamentos() {
   if (range) pills.push({ key: 'periodo', label: `Período: ${rangeLabel(range)}`, clear: () => setRange(null) })
   if (filters.accountId !== undefined)
     pills.push({ key: 'conta', label: `Conta: ${accountMap.get(filters.accountId)?.name ?? '—'}`, clear: () => setFilter('accountId', undefined) })
+  if (filters.cardId !== undefined)
+    pills.push({ key: 'cartao', label: `Cartão: ${cardMap.get(filters.cardId)?.name ?? '—'}`, clear: () => setFilter('cardId', undefined) })
   if (filters.categoryId !== undefined)
     pills.push({
       key: 'categoria',
@@ -318,12 +429,19 @@ export function Lancamentos() {
           <div className={styles.filters}>
             <Picker
               variant="filter"
-              label="Filtrar por conta"
-              placeholder="Conta"
-              options={accountChoices}
-              value={filters.accountId ?? null}
-              active={filters.accountId !== undefined}
-              onChange={(v) => setFilter('accountId', v)}
+              label="Filtrar por conta ou cartão"
+              placeholder="Onde"
+              options={whereChoices}
+              value={filters.cardId !== undefined ? `cartao:${filters.cardId}` : filters.accountId !== undefined ? `conta:${filters.accountId}` : null}
+              active={filters.accountId !== undefined || filters.cardId !== undefined}
+              onChange={(v) => {
+                // Uma conta ou um cartão, nunca os dois.
+                const p = parseWhere(v)
+                setFilters((current) => {
+                  const { accountId: _a, cardId: _c, ...rest } = current
+                  return p?.cardId != null ? { ...rest, cardId: p.cardId } : p?.accountId != null ? { ...rest, accountId: p.accountId } : rest
+                })
+              }}
             />
             <Picker
               variant="filter"
@@ -414,7 +532,15 @@ export function Lancamentos() {
                     </header>
                     <ul className={styles.rows}>
                       {group.rows.map((tx) => (
-                        <TransactionRow key={tx.id} tx={tx} accounts={accountMap} categories={categories ?? []} actions={actions} />
+                        <TransactionRow
+                          key={tx.id}
+                          tx={tx}
+                          accounts={accountMap}
+                          categories={categories ?? []}
+                          actions={actions}
+                          cards={cardMap}
+                          invoices={invoiceMap}
+                        />
                       ))}
                     </ul>
                   </section>
@@ -427,6 +553,24 @@ export function Lancamentos() {
           )}
         </>
       )}
+
+      <Modal
+        open={confirm !== null}
+        onClose={() => setConfirm(null)}
+        title={confirm?.tx.installment ? `Excluir a parcela ${confirm.tx.installment.number}/${confirm.tx.installment.count}?` : 'Excluir compra?'}
+      >
+        {confirm && (
+          <ScopeConfirm
+            tx={confirm.tx}
+            closed={confirm.closed}
+            onCancel={() => setConfirm(null)}
+            onRemove={(scope) => {
+              setConfirm(null)
+              void removeNow(confirm.tx, scope)
+            }}
+          />
+        )}
+      </Modal>
 
       <Modal open={paying !== null} onClose={() => !payBusy && setPaying(null)} title="Marcar como pago">
         {paying && (

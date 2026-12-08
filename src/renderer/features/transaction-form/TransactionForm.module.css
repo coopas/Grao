@@ -364,3 +364,208 @@
   gap: var(--s-2);
   margin-top: var(--s-5);
 }
+
+/* Linhas quietas sob um campo (fatura, dica da transferência, repetição) */
+.hint {
+  font-size: var(--fs-label);
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--ink);
+}
+
+/* Fatura da compra no cartão */
+.invoiceBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.invoice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-2);
+  min-height: 20px;
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
+}
+
+.choices {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.choices .chip[aria-checked='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+  box-shadow: none;
+}
+
+/* Parcela em edição: o cartão, sem seletor */
+.locked {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: var(--field-h);
+  padding: 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--chip);
+}
+
+.lockedName {
+  font-size: var(--fs-lead);
+  color: var(--ink);
+}
+
+.lockedCount {
+  margin-left: auto;
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+/* Parcelas: rótulo, contador compacto e a divisão, numa linha só */
+.installments {
+  display: grid;
+  grid-template-columns: auto 132px minmax(0, 1fr);
+  justify-items: start;
+  align-items: center;
+  column-gap: var(--s-3);
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  align-items: center;
+  height: 40px;
+  padding: 0 2px;
+  border-radius: var(--r-md);
+  background: var(--field);
+  border: 1px solid var(--line);
+  box-shadow: var(--inset-field);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.stepper:focus-within {
+  background: var(--field-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.stepper[data-invalid] {
+  border-color: var(--negative);
+}
+
+.stepButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.stepButton:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.countInput {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-amount-list);
+  font-variant-numeric: tabular-nums;
+}
+
+.countInput:focus-visible {
+  box-shadow: none;
+}
+
+.preview {
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+/* Repetir todo mês */
+.repeat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-1) 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.track {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: var(--r-full);
+  background: var(--chip);
+  box-shadow: var(--inset-field);
+  transition: background 0.2s;
+}
+
+.thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--grey-0);
+  box-shadow: var(--shadow-pill);
+  transition: transform 0.2s;
+}
+
+.switch[aria-checked='true'] .track {
+  background: var(--accent);
+}
+
+.switch[aria-checked='true'] .thumb {
+  transform: translateX(16px);
+}

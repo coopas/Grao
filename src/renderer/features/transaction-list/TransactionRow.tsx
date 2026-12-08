@@ -1,8 +1,10 @@
 import { memo } from 'react'
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Copy, Pencil, Trash2 } from 'lucide-react'
-import type { Account, Category, Transaction } from '@shared/types'
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Copy, CreditCard, Pencil, Trash2 } from 'lucide-react'
+import type { Account, Card, Category, Invoice, Transaction } from '@shared/types'
 import { Art } from '../../ui/Art'
-import { CATEGORY_ICON, categoryArt, isCardRow } from '../transaction-form/options'
+import { cardArt } from '../card-form/CardForm'
+import { dueMonthAbbr } from '../invoice/invoiceText'
+import { CATEGORY_ICON, categoryArt, isPayment } from '../transaction-form/options'
 import { amountText } from './amount'
 import styles from './TransactionRow.module.css'
 
@@ -23,26 +25,44 @@ interface TransactionRowProps {
   actions: RowActions
   /** Nome do cartão de uma compra no cartão; `null` esconde o "onde" (dentro da própria fatura). */
   cardName?: string | null
+  /** Cartões por id: nome e arte do cartão no lugar da conta (compra, estorno e pagamento). */
+  cards?: Map<number, Card>
+  /** Faturas por id: a compra diz em que fatura está ("fatura de jan"). */
+  invoices?: Map<number, Pick<Invoice, 'dueDate'>>
+}
+
+/** Nome do cartão com a arte dele, pequena, onde estaria o nome da conta. */
+function CardName({ card, prefix }: { card: Card | undefined; prefix?: string }) {
+  return (
+    <span className={styles.where}>
+      {prefix}
+      <Art name={cardArt(card?.artKey ?? null)} size={16} fallbackIcon={CreditCard} label="" />
+      {card?.name ?? 'Cartão'}
+    </span>
+  )
 }
 
 const MAX_TAGS = 3
 
 /** Uma linha da lista. Leve de propósito: sem animação por linha, só CSS. */
-export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName }: TransactionRowProps) {
+export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices }: TransactionRowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const parent = category?.parentId == null ? undefined : categories.find((c) => c.id === category.parentId)
   const account = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
   const isTransfer = tx.kind === 'transferencia'
+  const card = cards?.get(tx.cardId ?? tx.destCardId ?? -1)
   const where =
-    tx.cardId !== null ? (cardName === undefined ? 'Cartão' : cardName)
-    : isTransfer ? `${account} → ${tx.destCardId !== null ? 'Cartão' : (accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta')}`
+    tx.cardId != null ? (cardName === null ? null : cardName !== undefined ? cardName : <CardName card={card} />)
+    : tx.destCardId != null ? <CardName card={card} prefix={`${account} → `} />
+    : isTransfer ? `${account} → ${accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta'}`
     : account
+  const invoice = tx.cardId != null && cardName !== null ? invoices?.get(tx.invoiceId ?? -1) : undefined
   const categoryName = category ? (parent ? `${parent.name} › ${category.name}` : category.name) : ''
   const title = tx.description || (isTransfer ? 'Transferência' : (category?.name ?? 'Lançamento'))
   const pending = tx.status === 'pendente'
   const art = categoryArt(category, categories)
-  // Linha do cartão: o formulário ainda não sabe editá-la (nem duplicá-la), então ela não oferece isso.
-  const editable = !isCardRow(tx)
+  // Pagamento de fatura não se edita nem se duplica: exclui e paga de novo.
+  const editable = !isPayment(tx)
   const Main = editable ? 'button' : 'div'
 
   return (
@@ -64,7 +84,8 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
         <span className={styles.title}>{title}</span>
         <span className={styles.meta}>
           {!isTransfer && categoryName && tx.description && <span>{categoryName}</span>}
-          {where && <span>{where}</span>}
+          {where && (typeof where === 'string' ? <span>{where}</span> : where)}
+          {invoice && <span>fatura de {dueMonthAbbr(invoice)}</span>}
           {tx.installment && (
             <span className={styles.badge} title={`Parcela ${tx.installment.number} de ${tx.installment.count}`}>
               {tx.installment.number}/{tx.installment.count}
@@ -93,7 +114,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
               <Pencil size={15} strokeWidth={1.75} aria-hidden />
             </button>
           )}
-          {actions.move && (
+          {actions.move && tx.cardId != null && (
             <>
               <button type="button" className={styles.tool} aria-label={`Mover ${title} para a fatura anterior`} title="Mover para a fatura anterior" onClick={() => actions.move?.(tx, -1)}>
                 <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />

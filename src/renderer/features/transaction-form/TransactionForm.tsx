@@ -2,36 +2,45 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type Keybo
 import { useQuery } from '@tanstack/react-query'
 import { Wallet } from 'lucide-react'
 import { todayLocal, type ISODate } from '@shared/dates'
-import type { Transaction, TransactionInput, TxKind, TxStatus } from '@shared/types'
+import type { MonthKey, Transaction, TransactionInput, TxKind, TxStatus } from '@shared/types'
+import type { Result } from '@shared/api'
 import { NOTES_MAX } from '@shared/limits'
 import { validateTransaction, type TxError } from '@shared/validate'
 import { callApi, grao } from '../../api'
 import { useNav } from '../../nav'
-import { invalidateAll, keys, queryClient, useAccounts, useCategories } from '../../queries'
+import { invalidateAll, keys, queryClient, useAccounts, useCards, useCategories } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
 import { DialogFooter } from '../../ui/DialogFooter'
+import { useFocusFirstError } from '../../ui/focusFirstError'
+import { Modal } from '../../ui/Modal'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { Picker } from '../../ui/Picker'
 import { Segmented } from '../../ui/Segmented'
 import { useToast } from '../../ui/Toast'
+import { ScopeChoice, type Scope } from '../transaction-list/ScopeChoice'
 import { DateField } from './DateField'
-import { accountOptions, CARD_EDIT_SOON, categoryOptions, isCardRow } from './options'
+import { installmentCount, InstallmentsField } from './InstallmentsField'
+import {
+  accountOptions, categoryOptions, isPayment, parseWhere, PAYMENT_EDIT, readLastWhere, whereOptions, whereValue, writeLastWhere
+} from './options'
+import { RepeatField } from './RepeatField'
 import { GONE_MESSAGE, isGone } from './stale'
 import { TagsInput } from './TagsInput'
+import { InvoiceLine, LockedCard, WhereField } from './WhereField'
 import styles from './TransactionForm.module.css'
 
 
 const FIELD_MESSAGES: Record<TxError, string> = {
   valor: 'Informe um valor',
   data: 'Data inválida',
-  conta: 'Escolha uma conta',
+  conta: 'Escolha a conta',
   destino: 'Escolha a conta de destino (diferente da origem)',
   categoria: 'Escolha uma categoria',
   descricao: 'Descrição com até 140 caracteres',
-  cartao: 'Escolha um cartão',
+  cartao: 'Escolha um cartão ativo',
   fatura: 'Escolha a fatura anterior, a da regra ou a seguinte',
-  parcelas: 'Parcelas de 1 a 24, só em compra no cartão'
+  parcelas: 'Parcelas de 1 a 24, cada uma de pelo menos R$ 0,01'
 }
 /** Texto no campo de valor que não se lê como valor (diferente de campo vazio). */
 const UNREADABLE = 'Valor inválido'
@@ -48,7 +57,7 @@ const STATUSES: { value: TxStatus; label: string }[] = [
 ]
 
 /** O que "Salvar e abrir outro" leva para o próximo formulário. */
-export type Carry = Pick<TransactionInput, 'kind' | 'accountId' | 'date'>
+export type Carry = Pick<TransactionInput, 'kind' | 'accountId' | 'cardId' | 'date'>
 
 interface TransactionFormProps {
   /** Lançamento em edição; sem ele, cria. */
@@ -67,15 +76,18 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   const { go } = useNav()
   const accountsQuery = useAccounts()
   const categoriesQuery = useCategories()
+  const cardsQuery = useCards()
   const accounts = accountsQuery.data
   const categories = categoriesQuery.data
+  const cards = cardsQuery.data
   const loadFailed = (!accounts && accountsQuery.isError) || (!categories && categoriesQuery.isError)
   const { data: knownTags = [] } = useQuery({ queryKey: keys.tags, queryFn: () => grao.tags.list() })
-  const { data: lastAccount, isFetched: lastAccountFetched } = useQuery({
+  const { data: lastStored, isFetched: lastFetched } = useQuery({
     queryKey: keys.ultimaConta,
     queryFn: () => grao.settings.get('ultimaConta'),
     enabled: !stored
   })
+  const last = useMemo(() => readLastWhere(lastStored), [lastStored])
 
   const start = stored ?? preset ?? {}
   const id = useId()
@@ -86,6 +98,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     account: `${id}-conta`,
     dest: `${id}-destino`,
     category: `${id}-categoria`,
+    installments: `${id}-parcelas`,
     tags: `${id}-etiquetas`,
     notes: `${id}-obs`,
     form: `${id}-form`
@@ -96,14 +109,24 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   const [amountState, setAmountState] = useState<MoneyState>(start.amountCents ? 'ok' : 'vazio')
   const [description, setDescription] = useState(start.description ?? '')
   const [date, setDate] = useState<ISODate>(start.date ?? todayLocal())
-  const [accountId, setAccountId] = useState<number | null>(start.accountId ?? null)
+  const [where, setWhere] = useState<string | null>(() =>
+    whereValue({ accountId: start.accountId ?? null, cardId: start.kind === 'transferencia' ? null : (start.cardId ?? null) })
+  )
   const [destId, setDestId] = useState<number | null>(start.destAccountId ?? null)
   const [categoryId, setCategoryId] = useState<number | null>(start.categoryId ?? null)
   const [status, setStatus] = useState<TxStatus>(start.status ?? 'pago')
+  const [invoiceMonth, setInvoiceMonth] = useState<MonthKey | null>(null)
+  const [count, setCount] = useState('1')
+  const [repeat, setRepeat] = useState(false)
+  const [auto, setAuto] = useState(false)
   const [tags, setTags] = useState<string[]>(start.tags ?? [])
   const [notes, setNotes] = useState(start.notes ?? '')
   const [errors, setErrors] = useState<Partial<Record<TxError, string>>>({})
   const [saving, setSaving] = useState(false)
+  const [asking, setAsking] = useState<{ input: TransactionInput; next: 'close' | 'again' } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const formRef = useRef<HTMLFormElement>(null)
+  useFocusFirstError(formRef, attempt)
   const dirty = useRef(false)
 
   /** Toda mudança feita pela pessoa passa por aqui: marca o formulário como alterado e limpa o erro do campo. */
@@ -124,32 +147,66 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     }
   }
 
-  const active = useMemo(() => accounts?.filter((a) => !a.archived) ?? [], [accounts])
+  function showErrors(codes: TxError[]): void {
+    const messages: Partial<Record<TxError, string>> = Object.fromEntries(codes.map((code) => [code, FIELD_MESSAGES[code]]))
+    if (messages.valor && amountState === 'invalido') messages.valor = UNREADABLE
+    if (messages.conta && messages.cartao) delete messages.conta
+    setErrors(messages)
+    setAttempt((n) => n + 1)
+  }
 
-  // Lançamento novo (duplicado ou preenchido por outra tela) não nasce em conta ou categoria
-  // arquivada: o campo volta a vazio e a pessoa escolhe uma ativa. A edição mantém o que tinha.
+  const active = useMemo(() => accounts?.filter((a) => !a.archived) ?? [], [accounts])
+  const activeCards = useMemo(() => cards?.filter((c) => !c.archived) ?? [], [cards])
+
+  const parsed = parseWhere(where)
+  const accountId = parsed?.accountId ?? null
+  const cardId = kind === 'transferencia' ? null : (parsed?.cardId ?? null)
+  const card = cardId === null ? undefined : cards?.find((c) => c.id === cardId)
+  const onCard = cardId !== null
+  const lockedInstallment = stored?.installment ?? null
+  const showInstallments = onCard && kind === 'despesa' && !stored
+  const n = showInstallments ? installmentCount(count) : 1
+  const showRepeat = !stored && kind !== 'transferencia' && !(n > 1) && !(onCard && kind === 'receita')
+
+  // Lançamento novo (duplicado ou preenchido por outra tela) não nasce em conta, cartão ou categoria
+  // arquivada: o campo volta a vazio e entra o padrão. A edição mantém o que tinha.
   useEffect(() => {
-    if (stored || !accounts) return
-    const usable = (id: number | null) => id === null || accounts.some((a) => a.id === id && !a.archived)
-    if (!usable(accountId)) setAccountId(null)
-    if (!usable(destId)) setDestId(null)
-    // Só quando as contas chegam: depois disso as escolhas vêm do seletor, que só oferece ativas.
-  }, [stored, accounts])
+    if (stored || !accounts || !cards) return
+    const p = parseWhere(where)
+    const usable =
+      p === null ||
+      (p.accountId !== null ? accounts.some((a) => a.id === p.accountId && !a.archived) : cards.some((c) => c.id === p.cardId && !c.archived))
+    if (!usable) setWhere(null)
+    if (destId !== null && !accounts.some((a) => a.id === destId && !a.archived)) setDestId(null)
+    // Só quando contas e cartões chegam: depois disso as escolhas vêm do seletor, que só oferece ativos.
+  }, [stored, accounts, cards])
   useEffect(() => {
     if (stored || !categories || categoryId === null) return
     if (!categories.some((c) => c.id === categoryId && !c.archived)) setCategoryId(null)
   }, [stored, categories])
 
-  // Conta padrão de um lançamento novo: a última usada, se ainda ativa; senão a primeira.
-  useEffect(() => {
-    if (stored || accountId !== null || !accounts || !lastAccountFetched) return
-    const last = Number(lastAccount)
-    const pick = active.find((a) => a.id === last) ?? active[0]
-    if (pick) setAccountId(pick.id)
-  }, [stored, accountId, accounts, active, lastAccount, lastAccountFetched])
+  /** A última conta usada, se ainda ativa; senão a primeira. */
+  const defaultAccount = () => (active.find((a) => a.id === last.accountId) ?? active[0])?.id ?? null
 
-  const keepAccounts = [stored?.accountId, stored?.destAccountId]
-  const accountChoices = useMemo(() => accountOptions(accounts ?? [], keepAccounts), [accounts, stored])
+  // "Onde" de um lançamento novo: o último usado (cartão ou conta), se ainda ativo; senão a última conta.
+  useEffect(() => {
+    if (stored || where !== null || !accounts || !cards || !lastFetched) return
+    const lastCard = kind !== 'transferencia' ? activeCards.find((c) => c.id === last.cardId) : undefined
+    const account = defaultAccount()
+    const fallbackCard = kind !== 'transferencia' ? activeCards[0] : undefined
+    const pick = lastCard ? `cartao:${lastCard.id}` : account !== null ? `conta:${account}` : fallbackCard ? `cartao:${fallbackCard.id}` : null
+    if (pick) setWhere(pick)
+  }, [stored, where, accounts, cards, active, activeCards, last, lastFetched, kind])
+
+  const whereChoices = useMemo(
+    () =>
+      whereOptions(accounts ?? [], cards ?? [], kind, {
+        accountId: stored?.accountId ?? null,
+        cardId: stored?.cardId ?? null
+      }),
+    [accounts, cards, kind, stored]
+  )
+  const accountChoices = useMemo(() => accountOptions(accounts ?? [], [stored?.accountId, stored?.destAccountId]), [accounts, stored])
   const destChoices = useMemo(() => accountChoices.filter((o) => o.value !== accountId), [accountChoices, accountId])
   const categoryChoices = useMemo(
     () => (kind === 'transferencia' ? [] : categoryOptions(categories ?? [], kind, stored?.categoryId)),
@@ -157,52 +214,126 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   )
 
   function changeKind(next: TxKind): void {
-    edit(setKind, 'categoria', 'destino')(next)
+    edit(setKind, 'categoria', 'destino', 'parcelas', 'cartao', 'fatura')(next)
     // Categoria de despesa não serve para receita (e transferência não tem categoria).
     if (next !== kind) setCategoryId(null)
     if (next !== 'transferencia') setDestId(null)
+    // Transferência sai sempre de uma conta: do cartão, volta para a última conta.
+    if (next === 'transferencia' && onCard) {
+      const account = defaultAccount()
+      setWhere(account === null ? null : `conta:${account}`)
+    }
+    if (next !== 'despesa') setCount('1')
+    setInvoiceMonth(null)
+  }
+
+  function changeWhere(value: string): void {
+    edit(setWhere, 'conta', 'cartao', 'destino', 'fatura', 'parcelas')(value)
+    const p = parseWhere(value)
+    if (p?.accountId !== null && p?.accountId === destId) setDestId(null)
+    setInvoiceMonth(null)
+    if (p?.cardId == null) setCount('1')
+  }
+
+  function build(): TransactionInput {
+    const transfer = kind === 'transferencia'
+    return {
+      kind,
+      status: onCard ? 'pago' : status,
+      date,
+      amountCents: cents ?? 0,
+      accountId: onCard ? null : (accountId ?? 0),
+      cardId: onCard ? cardId : null,
+      destAccountId: transfer ? destId : null,
+      categoryId: transfer ? null : categoryId,
+      description: description.trim(),
+      notes,
+      tags,
+      ...(onCard && invoiceMonth !== null ? { invoiceMonth } : {}),
+      ...(showInstallments && n > 1 ? { installments: n } : {})
+    }
+  }
+
+  /** Parcela com outras depois dela e algo que "esta e as próximas" também mudaria (valor, descrição, categoria). */
+  function asksScope(input: TransactionInput): boolean {
+    if (!stored?.installment || stored.installment.number >= stored.installment.count) return false
+    return (
+      input.amountCents !== stored.amountCents ||
+      input.description !== stored.description.trim() ||
+      input.categoryId !== stored.categoryId
+    )
   }
 
   async function save(next: 'close' | 'again'): Promise<void> {
     if (saving || !accounts || !categories) return
-    const input: TransactionInput = {
-      kind,
-      status,
-      date,
-      amountCents: cents ?? 0,
-      accountId: accountId ?? 0,
-      cardId: null,
-      destAccountId: kind === 'transferencia' ? destId : null,
-      categoryId: kind === 'transferencia' ? null : categoryId,
-      description: description.trim(),
-      notes,
-      tags
-    }
-    const local = validateTransaction(input, { accounts, categories, cards: [], stored })
-    if (local.length > 0) {
-      const messages: Partial<Record<TxError, string>> = Object.fromEntries(local.map((code) => [code, FIELD_MESSAGES[code]]))
-      if (messages.valor && amountState === 'invalido') messages.valor = UNREADABLE
-      setErrors(messages)
+    const input = build()
+    const local = validateTransaction(input, { accounts, categories, cards: cards ?? [], stored })
+    if (showInstallments && Number.isNaN(n) && !local.includes('parcelas')) local.push('parcelas')
+    if (local.length > 0) return showErrors(local)
+    if (asksScope(input)) return setAsking({ input, next })
+    await commit(input, 'so-esta', next)
+  }
+
+  /** "Lançamento salvo e repetido todo mês"; se a recorrência falha, o lançamento fica e o aviso oferece de novo. */
+  async function repeatFrom(txId: number, isAuto: boolean): Promise<void> {
+    const result = await callApi(() => grao.recurrences.fromTransaction(txId, isAuto))
+    if (result.ok) {
+      await invalidateAll()
+      toast.show('Lançamento salvo e repetido todo mês')
       return
     }
+    toast.show('Lançamento salvo, mas não deu para repetir todo mês', {
+      label: 'Tentar de novo',
+      run() {
+        void (async () => {
+          const again = await callApi(() => grao.recurrences.fromTransaction(txId, isAuto))
+          await invalidateAll()
+          toast.show(again.ok ? 'Agora repete todo mês' : again.error)
+        })()
+      }
+    })
+  }
 
+  async function commit(input: TransactionInput, scope: Scope, next: 'close' | 'again'): Promise<void> {
+    setAsking(null)
     setSaving(true)
     try {
-      const result = await callApi(() => (stored ? grao.transactions.update(stored.id, input) : grao.transactions.create(input)))
+      const result: Result<Transaction | Transaction[]> = await callApi<Transaction | Transaction[]>(() =>
+        !stored
+          ? grao.transactions.create(input)
+          : scope === 'esta-e-proximas'
+            ? grao.transactions.updateGroup(stored.id, input)
+            : grao.transactions.update(stored.id, input)
+      )
       if (result.ok) {
-        queryClient.setQueryData(keys.ultimaConta, String(input.accountId))
-        void callApi(async () => {
-          await grao.settings.set('ultimaConta', String(input.accountId))
-          return { ok: true, value: undefined }
-        })
+        const p = parseWhere(where)
+        if (!stored && p) {
+          // Preferência: não aposenta o "Desfazer" vivo.
+          const value = writeLastWhere(p, p.accountId ?? last.accountId ?? defaultAccount())
+          queryClient.setQueryData(keys.ultimaConta, value)
+          void callApi(
+            async () => {
+              await grao.settings.set('ultimaConta', value)
+              return { ok: true, value: undefined }
+            },
+            { keepUndo: true }
+          )
+        }
         await invalidateAll()
-        toast.show(stored ? 'Lançamento atualizado' : 'Lançamento salvo')
-        onSaved(next, { kind: input.kind, accountId: input.accountId, date: input.date })
+        const saved = result.value
+        if (!stored && repeat && showRepeat && !Array.isArray(saved)) {
+          await repeatFrom(saved.id, onCard || auto)
+        } else if (Array.isArray(saved) && saved.length > 1) {
+          toast.show(`${saved.length} parcelas atualizadas`)
+        } else {
+          toast.show(stored ? 'Lançamento atualizado' : 'Lançamento salvo')
+        }
+        onSaved(next, { kind: input.kind, accountId: input.accountId, cardId: input.cardId, date: input.date })
         return
       }
       const known = (result.codes ?? []).filter((code): code is TxError => code in FIELD_MESSAGES)
       if (known.length > 0) {
-        setErrors(Object.fromEntries(known.map((code) => [code, FIELD_MESSAGES[code]])))
+        showErrors(known)
       } else if (stored && isGone(result)) {
         await invalidateAll()
         toast.show(GONE_MESSAGE)
@@ -237,13 +368,11 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     void save('close')
   }
 
-  // Último recurso: o formulário ainda trata toda linha como de conta; salvar uma linha do cartão a tiraria
-  // da fatura. As telas não oferecem editar essas linhas (a Tarefa 12 ensina o formulário).
-  if (stored && isCardRow(stored)) {
+  // Pagamento de fatura: não se edita por aqui (exclui e paga de novo). As telas nem oferecem.
+  if (stored && isPayment(stored)) {
     return (
       <div className={styles.noAccounts}>
-        <h3>{CARD_EDIT_SOON}</h3>
-        <p>Por enquanto, exclua a compra e lance de novo, ou mova-a de fatura na tela do cartão.</p>
+        <h3>{PAYMENT_EDIT}</h3>
         <Button variant="secondary" onClick={onCancel}>
           Fechar
         </Button>
@@ -251,7 +380,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     )
   }
 
-  if (accounts && active.length === 0 && !stored) {
+  if (accounts && cards && active.length === 0 && activeCards.length === 0 && !stored) {
     return (
       <div className={styles.noAccounts}>
         <Art name="vazios/sem-contas" size={132} fallbackIcon={Wallet} label="" />
@@ -273,183 +402,256 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
 
   const error = (field: TxError) =>
     errors[field] ? (
-      <p id={`${id}-${field}-erro`} className={styles.error} role="alert">
+      <p id={`${id}-${field}-erro`} className={styles.error} role="alert" data-field-error>
         {errors[field]}
       </p>
     ) : null
   const describedBy = (field: TxError) => (errors[field] ? `${id}-${field}-erro` : undefined)
+  const whereError = errors.cartao ? 'cartao' : 'conta'
 
   return (
-    <form id={ids.form} className={styles.form} onSubmit={submit} onKeyDown={onKeyDown} noValidate>
-      <div className={styles.kind}>
-        <Segmented options={KINDS} value={kind} onChange={(v) => changeKind(v as TxKind)} label="Tipo de lançamento" />
-      </div>
+    <>
+      <form ref={formRef} id={ids.form} className={styles.form} onSubmit={submit} onKeyDown={onKeyDown} noValidate>
+        {!lockedInstallment && (
+          <div className={styles.kind}>
+            <Segmented options={KINDS} value={kind} onChange={(v) => changeKind(v as TxKind)} label="Tipo de lançamento" />
+          </div>
+        )}
 
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={ids.amount}>
-          Valor
-        </label>
-        <MoneyInput
-          id={ids.amount}
-          valueCents={cents}
-          onChange={(value, state) => {
-            edit(setCents, 'valor')(value)
-            setAmountState(state)
-          }}
-          autoFocus
-        />
-        {error('valor')}
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={ids.description}>
-          Descrição
-        </label>
-        <input
-          id={ids.description}
-          className={styles.text}
-          type="text"
-          autoComplete="off"
-          placeholder={kind === 'transferencia' ? 'Ex.: Guardar para a reserva' : kind === 'receita' ? 'Ex.: Salário' : 'Ex.: Mercado da semana'}
-          value={description}
-          aria-invalid={errors.descricao ? true : undefined}
-          aria-describedby={describedBy('descricao')}
-          onChange={(event) => edit(setDescription, 'descricao')(event.target.value)}
-        />
-        {error('descricao')}
-      </div>
-
-      <div className={styles.field}>
-        <span className={styles.label} id={ids.account}>
-          {kind === 'transferencia' ? 'De qual conta' : 'Conta'}
-        </span>
-        <Picker
-          labelledBy={ids.account}
-          options={accountChoices}
-          value={accountId}
-          onChange={(v) => {
-            edit(setAccountId, 'conta', 'destino')(v)
-            if (v === destId) setDestId(null)
-          }}
-          placeholder="Escolha a conta"
-          invalid={!!errors.conta}
-          describedBy={describedBy('conta')}
-        />
-        {error('conta')}
-      </div>
-
-      {kind === 'transferencia' ? (
         <div className={styles.field}>
-          <span className={styles.label} id={ids.dest}>
-            Para a conta
-          </span>
-          <Picker
-            labelledBy={ids.dest}
-            options={destChoices}
-            value={destId}
-            onChange={(v: number) => edit(setDestId, 'destino')(v)}
-            placeholder="Escolha a conta de destino"
-            invalid={!!errors.destino}
-            describedBy={describedBy('destino')}
-            empty="Crie outra conta para transferir"
+          <label className={styles.label} htmlFor={ids.amount}>
+            {n > 1 ? 'Valor total' : lockedInstallment ? 'Valor da parcela' : 'Valor'}
+          </label>
+          <MoneyInput
+            id={ids.amount}
+            valueCents={cents}
+            onChange={(value, state) => {
+              edit(setCents, 'valor', 'parcelas')(value)
+              setAmountState(state)
+            }}
+            autoFocus
           />
-          {error('destino')}
+          {error('valor')}
         </div>
-      ) : (
+
         <div className={styles.field}>
-          <span className={styles.label} id={ids.category}>
-            Categoria
-          </span>
-          <Picker
-            labelledBy={ids.category}
-            options={categoryChoices}
-            value={categoryId}
-            onChange={(v: number) => edit(setCategoryId, 'categoria')(v)}
-            placeholder="Escolha a categoria"
-            searchable
-            searchPlaceholder="Buscar categoria"
-            invalid={!!errors.categoria}
-            describedBy={describedBy('categoria')}
+          <label className={styles.label} htmlFor={ids.description}>
+            Descrição
+          </label>
+          <input
+            id={ids.description}
+            className={styles.text}
+            type="text"
+            autoComplete="off"
+            placeholder={kind === 'transferencia' ? 'Ex.: Guardar para a reserva' : kind === 'receita' ? 'Ex.: Salário' : 'Ex.: Mercado da semana'}
+            value={description}
+            aria-invalid={errors.descricao ? true : undefined}
+            aria-describedby={describedBy('descricao')}
+            onChange={(event) => edit(setDescription, 'descricao')(event.target.value)}
           />
-          {error('categoria')}
+          {error('descricao')}
         </div>
-      )}
 
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={ids.date}>
-          Data
-        </label>
-        <DateField id={ids.date} value={date} onChange={edit(setDate, 'data')} invalid={!!errors.data} describedBy={describedBy('data')} />
-        {error('data')}
-      </div>
-
-      <div className={styles.field}>
-        <span className={styles.label}>Situação</span>
-        <div className={styles.status}>
-          <Segmented options={STATUSES} value={status} onChange={(v) => edit(setStatus)(v as TxStatus)} label="Situação" />
-          <span className={styles.statusHint}>{status === 'pago' ? 'Entra no saldo' : 'Ainda não mexe no saldo'}</span>
-        </div>
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={ids.tags}>
-          Etiquetas
-        </label>
-        <TagsInput id={ids.tags} value={tags} onChange={edit(setTags)} known={knownTags} />
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={ids.notes}>
-          Observação
-        </label>
-        <textarea
-          id={ids.notes}
-          className={`${styles.text} ${styles.notes}`}
-          rows={2}
-          maxLength={NOTES_MAX}
-          placeholder="Opcional"
-          value={notes}
-          onChange={(event) => edit(setNotes)(event.target.value)}
-        />
-      </div>
-
-      {loadFailed && (
-        <p className={styles.loadError} role="alert">
-          Não foi possível carregar as contas e categorias.
-          <button
-            type="button"
-            onClick={() => {
-              if (accountsQuery.isError) void accountsQuery.refetch()
-              if (categoriesQuery.isError) void categoriesQuery.refetch()
+        {lockedInstallment ? (
+          <LockedCard card={card} n={lockedInstallment}>
+            {card && (
+              <InvoiceLine card={card} kind={kind} date={date} chosen={null} onChoose={() => {}} stored={stored} locked />
+            )}
+            {error('parcelas')}
+            {error('cartao')}
+          </LockedCard>
+        ) : (
+          <WhereField
+            labelId={ids.account}
+            kind={kind}
+            options={whereChoices}
+            value={where}
+            onChange={changeWhere}
+            invalid={!!errors.conta || !!errors.cartao}
+            describedBy={describedBy(whereError)}
+            onGoCards={() => {
+              onCancel()
+              go('cartoes')
             }}
           >
-            Tentar de novo
-          </button>
-        </p>
-      )}
-
-      <DialogFooter>
-        <div className={styles.footer}>
-          <p className={styles.keys}>
-            <span>
-              <kbd>Enter</kbd> salva
-            </span>
-            {!stored && (
-              <span>
-                <kbd>Ctrl</kbd> <kbd>Enter</kbd> salva e abre outro
-              </span>
+            {error(whereError)}
+            {card && (
+              <InvoiceLine
+                card={card}
+                kind={kind}
+                date={date}
+                chosen={invoiceMonth}
+                onChoose={(month) => edit(setInvoiceMonth, 'fatura')(month)}
+                stored={stored}
+                locked={false}
+                errorId={describedBy('fatura')}
+              >
+                {error('fatura')}
+              </InvoiceLine>
             )}
-          </p>
-          <div className={styles.actions}>
-            <Button variant="ghost" onClick={onCancel}>
-              Cancelar
-            </Button>
-            <Button variant="primary" type="submit" form={ids.form} disabled={saving || !accounts || !categories}>
-              {stored ? 'Salvar' : 'Lançar'}
-            </Button>
+            {!card && error('fatura')}
+            {!showInstallments && error('parcelas')}
+          </WhereField>
+        )}
+
+        {showInstallments && (
+          <InstallmentsField
+            id={ids.installments}
+            value={count}
+            onChange={edit(setCount, 'parcelas')}
+            totalCents={cents}
+            date={date}
+            invalid={!!errors.parcelas}
+            errorId={describedBy('parcelas')}
+          >
+            {error('parcelas')}
+          </InstallmentsField>
+        )}
+
+        {kind === 'transferencia' ? (
+          <div className={styles.field}>
+            <span className={styles.label} id={ids.dest}>
+              Para a conta
+            </span>
+            <Picker
+              labelledBy={ids.dest}
+              options={destChoices}
+              value={destId}
+              onChange={(v: number) => edit(setDestId, 'destino')(v)}
+              placeholder="Escolha a conta de destino"
+              invalid={!!errors.destino}
+              describedBy={describedBy('destino')}
+              empty="Crie outra conta para transferir"
+            />
+            {error('destino')}
           </div>
+        ) : (
+          <div className={styles.field}>
+            <span className={styles.label} id={ids.category}>
+              Categoria
+            </span>
+            <Picker
+              labelledBy={ids.category}
+              options={categoryChoices}
+              value={categoryId}
+              onChange={(v: number) => edit(setCategoryId, 'categoria')(v)}
+              placeholder="Escolha a categoria"
+              searchable
+              searchPlaceholder="Buscar categoria"
+              invalid={!!errors.categoria}
+              describedBy={describedBy('categoria')}
+            />
+            {error('categoria')}
+          </div>
+        )}
+
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={ids.date}>
+            Data
+          </label>
+          <DateField
+            id={ids.date}
+            value={date}
+            onChange={(value) => {
+              edit(setDate, 'data', 'fatura')(value)
+              setInvoiceMonth(null)
+            }}
+            invalid={!!errors.data}
+            describedBy={describedBy('data')}
+          />
+          {error('data')}
         </div>
-      </DialogFooter>
-    </form>
+
+        {!onCard && (
+          <div className={styles.field}>
+            <span className={styles.label}>Situação</span>
+            <div className={styles.status}>
+              <Segmented options={STATUSES} value={status} onChange={(v) => edit(setStatus)(v as TxStatus)} label="Situação" />
+              <span className={styles.statusHint}>{status === 'pago' ? 'Entra no saldo' : 'Ainda não mexe no saldo'}</span>
+            </div>
+          </div>
+        )}
+
+        {showRepeat && (
+          <RepeatField on={repeat} onToggle={edit(setRepeat)} onCard={onCard} auto={auto} onAuto={edit(setAuto)} date={date} />
+        )}
+
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={ids.tags}>
+            Etiquetas
+          </label>
+          <TagsInput id={ids.tags} value={tags} onChange={edit(setTags)} known={knownTags} />
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={ids.notes}>
+            Observação
+          </label>
+          <textarea
+            id={ids.notes}
+            className={`${styles.text} ${styles.notes}`}
+            rows={2}
+            maxLength={NOTES_MAX}
+            placeholder="Opcional"
+            value={notes}
+            onChange={(event) => edit(setNotes)(event.target.value)}
+          />
+        </div>
+
+        {loadFailed && (
+          <p className={styles.loadError} role="alert">
+            Não foi possível carregar as contas e categorias.
+            <button
+              type="button"
+              onClick={() => {
+                if (accountsQuery.isError) void accountsQuery.refetch()
+                if (categoriesQuery.isError) void categoriesQuery.refetch()
+              }}
+            >
+              Tentar de novo
+            </button>
+          </p>
+        )}
+
+        <DialogFooter>
+          <div className={styles.footer}>
+            <p className={styles.keys}>
+              <span>
+                <kbd>Enter</kbd> salva
+              </span>
+              {!stored && (
+                <span>
+                  <kbd>Ctrl</kbd> <kbd>Enter</kbd> salva e abre outro
+                </span>
+              )}
+            </p>
+            <div className={styles.actions}>
+              <Button variant="ghost" onClick={onCancel}>
+                Cancelar
+              </Button>
+              <Button variant="primary" type="submit" form={ids.form} disabled={saving || !accounts || !categories || (onCard && !cards)}>
+                {stored ? 'Salvar' : 'Lançar'}
+              </Button>
+            </div>
+          </div>
+        </DialogFooter>
+      </form>
+
+      <Modal
+        open={asking !== null}
+        onClose={() => setAsking(null)}
+        title={lockedInstallment ? `Salvar a parcela ${lockedInstallment.number}/${lockedInstallment.count}` : 'Salvar'}
+      >
+        {asking && stored && (
+          <ScopeChoice
+            tx={stored}
+            amountCents={asking.input.amountCents}
+            dateChanged={asking.input.date !== stored.date}
+            onChoose={(scope) => void commit(asking.input, scope, asking.next)}
+            onCancel={() => setAsking(null)}
+          />
+        )}
+      </Modal>
+    </>
   )
 }

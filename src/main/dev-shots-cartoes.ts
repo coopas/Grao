@@ -6,7 +6,8 @@ import { join } from 'node:path'
 // GRAO_SHOTS=<pasta> GRAO_SHOTS_FLOW=cartoes-api GRAO_SHOTS_HIDDEN=1 GRAO_USER_DATA=<pasta nova> npm run dev
 // `cartoes-api`: do próprio renderizador, pela ponte `window.grao`, cria uma conta, um cartão, uma compra em
 // 3x, paga parte da fatura, cria uma conta fixa no cartão e outra na conta e lê o painel e o calendário. Grava
-// tudo em `<pasta>/c-9-api.json` e fecha o app. `cartoes` (Tarefa 10) e `cartoes-fatura` (Tarefa 11): ver abaixo.
+// tudo em `<pasta>/c-9-api.json` e fecha o app. `cartoes` (Tarefa 10), `cartoes-fatura` (Tarefa 11) e
+// `cartoes-lancar` (Tarefa 12): ver abaixo.
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -416,9 +417,166 @@ async function revisaoScreen(win: BrowserWindow, dir: string): Promise<void> {
   })
 }
 
+/** Lido pela ponte no fim do roteiro da Tarefa 12: onde cada compra caiu, para conferir à mão. */
+const LANCAR_READ = `(async () => {
+  const g = window.grao
+  const cards = await g.cards.list()
+  const out = {}
+  for (const c of cards) {
+    const inv = (await g.cards.invoices(c.id)).value
+    const rows = (await g.transactions.list({ cardId: c.id, limit: 500 })).rows
+    out[c.name] = inv.map((v) => ({
+      fatura: v.closeMonth, vence: v.dueDate, compras: v.purchasesCents, creditos: v.creditsCents, pagos: v.paymentsCents, estado: v.state,
+      linhas: rows.filter((r) => r.invoiceId === v.id).map((r) => [r.date, r.description, r.kind, r.amountCents, r.installment && (r.installment.number + '/' + r.installment.count), r.invoiceMoved ? 'movida' : ''])
+    }))
+  }
+  out.recorrencias = (await g.recurrences.list()).map((r) => [r.description, r.accountId, r.cardId, r.auto, r.nextDate, r.currentAmountCents])
+  out.ultimaConta = await g.settings.get('ultimaConta')
+  return out
+})().catch((e) => ({ error: String(e && e.message || e) }))`
+
+/**
+ * Lançar no cartão (Tarefa 12), tudo pela interface: compra à vista no Roxinho, compra em 3x, a parcela 2
+ * editada em "esta e as próximas", exclusão de parcelas com "Desfazer" e uma despesa com "Repetir todo
+ * mês". Grava só na primeira largura; na segunda, abre os mesmos formulários e diálogos só para capturar
+ * (`c-12-*.png`). No fim, o log traz onde cada compra caiu (faturas e linhas) para conferir à mão.
+ */
+async function lancarScreen(win: BrowserWindow, dir: string): Promise<void> {
+  const { js, log, clickText, clickLabel, fill, fillLabel, key, shot, sidebar, each } = tools(win, dir)
+  const picker = async (index: number, option: string) => {
+    await js(`document.querySelectorAll('[role="dialog"] button[aria-haspopup="listbox"]')[${index}]?.click()`)
+    await wait(300)
+    await clickText('[role="option"]', option)
+    await wait(300)
+  }
+  const amount = (value: string) => fill('[role="dialog"] input[inputmode="decimal"]', value)
+  const submit = async () => {
+    await clickText('[role="dialog"] button[type="submit"]', '')
+    await wait(1200)
+  }
+  const discard = async () => {
+    key('Escape')
+    await wait(500)
+    await clickText('[role="dialog"] button', 'Descartar')
+    await wait(700)
+  }
+  const newEntry = async () => {
+    await clickText('main button', 'Lançar')
+    await wait(900)
+  }
+  const blur = () => js(`document.activeElement?.blur()`)
+  /** O corpo da gaveta no topo (escolher nos seletores rola a lista para baixo): a primeira vista de quem abre. */
+  const top = () => js(`[...document.querySelectorAll('[data-dialog-body]')].forEach((b) => { b.scrollTop = 0 })`)
+  const lancamentos = async (monthsAhead = 0) => {
+    await clickLabel('Início')
+    await wait(400)
+    await clickLabel('Lançamentos')
+    await wait(900)
+    for (let i = 0; i < monthsAhead; i++) {
+      await clickLabel('Próximo mês')
+      await wait(700)
+    }
+  }
+
+  await js(`window.grao.settings.set('reduzirMovimento', 'false')`)
+  log('dados:', JSON.stringify(await js(SEED, 20000)))
+  await sidebar('open')
+
+  await each(async (w) => {
+    const record = w === SIZES[0][0]
+    await lancamentos()
+
+    // 1. Compra à vista no cartão: a fatura aparece sob "Onde".
+    await newEntry()
+    await amount('89,90')
+    await fillLabel('Descrição', 'Pizza de sexta')
+    await picker(0, 'Roxinho')
+    await picker(1, 'Delivery')
+    await blur()
+    await top()
+    await shot(`c-12-form-cartao-${w}`, 900)
+    if (record) await submit()
+    else await discard()
+
+    // 2. Compra em 3x: a divisão à vista, com os centavos na primeira.
+    await newEntry()
+    await amount('450,01')
+    await fillLabel('Descrição', 'Fone de ouvido')
+    await picker(0, 'Roxinho')
+    await picker(1, 'Compras')
+    await fillLabel('Parcelas', '3')
+    await blur()
+    await top()
+    await shot(`c-12-parcelas-${w}`, 900)
+    if (record) await submit()
+    else await discard()
+
+    // 3. A parcela 2 (em janeiro), editada em "esta e as próximas".
+    await lancamentos(1)
+    await clickLabel('Editar Fone de ouvido')
+    await wait(900)
+    await amount(record ? '160,00' : '170,00')
+    if (record) await shot(`c-12-parcela-form-${w}`, 700)
+    await submit()
+    await shot(`c-12-escopo-${w}`, 800)
+    if (record) {
+      await clickText('[role="dialog"] button', 'Esta e as próximas')
+      await wait(1200)
+    } else {
+      key('Escape')
+      await wait(500)
+      await discard()
+    }
+
+    // 4. Excluir as parcelas de janeiro em diante e desfazer.
+    await clickLabel('Excluir Fone de ouvido')
+    await shot(`c-12-excluir-${w}`, 900)
+    if (record) {
+      await clickText('[role="dialog"] button', 'Esta e as próximas')
+      await wait(1200)
+      log('depois de excluir:', JSON.stringify(await js(LANCAR_READ, 10000)))
+      await clickText('button', 'Desfazer')
+      await wait(1500)
+    } else {
+      key('Escape')
+      await wait(600)
+    }
+
+    // 5. Despesa na conta com "Repetir todo mês".
+    await lancamentos()
+    await newEntry()
+    await amount('99,90')
+    await fillLabel('Descrição', 'Internet')
+    await picker(0, 'Nubank')
+    await picker(1, 'Internet')
+    await clickText('[role="dialog"] button[role="switch"]', 'Repetir todo mês')
+    await wait(300)
+    await blur()
+    await js(`[...document.querySelectorAll('[role="dialog"] [role="switch"]')][0]?.scrollIntoView({ block: 'center' })`)
+    await shot(`c-12-repetir-${w}`, 900)
+    if (record) await submit()
+    else await discard()
+
+    // 6. A lista do mês: contas, cartão, parcelas, pagamento; e o filtro "Onde" aberto.
+    await lancamentos()
+    await shot(`c-12-lista-${w}`, 1200)
+    await clickLabel('Filtrar por conta ou cartão')
+    await shot(`c-12-filtro-${w}`, 600)
+    key('Escape')
+    await wait(400)
+  })
+
+  log('faturas:', JSON.stringify(await js(LANCAR_READ, 10000), null, 1))
+}
+
 export async function runCartoesShots(win: BrowserWindow, dir: string, flow: string): Promise<void> {
   try {
     mkdirSync(dir, { recursive: true })
+    if (flow === 'cartoes-lancar') {
+      await wait(1500)
+      await lancarScreen(win, dir)
+      return
+    }
     if (flow === 'cartoes-revisao') {
       await wait(1500)
       await revisaoScreen(win, dir)

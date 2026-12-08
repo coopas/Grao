@@ -8,7 +8,11 @@ import { addMonths, todayLocal } from '../../src/shared/dates'
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
-  transactions: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn() },
+  transactions: {
+    list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(), removeGroup: vi.fn(), restoreMany: vi.fn(),
+    move: vi.fn()
+  },
+  cards: { list: vi.fn(), invoices: vi.fn(), choices: vi.fn() },
   tags: { list: vi.fn() },
   settings: { get: vi.fn(), set: vi.fn() }
 }))
@@ -18,6 +22,7 @@ vi.hoisted(() => {
 
 import { invalidateAll, queryClient } from '../../src/renderer/queries'
 import { Lancamentos } from '../../src/renderer/screens/Lancamentos'
+import { QuickEntry } from '../../src/renderer/features/transaction-form/QuickEntry'
 import { openLancamentosWith } from '../../src/renderer/features/transaction-list/preset'
 import { rangeLabel } from '../../src/renderer/features/transaction-list/days'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
@@ -64,7 +69,30 @@ beforeEach(() => {
   api.transactions.update.mockReset().mockImplementation(async (id, i) => ({ ok: true, value: { id, ...i } }))
   api.transactions.remove.mockReset()
   api.transactions.restore.mockReset().mockImplementation(async (row) => ({ ok: true, value: row }))
+  api.transactions.removeGroup.mockReset()
+  api.transactions.restoreMany.mockReset().mockImplementation(async (rows) => ({ ok: true, value: rows }))
+  api.transactions.move.mockReset()
+  api.cards.list.mockReset().mockResolvedValue([roxinho])
+  api.cards.invoices.mockReset().mockResolvedValue({ ok: true, value: [janeiro] })
+  api.cards.choices.mockReset().mockImplementation(async () => ({
+    ok: true,
+    value: { rule: '2027-01', options: [{ closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-15' }] }
+  }))
 })
+
+/** Cartão que fecha dia 10 e vence dia 15; a fatura aberta é a de janeiro (id 31). */
+const roxinho = {
+  id: 5, name: 'Roxinho', limitCents: 500_000, closingDay: 10, dueDay: 15, payAccountId: 1, artKey: null, archived: false,
+  position: { owedCents: 0, committedCents: 0, availableCents: 500_000, openMonth: '2027-01' }, current: null, due: null
+}
+const janeiro = {
+  id: 31, cardId: 5, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-15', state: 'aberta',
+  purchasesCents: 0, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 0, remainingCents: 0,
+  ownRemainingCents: 0, dueCents: 0, rolledOver: false, rolledToMonth: null
+}
+const novembro = { ...janeiro, id: 29, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-15', state: 'paga' }
+const cardTx = (over: Partial<Record<string, unknown>> = {}) =>
+  tx({ accountId: null, cardId: 5, destCardId: null, invoiceId: 31, invoiceMoved: false, installment: null, recurrence: null, ...over })
 
 function listWith(rows: ReturnType<typeof tx>[]) {
   api.transactions.list.mockImplementation(async (f: { limit?: number }) =>
@@ -269,20 +297,172 @@ test('dois "Excluir" seguidos: só o último "Desfazer" fica valendo', async () 
   expect(api.transactions.restore).toHaveBeenCalledTimes(1)
 })
 
-test('linhas do cartão (compra e pagamento de fatura) não oferecem editar nem duplicar', async () => {
-  const compra = tx({ id: 30, description: 'Pizza', accountId: null, cardId: 1, invoiceId: 12 })
-  const pagamento = tx({ id: 31, kind: 'transferencia', description: 'Pagamento da fatura', destCardId: 1, invoiceId: 11 })
+test('linha de cartão: cartão, fatura curta, "2/6" e "movida"; estorno positivo; pagamento sem editar', async () => {
+  const parcela = cardTx({ id: 30, description: 'Geladeira', installment: { group: 9, number: 2, count: 6 }, invoiceMoved: true })
+  const avista = cardTx({ id: 33, description: 'Pizza' })
+  const estorno = cardTx({ id: 34, kind: 'receita', description: 'Estorno da loja', amountCents: 3000, categoryId: 20 })
+  const pagamento = tx({ id: 31, kind: 'transferencia', description: 'Pagamento da fatura', destCardId: 5, invoiceId: 31, categoryId: null })
   const conta = tx({ id: 32, description: 'Feira' })
-  listWith([compra, pagamento, conta])
+  listWith([parcela, avista, estorno, pagamento, conta])
   wrap(<Lancamentos />)
-  await screen.findByText('Pizza')
-  for (const name of ['Pizza', 'Pagamento da fatura']) {
-    expect(screen.queryByRole('button', { name: `Editar ${name}` })).toBeNull()
-    expect(screen.queryByRole('button', { name: `Duplicar ${name}` })).toBeNull()
-    expect(screen.getByRole('button', { name: `Excluir ${name}` })).toBeInTheDocument()
-    expect(screen.getByText(name).closest('button')).toBeNull()
+  const row = (name: string) => screen.getByText(name).closest('li') as HTMLElement
+
+  await screen.findByText('Geladeira')
+  await waitFor(() => expect(row('Geladeira')).toHaveTextContent('fatura de jan'))
+  expect(row('Geladeira')).toHaveTextContent('Roxinho')
+  expect(within(row('Geladeira')).getByText('2/6')).toBeInTheDocument()
+  expect(within(row('Geladeira')).getByText('movida')).toBeInTheDocument()
+  expect(row('Geladeira')).not.toHaveTextContent('Nubank')
+  // Parcela e compra à vista se editam e se duplicam (a parcela vira uma compra à vista nova).
+  expect(screen.getByRole('button', { name: 'Editar Geladeira' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Duplicar Geladeira' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Editar Pizza' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Duplicar Pizza' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Mover Pizza para a fatura seguinte' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Mover Feira para a fatura seguinte' })).toBeNull()
+  // Estorno no cartão abate: positivo.
+  expect(within(row('Estorno da loja')).getByText('+ R$ 30,00')).toBeInTheDocument()
+  // Pagamento: conta → cartão, sem editar nem duplicar (exclui e paga de novo).
+  expect(row('Pagamento da fatura')).toHaveTextContent('Nubank → Roxinho')
+  expect(screen.queryByRole('button', { name: 'Editar Pagamento da fatura' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Duplicar Pagamento da fatura' })).toBeNull()
+  expect(screen.getByText('Pagamento da fatura').closest('button')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Excluir Pagamento da fatura' })).toBeInTheDocument()
+  // O dia conta a compra no cartão como despesa na própria data: −86,40 × 2 + 30,00 − 86,40 (Feira).
+  expect(screen.getByText('− R$ 229,20')).toBeInTheDocument()
+})
+
+describe('duplicar', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 8, 12))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  async function duplicate(name: string) {
+    wrap(
+      <>
+        <Lancamentos />
+        <QuickEntry />
+      </>
+    )
+    await userEvent.click(await screen.findByRole('button', { name: `Duplicar ${name}` }))
+    return screen.findByRole('dialog', { name: 'Novo lançamento' })
   }
-  expect(screen.getByRole('button', { name: 'Editar Feira' })).toBeInTheDocument()
+
+  test('compra à vista no cartão abre no mesmo cartão com a data de hoje e a fatura refeita', async () => {
+    listWith([cardTx({ id: 33, description: 'Pizza', date: '2026-11-20', invoiceMoved: true })])
+    const drawer = await duplicate('Pizza')
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: /^Onde/ })).toHaveTextContent('Roxinho'))
+    expect(within(drawer).getByLabelText('Data')).toHaveValue('2026-12-08')
+    expect(within(drawer).getByLabelText(/^Valor/)).toHaveValue('86,40')
+    await waitFor(() => expect(api.cards.choices).toHaveBeenCalledWith(5, '2026-12-08'))
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Lançar' }))
+    await waitFor(() => expect(api.transactions.create).toHaveBeenCalledTimes(1))
+    const sent = api.transactions.create.mock.calls[0][0]
+    expect(sent).toMatchObject({ cardId: 5, accountId: null, date: '2026-12-08', amountCents: 8640 })
+    expect(sent.invoiceMonth ?? null).toBeNull()
+  })
+
+  test('parcela vira uma compra à vista nova com o valor da parcela, sem copiar o grupo', async () => {
+    listWith([cardTx({ id: 30, description: 'Geladeira', amountCents: 5000, installment: { group: 9, number: 2, count: 6 } })])
+    const drawer = await duplicate('Geladeira')
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: /^Onde/ })).toHaveTextContent('Roxinho'))
+    expect(within(drawer).getByLabelText(/^Valor/)).toHaveValue('50,00')
+    expect(within(drawer).getByLabelText('Parcelas')).toHaveValue('1')
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Lançar' }))
+    await waitFor(() => expect(api.transactions.create).toHaveBeenCalledTimes(1))
+    const sent = api.transactions.create.mock.calls[0][0]
+    expect(sent).toMatchObject({ cardId: 5, amountCents: 5000, date: '2026-12-08' })
+    expect(sent.installments ?? 1).toBe(1)
+    expect(sent).not.toHaveProperty('installment')
+  })
+})
+
+test('filtro "Onde" com um cartão lista só as linhas dele', async () => {
+  listWith([cardTx({ id: 30, description: 'Pizza' }), tx({ id: 32, description: 'Feira' })])
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Filtrar por conta ou cartão' }))
+  const list = screen.getByRole('listbox')
+  expect(within(within(list).getByRole('group', { name: 'Contas' })).getAllByRole('option').map((o) => o.textContent)).toEqual([
+    'Nubank', 'Carteira'
+  ])
+  expect(within(list).getByRole('group', { name: 'Arquivadas' })).toHaveTextContent('Conta antiga')
+  await userEvent.click(within(within(list).getByRole('group', { name: 'Cartões' })).getByRole('option', { name: /Roxinho/ }))
+  await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ cardId: 5 })))
+  expect(api.transactions.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ accountId: expect.anything() }))
+  expect(screen.getByRole('button', { name: 'Remover filtro Cartão: Roxinho' })).toBeInTheDocument()
+
+  // Trocar para uma conta tira o cartão do filtro (nada de conta e cartão ao mesmo tempo).
+  await userEvent.click(screen.getByRole('button', { name: 'Filtrar por conta ou cartão' }))
+  await userEvent.click(screen.getByRole('option', { name: /Carteira/ }))
+  await waitFor(() => expect(api.transactions.list).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: 2 })))
+  expect(api.transactions.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ cardId: expect.anything() }))
+})
+
+describe('excluir uma parcela', () => {
+  const p2 = cardTx({ id: 41, description: 'Fone', amountCents: 3333, installment: { group: 9, number: 2, count: 3 } })
+  const p3 = cardTx({ id: 42, description: 'Fone', amountCents: 3333, date: '2027-01-08', installment: { group: 9, number: 3, count: 3 } })
+
+  beforeEach(() => {
+    api.transactions.list.mockImplementation(async (f: { cardId?: number }) =>
+      f?.cardId === 5 ? { rows: [p3, p2], total: 2 } : { rows: [p2], total: 1 }
+    )
+  })
+
+  test('pergunta o escopo com o valor; "Esta e as próximas" chama removeGroup e o Desfazer, restoreMany', async () => {
+    api.transactions.removeGroup.mockResolvedValue({ ok: true, value: [p2, p3] })
+    wrap(<Lancamentos />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Excluir Fone' }))
+    const ask = await screen.findByRole('dialog', { name: 'Excluir a parcela 2/3?' })
+    expect(api.transactions.remove).not.toHaveBeenCalled()
+    await waitFor(() => expect(ask).toHaveTextContent('as 2 parcelas restantes · R$ 66,66'))
+    await userEvent.click(within(ask).getByRole('button', { name: /^Esta e as próximas/ }))
+    await waitFor(() => expect(api.transactions.removeGroup).toHaveBeenCalledWith(41))
+    expect(await screen.findByText('2 parcelas de “Fone” excluídas')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Desfazer' }))
+    await waitFor(() => expect(api.transactions.restoreMany).toHaveBeenCalledWith([p2, p3]))
+    expect(api.transactions.restore).not.toHaveBeenCalled()
+  })
+
+  test('"Só esta" chama remove e o Desfazer, restore', async () => {
+    api.transactions.remove.mockResolvedValue({ ok: true, value: p2 })
+    wrap(<Lancamentos />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Excluir Fone' }))
+    const ask = await screen.findByRole('dialog', { name: 'Excluir a parcela 2/3?' })
+    await userEvent.click(within(ask).getByRole('button', { name: /^Só esta/ }))
+    await waitFor(() => expect(api.transactions.remove).toHaveBeenCalledWith(41))
+    await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+    await waitFor(() => expect(api.transactions.restore).toHaveBeenCalledWith(p2))
+    expect(api.transactions.removeGroup).not.toHaveBeenCalled()
+  })
+})
+
+test('compra numa fatura já fechada pede confirmação antes de excluir', async () => {
+  api.cards.invoices.mockResolvedValue({ ok: true, value: [novembro, janeiro] })
+  const velha = cardTx({ id: 50, description: 'Livro', invoiceId: 29, date: '2026-11-03' })
+  listWith([velha])
+  api.transactions.remove.mockResolvedValue({ ok: true, value: velha })
+  wrap(<Lancamentos />)
+  await screen.findByText('Livro')
+  await waitFor(() => expect(screen.getByText('Livro').closest('li')).toHaveTextContent('fatura de nov'))
+  await userEvent.click(screen.getByRole('button', { name: 'Excluir Livro' }))
+  const ask = await screen.findByRole('dialog', { name: 'Excluir compra?' })
+  expect(ask).toHaveTextContent('fatura já fechada')
+  await userEvent.click(within(ask).getByRole('button', { name: 'Excluir' }))
+  await waitFor(() => expect(api.transactions.remove).toHaveBeenCalledWith(50))
+})
+
+test('mover uma compra para a fatura seguinte oferece Desfazer, que move de volta', async () => {
+  const pizza = cardTx({ id: 33, description: 'Pizza' })
+  listWith([pizza])
+  api.transactions.move.mockResolvedValue({ ok: true, value: [{ ...pizza, invoiceId: 32, invoiceMoved: true }] })
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Mover Pizza para a fatura seguinte' }))
+  await waitFor(() => expect(api.transactions.move).toHaveBeenCalledWith(33, 1))
+  expect(await screen.findByText('“Pizza” foi para a fatura seguinte')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(api.transactions.move).toHaveBeenLastCalledWith(33, -1))
 })
 
 test('desfazer "Marcar como pago" de um lançamento que sumiu avisa', async () => {
@@ -401,6 +581,11 @@ describe('páginas da lista depois de gravar', () => {
 
   test('depois de excluir lá embaixo, a lista é relida inteira em blocos de 500 sem encolher', async () => {
     rows = Array.from({ length: 700 }, (_, i) => tx({ id: 5000 - i, description: `L${i}` }))
+    // Sem espera artificial: o que se prova aqui é o retrato em blocos, não a corrida com a rolagem.
+    api.transactions.list.mockImplementation(async (f: { limit?: number; offset?: number }) => {
+      const offset = f?.offset ?? 0
+      return { rows: rows.slice(offset, offset + (f?.limit ?? 100)), total: rows.length }
+    })
     wrap(<Lancamentos />)
     await waitFor(() => expect(titles()).toHaveLength(100))
     for (let n = 200; n <= 600; n += 100) {

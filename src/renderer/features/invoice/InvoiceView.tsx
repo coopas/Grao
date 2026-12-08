@@ -8,6 +8,7 @@ import { invalidateAll, useInvoices, useTransactions } from '../../queries'
 import { useToday } from '../../today'
 import { Modal } from '../../ui/Modal'
 import { useToast } from '../../ui/Toast'
+import { openTransactionEditor } from '../transaction-form/QuickEntry'
 import { GONE_MESSAGE, isGone } from '../transaction-form/stale'
 import type { RowActions } from '../transaction-list/TransactionRow'
 import { InvoicePanel } from './InvoicePanel'
@@ -227,7 +228,7 @@ export function CardInvoices({ card, focusId }: CardInvoicesProps) {
         onPay={() => setPaying(selected.id)}
         onSelect={setSelectedId}
         actions={{
-          edit: () => {},
+          edit: (tx) => openTransactionEditor(tx),
           remove: (tx) => {
             const role = invoiceRole(selected, invoices, openMonth)
             const closed = role === 'fechada' || role === 'antiga'

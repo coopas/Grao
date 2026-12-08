@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { CardSummary, GraoApi } from '../../src/shared/api'
@@ -417,4 +417,14 @@ test('as ações da gaveta ficam no rodapé fixo, fora do corpo que rola', async
   // E ainda envia o formulário que está no corpo.
   await userEvent.click(submit)
   expect(await within(drawer).findByText('Dê um nome ao cartão (até 60 caracteres)')).toBeInTheDocument()
+})
+
+test('falha no envio leva o foco ao primeiro campo inválido', async () => {
+  renderCartoes()
+  const drawer = await openNewDrawer()
+  await userEvent.type(within(drawer).getByLabelText('Nome'), 'Nubank')
+  await userEvent.type(within(drawer).getByLabelText('Fecha no dia'), '32')
+  await userEvent.type(within(drawer).getByLabelText('Vence no dia'), '20')
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar cartão' }))
+  await waitFor(() => expect(within(drawer).getByLabelText('Fecha no dia')).toHaveFocus())
 })
