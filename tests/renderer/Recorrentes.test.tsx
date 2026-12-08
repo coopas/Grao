@@ -778,7 +778,7 @@ test('mudar o dia: todo mês é cobrado uma vez só pelas duas juntas, em qualqu
     }
   }
   expect(cases).toBeGreaterThan(9_000)
-})
+}, 30_000) // milhares de casos: levou 4,2 s no executor Windows do GitHub, perto dos 5 s padrão
 
 test('mudar o dia nos meses curtos: a antiga faz a cobrança do mês sem o dia novo, e a nova começa no seguinte', () => {
   // Dia 20 → 31 em 05/11 (20/10 cobrada, próxima 20/11): novembro não tem 31.

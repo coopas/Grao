@@ -685,7 +685,7 @@ describe('páginas da lista depois de gravar', () => {
     expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 500 }))
     // Nada de reler página por página.
     expect(api.transactions.list).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 100 }))
-  })
+  }, 20_000) // mais de 500 linhas na tela: levou 2 s no executor Windows do GitHub
 
   describe('total de um dia que passa da página 1 para a 2', () => {
     const dayA = todayLocal()
