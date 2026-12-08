@@ -351,8 +351,9 @@ fn text<'a>(s: &'a Value, key: &str, i: usize) -> Result<&'a str, String> {
 }
 
 /// Os roteiros que não são de dados: os fluxos de backup (Tarefa 12) e a casca (Tarefa 13).
-const NOT_DATA_FILES: [&str; 6] = [
+const NOT_DATA_FILES: [&str; 7] = [
     "backup-arquivo-alheio-e-forma-errada",
+    "backup-caminho-longo",
     "backup-comecar-do-zero",
     "backup-exportar-e-importar",
     "backup-migracao-e-pasta-0.2",
@@ -461,7 +462,7 @@ fn todo_canal_de_dados_foi_exercitado() {
     for (c, t) in &r.by_channel {
         assert!(t.ok > 0, "{c}: {t:?}");
     }
-    assert_eq!(r.calls, 2256);
+    assert_eq!(r.calls, 2459);
     // Os arquivos que ficam de fora são exatamente os fluxos de backup e a casca, e eles não são de dados.
     let left: Vec<String> = all_transcripts()
         .iter()
@@ -484,13 +485,14 @@ fn csv_byte_a_byte() {
         "planilhas: {} passos csv em {files} roteiros, 0 divergências",
         r.csv
     );
-    // Um passo por `csv-*` (gravados das suítes de backup) e os dos roteiros `rico-v2` e `textos-e-planilha`.
+    // Um passo por `csv-*` (gravados das suítes de backup) e os dos roteiros `rico-v2`, `textos-e-planilha` e o da
+    // planilha com TAB e CR no começo da célula.
     let listed = all_transcripts()
         .iter()
         .filter(|p| stem(p).starts_with("csv-"))
         .count();
     assert!(listed > 0);
-    assert_eq!(r.csv, listed + 2);
+    assert_eq!(r.csv, listed + 3);
 }
 
 // --- O próprio executor -----------------------------------------------------------------------------------

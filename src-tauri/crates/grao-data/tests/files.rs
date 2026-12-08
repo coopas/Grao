@@ -163,7 +163,7 @@ fn inspecionar_cada_arquivo_da_o_mesmo_resultado_do_ts() {
         divergences.len()
     );
     assert!(divergences.is_empty(), "{}", divergences.join("\n"));
-    assert_eq!(entries.len(), 86);
+    assert_eq!(entries.len(), 149);
 }
 
 #[test]
@@ -1162,7 +1162,7 @@ fn arquivos_importam_ou_recusam_como_no_ts() {
         divergences.len()
     );
     assert!(divergences.is_empty(), "{}", divergences.join("\n"));
-    assert_eq!(entries.len(), 86);
+    assert_eq!(entries.len(), 149);
 }
 
 #[test]
