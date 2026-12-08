@@ -1,15 +1,22 @@
 import { MAX_CENTS } from './money'
 import { isTxDate } from './dates'
-import type { Account, AccountType, Category, CategoryKind, Transaction, TransactionInput } from './types'
+import { INSTALLMENTS_MAX } from './limits'
+import { ART_KEYS } from './art-manifest'
+import type {
+  Account, AccountType, Card, CardInput, Category, CategoryKind, MonthKey, Transaction, TransactionInput
+} from './types'
 
-export type TxError = 'valor' | 'data' | 'conta' | 'destino' | 'categoria' | 'descricao'
+export type TxError = 'valor' | 'data' | 'conta' | 'destino' | 'categoria' | 'descricao' | 'cartao' | 'fatura' | 'parcelas'
 export type AccountError = 'nome' | 'tipo' | 'saldo'
 export type CategoryError = 'nome' | 'pai'
+export type CardError = 'nome' | 'limite' | 'fechamento' | 'vencimento' | 'conta' | 'arte'
 
 export const ACCOUNT_TYPES: readonly AccountType[] = ['corrente', 'poupanca', 'dinheiro', 'carteira', 'investimento']
 export const CATEGORY_KINDS: readonly CategoryKind[] = ['despesa', 'receita']
 export const NAME_MAX = 60
 export const DESCRIPTION_MAX = 140
+/** Artes que um cartão pode usar: as dos tipos de conta. */
+export const CARD_ART_KEYS: readonly string[] = ART_KEYS.filter((k) => k.startsWith('contas/'))
 
 /** Erro de validação com a lista de códigos que o motivaram. */
 export class ValidationError<C extends string = string> extends Error {
@@ -20,32 +27,72 @@ export class ValidationError<C extends string = string> extends Error {
 }
 
 const isName = (v: unknown): boolean => typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= NAME_MAX
+const isDay = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 31
+
+/** 'AAAA-MM' de um mês real, na faixa de datas dos lançamentos. */
+export function isMonthKey(v: unknown): v is MonthKey {
+  return typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) && isTxDate(`${v}-01`)
+}
 
 export function validateTransaction(
   i: TransactionInput,
-  ctx: { accounts: Account[]; categories: Category[]; stored?: Transaction }
+  ctx: { accounts: Account[]; categories: Category[]; cards: Card[]; stored?: Transaction }
 ): TxError[] {
   const errors: TxError[] = []
-  if (!Number.isInteger(i.amountCents) || i.amountCents < 1 || i.amountCents > MAX_CENTS) errors.push('valor')
-  if (typeof i.date !== 'string' || !isTxDate(i.date)) errors.push('data')
-  if (typeof i.description !== 'string' || i.description.trim().length > DESCRIPTION_MAX) errors.push('descricao')
+  const push = (e: TxError) => { if (!errors.includes(e)) errors.push(e) }
+  if (!Number.isInteger(i.amountCents) || i.amountCents < 1 || i.amountCents > MAX_CENTS) push('valor')
+  if (typeof i.date !== 'string' || !isTxDate(i.date)) push('data')
+  if (typeof i.description !== 'string' || i.description.trim().length > DESCRIPTION_MAX) push('descricao')
 
   // Na edição, uma referência arquivada é aceita se for a mesma que já está gravada no lançamento.
   const { stored } = ctx
   const usable = (id: unknown, kept: number | null | undefined) =>
     ctx.accounts.find((a) => a.id === id && (!a.archived || (stored !== undefined && id === kept)))
-  // Conta OU cartão. Até haver cartão na API, lançamento no cartão é recusado como conta inválida.
-  if (i.cardId != null) errors.push('conta')
-  else if (i.accountId == null || !usable(i.accountId, stored?.accountId)) errors.push('conta')
+  const usableCard = (id: unknown) =>
+    ctx.cards.find((c) => c.id === id && (!c.archived || (stored !== undefined && id === stored.cardId)))
+  const onCard = i.kind !== 'transferencia' && i.cardId != null
 
   if (i.kind === 'transferencia') {
-    if (i.destAccountId == null || !usable(i.destAccountId, stored?.destAccountId) || i.destAccountId === i.accountId) errors.push('destino')
-    if (i.categoryId != null) errors.push('categoria')
+    // Transferência sai sempre de uma conta (o pagamento de fatura tem caminho próprio).
+    if (i.cardId != null || i.accountId == null || !usable(i.accountId, stored?.accountId)) push('conta')
+    if (i.destAccountId == null || !usable(i.destAccountId, stored?.destAccountId) || i.destAccountId === i.accountId) push('destino')
+    if (i.categoryId != null) push('categoria')
   } else {
-    if (i.destAccountId != null) errors.push('destino')
+    // Exatamente um: conta OU cartão.
+    if ((i.accountId == null) === (i.cardId == null)) push('conta')
+    else if (i.accountId != null && !usable(i.accountId, stored?.accountId)) push('conta')
+    else if (onCard) {
+      if (!usableCard(i.cardId)) push('cartao')
+      if (i.status !== 'pago') push('cartao') // no cartão o lançamento mexe na fatura, nunca fica pendente
+    }
+    if (i.destAccountId != null) push('destino')
     const cat = i.categoryId == null ? undefined : ctx.categories.find((c) => c.id === i.categoryId)
-    if (!cat || (cat.archived && !(stored !== undefined && cat.id === stored.categoryId)) || cat.kind !== i.kind) errors.push('categoria')
+    if (!cat || (cat.archived && !(stored !== undefined && cat.id === stored.categoryId)) || cat.kind !== i.kind) push('categoria')
   }
+
+  if (i.installments !== undefined && i.installments !== null) {
+    const n = i.installments
+    if (!Number.isInteger(n) || n < 1 || n > INSTALLMENTS_MAX) push('parcelas')
+    else if (n > 1 && (i.kind !== 'despesa' || !onCard || i.accountId != null || stored !== undefined || !(i.amountCents >= n))) push('parcelas')
+  }
+  // A fatura escolhida tem de ser vizinha da regra: isso o repositório confere, porque conhece as faturas.
+  if (i.invoiceMonth !== undefined && i.invoiceMonth !== null) {
+    if (!onCard || !isMonthKey(i.invoiceMonth)) push('fatura')
+  }
+  return errors
+}
+
+export function validateCard(i: CardInput, ctx: { accounts: Account[]; stored?: Card }): CardError[] {
+  const errors: CardError[] = []
+  if (!isName(i.name)) errors.push('nome')
+  if (!Number.isInteger(i.limitCents) || i.limitCents < 0 || i.limitCents > MAX_CENTS) errors.push('limite')
+  if (!isDay(i.closingDay)) errors.push('fechamento')
+  if (!isDay(i.dueDay)) errors.push('vencimento')
+  if (i.payAccountId != null) {
+    const a = ctx.accounts.find((x) => x.id === i.payAccountId)
+    if (!a || (a.archived && i.payAccountId !== ctx.stored?.payAccountId)) errors.push('conta')
+  }
+  if (i.artKey != null && !CARD_ART_KEYS.includes(i.artKey)) errors.push('arte')
   return errors
 }
 

@@ -11,6 +11,8 @@ export interface Card {
   id: number; name: string; limitCents: number; closingDay: number; dueDay: number
   payAccountId: number | null; artKey: string | null; archived: boolean
 }
+export type CardInput = Omit<Card, 'id' | 'archived'>
+export type CardPatch = Partial<Omit<Card, 'id'>>
 export interface Invoice { id: number; cardId: number; closeMonth: MonthKey; closingDate: ISODate; dueDate: ISODate }
 export type InvoiceState = 'aberta' | 'fechada' | 'paga' | 'vencida'
 export interface InvoiceSums { invoiceId: number; purchasesCents: number; creditsCents: number; paymentsCents: number }
@@ -20,7 +22,10 @@ export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId'> {
   remainingCents: number     // total − payments
   state: InvoiceState
 }
-/** Agregado de um cartão: compras (+), estornos (−) e pagamentos (−) por fatura, separados por data ≤ asOf. */
+/**
+ * Agregado de um cartão: compras (+), estornos (−) e pagamentos (−) por fatura, separados por data ≤ asOf.
+ * Compras e abatimentos vêm em linhas separadas (o sinal de `cents` diz qual é).
+ */
 export interface CardFlow { cardId: number; closeMonth: MonthKey; upToAsOf: boolean; cents: number }
 export interface CardPosition { owedCents: number; committedCents: number; availableCents: number | null; openMonth: MonthKey }
 export interface Installment { group: number; number: number; count: number }

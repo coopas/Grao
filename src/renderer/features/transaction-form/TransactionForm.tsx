@@ -27,7 +27,10 @@ const FIELD_MESSAGES: Record<TxError, string> = {
   conta: 'Escolha uma conta',
   destino: 'Escolha a conta de destino (diferente da origem)',
   categoria: 'Escolha uma categoria',
-  descricao: 'Descrição com até 140 caracteres'
+  descricao: 'Descrição com até 140 caracteres',
+  cartao: 'Escolha um cartão',
+  fatura: 'Escolha a fatura anterior, a da regra ou a seguinte',
+  parcelas: 'Parcelas de 1 a 24, só em compra no cartão'
 }
 /** Texto no campo de valor que não se lê como valor (diferente de campo vazio). */
 const UNREADABLE = 'Valor inválido'
@@ -173,7 +176,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
       notes,
       tags
     }
-    const local = validateTransaction(input, { accounts, categories, stored })
+    const local = validateTransaction(input, { accounts, categories, cards: [], stored })
     if (local.length > 0) {
       const messages: Partial<Record<TxError, string>> = Object.fromEntries(local.map((code) => [code, FIELD_MESSAGES[code]]))
       if (messages.valor && amountState === 'invalido') messages.valor = UNREADABLE

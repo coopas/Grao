@@ -4,6 +4,7 @@ import { ValidationError, validateTransaction } from '@shared/validate'
 import { NotFoundError } from './errors'
 import { listAccounts } from './accounts'
 import { listCategories } from './categories'
+import { listCards } from './cards'
 
 export type { TxFilter }
 
@@ -130,7 +131,7 @@ function replaceTags(db: Db, txId: number, tags: string[]): void {
 }
 
 function assertValid(db: Db, i: TransactionInput, stored?: Transaction): void {
-  const errors = validateTransaction(i, { accounts: listAccounts(db), categories: listCategories(db), stored })
+  const errors = validateTransaction(i, { accounts: listAccounts(db), categories: listCategories(db), cards: listCards(db), stored })
   if (errors.length) throw new ValidationError(errors)
 }
 

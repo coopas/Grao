@@ -1,10 +1,18 @@
 import { describe, expect, test } from 'vitest'
-import { validateAccount, validateTransaction } from '../../src/shared/validate'
+import { validateAccount, validateCard, validateTransaction } from '../../src/shared/validate'
 import { MAX_CENTS } from '../../src/shared/money'
+import { createCard, updateCard } from '../../src/main/repo/cards'
+import type { Card, CardInput, Transaction } from '../../src/shared/types'
 import { makeEnv } from '../main/repo/fixtures'
 
-const { conta, arquivadaId, despesa, transf, salarioId, ctx: mkCtx } = makeEnv()
+const { db, conta, arquivadaId, despesa, transf, compra, cartao, reembolso, salarioId, ctx: mkCtx } = makeEnv()
+const arquivado = updateCard(db, createCard(db, { name: 'Velho', limitCents: 0, closingDay: 5, dueDay: 15, payAccountId: null, artKey: null }).id,
+  { archived: true }, '2026-12-07')
 const ctx = mkCtx()
+const cartaoInput: CardInput = { name: 'Nubank', limitCents: 500_000, closingDay: 10, dueDay: 20, payAccountId: conta.id, artKey: null }
+const gravada: Transaction = {
+  ...compra, id: 1, destCardId: null, invoiceId: 1, invoiceMoved: false, installment: null, recurrence: null
+}
 
 describe('validateTransaction', () => {
   test('transferência para a mesma conta', () => expect(validateTransaction({ ...transf, destAccountId: conta.id }, ctx)).toContain('destino'))
@@ -13,10 +21,6 @@ describe('validateTransaction', () => {
   test.each([0, -1, 1.5, MAX_CENTS + 1, NaN])('valor %s inválido', (v) => expect(validateTransaction({ ...despesa, amountCents: v }, ctx)).toContain('valor'))
   test('lançamento válido', () => expect(validateTransaction(despesa, ctx)).toEqual([]))
   test('sem conta e sem cartão', () => expect(validateTransaction({ ...despesa, accountId: null }, ctx)).toContain('conta'))
-  test('no cartão, até o cartão existir na API, é recusado como conta', () => {
-    expect(validateTransaction({ ...despesa, accountId: null, cardId: 1 }, ctx)).toContain('conta')
-    expect(validateTransaction({ ...despesa, cardId: 1 }, ctx)).toContain('conta')
-  })
   test('transferência válida', () => expect(validateTransaction(transf, ctx)).toEqual([]))
   test.each(['0001-01-01', '1899-12-31', '3000-01-01', '9999-12-31'])('data %s fora de 1900–2999', (d) =>
     expect(validateTransaction({ ...despesa, date: d }, ctx)).toContain('data'))
@@ -40,6 +44,65 @@ describe('validateTransaction com lançamento gravado', () => {
     const stored = { ...despesa, id: 1, accountId: arquivadaId, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null }
     expect(validateTransaction({ ...stored }, { ...ctx, stored })).toEqual([])
     expect(validateTransaction({ ...despesa, accountId: arquivadaId }, ctx)).toContain('conta')
+  })
+})
+
+describe('validateTransaction no cartão', () => {
+  test('compra e estorno válidos', () => {
+    expect(validateTransaction(compra, ctx)).toEqual([])
+    expect(validateTransaction({ ...compra, kind: 'receita', categoryId: reembolso.id }, ctx)).toEqual([])
+    expect(validateTransaction({ ...compra, installments: 24, invoiceMonth: '2027-01' }, ctx)).toEqual([])
+  })
+  test('despesa com conta e cartão, ou sem nenhum', () => {
+    expect(validateTransaction({ ...compra, accountId: conta.id }, ctx)).toContain('conta')
+    expect(validateTransaction({ ...compra, cardId: null }, ctx)).toContain('conta')
+  })
+  test('compra pendente no cartão', () => expect(validateTransaction({ ...compra, status: 'pendente' }, ctx)).toContain('cartao'))
+  test('cartão inexistente', () => expect(validateTransaction({ ...compra, cardId: 9999 }, ctx)).toContain('cartao'))
+  test('transferência não sai de cartão', () => expect(validateTransaction({ ...transf, accountId: null, cardId: cartao.id }, ctx)).toContain('conta'))
+  test('parcelas: fora de 1..24, em conta, em receita ou na edição', () => {
+    expect(validateTransaction({ ...compra, installments: 25 }, ctx)).toContain('parcelas')
+    expect(validateTransaction({ ...despesa, installments: 2 }, ctx)).toContain('parcelas')
+    expect(validateTransaction({ ...compra, kind: 'receita', categoryId: reembolso.id, installments: 2 }, ctx)).toContain('parcelas')
+    expect(validateTransaction({ ...compra, installments: 3, amountCents: 2 }, ctx)).toContain('parcelas')
+  })
+  test('parcelas: zero, fracionária, ou mais de uma ao editar', () => {
+    expect(validateTransaction({ ...compra, installments: 0 }, ctx)).toContain('parcelas')
+    expect(validateTransaction({ ...compra, installments: 1.5 }, ctx)).toContain('parcelas')
+    expect(validateTransaction({ ...compra, installments: 2 }, { ...ctx, stored: gravada })).toContain('parcelas')
+    expect(validateTransaction({ ...compra, installments: 1 }, { ...ctx, stored: gravada })).toEqual([])
+    expect(validateTransaction({ ...despesa, installments: 1 }, ctx)).toEqual([])
+  })
+  test('fatura escolhida: só no cartão e no formato AAAA-MM', () => {
+    expect(validateTransaction({ ...despesa, invoiceMonth: '2026-12' }, ctx)).toContain('fatura')
+    for (const m of ['2026-13', '2026-1', '26-12', '2026-12-01', '1899-12']) expect(validateTransaction({ ...compra, invoiceMonth: m }, ctx)).toContain('fatura')
+    expect(validateTransaction({ ...compra, invoiceMonth: null }, ctx)).toEqual([])
+  })
+  test('cartão arquivado vale só se já era o do lançamento', () => {
+    expect(validateTransaction({ ...compra, cardId: arquivado.id }, ctx)).toContain('cartao')
+    expect(validateTransaction({ ...compra, cardId: arquivado.id }, { ...ctx, stored: { ...gravada, cardId: arquivado.id } })).toEqual([])
+  })
+})
+
+describe('validateCard', () => {
+  test('válido, com e sem conta e arte', () => {
+    expect(validateCard(cartaoInput, ctx)).toEqual([])
+    expect(validateCard({ ...cartaoInput, payAccountId: null, artKey: 'contas/corrente', limitCents: 0 }, ctx)).toEqual([])
+    expect(validateCard({ ...cartaoInput, limitCents: MAX_CENTS, closingDay: 31, dueDay: 1 }, ctx)).toEqual([])
+  })
+  test.each([['nome', { name: '' }], ['limite', { limitCents: -1 }], ['fechamento', { closingDay: 32 }], ['vencimento', { dueDay: 0 }], ['arte', { artKey: 'categorias/mercado' }]])(
+    'cartão: %s', (code, patch) => expect(validateCard({ ...cartaoInput, ...patch } as CardInput, ctx)).toContain(code))
+  test.each([
+    ['nome', { name: '   ' }], ['nome', { name: 'a'.repeat(61) }], ['limite', { limitCents: 1.5 }], ['limite', { limitCents: MAX_CENTS + 1 }],
+    ['limite', { limitCents: NaN }], ['fechamento', { closingDay: 0 }], ['fechamento', { closingDay: 10.5 }], ['vencimento', { dueDay: 32 }],
+    ['vencimento', { dueDay: 2.5 }], ['conta', { payAccountId: 9999 }], ['conta', { payAccountId: arquivadaId }], ['arte', { artKey: 'contas/nada' }]
+  ])('cartão: %s em %o', (code, patch) => expect(validateCard({ ...cartaoInput, ...patch } as CardInput, ctx)).toContain(code))
+  test('fechamento e vencimento no mesmo dia valem (o vencimento cai no mês seguinte)', () =>
+    expect(validateCard({ ...cartaoInput, closingDay: 30, dueDay: 30 }, ctx)).toEqual([]))
+  test('conta arquivada vale só se já era a do cartão', () => {
+    const stored: Card = { ...cartaoInput, id: 1, payAccountId: arquivadaId, archived: false }
+    expect(validateCard({ ...cartaoInput, payAccountId: arquivadaId }, { ...ctx, stored })).toEqual([])
+    expect(validateCard({ ...cartaoInput, payAccountId: arquivadaId }, { ...ctx, stored: { ...stored, payAccountId: conta.id } })).toContain('conta')
   })
 })
 
