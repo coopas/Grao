@@ -16,3 +16,5 @@ export interface TxFilter {
   from?: ISODate; to?: ISODate; accountId?: number; categoryId?: number
   tag?: string; kind?: TxKind; status?: TxStatus; search?: string; limit?: number; offset?: number
 }
+
+export type MonthKey = string // 'AAAA-MM' (mês em que a fatura fecha)
