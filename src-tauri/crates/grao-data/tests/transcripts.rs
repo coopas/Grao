@@ -7,8 +7,9 @@
 //! roteiros de dados ([`NOT_DATA_FILES`] são os arquivos que ficam de fora). O passo `csv` compara a planilha
 //! byte a byte com o arquivo gravado.
 //!
-//! Além do `dump` gravado depois de cada mudança, o banco é conferido com o último estado gravado no fim de cada
-//! roteiro e antes de um `call` não executado: uma gravação a mais de um `call` sem `dump` depois aparece aí.
+//! Além do `dump` gravado depois de cada mudança, o banco é conferido com o último estado gravado logo depois de
+//! cada `call` executado que não tem `dump` em seguida (o gravador só escreve `dump` quando o banco mudou), no fim
+//! de cada roteiro e antes de um `call` não executado: uma gravação a mais de um `call` aparece aí.
 
 mod common;
 
@@ -254,6 +255,18 @@ impl Replay {
                             "passo {i} {channel} {}:\n    esperado {wanted}\n    obtido   {got}",
                             Value::Array(args.clone())
                         ));
+                    }
+                    // O gravador só escreve `dump` quando o banco mudou: sem `dump` logo depois, o banco tem de ser o
+                    // do último retrato (pega, por exemplo, geração ligada a um canal que não gera).
+                    if steps.get(i + 1).and_then(|n| n["op"].as_str()) != Some("dump") {
+                        if let Some(exp) = &expected {
+                            self.verify_unchanged(
+                                &mut r,
+                                exp,
+                                format!("passo {i} ({channel}, sem `dump` depois)"),
+                            )?;
+                            unverified = false;
+                        }
                     }
                 }
                 "csv" => {
@@ -595,40 +608,37 @@ fn roteiro_que_nao_e_de_dados_e_recusado() {
 
 #[test]
 fn gravacao_a_mais_sem_retrato_e_divergencia() {
-    // `settings.set` grava, mas o roteiro diz que o banco não mudou (nenhum `dump` depois dela).
+    // `settings.set` grava, mas o roteiro diz que o banco não mudou (nenhum `dump` depois dela): o banco é
+    // conferido logo depois da chamada, seja qual for o passo seguinte.
     let dir = TempDir::new("t9-espuria");
     let base = fresh_dump();
     let changed = with_setting(&base, "k", "v");
-    let path = write_transcript(
-        &dir,
-        json!([
-            { "op": "load", "tables": base },
-            { "op": "call", "channel": "grao:settings.set", "args": ["ultimaConta", "1"], "now": "2026-12-09T10:00:00", "result": null },
-            { "op": "call", "channel": "grao:backup.folder", "args": [], "now": "2026-12-09T10:00:00", "result": null },
-            { "op": "dump", "tables": changed }
-        ]),
-    );
-    let r = Replay::run(&path).unwrap();
-    assert_eq!((r.checked, r.resynced, r.verified), (1, 1, 1));
-    assert_eq!(r.divergences.len(), 1, "{:?}", r.divergences);
-    assert!(
-        r.divergences[0].contains("antes de grao:backup.folder")
-            && r.divergences[0].contains("settings"),
-        "{}",
-        r.divergences[0]
-    );
-    // No fim do roteiro também.
-    let path = write_transcript(
-        &dir,
-        json!([
-            { "op": "call", "channel": "grao:settings.set", "args": ["ultimaConta", "1"], "now": "2026-12-09T10:00:00", "result": null }
-        ]),
-    );
-    let r = Replay::run(&path).unwrap();
-    assert_eq!(r.divergences.len(), 1, "{:?}", r.divergences);
-    assert!(
-        r.divergences[0].starts_with("fim do roteiro"),
-        "{}",
-        r.divergences[0]
-    );
+    let spurious = |next: Value| {
+        let mut steps = vec![
+            json!({ "op": "load", "tables": base }),
+            json!({ "op": "call", "channel": "grao:settings.set", "args": ["ultimaConta", "1"], "now": "2026-12-09T10:00:00", "result": null }),
+        ];
+        steps.extend(next.as_array().unwrap().iter().cloned());
+        Replay::run(&write_transcript(&dir, Value::Array(steps))).unwrap()
+    };
+    // Antes de um canal que não é de dados, de outra chamada de dados e no fim do roteiro.
+    for next in [
+        json!([{ "op": "call", "channel": "grao:backup.folder", "args": [], "now": "2026-12-09T10:00:00", "result": null },
+            { "op": "dump", "tables": changed }]),
+        json!([{ "op": "call", "channel": "grao:settings.get", "args": ["ultimaConta"], "now": "2026-12-09T10:00:00", "result": null }]),
+        json!([]),
+    ] {
+        let r = spurious(next);
+        assert_eq!(r.divergences.len(), 1, "{:?}", r.divergences);
+        assert!(
+            r.divergences[0].starts_with("passo 1 (grao:settings.set, sem `dump` depois)")
+                && r.divergences[0].contains("settings"),
+            "{}",
+            r.divergences[0]
+        );
+    }
+    // Com o `dump` gravado logo depois, ele é comparado (e confere).
+    let r = spurious(json!([{ "op": "dump", "tables": with_setting(&base, "ultimaConta", "1") }]));
+    assert!(r.divergences.is_empty(), "{:?}", r.divergences);
+    assert_eq!((r.dumps, r.verified), (1, 0));
 }

@@ -125,7 +125,9 @@ pub fn card_invoices(db: &Db, card: &Card, today: &str) -> Res<Vec<InvoiceView>>
                 missing.push(m.clone());
             }
             let next = add_months_to_key(&m, 1);
-            // Um mês guardado fora do formato faria o TS girar para sempre; aqui o laço para.
+            // Só sem avanço: a CHECK de `invoices.close_month` impede mês guardado fora do formato, e com a aberta
+            // em 9999-12 `addMonthsToKey` dá '10000-0' e depois '1000-01' (os dois "antes" de '9999-12', no TS
+            // também): o laço do TS (`views.ts:53`) não termina; este para aí, sem gravar nada a mais.
             if next <= m {
                 break;
             }

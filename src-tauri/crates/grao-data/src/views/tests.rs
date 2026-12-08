@@ -812,3 +812,294 @@ fn escolhas_de_fatura_usam_a_guardada_ou_a_regra() {
         Err(AppError::NotFound("Cartão"))
     ));
 }
+
+// ---- Fix round 1: as fronteiras que as fixtures não pegam. Valores do TS (`views.ts` e os repositórios) rodado
+// com os mesmos passos.
+
+/// `[type, date, soFarCents, amountCents, state]` de cada item, como o TS mostra (ausente = `null`).
+fn closing_brief(items: &[CalendarEntry]) -> Vec<serde_json::Value> {
+    items
+        .iter()
+        .map(|i| {
+            let v = serde_json::to_value(i).unwrap();
+            json!([
+                v["type"],
+                v["date"],
+                v["soFarCents"],
+                v["amountCents"],
+                v["state"]
+            ])
+        })
+        .collect()
+}
+
+#[test]
+fn vencido_antes_do_mes_e_so_o_de_antes_do_dia_1() {
+    // Pendentes no dia 1 do mês não são "de antes do mês"; o de 30/11 é.
+    let e = env();
+    e.pending("2026-12-01", 1_000);
+    e.tx(&e.despesa, |i| {
+        i.kind = TxKind::Receita;
+        i.category_id = Some(e.salario);
+        i.status = TxStatus::Pendente;
+        i.date = "2026-12-01".into();
+        i.amount_cents = 2_000;
+    });
+    e.pending("2026-11-30", 300);
+    let d = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    assert_eq!(
+        (
+            d.month_to_pay_cents,
+            d.overdue_before_month_cents,
+            d.month_to_receive_cents,
+            d.receive_overdue_before_month_cents
+        ),
+        (1_300, 300, 2_000, 0)
+    );
+}
+
+#[test]
+fn no_dia_do_fechamento_a_fatura_ja_fechou() {
+    // Hoje é 10/01, o fechamento de janeiro (com a 1ª parcela): o fechamento sai sem valor e o vencimento leva o
+    // devido das fechadas.
+    let e = env();
+    e.seed();
+    let items = calendar(&e.db, "2027-01-01", "2027-01-31", "2027-01-10", false).unwrap();
+    assert_eq!(
+        closing_brief(&items),
+        [
+            json!(["fechamento", "2027-01-10", null, 0, null]),
+            json!(["fatura", "2027-01-20", null, 33_334, "fechada"]),
+        ]
+    );
+}
+
+#[test]
+fn total_do_mes_usa_o_valor_de_cada_ocorrencia() {
+    // Semanal de 1.000 desde 01/12, 2.000 a partir de 20/12: 01, 08 e 15 cobrados (3.000), 22 e 29 a 2.000.
+    let e = env();
+    let mut semanal = e.internet.clone();
+    semanal.unit = RecurrenceUnit::Semana;
+    semanal.start_date = "2026-12-01".into();
+    semanal.amount_cents = 1_000;
+    let r = create_recurrence(&e.db, &semanal, DEZ15).unwrap();
+    crate::repo::recurrences::change_amount(&e.db, r.id, "2026-12-20", 2_000).unwrap();
+    let s = recurrence_summaries(&e.db, DEZ15).unwrap();
+    assert_eq!(
+        s.iter()
+            .map(|s| (s.month_cents, s.view.current_amount_cents))
+            .collect::<Vec<_>>(),
+        [(7_000, 1_000)]
+    );
+}
+
+#[test]
+fn calendario_com_dias_que_comeca_hoje_traz_o_dia_de_hoje() {
+    let e = env();
+    e.tx(&e.despesa, |i| {
+        i.date = DEZ15.into();
+        i.amount_cents = 250;
+    });
+    let items = calendar(&e.db, DEZ15, "2026-12-31", DEZ15, true).unwrap();
+    assert_eq!(
+        closing_brief(&items),
+        [json!(["dia", "2026-12-15", null, 250, null])]
+    );
+}
+
+#[test]
+fn previa_sem_a_aberta_guardada_lanca_na_ultima_guardada() {
+    // Guardadas só outubro e novembro (a aberta, janeiro, não). Um pagamento de 5.000 já lançado em novembro no
+    // mesmo dia vem antes do de prova (mesma fatura, id menor): ele quita metade de outubro, e a prova o resto.
+    // Na primeira guardada (outubro) a prova viria antes dele.
+    let e = env();
+    e.buy("2026-10-05", 10_000);
+    e.buy("2026-11-05", 10_000);
+    e.pay("2026-11", 5_000, DEZ15, DEZ15);
+    assert_eq!(e.months(), ["2026-10", "2026-11"]);
+    let p = card_payment_preview(&e.db, e.cartao.id, 20_000, DEZ15, DEZ15).unwrap();
+    assert_eq!(
+        serde_json::to_value(p).unwrap(),
+        json!({ "movements": [{ "toMonth": "2026-10", "cents": 5_000 }, { "toMonth": "2026-11", "cents": 10_000 }],
+            "unallocatedCents": 5_000 })
+    );
+    assert_eq!(e.months(), ["2026-10", "2026-11"]);
+}
+
+#[test]
+fn fatura_so_com_estorno_marca_o_calendario() {
+    // O único movimento de janeiro é um estorno de 12/12 (até hoje): conta como atividade.
+    let e = env();
+    e.tx(&e.compra, |i| {
+        i.kind = TxKind::Receita;
+        i.date = "2026-12-12".into();
+        i.amount_cents = 300;
+    });
+    assert_eq!(e.months(), ["2027-01"]);
+    let items = calendar(&e.db, "2027-01-01", "2027-01-31", DEZ15, false).unwrap();
+    assert_eq!(
+        closing_brief(&items),
+        [
+            json!(["fechamento", "2027-01-10", 0, 0, null]),
+            json!(["fatura", "2027-01-20", null, 0, "aberta"]),
+        ]
+    );
+}
+
+#[test]
+fn escolhas_usam_as_datas_guardadas_depois_de_mudar_o_cartao() {
+    // Fechamento 10 → 15 e vencimento 20 → 25 em 15/12: dezembro (fechada) fica 10/20; janeiro a março mudam.
+    let e = env();
+    e.seed();
+    let p = CardPatch {
+        closing_day: Some(15),
+        due_day: Some(25),
+        ..Default::default()
+    };
+    update_card(&e.db, e.cartao.id, &p, DEZ15).unwrap();
+    let opts = |date: &str| {
+        serde_json::to_value(invoice_options(&e.db, e.cartao.id, date).unwrap()).unwrap()
+    };
+    let c = |m: &str, closing: &str, due: &str| json!({ "closeMonth": m, "closingDate": closing, "dueDate": due });
+    assert_eq!(
+        opts("2026-12-05"),
+        json!({ "rule": "2026-12", "options": [
+            c("2026-11", "2026-11-15", "2026-11-25"), c("2026-12", "2026-12-10", "2026-12-20"),
+            c("2027-01", "2027-01-15", "2027-01-25")] })
+    );
+    assert_eq!(
+        opts("2027-01-12"),
+        json!({ "rule": "2027-01", "options": [
+            c("2026-12", "2026-12-10", "2026-12-20"), c("2027-01", "2027-01-15", "2027-01-25"),
+            c("2027-02", "2027-02-15", "2027-02-25")] })
+    );
+    assert_eq!(
+        opts("2027-04-20"),
+        json!({ "rule": "2027-05", "options": [
+            c("2027-04", "2027-04-15", "2027-04-25"), c("2027-05", "2027-05-15", "2027-05-25"),
+            c("2027-06", "2027-06-15", "2027-06-25")] })
+    );
+}
+
+#[test]
+fn estorno_maior_que_as_compras_nunca_deixa_valor_negativo() {
+    // Janeiro (aberta): compra 1.000, estorno 3.000; fevereiro (futura): compra 500, estorno 2.000. O restante
+    // fica negativo, o que falta delas é 0, e os itens do calendário levam 0.
+    let e = env();
+    e.buy("2026-12-12", 1_000);
+    e.tx(&e.compra, |i| {
+        i.kind = TxKind::Receita;
+        i.date = "2026-12-13".into();
+        i.amount_cents = 3_000;
+    });
+    e.buy("2027-01-12", 500);
+    e.tx(&e.compra, |i| {
+        i.kind = TxKind::Receita;
+        i.date = "2026-12-14".into();
+        i.amount_cents = 2_000;
+        i.invoice_month = Some(Some("2027-02".into()));
+    });
+    assert_eq!(e.months(), ["2027-01", "2027-02"]);
+    let views: Vec<(String, InvoiceState, i64, i64, i64)> = card_invoices(&e.db, &e.cartao, DEZ15)
+        .unwrap()
+        .into_iter()
+        .map(|v| {
+            (
+                v.invoice.close_month,
+                v.state,
+                v.own_remaining_cents,
+                v.due_cents,
+                v.remaining_cents,
+            )
+        })
+        .collect();
+    assert_eq!(
+        views,
+        [
+            ("2027-01".to_string(), InvoiceState::Aberta, 0, 0, -2_000),
+            ("2027-02".to_string(), InvoiceState::Aberta, 0, 0, -3_500),
+        ]
+    );
+    let items = calendar(&e.db, "2027-01-01", "2027-02-28", DEZ15, false).unwrap();
+    assert_eq!(
+        closing_brief(&items),
+        [
+            json!(["fechamento", "2027-01-10", 0, 0, null]),
+            json!(["fatura", "2027-01-20", null, 0, "aberta"]),
+            json!(["fechamento", "2027-02-10", 0, 0, null]),
+            json!(["fatura", "2027-02-20", null, 0, "aberta"]),
+        ]
+    );
+}
+
+#[test]
+fn cobranca_paga_depois_da_faixa_fica_no_dia_da_ocorrencia() {
+    // A cobrança de 05/12 foi marcada paga em 03/01: em dezembro aparece no dia 05; em janeiro, no dia 03.
+    let e = env();
+    let mut fixa = e.internet.clone();
+    fixa.start_date = "2026-12-05".into();
+    fixa.auto = false;
+    let r = create_recurrence(&e.db, &fixa, DEZ15).unwrap();
+    let row = all_transactions(&e.db)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.recurrence.as_ref().is_some_and(|l| l.id == r.id))
+        .unwrap();
+    let input = TransactionInput {
+        kind: row.kind,
+        status: TxStatus::Pago,
+        date: "2027-01-03".into(),
+        amount_cents: row.amount_cents,
+        account_id: row.account_id,
+        card_id: row.card_id,
+        dest_account_id: row.dest_account_id,
+        category_id: row.category_id,
+        description: row.description.clone(),
+        notes: row.notes.clone(),
+        tags: row.tags.clone(),
+        invoice_month: None,
+        installments: None,
+    };
+    let moved = crate::repo::transactions::update_transaction(&e.db, row.id, &input).unwrap();
+    assert_eq!(
+        (
+            moved.date.as_str(),
+            moved.recurrence.as_ref().map(|l| l.date.as_str())
+        ),
+        ("2027-01-03", Some("2026-12-05"))
+    );
+    let tx_date = |items: &[CalendarEntry]| -> Vec<serde_json::Value> {
+        items
+            .iter()
+            .map(|i| {
+                let v = serde_json::to_value(i).unwrap();
+                json!([v["type"], v["date"], v["tx"]["date"]])
+            })
+            .collect()
+    };
+    let dez = calendar(&e.db, "2026-12-01", "2026-12-31", DEZ15, false).unwrap();
+    assert_eq!(
+        tx_date(&dez),
+        [json!(["lancamento", "2026-12-05", "2027-01-03"])]
+    );
+    let jan = calendar(&e.db, "2027-01-01", "2027-01-31", DEZ15, false).unwrap();
+    assert_eq!(
+        tx_date(&jan),
+        [
+            json!(["lancamento", "2027-01-03", "2027-01-03"]),
+            json!(["previsto", "2027-01-05", null]),
+        ]
+    );
+}
+
+#[test]
+fn depois_de_9999_12_o_mes_volta_para_tras() {
+    // `addMonthsToKey` do TS dá os mesmos textos: '10000-0' e depois '1000-01', os dois "antes" de '9999-12'. Com
+    // a aberta em 9999-12 o laço do TS (`views.ts:53`) nunca termina; o de `card_invoices` para no primeiro passo
+    // que não anda.
+    use crate::core::cycle::add_months_to_key;
+    let a = add_months_to_key("9999-12", 1);
+    let b = add_months_to_key(&a, 1);
+    assert_eq!((a.as_str(), b.as_str()), ("10000-0", "1000-01"));
+    assert!(a.as_str() <= "9999-12" && b.as_str() <= "9999-12");
+}
