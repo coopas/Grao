@@ -5,6 +5,7 @@ import type { Account, Category } from '@shared/types'
 import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
 import { cardArt } from '../card-form/cardArt'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
+import { dateWords } from './recurrenceText'
 
 /** Onde a conta fixa cobra: a conta ou o cartão, com a arte (transferência: "Nubank → Reserva"). */
 export function whereInfo(
@@ -48,9 +49,11 @@ export function isEnded(r: Pick<RecurrenceSummary, 'state' | 'endDate' | 'nextDa
   return r.state === 'encerrada' || (r.endDate !== null && r.endDate <= today && r.nextDate === null)
 }
 
-/** Selo do estado: "Encerra hoje" no dia da última cobrança; senão o do estado ("Pausada", "Encerrada"). */
+/** Selo do estado: "Encerra hoje" / "Encerra em <data>" com data final; senão o do estado ("Pausada", "Encerrada"). */
 export function stateSeal(r: Pick<RecurrenceSummary, 'state' | 'endDate' | 'nextDate'>, today: string): string | null {
   if (r.state !== 'encerrada' && r.endDate === today && r.nextDate === null) return 'Encerra hoje'
+  // Com data final pela frente (por exemplo, a antiga de "mudar o dia" que ainda faz uma cobrança).
+  if (r.state === 'ativa' && r.endDate !== null && r.endDate >= today) return `Encerra em ${dateWords(r.endDate, today)}`
   if (r.state === 'pausada') return 'Pausada'
   if (r.state === 'encerrada') return 'Encerrada'
   return null

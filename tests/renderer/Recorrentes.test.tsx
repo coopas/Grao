@@ -802,11 +802,12 @@ test('dia 20 → 31 em 05/11: a frase diz que a antiga ainda faz novembro, e sal
 })
 
 test('data final antes da primeira cobrança no dia novo: diz antes de salvar e não deixa salvar', async () => {
-  api.recurrences.list.mockResolvedValue([bill({ endDate: '2026-12-15' })])
+  api.recurrences.list.mockResolvedValue([bill({ endDate: '2027-01-15' })])
   renderScreen()
   const form = await moveTo('20')
+  fireEvent.change(within(form).getByLabelText('Primeira cobrança'), { target: { value: '2027-02-20' } })
   expect(form).toHaveTextContent(
-    'Esta conta termina em 15 de dezembro, antes da primeira cobrança no novo dia. Se quer parar de cobrar, use Encerrar.'
+    'Esta conta termina em 15 de janeiro de 2027, antes da primeira cobrança no novo dia. Se quer parar de cobrar, use Encerrar.'
   )
   expect(within(form).getByRole('button', { name: 'Salvar' })).toBeDisabled()
   expect(api.recurrences.end).not.toHaveBeenCalled()
@@ -839,14 +840,16 @@ test('cobrar o mês agora com um valor novo marcado entre a data atrasada e hoje
   api.recurrences.create.mockResolvedValue(ok(asRecurrence(bill({ id: 9 }))))
   renderScreen()
   const form = await moveTo('5')
+  // A cobrança de 05/12 toma o lugar da de 25/12 da antiga: custa o que ela custaria (129,90). O valor marcado
+  // para 06/12 passa a valer de amanhã (09/12).
+  expect(within(form).getByRole('radio', { name: /^Cobrar dezembro também/ })).toHaveTextContent('R$ 129,90')
   await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
-  // A cobrança de 05/12 vale o preço de 05/12; o valor marcado para 06/12 passa a valer de amanhã (09/12).
   await waitFor(() => expect(api.recurrences.changeAmount).toHaveBeenCalledWith(9, '2026-12-09', 12_990))
   const created = api.recurrences.create.mock.calls[0][0]
-  expect(created).toMatchObject({ startDate: '2026-12-05', amountCents: 9_990 })
+  expect(created).toMatchObject({ startDate: '2026-12-05', amountCents: 12_990 })
   const newAmounts = [{ fromDate: created.startDate, amountCents: created.amountCents }, { fromDate: '2026-12-09', amountCents: 12_990 }]
-  // De janeiro em diante, o que a nova cobra em cada mês é o que a antiga cobraria.
-  for (let k = 1; k <= 6; k++) {
+  // Em cada mês, dezembro (a cobrança atrasada) inclusive, a nova cobra o que a antiga cobraria.
+  for (let k = 0; k <= 6; k++) {
     const month = addMonthsToKey('2026-12', k)
     const end = addDays(addMonths(`${month}-01`, 1), -1)
     const newDate = occurrences({ unit: 'mes', every: 1, startDate: '2026-12-05', endDate: null }, `${month}-01`, end)[0]
@@ -918,6 +921,7 @@ test('com movimento reduzido, as encerradas abrem sem animar a altura', async ()
   await userEvent.click(await screen.findByRole('button', { name: /Encerradas \(1\)/ }))
   const list = document.getElementById('contas-fixas-encerradas') as HTMLElement
   expect(list.style.height).toBe('')
+  localStorage.removeItem(MOTION_MIRROR_KEY)
   delete document.documentElement.dataset.reducedMotion
 })
 
@@ -933,4 +937,54 @@ test('dia 31 → 29 em 31/01, com a de hoje ainda por lançar: janeiro entra ago
   const r = { unit: 'mes' as const, every: 1, startDate: '2026-10-31', endDate: null, generatedThrough: '2027-01-30', nextDate: '2027-01-31' }
   const plan = movePlan(r, '2027-01-31')
   expect(moveStart(r, 29, plan.floor)).toEqual({ start: '2027-01-29', earlier: null, keepUntil: null, shortMonth: null })
+})
+
+// ---- revisão 3 ----
+
+test('data atrasada sem pergunta (31 → 29 em 31/01) no cartão: diz por que entra agora e o estado da fatura', async () => {
+  vi.setSystemTime(new Date(2027, 0, 31, 12))
+  api.recurrences.list.mockResolvedValue([
+    bill({
+      accountId: null, cardId: 2, auto: true, startDate: '2026-10-31', amounts: [{ fromDate: '2026-10-31', amountCents: 5_590 }],
+      generatedThrough: '2027-01-30', nextDate: '2027-01-31'
+    })
+  ])
+  api.cards.choices.mockResolvedValue({
+    ok: true, value: { rule: '2027-02', options: [{ closeMonth: '2027-02', closingDate: '2027-02-03', dueDate: '2027-02-15' }] }
+  })
+  api.cards.invoices.mockResolvedValue({ ok: true, value: [{ id: 12, cardId: 2, closeMonth: '2027-02', closingDate: '2027-02-03', dueDate: '2027-02-15', state: 'paga' }] })
+  renderScreen()
+  const form = await moveTo('29')
+  expect(within(form).queryByRole('radio', { name: /também/ })).toBeNull()
+  expect(form).toHaveTextContent('começa com a cobrança de 29 de janeiro, que entra agora, para janeiro não ficar sem cobrança.')
+  await waitFor(() =>
+    expect(form).toHaveTextContent(
+      'Entra na fatura que vence em 15 de fevereiro. Essa fatura já foi paga: com esta compra, ela volta a ter o que pagar.'
+    )
+  )
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  // A de 29/01 toma o lugar da de 31/01 da antiga, pelo preço dela.
+  expect(api.recurrences.create).toHaveBeenCalledWith(expect.objectContaining({ startDate: '2027-01-29', amountCents: 5_590, cardId: 2 }))
+})
+
+test('a antiga com data final pela frente (mudar o dia que guardou uma cobrança) diz "Encerra em" e não oferece mudar o dia de novo', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ endDate: '2026-12-13', nextDate: '2026-12-13' })])
+  renderScreen()
+  const row = (await screen.findByRole('button', { name: 'Internet' })).closest('li') as HTMLElement
+  expect(row).toHaveTextContent('Encerra em 13 de dezembro')
+  await userEvent.click(within(row).getByRole('button', { name: 'Internet' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Internet' })
+  expect(within(drawer).queryByRole('button', { name: /Mudar o dia ou onde cobra/ })).toBeNull()
+  expect(within(drawer).getByRole('button', { name: /^Encerrar/ })).toBeInTheDocument()
+})
+
+test('primeira cobrança escolhida à mão depois da proposta: diz os meses que ficam sem cobrança', async () => {
+  renderScreen()
+  const form = await moveTo('20')
+  fireEvent.change(within(form).getByLabelText('Primeira cobrança'), { target: { value: '2027-02-20' } })
+  expect(form).toHaveTextContent('Dezembro e janeiro ficam sem cobrança.')
+  fireEvent.change(within(form).getByLabelText('Primeira cobrança'), { target: { value: '2027-01-20' } })
+  expect(form).toHaveTextContent('Dezembro fica sem cobrança.')
+  fireEvent.change(within(form).getByLabelText('Primeira cobrança'), { target: { value: '2026-12-20' } })
+  expect(form).not.toHaveTextContent('sem cobrança.')
 })

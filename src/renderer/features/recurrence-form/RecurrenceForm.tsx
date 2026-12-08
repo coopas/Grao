@@ -168,7 +168,12 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   // Uma data atrasada que a própria escolha do mês propôs (e que entra agora) não é erro; escolhida à mão, é.
   const beforeFloor = !!plan && startValid && start < plan.floor && !catchingUp && !(picked === null && choice !== null)
   // Ao mudar o dia, o valor de cada data vem da antiga: o da primeira cobrança e as mudanças marcadas depois dela.
-  const moveAmount = moving && stored && startValid ? amountOn(stored.amounts, start) : null
+  // Uma cobrança atrasada que entra agora (a escolha "cobrar o mês também", ou a data atrasada proposta sem
+  // pergunta) toma o lugar da próxima da antiga: custa o que a antiga cobraria nela.
+  const overdueStart = !!plan && !!choice && picked === null && startValid && start < plan.floor
+  const catchUpDate = overdueStart ? start : askMonth ? (choice?.earlier ?? null) : null
+  const catchUpPrice = stored && catchUpDate ? amountOn(stored.amounts, stored.nextDate ?? catchUpDate) : null
+  const moveAmount = moving && stored && startValid ? (overdueStart && catchUpPrice !== null ? catchUpPrice : amountOn(stored.amounts, start)) : null
   // As mudanças de valor depois do início da nova. Uma marcada entre uma cobrança atrasada (que entra agora) e hoje
   // passa a valer de amanhã: nenhuma cobrança cai entre as duas datas, e a api só aceita valor novo depois de hoje.
   const carriedSteps: AmountStep[] = (() => {
@@ -183,8 +188,8 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   })()
   // A data final que vem da antiga não pode ficar antes da primeira cobrança da nova.
   const endsBefore = moving && !!stored?.endDate && startValid && stored.endDate < start
-  const invoiceCard = askMonth && parsed?.cardId != null ? parsed.cardId : null
-  const invoiceFor = useInvoiceChoices(invoiceCard, choice?.earlier ?? today)
+  const invoiceCard = catchUpDate && parsed?.cardId != null ? parsed.cardId : null
+  const invoiceFor = useInvoiceChoices(invoiceCard, catchUpDate ?? today)
   const { data: invoiceViews } = useInvoices(invoiceCard)
 
   const whereChoices = useMemo(
@@ -407,7 +412,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
         <button type="button" role="radio" aria-checked={catchUp} className={styles.choice} onClick={() => setCatchUp(true)}>
           <span className={styles.choiceTitle}>Cobrar {MONTH.format(localDate(earlier))} também</span>
           <span className={styles.choiceText}>
-            Entra agora, com data de {dateWords(earlier, today)}: {formatBRL(amountOn(stored.amounts, earlier))}, {earlierHow}
+            Entra agora, com data de {dateWords(earlier, today)}: {formatBRL(catchUpPrice ?? amountOn(stored.amounts, earlier))}, {earlierHow}
           </span>
         </button>
         <button type="button" role="radio" aria-checked={!catchUp} className={styles.choice} onClick={() => setCatchUp(false)}>
@@ -422,6 +427,26 @@ export function RecurrenceForm({ mode, onClose }: Props) {
     ...(stored?.endDate ? [`termina, como a antiga, depois de ${dateWords(stored.endDate, today)}`] : [])
   ]
   const lastWords = lastDate === today ? 'hoje' : dateWords(lastDate, today)
+  // A data escolhida à mão depois da proposta: os meses da antiga que ficam sem cobrança, ditos.
+  const skippedMonths =
+    plan?.charged && stored && picked !== null && startValid
+      ? [
+          ...new Set(
+            chargesThrough(stored, addDays(lastDate, 1), addDays(start, -1))
+              .map((d) => d.slice(0, 7))
+              .filter((m) => m < start.slice(0, 7))
+          )
+        ].map((m) => MONTH.format(localDate(`${m}-01`)))
+      : []
+  const skippedText =
+    skippedMonths.length === 0
+      ? ''
+      : ` ${capital(skippedMonths.length === 1 ? skippedMonths[0] : `${skippedMonths.slice(0, -1).join(', ')} e ${skippedMonths[skippedMonths.length - 1]}`)} ${
+          skippedMonths.length === 1 ? 'fica' : 'ficam'
+        } sem cobrança.`
+  // A data atrasada sem pergunta: por que entra agora e, no cartão, em que fatura.
+  const overdueWhy = overdueStart && !askMonth ? `, para ${MONTH.format(localDate(start))} não ficar sem cobrança` : ''
+  const overdueCard = overdueStart && !askMonth && onCard ? ` Entra ${earlierHow}` : ''
   const shortNote = choice?.shortMonth ? ` (${MONTH.format(localDate(`${choice.shortMonth}-01`))} não tem dia ${day})` : ''
 
   const categoryField = kind === 'transferencia' ? null : (
@@ -670,8 +695,10 @@ export function RecurrenceForm({ mode, onClose }: Props) {
                     ? `ainda faz a cobrança de ${dateWords(choice.keepUntil, today)}${shortNote} e depois é encerrada`
                     : `é encerrada: nada mais é cobrado por ela depois de ${lastWords}${plan.chargedToday ? ' (a de hoje já entrou e fica)' : ''}`
                 }, e o que já foi lançado continua. Uma nova, com estes dados, ${
-                  start < today ? `começa com a cobrança de ${dateWords(start, today)}, que entra agora` : `começa a cobrar em ${dateWords(start, today)}`
-                }${choice?.shortMonth && !choice.keepUntil ? shortNote : ''}${carried.length > 0 ? ` e ${carried.join(' e ')}` : ''}.`
+                  start < today
+                    ? `começa com a cobrança de ${dateWords(start, today)}, que entra agora${overdueWhy}`
+                    : `começa a cobrar em ${dateWords(start, today)}`
+                }${choice?.shortMonth && !choice.keepUntil ? shortNote : ''}${carried.length > 0 ? ` e ${carried.join(' e ')}` : ''}.${overdueCard}${skippedText}`
               : `Ainda não houve cobrança: “${stored.description}” só muda, e a primeira passa a ser em ${dateWords(start, today)}.`}
           </span>
         </p>

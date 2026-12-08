@@ -16,7 +16,7 @@ import { repeatText } from '../transaction-form/RepeatField'
 import { ATTENTION_TEXT, billArt, isEnded, whereInfo } from './billInfo'
 import type { BillAction } from './RecurrenceDialogs'
 import { relativeDay } from '../../dueText'
-import { dateWords, frequencyText, whenWords } from './recurrenceText'
+import { chargesThrough, dateWords, frequencyText, whenWords } from './recurrenceText'
 import styles from './RecurrenceDetail.module.css'
 
 interface Props {
@@ -40,6 +40,8 @@ export function RecurrenceDetail({ bill, accounts, cards, categories, onAction, 
   const ended = isEnded(bill, today)
   const blocked = bill.state === 'pausada' && !bill.attention && bill.pausedReason !== null
   const userPaused = bill.paused && !ended
+  const lastChargeLeft =
+    bill.endDate !== null && bill.nextDate !== null && chargesThrough(bill, addDays(bill.nextDate, 1), bill.endDate).length === 0
   const steps = bill.amounts.filter((s) => s.fromDate > today && s.fromDate !== bill.startDate)
 
   const how = repeatText(onCard, onCard || bill.auto, bill.startDate, whenWords(bill)).replace(/^Daqui em diante, /, '')
@@ -122,7 +124,8 @@ export function RecurrenceDetail({ bill, accounts, cards, categories, onAction, 
         {!ended && (
           <Action icon={Wallet} label="Mudar o valor" text="Vale a partir de uma data; o que já foi cobrado não muda" onClick={() => onAction('valor')} />
         )}
-        {!ended && bill.kind !== 'transferencia' && (
+        {/* Só a última cobrança pela frente (a antiga de um "mudar o dia"): mudar o dia de novo criaria outra por cima. */}
+        {!ended && bill.kind !== 'transferencia' && !lastChargeLeft && (
           <Action icon={CalendarClock} label="Mudar o dia ou onde cobra" text="Encerra esta e começa uma igual, no dia novo" onClick={onMove} />
         )}
         {!ended &&
