@@ -1,4 +1,4 @@
-import { HardDrive } from 'lucide-react'
+import { HardDrive, Wind } from 'lucide-react'
 import { Button } from '../../ui/Button'
 import { useMotionPrefs } from '../../ui/motion'
 import { useToast } from '../../ui/Toast'
@@ -27,6 +27,9 @@ export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
           Aparência
         </h2>
         <div className={styles.row}>
+          <span className={styles.icon} aria-hidden>
+            <Wind size={18} strokeWidth={1.75} />
+          </span>
           <div className={styles.text}>
             <span id="pref-movimento" className={styles.label}>
               Reduzir movimento

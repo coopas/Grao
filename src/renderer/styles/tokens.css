@@ -152,8 +152,9 @@
   --content-pad-right: calc(2 * var(--nino-inset) + var(--nino-disc) - var(--scrollbar-w));
   /* Fim da página: a última linha sempre pode subir acima dos avisos (embaixo, no centro). */
   --end-clearance: 88px;
-  /* Largura das abas de uma coluna em Configurações (Preferências e Backup). */
-  --settings-w: 720px;
+  /* Largura das abas de uma coluna em Configurações (Preferências e Backup): a mesma da aba
+     Categorias, nos dois tamanhos de janela, para as três abas terminarem no mesmo lugar. */
+  --settings-w: 100%;
   /* Coluna do valor nas listas: largura fixa, números alinhados à direita. */
   --amount-w: 128px;
 

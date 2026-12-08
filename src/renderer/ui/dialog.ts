@@ -16,15 +16,19 @@ export function isAnyDialogOpen(): boolean {
   return stack.length > 0
 }
 
+function subscribe(l: () => void): () => void {
+  listeners.add(l)
+  return () => listeners.delete(l)
+}
+
 /** Verdadeiro enquanto houver uma gaveta ou modal aberta. */
 export function useAnyDialogOpen(): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    isAnyDialogOpen
-  )
+  return useSyncExternalStore(subscribe, isAnyDialogOpen)
+}
+
+/** Quantas gavetas e modais estão abertas, uma sobre a outra. */
+export function useOpenDialogCount(): number {
+  return useSyncExternalStore(subscribe, () => stack.length)
 }
 
 const FOCUSABLE =

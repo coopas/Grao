@@ -10,18 +10,23 @@ import { TITLE_BAR_COLOR, titleBarOverlay } from './title-bar'
 // Capturas de desenvolvimento (GRAO_SHOTS=<pasta>, roteiro em GRAO_SHOTS_FLOW). Só existem no
 // build de desenvolvimento: com `import.meta.env.DEV` falso o import some do pacote final.
 const SHOTS_DIR = import.meta.env.DEV && !app.isPackaged ? process.env['GRAO_SHOTS'] || null : null
-const SHOTS_FLOW = process.env['GRAO_SHOTS_FLOW']
+const SHOTS_FLOW = import.meta.env.DEV ? process.env['GRAO_SHOTS_FLOW'] : undefined
 const devShots = import.meta.env.DEV && SHOTS_DIR ? import('./dev-shots') : null
 // GRAO_SHOTS_HIDDEN=1: a janela nunca aparece (nem rouba o foco); as capturas saem de
 // `capturePage` e os cliques são feitos no próprio DOM. Para conferir com o computador em uso.
-const SHOTS_HIDDEN = SHOTS_DIR !== null && process.env['GRAO_SHOTS_HIDDEN'] === '1'
+const SHOTS_HIDDEN = import.meta.env.DEV && SHOTS_DIR !== null && process.env['GRAO_SHOTS_HIDDEN'] === '1'
 
 // Pasta de dados alternativa (testes e verificações), para não tocar nos dados reais.
 // Precisa ser definida antes de qualquer uso de `userData`, inclusive do bloqueio de instância única.
 if (process.env['GRAO_USER_DATA']) app.setPath('userData', process.env['GRAO_USER_DATA'])
 
 const RENDERER_FILE = join(__dirname, '../renderer/index.html')
-const appOrigin = { devUrl: process.env['ELECTRON_RENDERER_URL'], fileUrl: pathToFileURL(RENDERER_FILE).href }
+// O servidor de desenvolvimento só vale fora do pacote: o app instalado sempre carrega (e só
+// confia em) o próprio index.html, mesmo que ELECTRON_RENDERER_URL esteja no ambiente.
+const appOrigin = {
+  devUrl: app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL'],
+  fileUrl: pathToFileURL(RENDERER_FILE).href
+}
 
 let host: DataHost | null = null
 let mainWindow: BrowserWindow | null = null

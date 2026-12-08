@@ -21,3 +21,12 @@ test('janela fechada ou ausente é ignorada', () => {
   applyTitleBar({ isDestroyed: () => false, setTitleBarOverlay } as never, 'scrim')
   expect(setTitleBarOverlay).toHaveBeenCalledWith({ color: '#939498', symbolColor: '#1f1f22', height: 36 })
 })
+
+test('no Mac a faixa não é mexida (setTitleBarOverlay é só Windows e Linux)', () => {
+  const setTitleBarOverlay = vi.fn()
+  const win = { isDestroyed: () => false, setTitleBarOverlay } as never
+  applyTitleBar(win, 'scrim', 'darwin')
+  expect(setTitleBarOverlay).not.toHaveBeenCalled()
+  applyTitleBar(win, 'scrim', 'linux')
+  expect(setTitleBarOverlay).toHaveBeenCalledTimes(1)
+})

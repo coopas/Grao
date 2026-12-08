@@ -17,7 +17,7 @@ vi.hoisted(() => {
 import { queryClient } from '../../src/renderer/queries'
 import { Configuracoes } from '../../src/renderer/screens/Configuracoes'
 import { SavedMotionPref } from '../../src/renderer/features/settings/motionPref'
-import { MotionPrefsProvider } from '../../src/renderer/ui/motion'
+import { MOTION_MIRROR_KEY, MotionPrefsProvider } from '../../src/renderer/ui/motion'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, {
@@ -252,4 +252,17 @@ test('a aba Backup mostra as ações de backup', async () => {
   await userEvent.click(screen.getByRole('radio', { name: 'Backup' }))
   expect(await screen.findByRole('button', { name: 'Exportar backup' })).toBeInTheDocument()
   expect(await screen.findByText(/Nenhuma cópia ainda/)).toBeInTheDocument()
+})
+
+test('o valor do banco corrige o espelho do movimento quando chega', async () => {
+  localStorage.setItem(MOTION_MIRROR_KEY, 'true')
+  api.settings.get.mockResolvedValue('false')
+  render(
+    <MotionPrefsProvider>
+      <SavedMotionPref />
+    </MotionPrefsProvider>
+  )
+  expect(document.documentElement).toHaveAttribute('data-reduced-motion', 'true') // espelho, já no 1º render
+  await waitFor(() => expect(document.documentElement).not.toHaveAttribute('data-reduced-motion'))
+  expect(localStorage.getItem(MOTION_MIRROR_KEY)).toBe('false')
 })

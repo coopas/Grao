@@ -38,8 +38,9 @@ Os arquivos saem em `dist/`:
 
 - `Grao-<versão>-instalador.exe`: instala o Grão no Windows, com atalho na área de trabalho
   e no menu Iniciar.
-- `Grao-<versão>-portatil.exe`: abre sem instalar. Dá para levar num pendrive e usar em outro
-  computador.
+- `Grao-<versão>-portatil.exe`: abre sem instalar (bom para um computador onde você não quer
+  ou não pode instalar). O que vai com ele é só o programa: os dados continuam gravados em cada
+  computador, na pasta de dados (veja abaixo). Para levar os seus dados, use um backup `.grao`.
 
 `npm run dist:dir` gera só a pasta `dist/win-unpacked/` (o app já montado, sem instalador),
 que é mais rápido para testar.
@@ -76,8 +77,14 @@ pelo app: **Configurações › Backup › Abrir a pasta**. Desinstalar o Grão 
 
 ### Levar para outro computador
 
-1. No computador antigo, exporte um backup (`.grao`).
-2. No novo, abra o Grão (instalado ou portátil) e importe esse arquivo.
+Os dados não viajam com o programa (nem com o portátil): cada computador tem a sua pasta de dados.
+O que você leva é um arquivo de backup:
+
+1. No computador de origem: Configurações › Backup › **Exportar backup** (gera um `.grao`).
+2. Leve o `.grao` (pendrive, nuvem, e-mail).
+3. No outro computador, abra o Grão (instalado ou portátil): Configurações › Backup ›
+   **Importar backup** e escolha o arquivo. Os dados que estavam ali são guardados numa cópia
+   antes de serem substituídos.
 
 ## Pasta de dados alternativa (testes)
 

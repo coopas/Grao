@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, createElement, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { MotionConfig, useReducedMotion as useSystemReducedMotion, type Transition } from 'motion/react'
 
 /** Molas do app: leve ultrapassagem (amortecimento ~0,75). */
@@ -21,14 +21,42 @@ const MotionPrefsContext = createContext<MotionPrefs>({
   setReduceMotion: () => {}
 })
 
+/**
+ * Espelho do ajuste no localStorage. O banco continua sendo a fonte (SavedMotionPref lê e corrige
+ * o espelho), mas ele chega por IPC depois da primeira pintura: sem o espelho, o que anima logo na
+ * abertura começaria com movimento e trocaria no meio.
+ */
+export const MOTION_MIRROR_KEY = 'grao.reduzirMovimento'
+
+function readMirror(): boolean {
+  try {
+    return localStorage.getItem(MOTION_MIRROR_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function writeMirror(value: boolean): void {
+  try {
+    localStorage.setItem(MOTION_MIRROR_KEY, String(value))
+  } catch {
+    // Sem armazenamento: vale só o que vier do banco.
+  }
+}
+
 export function MotionPrefsProvider({ children }: { children: ReactNode }) {
-  const [reduceMotion, setReduceMotion] = useState(false)
-  const value = useMemo(() => ({ reduceMotion, setReduceMotion }), [reduceMotion])
+  const [reduceMotion, setState] = useState(readMirror)
+  const setReduceMotion = useCallback((value: boolean) => {
+    writeMirror(value)
+    setState(value)
+  }, [])
+  const value = useMemo(() => ({ reduceMotion, setReduceMotion }), [reduceMotion, setReduceMotion])
   const system = useSystemReducedMotion() ?? false
   // Marca a raiz do documento: base.css zera as transições e animações de CSS de todos
   // os módulos com isso, sem cada arquivo precisar da própria guarda.
   const reduced = system || reduceMotion
-  useEffect(() => {
+  // Antes da primeira pintura (layout effect), para o CSS já abrir sem transições.
+  useLayoutEffect(() => {
     const root = document.documentElement
     if (reduced) root.dataset.reducedMotion = 'true'
     else delete root.dataset.reducedMotion

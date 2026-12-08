@@ -2,7 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode
 } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useAnyDialogOpen } from './dialog'
+import { useOpenDialogCount } from './dialog'
 import { reducedFade, spring, useReducedMotion } from './motion'
 import styles from './Toast.module.css'
 
@@ -40,52 +40,56 @@ const ROOM_MIN = 72 // altura mínima livre abaixo ou acima da janela aberta
 
 /**
  * Onde a pilha de avisos fica enquanto uma gaveta ou modal está aberta, para nunca cobrir
- * os botões dela: na faixa livre ao lado (gaveta), abaixo ou acima (modal). `null` mantém
- * o lugar de sempre, embaixo e no centro.
+ * os botões dela: logo abaixo da janela aberta, senão logo acima (modal no meio); só quando
+ * nenhum dos dois cabe (gaveta de cima a baixo, modal alto) vai para a faixa livre ao lado.
+ * `null` mantém o lugar de sempre, embaixo e no centro.
  */
 export function toastPlacement(panel: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>, vw: number, vh: number): CSSProperties | null {
-  const leftRoom = panel.left
-  const rightRoom = vw - panel.right
-  if (Math.max(leftRoom, rightRoom) >= SIDE_MIN) {
-    const onLeft = leftRoom >= rightRoom
-    const width = (onLeft ? leftRoom : rightRoom) - 2 * GAP
-    return { left: onLeft ? leftRoom / 2 : panel.right + rightRoom / 2, bottom: GAP + 8, maxWidth: width }
-  }
   if (vh - panel.bottom >= ROOM_MIN) return { top: panel.bottom + GAP, bottom: 'auto' }
   if (panel.top >= ROOM_MIN) return { bottom: vh - panel.top + GAP }
-  // Janela ocupando quase tudo: fica na faixa mais larga ao lado, mesmo estreita.
+  const leftRoom = panel.left
+  const rightRoom = vw - panel.right
   const onLeft = leftRoom >= rightRoom
-  return { left: onLeft ? leftRoom / 2 : panel.right + rightRoom / 2, bottom: GAP, maxWidth: Math.max(160, (onLeft ? leftRoom : rightRoom) - GAP) }
+  const room = onLeft ? leftRoom : rightRoom
+  const left = onLeft ? leftRoom / 2 : panel.right + rightRoom / 2
+  if (room >= SIDE_MIN) return { left, bottom: GAP + 8, maxWidth: room - 2 * GAP }
+  // Janela ocupando quase tudo: fica na faixa mais larga ao lado, mesmo estreita.
+  return { left, bottom: GAP, maxWidth: Math.max(160, room - GAP) }
 }
 
 /** Mede a janela aberta do topo (a última no DOM) e acompanha mudanças de tamanho. */
 function useDialogAvoidance(active: boolean): CSSProperties | null {
-  const dialogOpen = useAnyDialogOpen()
+  const depth = useOpenDialogCount()
   const [placement, setPlacement] = useState<CSSProperties | null>(null)
 
   useLayoutEffect(() => {
-    if (!dialogOpen || !active) {
+    if (depth === 0 || !active) {
       setPlacement(null)
       return
     }
-    let panel: HTMLElement | null = null
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure())
+    let observed: HTMLElement | null = null
+    // Sempre a janela do topo (a última no DOM): uma confirmação aberta sobre outra troca o alvo.
     const measure = () => {
       const panels = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')
-      panel = panels[panels.length - 1] ?? null
+      const panel = panels[panels.length - 1] ?? null
+      if (panel !== observed) {
+        if (observed) observer?.unobserve(observed)
+        if (panel) observer?.observe(panel)
+        observed = panel
+      }
       setPlacement(panel ? toastPlacement(panel.getBoundingClientRect(), window.innerWidth, window.innerHeight) : null)
     }
     measure()
     // A janela entra com uma mola: mede de novo quando ela assenta e se o conteúdo mudar de altura.
     const settle = setTimeout(measure, 350)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    if (panel && observer) observer.observe(panel)
     window.addEventListener('resize', measure)
     return () => {
       clearTimeout(settle)
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [dialogOpen, active])
+  }, [depth, active])
 
   return placement
 }

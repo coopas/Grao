@@ -27,7 +27,8 @@ export function titleBarOverlay(state: TitleBarState = 'normal'): { color: strin
   return { ...COLORS[state], height: TITLE_BAR_HEIGHT }
 }
 
-export function applyTitleBar(win: BrowserWindow | null, state: TitleBarState): void {
-  if (!win || win.isDestroyed()) return
+/** Só Windows e Linux: no Mac `setTitleBarOverlay` não existe (os botões são os semáforos). */
+export function applyTitleBar(win: BrowserWindow | null, state: TitleBarState, platform: NodeJS.Platform = process.platform): void {
+  if (platform === 'darwin' || !win || win.isDestroyed()) return
   win.setTitleBarOverlay(titleBarOverlay(state))
 }

@@ -6,6 +6,9 @@ import { join } from 'node:path'
 // com GRAO_USER_DATA numa pasta vazia. Semeia dados pela própria ponte (window.grao), percorre
 // todas as telas nos dois tamanhos e grava `t14-*.png`; no terminal, a auditoria de texto
 // pequeno e de cortes de cada tela.
+// GRAO_SHOTS_FLOW=final-ajustes refaz só Preferências, Backup e os avisos com gaveta ou modal;
+// final-reduzido, só as capturas com "Reduzir movimento"; final-arte, a conferência das artes.
+// Com GRAO_SHOTS_HIDDEN=1 a janela fica fora da tela (sem aparecer nem roubar o foco).
 // GRAO_SHOTS_FLOW=final-janela é para um teste à mão, com o mouse de verdade: deixa a janela em
 // 100,100 por 90 s e registra posição, maximizada, menu e diálogo sempre que mudam (arrastar a
 // faixa, duplo clique nela, botão do menu, "+ Lançar").
@@ -80,6 +83,14 @@ const AUDIT = `(() => {
 })()`
 
 export async function runFinalShots(win: BrowserWindow, dir: string, flow: string): Promise<void> {
+  try {
+    await runFinal(win, dir, flow)
+  } finally {
+    if (flow !== 'final-janela') app.quit() // nunca deixar uma janela (escondida) viva se o roteiro quebrar
+  }
+}
+
+async function runFinal(win: BrowserWindow, dir: string, flow: string): Promise<void> {
   mkdirSync(dir, { recursive: true })
   win.webContents.setBackgroundThrottling(false)
   const js = <T = unknown>(code: string, ms?: number) => within(win.webContents.executeJavaScript(code, true) as Promise<T>, ms)
@@ -88,8 +99,11 @@ export async function runFinalShots(win: BrowserWindow, dir: string, flow: strin
   if (flow === 'final-janela') return windowCheck(win, js, log)
   if (flow === 'final-arte') return artCheck(win, dir, js, log)
 
-  win.setAlwaysOnTop(true)
-  win.focus()
+  // Com GRAO_SHOTS_HIDDEN=1 a janela é fora da tela: nada de trazer para a frente.
+  if (process.env['GRAO_SHOTS_HIDDEN'] !== '1') {
+    win.setAlwaysOnTop(true)
+    win.focus()
+  }
   const clickText = (selector: string, text: string) =>
     js(`[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`)
   const clickLabel = (label: string) => js(`document.querySelector('[aria-label=${JSON.stringify(label)}]')?.click()`)
@@ -151,6 +165,48 @@ export async function runFinalShots(win: BrowserWindow, dir: string, flow: strin
   const mouseAway = () => win.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 300 })
   const reduceMotion = (on: boolean) => js(`window.grao.settings.set('reduzirMovimento', '${on}')`)
 
+  // Avisos com uma janela aberta, nos dois tamanhos.
+  const dialogShots = async () => {
+    const tag = Date.now() % 10000
+    // Modal com aviso à vista: cria uma conta (aviso "Conta criada") e logo pede para arquivá-la.
+    for (const [w, h] of SIZES) {
+      size(w, h)
+      await go('Contas')
+      await clickText('main button', 'Nova conta')
+      await wait(700)
+      await fill('[role="dialog"] input[type="text"]:not([inputmode])', `Viagem ${w}-${tag}`)
+      await clickText('[role="dialog"] [role="radio"]', 'Poupança')
+      await wait(200)
+      await clickText('[role="dialog"] button[type="submit"]', 'Criar conta')
+      await wait(900)
+      await clickLabel(`Arquivar Viagem ${w}-${tag}`)
+      await shot(`t14-modal-aviso-${w}x${h}`, 700)
+      key('Escape')
+      await wait(500)
+      // Gaveta com aviso: editar a conta logo depois de outro aviso.
+      await clickLabel(`Arquivar Viagem ${w}-${tag}`)
+      await wait(500)
+      await clickText('[role="dialog"] button', 'Arquivar')
+      await wait(400)
+      await clickText('main button', 'Nova conta')
+      await shot(`t14-gaveta-aviso-${w}x${h}`, 700)
+      key('Escape')
+      await wait(600)
+    }
+  }
+
+  // Configurações em uma coluna: Preferências e Backup.
+  const settingsShots = async () => {
+    for (const [w, h] of SIZES) {
+      size(w, h)
+      await go('Configurações')
+      await clickText('[role="radio"]', 'Preferências')
+      await shot(`t14-preferencias-${w}x${h}`, 700)
+      await clickText('[role="radio"]', 'Backup')
+      await shot(`t14-backup-${w}x${h}`, 900)
+    }
+  }
+
   // Movimento reduzido ligado (GRAO_SHOTS_FLOW=final-reduzido roda só esta parte).
   const reducedShots = async () => {
     await reduceMotion(true)
@@ -166,6 +222,14 @@ export async function runFinalShots(win: BrowserWindow, dir: string, flow: strin
   }
 
   log('dados:', await js(SEED, 15000))
+  if (flow === 'final-ajustes') {
+    await reduceMotion(false)
+    await sidebar('open')
+    await settingsShots()
+    await dialogShots()
+    app.quit()
+    return
+  }
   if (flow === 'final-reduzido') {
     await reducedShots()
     app.quit()
@@ -223,31 +287,7 @@ export async function runFinalShots(win: BrowserWindow, dir: string, flow: strin
     await shot(`t14-backup-${tag}`, 900)
   }
 
-  // Modal com aviso à vista: cria uma conta (aviso "Conta criada") e logo pede para arquivá-la.
-  for (const [w, h] of SIZES) {
-    size(w, h)
-    await go('Contas')
-    await clickText('main button', 'Nova conta')
-    await wait(700)
-    await fill('[role="dialog"] input[type="text"]:not([inputmode])', `Viagem ${w}`)
-    await clickText('[role="dialog"] [role="radio"]', 'Poupança')
-    await wait(200)
-    await clickText('[role="dialog"] button[type="submit"]', 'Criar conta')
-    await wait(900)
-    await clickLabel(`Arquivar Viagem ${w}`)
-    await shot(`t14-modal-aviso-${w}x${h}`, 700)
-    key('Escape')
-    await wait(500)
-    // Gaveta com aviso: editar a conta logo depois de outro aviso.
-    await clickLabel(`Arquivar Viagem ${w}`)
-    await wait(500)
-    await clickText('[role="dialog"] button', 'Arquivar')
-    await wait(400)
-    await clickText('main button', 'Nova conta')
-    await shot(`t14-gaveta-aviso-${w}x${h}`, 700)
-    key('Escape')
-    await wait(600)
-  }
+  await dialogShots()
 
   // Menu fechado.
   await sidebar('closed')
