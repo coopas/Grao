@@ -100,6 +100,48 @@ describe('dia e semana: sem pular nem repetir', () => {
   })
 })
 
+const sweep = (): string[] => { const out: string[] = []; for (let d = '2026-09-01'; d <= '2027-03-01'; d = addDays(d, 1)) out.push(d); return out }
+
+describe('entradas inválidas nunca travam nem lançam', () => {
+  const bad: Schedule[] = [
+    { unit: 'mes', every: 0, startDate: '2027-01-10', endDate: null },
+    { unit: 'dia', every: -3, startDate: '2027-01-10', endDate: null },
+    { unit: 'dia', every: NaN, startDate: '2027-01-10', endDate: null },
+    { unit: 'dia', every: 1.5, startDate: '2027-01-10', endDate: null },
+    { unit: 'dia', every: Infinity, startDate: '2027-01-10', endDate: null },
+    { unit: 'quinzena' as never, every: 1, startDate: '2027-01-10', endDate: null },
+    { unit: 'mes', every: 1, startDate: '', endDate: null },
+    { unit: 'mes', every: 1, startDate: '2027-02-30', endDate: null },
+    { unit: 'mes', every: 1, startDate: undefined as never, endDate: null },
+    { unit: 'mes', every: 1, startDate: '2027-03-10', endDate: '2027-03-09' },
+    { unit: 'mes', every: 1, startDate: '2027-03-10', endDate: 'lixo' }
+  ]
+  test.each(bad.map((b, i) => [i, b] as const))('agenda inválida %i', (_, b) => {
+    expect(occurrences(b, '2027-01-01', '2028-12-31')).toEqual([])
+    expect(nextOccurrence(b, '2027-01-01')).toBeNull()
+    expect(nextOccurrence(b, '2030-01-01')).toBeNull()
+    expect(due(b, null, '2027-12-31').create).toEqual([])
+    expect(due(b, '2027-01-01', '2027-12-31')).toEqual({ create: [], through: '2027-12-31' })
+    expect(monthlyTotal([{ schedule: b, amounts: [{ fromDate: '2026-01-01', amountCents: 5 }], active: true }], '2027-02')).toBe(0)
+  })
+  test('datas, cursor e mês inválidos', () => {
+    expect(occurrences(mensal('2027-01-10'), 'x', '2027-12-31')).toEqual([])
+    expect(occurrences(mensal('2027-01-10'), '2027-01-01', '')).toEqual([])
+    expect(nextOccurrence(mensal('2027-01-10'), 'x')).toBeNull()
+    expect(due(mensal('2027-01-10'), 'x', '2027-02-10')).toEqual({ create: [], through: '2027-02-10' })
+    expect(monthlyTotal([{ schedule: mensal('2027-01-10'), amounts: [{ fromDate: '2026-01-01', amountCents: 5 }], active: true }], '2027-13')).toBe(0)
+    expect(amountOn([], '2027-01-01')).toBe(0)
+  })
+  test('janela enorme a cada 1 dia termina rápido e correta', () => {
+    const t0 = Date.now()
+    const got = occurrences({ unit: 'dia', every: 1, startDate: '1900-01-01', endDate: null }, '1900-01-01', '2999-12-31')
+    expect(Date.now() - t0).toBeLessThan(2000)
+    expect(got).toHaveLength(401_767)
+    expect(got[0]).toBe('1900-01-01'); expect(got[got.length - 1]).toBe('2999-12-31')
+    expect(nextOccurrence({ unit: 'dia', every: 1, startDate: '1900-01-01', endDate: null }, '2500-06-15')).toBe('2500-06-16')
+  })
+})
+
 describe('geração: idempotente e monotônica', () => {
   const s = mensal('2026-09-05')
   test('chamar de novo com o cursor devolvido não cria nada', () => {
@@ -107,12 +149,15 @@ describe('geração: idempotente e monotônica', () => {
     expect(first.create).toEqual(['2026-09-05', '2026-10-05', '2026-11-05', '2026-12-05'])
     expect(due(s, first.through, '2026-12-07')).toEqual({ create: [], through: '2026-12-07' })
   })
-  test('dia posterior devolve superset do anterior, sem repetir', () => {
-    const a = due(s, null, '2026-11-20')
-    const b = due(s, null, '2026-12-20')
-    expect(b.create).toEqual(expect.arrayContaining(a.create))
-    const step = due(s, a.through, '2026-12-20')
-    expect([...a.create, ...step.create]).toEqual(b.create)
+  test('qualquer dia posterior devolve superset do anterior, sem repetir', () => {
+    const days = sweep()
+    for (let i = 0; i < days.length; i++) {
+      const a = due(s, null, days[i])
+      const next = due(s, null, days[i + 1] ?? days[i])
+      expect(next.create).toEqual(expect.arrayContaining(a.create))
+      const step = due(s, a.through, days[i + 1] ?? days[i])
+      expect([...a.create, ...step.create]).toEqual(next.create)
+    }
   })
   test('hoje exatamente na data da cobrança já a cria; na véspera não', () => {
     expect(due(s, '2026-11-30', '2026-12-05').create).toEqual(['2026-12-05'])
@@ -120,12 +165,15 @@ describe('geração: idempotente e monotônica', () => {
   })
   test('relógio voltado nunca cria o que uma chamada posterior não criaria', () => {
     const later = due(s, null, '2026-12-20')
-    const back = due(s, later.through, '2026-11-10')
-    expect(back).toEqual({ create: [], through: '2026-12-20' })
-    // sem cursor, o dia anterior só cria o que o posterior também cria
-    expect(later.create).toEqual(expect.arrayContaining(due(s, null, '2026-11-10').create))
-    // e depois da volta o dia seguinte não duplica
-    expect(due(s, back.through, '2026-12-21').create).toEqual([])
+    for (const day of sweep()) {
+      if (day >= '2026-12-20') continue
+      const back = due(s, later.through, day)
+      expect(back).toEqual({ create: [], through: '2026-12-20' })
+      // sem cursor, o dia anterior só cria o que o posterior também cria
+      expect(later.create).toEqual(expect.arrayContaining(due(s, null, day).create))
+      // e depois da volta o dia seguinte não duplica
+      expect(due(s, back.through, '2026-12-20').create).toEqual([])
+    }
   })
   test('app fechado por 3 meses: exatamente 3 entradas, uma em cada data', () => {
     const r = due(mensal('2026-01-15'), '2026-10-20', '2027-01-20')
@@ -182,6 +230,10 @@ describe('amountOn', () => {
     const copy = steps.map((x) => ({ ...x }))
     expect(amountOn(steps, '2030-01-01')).toBe(300)
     expect(steps).toEqual(copy)
+  })
+  test('mesma data em dois passos: o último da lista vale', () => {
+    expect(amountOn([{ fromDate: '2027-01-01', amountCents: 100 }, { fromDate: '2027-01-01', amountCents: 150 }], '2027-02-01')).toBe(150)
+    expect(amountOn([{ fromDate: '2027-01-01', amountCents: 100 }, { fromDate: '2027-01-01', amountCents: 150 }], '2026-01-01')).toBe(150)
   })
   test('antes do primeiro passo usa o primeiro', () => expect(amountOn(steps, '2020-01-01')).toBe(100))
 })

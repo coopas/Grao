@@ -1,10 +1,20 @@
-import { addDays, addMonths, type ISODate } from '@shared/dates'
+import { addDays, addMonths, isISODate, type ISODate } from '@shared/dates'
 import type { AmountStep, MonthKey, RecurrenceUnit } from '@shared/types'
 
 export interface Schedule { unit: RecurrenceUnit; every: number; startDate: ISODate; endDate: ISODate | null }
 
 const dayNumber = (d: ISODate): number => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86_400_000
 const monthNumber = (d: ISODate): number => +d.slice(0, 4) * 12 + +d.slice(5, 7) - 1
+
+const UNITS: readonly string[] = ['dia', 'semana', 'mes', 'ano']
+
+/** Agenda utilizável: frequência conhecida, `every` inteiro >= 1, datas reais e fim não antes do início. */
+function validSchedule(s: Schedule): boolean {
+  return UNITS.includes(s.unit) && Number.isInteger(s.every) && s.every >= 1
+    && typeof s.startDate === 'string' && isISODate(s.startDate)
+    && (s.endDate === null || (typeof s.endDate === 'string' && isISODate(s.endDate) && s.endDate >= s.startDate))
+}
+const validDate = (d: unknown): d is ISODate => typeof d === 'string' && isISODate(d)
 
 /** A k-ésima data (k >= 0); mês e ano contam a partir do início, sem acumular o dia preso. */
 function nth(s: Schedule, k: number): ISODate {
@@ -23,9 +33,12 @@ function firstIndex(s: Schedule, from: ISODate): number {
 
 /** Datas em [from, to], ambas inclusivas. Mês e ano contam a partir de startDate (k·every), sem acumular o dia preso. */
 export function occurrences(s: Schedule, from: ISODate, to: ISODate): ISODate[] {
+  if (!validSchedule(s) || !validDate(from) || !validDate(to)) return []
   const last = s.endDate !== null && s.endDate < to ? s.endDate : to
   const out: ISODate[] = []
-  for (let k = firstIndex(s, from); ; k++) {
+  // segunda barreira: `every >= 1`, então nunca há mais datas que dias na janela
+  const cap = Math.max(0, dayNumber(last) - dayNumber(from)) + 3
+  for (let k = firstIndex(s, from), n = 0; n < cap; k++, n++) {
     const d = nth(s, k)
     if (d > last) break
     if (d >= from) out.push(d)
@@ -35,20 +48,22 @@ export function occurrences(s: Schedule, from: ISODate, to: ISODate): ISODate[] 
 
 /** Próxima data estritamente depois de `after`, ou null se a data final já passou. */
 export function nextOccurrence(s: Schedule, after: ISODate): ISODate | null {
-  for (let k = firstIndex(s, after); ; k++) {
+  if (!validSchedule(s) || !validDate(after)) return null
+  for (let k = firstIndex(s, after), n = 0; n < 1000; k++, n++) {
     const d = nth(s, k)
     if (s.endDate !== null && d > s.endDate) return null
     if (d > after) return d
   }
+  return null
 }
 
-/** O passo mais recente com fromDate <= date (a lista pode vir fora de ordem; antes do primeiro, vale o primeiro). */
+/** O passo mais recente com fromDate <= date (a lista pode vir fora de ordem; em empate de data vale o último da lista; antes do primeiro, vale o primeiro). */
 export function amountOn(amounts: AmountStep[], date: ISODate): number {
   let best: AmountStep | null = null
   let first: AmountStep | null = null
   for (const a of amounts) {
-    if (first === null || a.fromDate < first.fromDate) first = a
-    if (a.fromDate <= date && (best === null || a.fromDate > best.fromDate)) best = a
+    if (first === null || a.fromDate <= first.fromDate) first = a
+    if (a.fromDate <= date && (best === null || a.fromDate >= best.fromDate)) best = a
   }
   return (best ?? first)?.amountCents ?? 0
 }
@@ -62,6 +77,7 @@ export function dueForGeneration(
   r: { schedule: Schedule; generatedThrough: ISODate | null; paused: boolean; blocked: boolean }, today: ISODate
 ): { create: ISODate[]; through: ISODate } {
   const cursor = r.generatedThrough
+  if (cursor !== null && !validDate(cursor)) return { create: [], through: today }
   if (cursor !== null && today < cursor) return { create: [], through: cursor }
   if (r.paused || r.blocked) return { create: [], through: today }
   const from = cursor === null ? r.schedule.startDate : addDays(cursor, 1)
@@ -70,6 +86,7 @@ export function dueForGeneration(
 
 /** Soma das ocorrências do mês, para as recorrências ativas dadas. */
 export function monthlyTotal(items: { schedule: Schedule; amounts: AmountStep[]; active: boolean }[], month: MonthKey): number {
+  if (!/^\d{4}-\d{2}$/.test(month) || !isISODate(`${month}-01`)) return 0
   const from = `${month}-01`
   const to = addDays(addMonths(from, 1), -1)
   let total = 0
