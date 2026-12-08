@@ -23,7 +23,6 @@ import { useNav } from '../../src/renderer/nav'
 import { queryClient } from '../../src/renderer/queries'
 import { Inicio } from '../../src/renderer/screens/Inicio'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
-import { NinoCorner } from '../../src/renderer/nino/NinoCorner'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, api)
 
@@ -239,17 +238,13 @@ test('falha ao guardar o período: a troca vale e o erro vai para o log', async 
   log.mockRestore()
 })
 
-test('sem conta, o Nino do canto some (o convite já tem o Nino)', async () => {
+test('sem conta, o convite traz o Nino grande e nenhum outro', async () => {
   api.accounts.list.mockResolvedValue([])
-  const { unmount } = render(
+  render(
     <QueryClientProvider client={queryClient}>
       <Inicio />
-      <NinoCorner />
     </QueryClientProvider>
   )
   await screen.findByText('Comece pela sua primeira conta')
-  await waitFor(() => expect(screen.queryByRole('img', { name: 'Nino' })).not.toBeInTheDocument())
-  unmount()
-  render(<NinoCorner />)
-  expect(screen.getByRole('img', { name: 'Nino' })).toBeInTheDocument()
+  expect(screen.getAllByRole('img', { name: 'Nino acenando' })).toHaveLength(1)
 })

@@ -12,7 +12,6 @@ import { amountText } from '../features/transaction-list/amount'
 import { dayLabel } from '../features/transaction-list/days'
 import { openLancamentosWith } from '../features/transaction-list/preset'
 import { go } from '../nav'
-import { useHideCornerNino } from '../nino/presence'
 import { queryClient, useAccounts, useCategories, useDashboard } from '../queries'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
@@ -151,9 +150,6 @@ export function Inicio() {
   const noAccounts = accounts?.length === 0
   const dashboard = useDashboard(period, today, saved.isFetched && !!accounts && !noAccounts)
   const data = dashboard.data
-
-  // O convite já traz o Nino grande; o do canto sai enquanto ele estiver na tela.
-  useHideCornerNino(noAccounts)
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
 

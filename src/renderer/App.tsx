@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'motion/react'
 import { SavedMotionPref } from './features/settings/motionPref'
 import { QuickEntry } from './features/transaction-form/QuickEntry'
 import { useNav, type Screen } from './nav'
-import { NinoCorner } from './nino/NinoCorner'
 import { Configuracoes } from './screens/Configuracoes'
 import { Contas } from './screens/Contas'
 import { Inicio } from './screens/Inicio'
@@ -70,7 +69,6 @@ function Shell() {
               </motion.div>
             </AnimatePresence>
           </div>
-          <NinoCorner />
         </main>
       </div>
       <QuickEntry />

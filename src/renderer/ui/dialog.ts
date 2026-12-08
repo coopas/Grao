@@ -1,8 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
 
 // Comportamento comum de Drawer e Modal: Esc fecha só a janela do topo, foco preso,
-// foco devolvido ao fechar e pilha de janelas abertas (o Nino some enquanto houver
-// alguma; atalhos globais, como Ctrl+B, ficam parados).
+// foco devolvido ao fechar e pilha de janelas abertas (atalhos globais,
+// como Ctrl+B, ficam parados enquanto houver alguma).
 
 const stack: symbol[] = []
 const listeners = new Set<() => void>()

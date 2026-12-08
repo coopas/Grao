@@ -33,8 +33,7 @@
   overflow: hidden;
 }
 
-/* Rolagem. A margem direita da tela (--content-pad-right) deixa a coluna do Nino livre
-   de cima a baixo, e a barra de rolagem termina acima dele. */
+/* Rolagem. */
 .scroll {
   flex: 1;
   min-width: 0;
@@ -42,10 +41,6 @@
   overflow-x: hidden;
   /* Espaço da barra de rolagem sempre reservado: o topo da tela não pula quando ela aparece. */
   scrollbar-gutter: stable;
-}
-
-.scroll::-webkit-scrollbar-track {
-  margin: var(--s-4) 0 calc(2 * var(--nino-inset) + var(--nino-disc));
 }
 
 .screen {

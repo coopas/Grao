@@ -68,7 +68,6 @@
   --field: rgba(255, 255, 255, 0.55);
   --field-focus: rgba(255, 255, 255, 0.85);
   --chip: rgba(28, 28, 31, 0.06);
-  --nino-disc-fill: linear-gradient(180deg, #f7f7f9 0%, #ebebee 100%);
 
   /* Poço rebaixado dentro de um painel (lista de contas no menu). */
   --well: rgba(28, 28, 31, 0.035);
@@ -144,15 +143,10 @@
   /* Medidas da casca */
   --titlebar-h: 36px;
   --titlebar-controls-w: 148px;
-  /* Nino do canto: um disco fosco preso ao canto do painel de conteúdo. O conteúdo tem uma
-     margem direita que nunca chega ao disco, então nada (botão, valor, barra de rolagem) passa
-     por baixo dele, rolando ou não. */
-  --nino-size: 56px; /* caixa da arte */
-  --nino-disc: 52px;
-  --nino-inset: 6px; /* do disco até as bordas do painel */
   --scrollbar-w: 10px;
   --content-pad-x: calc(var(--s-8) + var(--s-2));
-  --content-pad-right: calc(2 * var(--nino-inset) + var(--nino-disc) - var(--scrollbar-w));
+  /* A barra de rolagem ocupa --scrollbar-w à direita; descontada, as margens visíveis ficam iguais. */
+  --content-pad-right: calc(var(--content-pad-x) - var(--scrollbar-w));
   /* Fim da página: a última linha sempre pode subir acima dos avisos (embaixo, no centro). */
   --end-clearance: 88px;
   /* Largura das abas de uma coluna em Configurações (Preferências e Backup): a mesma da aba
