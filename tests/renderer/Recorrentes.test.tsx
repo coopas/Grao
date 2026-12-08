@@ -7,7 +7,7 @@ import type { Recurrence } from '../../src/shared/types'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
-  cards: { list: vi.fn() },
+  cards: { list: vi.fn(), choices: vi.fn(), invoices: vi.fn() },
   categories: { list: vi.fn() },
   transactions: { list: vi.fn() },
   recurrences: {
@@ -19,6 +19,10 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
 })
 
+import { addDays, addMonths } from '../../src/shared/dates'
+import { addMonthsToKey } from '../../src/core/cycle'
+import { amountOn, nextOccurrence, occurrences } from '../../src/core/recurrence'
+import { MOTION_MIRROR_KEY, MotionPrefsProvider } from '../../src/renderer/ui/motion'
 import { dueText, relativeDay } from '../../src/renderer/dueText'
 import {
   amountFloor, firstChargeOn, frequencyText, nextChargeText, STATE_LABEL
@@ -96,6 +100,8 @@ beforeEach(() => {
   queryClient.clear()
   api.accounts.list.mockReset().mockResolvedValue(accounts)
   api.cards.list.mockReset().mockResolvedValue([roxinho])
+  api.cards.choices.mockReset().mockResolvedValue({ ok: true, value: { rule: '2026-12', options: [] } })
+  api.cards.invoices.mockReset().mockResolvedValue({ ok: true, value: [] })
   api.categories.list.mockReset().mockResolvedValue(categories)
   api.transactions.list.mockReset().mockResolvedValue({ rows: [], total: 0 })
   for (const fn of Object.values(api.recurrences)) fn.mockReset()
@@ -612,10 +618,10 @@ test('mudar o dia nunca cobra um mês duas vezes nem pula um mês calado', () =>
   // Dia 10 → dia 25, no dia 12/12, com a de 10/12 já cobrada: a nova começa em 25/01.
   const ten = { startDate: '2026-10-10', nextDate: '2027-01-10' }
   expect(moveStart(ten, 25, movePlan({ ...ten, unit: 'mes', every: 1, endDate: null, generatedThrough: '2026-12-12' }, '2026-12-12').floor))
-    .toEqual({ start: '2027-01-25', earlier: null })
+    .toEqual({ start: '2027-01-25', earlier: null, keepUntil: null, shortMonth: null })
   // Dia 25 → dia 5, no dia 12/12, com 25/11 cobrada e 25/12 por vir: dezembro pode entrar agora (05/12) ou ficar sem.
   const twentyFive = { startDate: '2026-10-25', nextDate: '2026-12-25' }
-  expect(moveStart(twentyFive, 5, '2026-12-12')).toEqual({ start: '2027-01-05', earlier: '2026-12-05' })
+  expect(moveStart(twentyFive, 5, '2026-12-12')).toEqual({ start: '2027-01-05', earlier: '2026-12-05', keepUntil: null, shortMonth: null })
 })
 
 const day25 = bill({ startDate: '2026-10-25', amounts: [{ fromDate: '2026-10-25', amountCents: 9_990 }], nextDate: '2026-12-25' })
@@ -716,4 +722,215 @@ test('mudar o dia: fechar a gaveta com a nova por criar deixa um aviso que compl
   expect(await screen.findByText('“Internet” agora cobra a partir de 20 de dezembro')).toBeInTheDocument()
   expect(api.recurrences.create).toHaveBeenCalledTimes(2)
   expect(api.recurrences.end).toHaveBeenCalledTimes(1)
+})
+
+// ---- revisão 2 ----
+
+test('mudar o dia: todo mês é cobrado uma vez só pelas duas juntas, em qualquer par de dias, data e escolha', () => {
+  const dates = ['2026-11-05', '2026-11-30', '2026-12-12', '2026-12-31', '2027-01-31', '2027-02-01', '2027-02-28', '2028-01-31', '2028-02-28', '2028-02-29']
+  let cases = 0
+  for (const today of dates) {
+    for (let oldDay = 1; oldDay <= 31; oldDay++) {
+      const startDate = firstChargeOn(oldDay, '2025-01-01')
+      const sched = { unit: 'mes' as const, every: 1, startDate, endDate: null }
+      const chargeDay = occurrences(sched, today, today).length > 0
+      // Com e sem a de hoje já lançada (só faz diferença num dia de cobrança).
+      for (const todayIn of chargeDay ? [true, false] : [true]) {
+        const generatedThrough = todayIn ? today : addDays(today, -1)
+        const r = { ...sched, generatedThrough, nextDate: nextOccurrence(sched, generatedThrough), state: 'ativa' as const }
+        const plan = movePlan(r, today)
+        for (let newDay = 1; newDay <= 31; newDay++) {
+          const c = moveStart(r, newDay, plan.floor)
+          const last = c.keepUntil ?? plan.lastDate
+          for (const option of c.earlier ? ['agora', 'depois'] : ['única']) {
+            const start = option === 'agora' ? (c.earlier as string) : c.start
+            const label = `${today} ${oldDay}→${newDay} ${todayIn ? 'com' : 'sem'} a de hoje, ${option}`
+            // A nova guarda o dia escolhido (a agenda tira o dia da data de início).
+            expect(Number(start.slice(8, 10)), label).toBe(newDay)
+            const horizon = addMonths(today, 8)
+            const charges = [...occurrences(sched, startDate, last), ...occurrences({ ...sched, startDate: start }, start, horizon)]
+            const perMonth = new Map<string, number>()
+            for (const d of charges) perMonth.set(d.slice(0, 7), (perMonth.get(d.slice(0, 7)) ?? 0) + 1)
+            const skipped = option === 'depois' ? (c.earlier as string).slice(0, 7) : null
+            for (let m = startDate.slice(0, 7); m < horizon.slice(0, 7); m = addMonthsToKey(m, 1)) {
+              expect(perMonth.get(m) ?? 0, `${label}: ${m}`).toBe(m === skipped ? 0 : 1)
+            }
+            cases++
+          }
+        }
+      }
+    }
+  }
+  expect(cases).toBeGreaterThan(9_000)
+})
+
+test('mudar o dia nos meses curtos: a antiga faz a cobrança do mês sem o dia novo, e a nova começa no seguinte', () => {
+  // Dia 20 → 31 em 05/11 (20/10 cobrada, próxima 20/11): novembro não tem 31.
+  const twenty = { unit: 'mes' as const, every: 1, startDate: '2026-08-20', endDate: null, generatedThrough: '2026-11-05', nextDate: '2026-11-20' }
+  const p1 = movePlan(twenty, '2026-11-05')
+  expect(moveStart(twenty, 31, p1.floor)).toEqual({ start: '2026-12-31', earlier: null, keepUntil: '2026-11-20', shortMonth: '2026-11' })
+  // Dia 31 → 30 em 30/11 (a de 30/11 é a do dia 31 preso ao fim do mês). Já lançada: a nova começa em 30/12.
+  const thirtyOne = { unit: 'mes' as const, every: 1, startDate: '2026-01-31', endDate: null }
+  const inToday = { ...thirtyOne, generatedThrough: '2026-11-30', nextDate: '2026-12-31' }
+  expect(moveStart(inToday, 30, movePlan(inToday, '2026-11-30').floor)).toEqual({ start: '2026-12-30', earlier: null, keepUntil: null, shortMonth: null })
+  // Ainda não lançada: a nova cobra hoje mesmo (30/11), a antiga para ontem.
+  const notYet = { ...thirtyOne, generatedThrough: '2026-11-29', nextDate: '2026-11-30' }
+  const p2 = movePlan(notYet, '2026-11-30')
+  expect(p2.lastDate).toBe('2026-11-29')
+  expect(moveStart(notYet, 30, p2.floor).start).toBe('2026-11-30')
+  // Dia 30 → 31 em 31/01 (fevereiro em seguida): a antiga faz 28/02, a nova começa em 31/03.
+  const thirty = { unit: 'mes' as const, every: 1, startDate: '2026-10-30', endDate: null, generatedThrough: '2027-01-31', nextDate: '2027-02-28' }
+  expect(moveStart(thirty, 31, movePlan(thirty, '2027-01-31').floor)).toEqual({
+    start: '2027-03-31', earlier: null, keepUntil: '2027-02-28', shortMonth: '2027-02'
+  })
+})
+
+test('dia 20 → 31 em 05/11: a frase diz que a antiga ainda faz novembro, e salvar encerra depois dela', async () => {
+  vi.setSystemTime(new Date(2026, 10, 5, 12))
+  api.recurrences.list.mockResolvedValue([
+    bill({ startDate: '2026-08-20', amounts: [{ fromDate: '2026-08-20', amountCents: 9_990 }], generatedThrough: '2026-11-05', nextDate: '2026-11-20' })
+  ])
+  renderScreen()
+  const form = await moveTo('31')
+  expect(within(form).queryByRole('radio', { name: /também/ })).toBeNull()
+  expect(form).toHaveTextContent(
+    'Ao salvar, “Internet” ainda faz a cobrança de 20 de novembro (novembro não tem dia 31) e depois é encerrada, e o que já foi lançado continua. Uma nova, com estes dados, começa a cobrar em 31 de dezembro.'
+  )
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  expect(api.recurrences.end).toHaveBeenCalledWith(1, '2026-11-20')
+  expect(api.recurrences.create).toHaveBeenCalledWith(expect.objectContaining({ startDate: '2026-12-31' }))
+})
+
+test('data final antes da primeira cobrança no dia novo: diz antes de salvar e não deixa salvar', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ endDate: '2026-12-15' })])
+  renderScreen()
+  const form = await moveTo('20')
+  expect(form).toHaveTextContent(
+    'Esta conta termina em 15 de dezembro, antes da primeira cobrança no novo dia. Se quer parar de cobrar, use Encerrar.'
+  )
+  expect(within(form).getByRole('button', { name: 'Salvar' })).toBeDisabled()
+  expect(api.recurrences.end).not.toHaveBeenCalled()
+})
+
+test('mudar o dia: recusa da nova depois de encerrar a antiga se corrige no formulário, e salvar de novo só cria', async () => {
+  api.recurrences.create.mockResolvedValueOnce({ ok: false, error: 'O nome é inválido.', codes: ['nome'] })
+  renderScreen()
+  const form = await moveTo('20')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  expect(await within(form).findByText('Dê um nome (até 60 caracteres)')).toBeInTheDocument()
+  expect(form).toHaveTextContent('já foi encerrada')
+  const name = within(form).getByLabelText('Descrição')
+  await userEvent.clear(name)
+  await userEvent.type(name, 'Fibra')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(api.recurrences.create).toHaveBeenCalledTimes(2))
+  expect(api.recurrences.create).toHaveBeenLastCalledWith(expect.objectContaining({ description: 'Fibra' }))
+  expect(api.recurrences.end).toHaveBeenCalledTimes(1)
+  expect(await screen.findByText('“Internet” agora cobra a partir de 20 de dezembro')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Mudar o dia ou onde cobra' })).toBeNull()
+})
+
+test('cobrar o mês agora com um valor novo marcado entre a data atrasada e hoje: cada mês cobra o que a antiga cobraria', async () => {
+  const old = bill({
+    startDate: '2026-10-25', nextDate: '2026-12-25',
+    amounts: [{ fromDate: '2026-10-25', amountCents: 9_990 }, { fromDate: '2026-12-06', amountCents: 12_990 }]
+  })
+  api.recurrences.list.mockResolvedValue([old])
+  api.recurrences.create.mockResolvedValue(ok(asRecurrence(bill({ id: 9 }))))
+  renderScreen()
+  const form = await moveTo('5')
+  await userEvent.click(within(form).getByRole('button', { name: 'Salvar' }))
+  // A cobrança de 05/12 vale o preço de 05/12; o valor marcado para 06/12 passa a valer de amanhã (09/12).
+  await waitFor(() => expect(api.recurrences.changeAmount).toHaveBeenCalledWith(9, '2026-12-09', 12_990))
+  const created = api.recurrences.create.mock.calls[0][0]
+  expect(created).toMatchObject({ startDate: '2026-12-05', amountCents: 9_990 })
+  const newAmounts = [{ fromDate: created.startDate, amountCents: created.amountCents }, { fromDate: '2026-12-09', amountCents: 12_990 }]
+  // De janeiro em diante, o que a nova cobra em cada mês é o que a antiga cobraria.
+  for (let k = 1; k <= 6; k++) {
+    const month = addMonthsToKey('2026-12', k)
+    const end = addDays(addMonths(`${month}-01`, 1), -1)
+    const newDate = occurrences({ unit: 'mes', every: 1, startDate: '2026-12-05', endDate: null }, `${month}-01`, end)[0]
+    const oldDate = occurrences({ unit: 'mes', every: 1, startDate: '2026-10-25', endDate: null }, `${month}-01`, end)[0]
+    expect(amountOn(newAmounts, newDate)).toBe(amountOn(old.amounts, oldDate))
+  }
+})
+
+test('cobrar o mês agora no cartão diz se a fatura já fechou ou já está paga, com as palavras do lançamento', async () => {
+  const onCard = bill({ accountId: null, cardId: 2, auto: true, startDate: '2026-10-25', amounts: [{ fromDate: '2026-10-25', amountCents: 5_590 }], nextDate: '2026-12-25' })
+  api.recurrences.list.mockResolvedValue([onCard])
+  api.cards.choices.mockResolvedValue({
+    ok: true, value: { rule: '2026-12', options: [{ closeMonth: '2026-12', closingDate: '2026-12-03', dueDate: '2026-12-15' }] }
+  })
+  api.cards.invoices.mockResolvedValue({ ok: true, value: [{ id: 11, cardId: 2, closeMonth: '2026-12', closingDate: '2026-12-03', dueDate: '2026-12-15', state: 'fechada' }] })
+  renderScreen()
+  const form = await moveTo('2')
+  const now = within(form).getByRole('radio', { name: /^Cobrar dezembro também/ })
+  await waitFor(() =>
+    expect(now).toHaveTextContent(
+      'Entra agora, com data de 2 de dezembro: R$ 55,90, na fatura que vence em 15 de dezembro. Essa fatura já fechou: o total dela muda.'
+    )
+  )
+})
+
+test('cobrar o mês agora no cartão, numa fatura já paga', async () => {
+  api.recurrences.list.mockResolvedValue([
+    bill({ accountId: null, cardId: 2, auto: true, startDate: '2026-10-25', amounts: [{ fromDate: '2026-10-25', amountCents: 5_590 }], nextDate: '2026-12-25' })
+  ])
+  api.cards.choices.mockResolvedValue({
+    ok: true, value: { rule: '2026-12', options: [{ closeMonth: '2026-12', closingDate: '2026-12-03', dueDate: '2026-12-15' }] }
+  })
+  api.cards.invoices.mockResolvedValue({ ok: true, value: [{ id: 11, cardId: 2, closeMonth: '2026-12', closingDate: '2026-12-03', dueDate: '2026-12-15', state: 'paga' }] })
+  renderScreen()
+  const form = await moveTo('2')
+  await waitFor(() =>
+    expect(within(form).getByRole('radio', { name: /^Cobrar dezembro também/ })).toHaveTextContent(
+      'Essa fatura já foi paga: com esta compra, ela volta a ter o que pagar.'
+    )
+  )
+})
+
+test('as que ainda não começaram contam à parte, e a linha de atenção diz "já entrou neste mês"', async () => {
+  api.recurrences.list.mockResolvedValue([
+    internet,
+    bill({ id: 3, description: 'Academia', startDate: '2027-01-05', generatedThrough: null, nextDate: '2027-01-05', monthCents: 0 }),
+    bill({ id: 6, description: 'Água', state: 'pausada', attention: true, pausedReason: 'x', monthCents: 18_000 })
+  ])
+  renderScreen()
+  const summary = await screen.findByRole('region', { name: 'Neste mês' })
+  expect(summary).toHaveTextContent('1 cobrando')
+  expect(summary).toHaveTextContent('1 começa em janeiro')
+  const water = screen.getByRole('button', { name: 'Água' }).closest('li') as HTMLElement
+  expect(water).toHaveTextContent('já entrou neste mês R$ 180,00')
+})
+
+test('com movimento reduzido, as encerradas abrem sem animar a altura', async () => {
+  localStorage.setItem(MOTION_MIRROR_KEY, 'true')
+  api.recurrences.list.mockResolvedValue([bill({ state: 'encerrada', endDate: '2026-11-30', nextDate: null })])
+  render(
+    <MotionPrefsProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <Recorrentes />
+        </ToastProvider>
+      </QueryClientProvider>
+    </MotionPrefsProvider>
+  )
+  await userEvent.click(await screen.findByRole('button', { name: /Encerradas \(1\)/ }))
+  const list = document.getElementById('contas-fixas-encerradas') as HTMLElement
+  expect(list.style.height).toBe('')
+  delete document.documentElement.dataset.reducedMotion
+})
+
+test('sem movimento reduzido, as encerradas abrem animando a altura', async () => {
+  api.recurrences.list.mockResolvedValue([bill({ state: 'encerrada', endDate: '2026-11-30', nextDate: null })])
+  renderScreen()
+  await userEvent.click(await screen.findByRole('button', { name: /Encerradas \(1\)/ }))
+  const list = document.getElementById('contas-fixas-encerradas') as HTMLElement
+  expect(list.style.height).not.toBe('')
+})
+
+test('dia 31 → 29 em 31/01, com a de hoje ainda por lançar: janeiro entra agora (29/01), sem pergunta, porque "depois" pularia fevereiro também', () => {
+  const r = { unit: 'mes' as const, every: 1, startDate: '2026-10-31', endDate: null, generatedThrough: '2027-01-30', nextDate: '2027-01-31' }
+  const plan = movePlan(r, '2027-01-31')
+  expect(moveStart(r, 29, plan.floor)).toEqual({ start: '2027-01-29', earlier: null, keepUntil: null, shortMonth: null })
 })

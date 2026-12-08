@@ -58,7 +58,16 @@ export function Recorrentes() {
   const monthTotal = (list ?? []).filter((r) => r.kind === 'despesa').reduce((sum, r) => sum + r.monthCents, 0)
   const next = fixed.find((r) => r.state === 'ativa' && r.nextDate !== null)
   // Cobrando: ativas que cobram neste mês ou têm a próxima pela frente. As que pedem atenção contam à parte.
-  const activeCount = fixed.filter((r) => r.state === 'ativa' && (r.monthCents > 0 || r.nextDate !== null)).length
+  // As que ainda não começaram contam à parte ("1 começa em janeiro").
+  const notStarted = fixed.filter((r) => r.state === 'ativa' && r.startDate > today)
+  const activeCount = fixed.filter((r) => r.state === 'ativa' && r.startDate <= today && (r.monthCents > 0 || r.nextDate !== null)).length
+  const startMonths = [...new Set(notStarted.map((r) => MONTH.format(localDate(r.startDate))))]
+  const notStartedText =
+    notStarted.length === 0
+      ? null
+      : startMonths.length === 1
+        ? `${notStarted.length} ${notStarted.length === 1 ? 'começa' : 'começam'} em ${startMonths[0]}`
+        : `${notStarted.length} ainda não começaram`
   const pausedCount = fixed.filter((r) => r.state === 'pausada' && !r.attention).length
   const attentionCount = fixed.filter((r) => r.attention).length
 
@@ -140,6 +149,7 @@ export function Recorrentes() {
                   </span>
                   <span className={styles.factSub}>
                     {[
+                      notStartedText,
                       attentionCount > 0 ? `${attentionCount} ${attentionCount === 1 ? 'precisa' : 'precisam'} de atenção` : null,
                       pausedCount > 0 ? `${pausedCount} ${pausedCount === 1 ? 'pausada' : 'pausadas'}` : null,
                       ended.length > 0 ? `${ended.length} ${ended.length === 1 ? 'encerrada' : 'encerradas'}` : null
@@ -301,7 +311,7 @@ function BillRow({ bill, accounts, cards, categories, today, onOpen }: RowContex
         </span>
         {(bill.monthCents > 0 || inToday) && (
           <span className={styles.month}>
-            neste mês {formatBRL(bill.monthCents)}
+            {bill.attention ? 'já entrou neste mês' : 'neste mês'} {formatBRL(bill.monthCents)}
             {inToday ? ' · já entrou hoje' : ''}
           </span>
         )}

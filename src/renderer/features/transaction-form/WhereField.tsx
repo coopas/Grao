@@ -78,7 +78,7 @@ const monthWord = (d: ISODate) => {
 }
 
 /** O que dizer de uma fatura já fechada ou paga (a compra, ou o estorno, entra nela assim mesmo). */
-function stateNote(view: InvoiceView | undefined, closingDate: ISODate, today: ISODate, refund: boolean): string | null {
+export function stateNote(view: InvoiceView | undefined, closingDate: ISODate, today: ISODate, refund: boolean): string | null {
   if (view?.state === 'paga') {
     return refund
       ? 'Essa fatura já foi paga: este estorno abate a fatura assim mesmo.'
