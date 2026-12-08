@@ -734,6 +734,8 @@ test('mês sem nada: aviso calmo com o lançamento rápido', async () => {
   for (let i = 0; i < 2; i++) await userEvent.click(screen.getByRole('button', { name: 'Próximo mês' }))
   await grid('Fevereiro de 2027')
   expect(await screen.findByText('Nada marcado neste mês')).toBeInTheDocument()
+  // Um botão de lançar só: o do convite (o "Lançar" do topo sai enquanto o mês está vazio).
+  expect(screen.queryByRole('button', { name: 'Lançar' })).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Lançar neste mês' }))
   expect(entry.openQuickEntry).toHaveBeenCalledWith({ date: '2027-02-01' })
 })

@@ -11,13 +11,18 @@ import { invoiceTitle } from '../invoice/invoiceText'
 import { HomeBlock, MoreLink, type BlockState } from './HomeBlock'
 import styles from './Home.module.css'
 
+/** Quantos cartões o Início mostra; o resto fica em "Ver todos (N)". */
+const SHOWN_MAX = 3
+
 /**
  * "Cartões" no Início: por cartão ativo, o que ele deve hoje, a fatura a pagar com o vencimento, o limite
  * disponível e o que foi pago a mais ("Adiantado", "Crédito"). Cada um abre o cartão. A fatura aberta não é
- * conta a vencer: o devido dela já está no número do cartão.
+ * conta a vencer: o devido dela já está no número do cartão. No máximo três, os que devem primeiro (na ordem
+ * da lista); com mais, o atalho diz quantos são.
  */
 export function CardsOwed({ cards, state, className }: { cards: CardSummary[]; state: BlockState; className?: string }) {
   const active = cards.filter((c) => !c.archived)
+  const shown = [...active.filter((c) => owedToday(c) > 0), ...active.filter((c) => owedToday(c) === 0)].slice(0, SHOWN_MAX)
   return (
     <HomeBlock
       title="Cartões"
@@ -31,12 +36,12 @@ export function CardsOwed({ cards, state, className }: { cards: CardSummary[]; s
             go('cartoes')
           }}
         >
-          Ver cartões
+          {active.length > SHOWN_MAX ? `Ver todos (${active.length})` : 'Ver cartões'}
         </MoreLink>
       }
     >
       <ul className={styles.cardRows}>
-        {active.map((card) => (
+        {shown.map((card) => (
           <CardRow key={card.id} card={card} />
         ))}
       </ul>

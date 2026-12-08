@@ -112,6 +112,7 @@ export function Recorrentes() {
         title="Contas fixas"
         subtitle="O que cobra sozinho todo mês, até você parar"
         actions={list && list.length > 0 ? newButton : undefined}
+        launch={list && list.length === 0 ? 'secondary' : 'primary'}
       />
 
       {isError && <p className={styles.notice}>Não foi possível carregar as contas fixas.</p>}

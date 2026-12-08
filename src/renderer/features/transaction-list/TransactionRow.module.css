@@ -253,6 +253,26 @@
   .meta > .badge {
     flex: none;
   }
+
+  /* Na linha estreita os detalhes são categoria · onde (e os selos curtos): sem etiquetas nem "fatura de…",
+     que só cortariam os outros em pedaços. */
+  .meta > .tag,
+  .meta > .invoice {
+    display: none;
+  }
+
+  /* O "onde" do cartão é flex (a arte e o nome): as reticências ficam no texto de dentro, que é bloco. */
+  .meta > .where {
+    display: flex;
+    overflow: hidden;
+  }
+
+  .whereText {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .payShort {
@@ -275,4 +295,12 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s-1);
+}
+
+.where > :global(*) {
+  flex: none;
+}
+
+.where > .whereText {
+  flex: 0 1 auto;
 }

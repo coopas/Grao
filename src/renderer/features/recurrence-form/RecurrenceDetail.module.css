@@ -118,7 +118,8 @@
   align-items: center;
 }
 
-.overdue {
+/* Mais específico que `.facts dd` (senão a cor do valor vence e o pendente vencido sai preto). */
+.facts dd.overdue {
   color: var(--negative);
 }
 

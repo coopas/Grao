@@ -214,6 +214,7 @@ test('vazio: arte, uma frase, exemplos quietos e "Nova conta fixa"', async () =>
   expect(await screen.findByText('Nenhuma conta fixa ainda')).toBeInTheDocument()
   expect(screen.getByText(/internet, streaming, academia/i)).toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: 'Nova conta fixa' })).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Lançar' }).className).not.toMatch(/primary/)
 })
 
 // ---- formulário ----
@@ -401,6 +402,23 @@ test('cobrança que ficou pendente e venceu: dita na linha e no detalhe da conta
   expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'pendente' }))
   const drawer = await openBill('Internet')
   expect(within(drawer).getByText('Pendente').closest('div')).toHaveTextContent('Uma cobrança pendente venceu há 25 dias')
+})
+
+test('cobranças vencidas: lê só até ontem e todas as páginas (a de uma conta fixa na segunda página também conta)', async () => {
+  const row = (id: number, date: string, recurrence: number | null) => ({
+    id, kind: 'despesa', status: 'pendente', date, amountCents: 1_000, accountId: 1, cardId: null, destAccountId: null, destCardId: null,
+    invoiceId: null, invoiceMoved: false, installment: null, recurrence: recurrence === null ? null : { id: recurrence, date }, categoryId: 5,
+    description: 'Avulso', notes: '', tags: []
+  })
+  const all = [...Array.from({ length: 100 }, (_, i) => row(1000 - i, '2026-12-07', null)), row(60, '2026-11-13', 1)]
+  api.transactions.list.mockImplementation(async (f: { offset?: number; limit?: number }) => {
+    const offset = f?.offset ?? 0
+    return { rows: all.slice(offset, offset + (f?.limit ?? 100)), total: all.length }
+  })
+  renderScreen()
+  expect(await screen.findByText('uma cobrança pendente venceu há 25 dias')).toBeInTheDocument()
+  expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'pendente', to: '2026-12-07' }))
+  expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ offset: 100 }))
 })
 
 test('mudar o dia encerra a antiga e cria a nova num passo só, dizendo de quando', async () => {

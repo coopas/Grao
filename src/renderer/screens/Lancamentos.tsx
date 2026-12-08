@@ -24,6 +24,7 @@ import { Modal } from '../ui/Modal'
 import { Picker, type PickerOption } from '../ui/Picker'
 import { useToast } from '../ui/Toast'
 import { useToday } from '../today'
+import { go } from '../nav'
 import { markedPaidText, markPaidLabel } from '../features/transaction-list/paidWords'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Lancamentos.module.css'
@@ -390,6 +391,13 @@ export function Lancamentos() {
 
   const loaded = list.isSuccess && !list.isPlaceholderData
   const nothingAtAll = anyTx.data?.total === 0
+  // Sem nenhuma conta, o convite aponta primeiro para criar uma.
+  const noAccounts = accounts?.length === 0
+  // Um botão principal só: o vazio que convida a lançar tira o "Lançar" do topo; o que convida a outra coisa
+  // (criar uma conta, limpar os filtros) o deixa secundário.
+  const emptyFiltered = !nothingAtAll && loaded && total === 0
+  const launch: 'primary' | 'secondary' | 'none' =
+    nothingAtAll && noAccounts ? 'secondary' : nothingAtAll || (emptyFiltered && pills.length === 0) ? 'none' : emptyFiltered ? 'secondary' : 'primary'
   const monthName = monthLabel(month)
   const shownName = range ? rangeLabel(range) : monthName.toLowerCase()
   const stepMonth = (n: number) => {
@@ -399,15 +407,19 @@ export function Lancamentos() {
 
   return (
     <>
-      <ScreenHeader title="Lançamentos" subtitle="Entradas, saídas e transferências" />
+      <ScreenHeader title="Lançamentos" subtitle="Entradas, saídas e transferências" launch={launch} />
 
       {nothingAtAll ? (
         <EmptyState
           art="vazios/sem-lancamentos"
           fallbackIcon={ReceiptText}
           title="Nenhum lançamento ainda"
-          text="Registre um gasto, uma entrada ou uma transferência; Ctrl+N abre o lançamento rápido de qualquer tela."
-          action={{ label: 'Lançar', icon: Plus, onClick: () => openQuickEntry() }}
+          text={
+            noAccounts
+              ? 'Comece pela sua primeira conta: depois, registre um gasto, uma entrada ou uma transferência; Ctrl+N abre o lançamento rápido de qualquer tela.'
+              : 'Registre um gasto, uma entrada ou uma transferência; Ctrl+N abre o lançamento rápido de qualquer tela.'
+          }
+          action={noAccounts ? { label: 'Nova conta', icon: Plus, onClick: () => go('contas') } : { label: 'Lançar', icon: Plus, onClick: () => openQuickEntry() }}
         />
       ) : (
         <>

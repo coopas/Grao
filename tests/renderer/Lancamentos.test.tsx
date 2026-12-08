@@ -750,3 +750,19 @@ test('cabeçalho do dia: o total só aparece com receita ou despesa paga (penden
   expect(within(only).getByRole('heading').parentElement).not.toHaveTextContent('R$')
   await waitFor(() => expect(within(paid).getByRole('heading').parentElement).toHaveTextContent('− R$ 86,40'))
 })
+
+describe('estado vazio com um botão principal só', () => {
+  test('nenhum lançamento: só o "Lançar" do convite (o do topo some)', async () => {
+    wrap(<Lancamentos />)
+    expect(await screen.findByText('Nenhum lançamento ainda')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Lançar' })).toHaveLength(1)
+  })
+
+  test('sem nenhuma conta: o convite aponta primeiro para "Nova conta"', async () => {
+    api.accounts.list.mockResolvedValue([])
+    wrap(<Lancamentos />)
+    expect(await screen.findByRole('button', { name: 'Nova conta' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Nova conta' }).className).toMatch(/primary/)
+    expect(screen.getByRole('button', { name: 'Lançar' }).className).not.toMatch(/primary/)
+  })
+})

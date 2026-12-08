@@ -170,7 +170,8 @@ export function Calendario() {
 
   return (
     <>
-      <ScreenHeader title="Calendário" subtitle={summary.next} />
+      {/* O mês vazio já convida a lançar nele: o "Lançar" do topo sai (um botão de lançar só). */}
+      <ScreenHeader title="Calendário" subtitle={summary.next} launch={empty ? 'none' : 'primary'} />
 
       <div className={styles.toolbar}>
         <div className={styles.month} role="group" aria-label="Mês">

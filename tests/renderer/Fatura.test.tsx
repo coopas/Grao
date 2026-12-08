@@ -211,7 +211,7 @@ test('o exemplo do revisor: compra com data futura à parte e a sobra do pagamen
   await pick('Fatura de fevereiro de 2027, prevista')
   const f = await panel('Fatura de fevereiro de 2027')
   expect(f).toHaveTextContent('Pagamento feito na fatura de janeiro de 2027')
-  expect(f).toHaveTextContent('sobra que passou do total da fatura de lá− R$ 50,00')
+  expect(f).toHaveTextContent('o pagamento passou das compras que já contavam na fatura de janeiro de 2027− R$ 50,00')
   expect(f).toHaveTextContent('Previsto até agoraR$ 150,00')
 })
 
@@ -537,6 +537,22 @@ test('aberta só com crédito: "Crédito de", não "Até agora R$ 0,00"', async 
   const j = await panel('Fatura de janeiro de 2027')
   expect(j).toHaveTextContent('Crédito deR$ 50,00')
   expect(j).not.toHaveTextContent('Até agora')
+  // Só crédito: nada a adiantar, e o crédito aparece uma vez só (no destaque, com o que ele faz).
+  expect(within(j).queryByRole('button', { name: 'Adiantar pagamento' })).toBeNull()
+  expect(j).toHaveTextContent('abate as próximas compras')
+  expect(j).not.toHaveTextContent('Estornos e pagamentos lançados nesta fatura')
+  expect(j).not.toHaveTextContent('Crédito para as próximas compras')
+})
+
+test('aberta com compras já cobertas e crédito sobrando: "Crédito de", nunca "Até agora R$ 0,00"', () => {
+  const aberta = { ...jan, purchasesCents: 2_000, countedPurchasesCents: 2_000, ownRemainingCents: 0, dueCents: 0, paymentsCents: 5_000, unallocatedCents: 3_000 }
+  expect(invoiceStatement(aberta, [pagaDez, aberta], '2027-01', '2026-12-15').result).toEqual({ kind: 'credito', label: 'Crédito', cents: 3_000 })
+})
+
+test('para onde foi o abatimento: a frase diz se foi o pagamento ou o estorno que passou das compras', () => {
+  const dezEstorno = { ...pagaDez, allocations: [...pagaDez.allocations, mov('estorno', '2026-12', '2027-01', 1_000)] }
+  const s = invoiceStatement(dezEstorno, [dezEstorno, jan], '2027-01', '2026-12-15')
+  expect(s.sent?.lines.find((l) => l.key === 'para-2027-01-estorno')?.sub).toBe('o estorno passou das compras que já contam nesta fatura')
 })
 
 test('crédito lançado em outra fatura: toda fatura do cartão diz quanto e onde, com o atalho', async () => {

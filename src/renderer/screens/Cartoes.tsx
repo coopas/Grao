@@ -10,8 +10,8 @@ import { dueText } from '../dueText'
 import { dayOf, invoiceTitle } from '../features/invoice/invoiceText'
 import { CardInvoices } from '../features/invoice/InvoiceView'
 import { carriedOverdue } from '../features/invoice/statement'
-import { closeCard, openCard, useCardFocus } from '../nav'
-import { invalidateAll, useCards, useInvoices } from '../queries'
+import { closeCard, go, openCard, useCardFocus } from '../nav'
+import { invalidateAll, useAccounts, useCards, useInvoices } from '../queries'
 import { useToday } from '../today'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
@@ -30,6 +30,9 @@ type DrawerState = null | 'new' | CardSummary
 
 export function Cartoes() {
   const { data: cards, isError } = useCards()
+  // Sem nenhuma conta, o primeiro passo é a conta que paga a fatura.
+  const { data: accounts } = useAccounts()
+  const noAccounts = accounts?.length === 0
   const focus = useCardFocus()
   const toast = useToast()
   const reduced = useReducedMotion()
@@ -89,6 +92,7 @@ export function Cartoes() {
             subtitle="O que você deve em cada cartão"
             // Sempre que a lista chegou; só no vazio total o botão fica no convite do centro (um só).
             actions={cards && cards.length > 0 ? newButton : undefined}
+            launch={cards && cards.length === 0 ? 'secondary' : 'primary'}
           />
 
           {isError && <p className={styles.notice}>Não foi possível carregar os cartões.</p>}
@@ -98,8 +102,16 @@ export function Cartoes() {
               art="vazios/sem-cartoes"
               fallbackIcon={CreditCard}
               title="Nenhum cartão cadastrado"
-              text="Com o limite e os dias de fechamento e vencimento, cada compra cai sozinha na fatura certa."
-              action={{ label: 'Novo cartão', icon: Plus, onClick: () => setDrawer('new') }}
+              text={
+                noAccounts
+                  ? 'Comece pela conta que paga a fatura; depois, com o limite e os dias de fechamento e vencimento, cada compra cai sozinha na fatura certa.'
+                  : 'Com o limite e os dias de fechamento e vencimento, cada compra cai sozinha na fatura certa.'
+              }
+              action={
+                noAccounts
+                  ? { label: 'Nova conta', icon: Plus, onClick: () => go('contas') }
+                  : { label: 'Novo cartão', icon: Plus, onClick: () => setDrawer('new') }
+              }
             />
           )}
 

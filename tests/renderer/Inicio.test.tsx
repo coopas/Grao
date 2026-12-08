@@ -257,6 +257,16 @@ test('cartões: o devido de hoje, a fatura a pagar com o vencimento, o disponív
   expect(navState()).toMatchObject({ screen: 'cartoes', card: { cardId: 2 } })
 })
 
+test('cartões: no máximo três no Início (os que devem primeiro) e "Ver todos (N)"', async () => {
+  const verde = card({ id: 5, name: 'Verde', due: null, position: { owedCents: 0, committedCents: 0, availableCents: 100_000, openMonth: '2027-01' } })
+  api.cards.list.mockResolvedValue([verde, roxinho, laranja, azul])
+  renderInicio()
+  const cards = await block('Cartões')
+  expect(within(cards).getAllByRole('listitem').map((li) => li.getAttribute('aria-label')?.split(' · ')[0])).toEqual(['Roxinho', 'Laranjinha', 'Verde'])
+  await userEvent.click(within(cards).getByRole('button', { name: 'Ver todos (4)' }))
+  expect(navState()).toMatchObject({ screen: 'cartoes' })
+})
+
 test('cartões: crédito só com sobra que não abateu nada', async () => {
   api.cards.list.mockResolvedValue([{ ...azul, unallocatedCents: 5_000, position: { ...azul.position, owedCents: -11_666 } }])
   renderInicio()
@@ -697,6 +707,7 @@ test('sem conta, o convite traz o Nino grande e nenhum outro', async () => {
   renderInicio()
   await screen.findByText('Comece pela sua primeira conta')
   expect(screen.getAllByRole('img', { name: 'Nino acenando' })).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Lançar' }).className).not.toMatch(/primary/)
 })
 
 test('lançamentos recentes do cartão: compra com o nome do cartão abre o editor; pagamento não tem clique', async () => {

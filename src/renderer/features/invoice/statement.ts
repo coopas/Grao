@@ -134,7 +134,9 @@ export function invoiceStatement(inv: InvoiceView, all: InvoiceView[], openMonth
       lines.push({
         key: `de-${first.fromMonth}-${first.kind}`,
         label: estorno ? `Estorno da ${name(first.fromMonth)}` : `Pagamento feito na ${name(first.fromMonth)}`,
-        sub: newer ? 'estornos e pagamentos abatem primeiro a fatura mais antiga' : 'sobra que passou do total da fatura de lá',
+        sub: newer
+          ? 'estornos e pagamentos abatem primeiro a fatura mais antiga'
+          : `o ${estorno ? 'estorno' : 'pagamento'} passou das compras que já contavam na ${name(first.fromMonth)}`,
         cents: -cents
       })
     }
@@ -183,7 +185,7 @@ export function invoiceStatement(inv: InvoiceView, all: InvoiceView[], openMonth
       sentLines.push({
         key: `para-${first.toMonth}-${first.kind}`,
         label: `Sobra que ${future ? ABATES : 'abateu'} a ${name(first.toMonth)}`,
-        sub: 'o pagamento passou das compras que já contam nesta fatura',
+        sub: `o ${first.kind} passou das compras que já contam nesta fatura`,
         cents: -cents
       })
     }
@@ -206,8 +208,9 @@ export function invoiceStatement(inv: InvoiceView, all: InvoiceView[], openMonth
 }
 
 function resultOf(role: InvoiceRole, inv: InvoiceView, all: InvoiceView[], today: ISODate, sum: number): Statement['result'] {
-  // Só com crédito (nada a pagar, sem compras que contam): o crédito, não "Até agora R$ 0,00" nem "Paga".
-  const onlyCredit = inv.dueCents === 0 && inv.countedPurchasesCents === 0 && inv.unallocatedCents > 0
+  // Com crédito e nada a pagar: o crédito, nunca "Até agora R$ 0,00" nem "Paga" (sem compras que contam; na
+  // aberta, também com as compras já cobertas).
+  const onlyCredit = inv.dueCents === 0 && inv.unallocatedCents > 0 && (inv.countedPurchasesCents === 0 || role === 'aberta')
   if (onlyCredit && role !== 'prevista') return { kind: 'credito', label: 'Crédito', cents: inv.unallocatedCents }
   if (role === 'aberta') return { kind: 'ate-agora', label: 'Até agora', cents: inv.dueCents }
   if (role === 'prevista') return { kind: 'previsto', label: 'Previsto até agora', cents: inv.ownRemainingCents }

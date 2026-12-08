@@ -41,9 +41,9 @@ interface TransactionRowProps {
 function CardName({ card, prefix }: { card: Card | undefined; prefix?: string }) {
   return (
     <span className={styles.where}>
-      {prefix}
+      {prefix && <span className={styles.whereText}>{prefix}</span>}
       <Art name={cardArt(card?.artKey ?? null)} size={16} fallbackIcon={CreditCard} label="" />
-      {card?.name ?? 'Cartão'}
+      <span className={styles.whereText}>{card?.name ?? 'Cartão'}</span>
     </span>
   )
 }
@@ -91,7 +91,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
         <span className={styles.meta}>
           {!isTransfer && categoryName && tx.description && <span>{categoryName}</span>}
           {where && (typeof where === 'string' ? <span>{where}</span> : where)}
-          {invoice && <span>fatura de {dueMonthAbbr(invoice)}</span>}
+          {invoice && <span className={styles.invoice}>fatura de {dueMonthAbbr(invoice)}</span>}
           {tx.installment && (
             <span className={styles.badge} title={`Parcela ${tx.installment.number} de ${tx.installment.count}`}>
               {tx.installment.number}/{tx.installment.count}

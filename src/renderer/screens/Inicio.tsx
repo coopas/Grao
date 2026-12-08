@@ -257,6 +257,8 @@ export function Inicio() {
         actions={
           accounts && !noAccounts ? <Segmented options={PERIODS} value={period} onChange={choose} label="Período" /> : undefined
         }
+        // Sem conta, o convite ("Criar a primeira conta") é o botão principal.
+        launch={noAccounts ? 'secondary' : 'primary'}
       />
 
       {noAccounts && (

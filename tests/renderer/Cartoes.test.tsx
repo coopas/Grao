@@ -95,10 +95,19 @@ async function fillNew(drawer: HTMLElement) {
   await userEvent.click(within(drawer).getByRole('option', { name: /Nubank/ }))
 }
 
-test('sem cartões mostra o vazio com "Novo cartão"', async () => {
+test('sem cartões mostra o vazio com "Novo cartão"; o "Lançar" do topo fica secundário (um só botão principal)', async () => {
   renderCartoes()
   expect(await screen.findByText('Nenhum cartão cadastrado')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Novo cartão' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Novo cartão' }).className).toMatch(/primary/)
+  expect(screen.getByRole('button', { name: 'Lançar' }).className).not.toMatch(/primary/)
+})
+
+test('sem nenhuma conta, o vazio dos cartões aponta primeiro para "Nova conta"', async () => {
+  api.accounts.list.mockResolvedValue([])
+  renderCartoes()
+  expect(await screen.findByRole('button', { name: 'Nova conta' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Nova conta' }).className).toMatch(/primary/)
+  expect(screen.queryByRole('button', { name: 'Novo cartão' })).toBeNull()
 })
 
 test('criar cartão envia centavos e dias', async () => {

@@ -69,10 +69,12 @@ export function InvoicePanel({ invoice, statement, empty, canPay, otherDue, onPa
                   {due.text}
                 </span>
               )}
+              {result.kind === 'credito' && <span className={styles.when}>abate as próximas compras</span>}
               {role === 'aberta' && <span className={styles.when}>{invoiceDates(invoice, today)}</span>}
             </>
           ) : null}
-          {canPay && (
+          {/* Só crédito: não há o que adiantar (o crédito já abate as próximas compras). */}
+          {canPay && result.kind !== 'credito' && (
             <Button
               variant={otherDue || result.kind !== 'falta' ? 'secondary' : 'primary'}
               icon={Wallet}
@@ -152,7 +154,8 @@ export function InvoicePanel({ invoice, statement, empty, canPay, otherDue, onPa
         </ul>
       )}
 
-      {!empty && statement.sent && (
+      {/* Só com o crédito que o destaque já diz, o bloco repetiria o mesmo valor duas vezes: fica de fora. */}
+      {!empty && statement.sent && !(result.kind === 'credito' && statement.sent.lines.every((l) => l.key === 'credito')) && (
         <dl className={styles.sent} aria-label="Estornos e pagamentos lançados nesta fatura">
           <div className={styles.sentHead}>
             <dt>Estornos e pagamentos lançados nesta fatura</dt>
