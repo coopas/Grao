@@ -19,6 +19,10 @@ arquivo no TypeScript e conferia que as linhas são as do último retrato de `ri
 contrário: o que o Rust grava, o TypeScript lê igual. Ela passou pela última vez no commit `f2fb951`; o sha256 do
 arquivo está em `generator/README.txt`.
 
+As diferenças aceitas entre o Rust e estas fixtures (e o que as fixtures não cobrem) estão em
+`docs/decisoes-0.3.md`. Para casos novos, gerados a cada semente contra o TypeScript antigo, veja
+`tools/diferencial/README.md`.
+
 ## Pastas
 
 | Caminho | O que é |

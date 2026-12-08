@@ -211,6 +211,11 @@ valor estranho; o 0.3 recusa em vez de adivinhar.
 
 ## O que os testes garantem (e o que não)
 
+As decisões da troca para o Tauri (diferenças de propósito, riscos conhecidos, em que se apoia "igual ao 0.2")
+estão em [`docs/decisoes-0.3.md`](docs/decisoes-0.3.md); a conferência à mão, em
+[`docs/conferencia-manual.md`](docs/conferencia-manual.md). Depois de mexer na camada de dados, rode também o
+teste diferencial contra o 0.2 ([`tools/diferencial`](tools/diferencial/README.md)).
+
 - **Conformidade com o 0.2.** Antes de o código TypeScript do 0.2 sair, as respostas dele foram
   gravadas em `conformance/`: vetores das regras puras, 141 roteiros com 2 482 chamadas de canal (com
   o retrato das tabelas depois de cada mudança), 6 fluxos de backup e recuperação e 149 arquivos
