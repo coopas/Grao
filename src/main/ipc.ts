@@ -1,13 +1,12 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { periodRange, todayLocal } from '@shared/dates'
-import type { Dashboard, Result } from '@shared/api'
+import { todayLocal } from '@shared/dates'
+import type { Result } from '@shared/api'
 import { bestCopy, FRESH_START_REASONS, type PickResult } from '@shared/backup'
 import { GENERIC_ERROR } from '@shared/limits'
-import { ValidationError } from '@shared/validate'
-import { accountBalance, totalBalance } from '@core/balances'
-import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
+import { AmountDateError, ValidationError } from '@shared/validate'
+import { accountBalance } from '@core/balances'
 import type { Db } from './db/connection'
 import { listAutoBackups } from './backup/auto'
 import { transactionsCsv } from './backup/csv'
@@ -21,11 +20,18 @@ import { createAccount, listAccounts, updateAccount } from './repo/accounts'
 import {
   CategoryInUseError, categoryUsage, createCategory, listCategories, removeCategory, setCategoryArchived, updateCategory
 } from './repo/categories'
-import { InvalidDestinationError, NotFoundError } from './repo/errors'
+import { ExpectedError, InvalidDestinationError, NotFoundError } from './repo/errors'
+import { createCard, getCard, updateCard } from './repo/cards'
+import {
+  changeAmount, createRecurrence, endRecurrence, fromTransaction, generateDue, prepareArchive, prepareUnarchive, removeRecurrence,
+  repairRecurrence, restoreRecurrence, setPaused, settleOccurrence, updateRecurrence
+} from './repo/recurrences'
+import { calendar, cardInvoices, cardSummaries, dashboard, invoiceOptions, recurrenceSummaries } from './views'
 import { getSetting, setSetting } from './repo/settings'
 import { listTagsWithUsage, removeTag, renameTag, TagExistsError } from './repo/tags'
 import {
-  allTransactions, createTransaction, listTags, listTransactions, removeTransaction, restoreTransaction, updateTransaction
+  allTransactions, createTransaction, listTags, listTransactions, moveToInvoice, payInvoice, removeGroup, removeTransaction, restoreMany,
+  restoreTransaction, updateGroup, updateTransaction
 } from './repo/transactions'
 import * as guard from './ipc-guards'
 import { applyTitleBar } from './title-bar'
@@ -37,7 +43,15 @@ const GENERIC = GENERIC_ERROR
 const CODE_TEXT: Record<string, string> = {
   valor: 'o valor precisa ser maior que zero', data: 'a data é inválida', conta: 'a conta é inválida',
   destino: 'a conta de destino é inválida', categoria: 'a categoria é inválida', descricao: 'a descrição é longa demais',
-  nome: 'o nome é inválido', tipo: 'o tipo é inválido', saldo: 'o saldo inicial é inválido', pai: 'a categoria mãe é inválida'
+  nome: 'o nome é inválido', tipo: 'o tipo é inválido', saldo: 'o saldo inicial é inválido', pai: 'a categoria mãe é inválida',
+  cartao: 'o cartão é inválido ou está arquivado', fatura: 'a fatura escolhida não serve para essa data ou esse lançamento',
+  parcelas: 'o número de parcelas é inválido (de 2 a 24, só em compra nova no cartão e com pelo menos 1 centavo por parcela)',
+  limite: 'o limite é inválido', fechamento: 'o dia de fechamento precisa ser de 1 a 31', vencimento: 'o dia de vencimento precisa ser de 1 a 31',
+  arte: 'a arte escolhida não existe', frequencia: 'a frequência é inválida', inicio: 'a data de início é inválida ou antiga demais',
+  fim: 'a data de fim é inválida', arquivado: 'arquivado precisa ser sim ou não',
+  'valor-data': 'o novo valor só pode valer para cobranças que ainda não foram feitas',
+  reparo: 'esta recorrência não precisa de reparo',
+  'frequencia-paga': 'a frequência não pode mudar enquanto houver uma cobrança paga antes do dia; desfaça esse pagamento ou crie outra recorrência'
 }
 
 /**
@@ -53,6 +67,11 @@ function failure(e: unknown, fallback = GENERIC): Result<never> {
     return { ok: false, error: e.message, codes: ['dados-em-risco'] }
   }
   if (e instanceof ReplaceUndoneError) return { ok: false, error: e.message, codes: ['desfeito'] }
+  if (e instanceof AmountDateError) {
+    const [y, m, d] = e.firstAllowed.split('-')
+    const extra = e.codes.includes('valor') ? ` E ${CODE_TEXT.valor}.` : ''
+    return { ok: false, error: `O novo valor só vale para cobranças ainda não feitas: ele pode valer a partir de ${d}/${m}/${y}.${extra}`, codes: e.codes }
+  }
   if (e instanceof ValidationError) {
     const motivos = e.codes.map((c) => CODE_TEXT[c] ?? c).join('; ')
     return { ok: false, error: `Confira os dados: ${motivos}.`, codes: e.codes }
@@ -66,12 +85,33 @@ function failure(e: unknown, fallback = GENERIC): Result<never> {
   if (e instanceof TagExistsError) {
     return { ok: false, error: `Já existe a etiqueta “${e.existing}”. Confirme para juntar as duas.`, codes: ['existe'] }
   }
+  if (e instanceof ExpectedError) return { ok: false, error: e.message, codes: e.codes }
   if (e instanceof NotFoundError) return { ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] }
   if (e instanceof InvalidDestinationError) {
     return { ok: false, error: 'Escolha outra categoria de destino: ela precisa ser do mesmo tipo, não pode ser a própria categoria nem uma subcategoria dela e, para receber subcategorias, precisa ser uma categoria principal.', codes: ['destino'] }
   }
   console.error('ipc:', e)
   return { ok: false, error: fallback }
+}
+
+/** Troca a mensagem de um código de validação por uma frase própria daquela ação. */
+function explained<T>(fn: () => T, messages: Record<string, string>): T {
+  try {
+    return fn()
+  } catch (e) {
+    if (e instanceof ValidationError && e.codes.length === 1 && messages[e.codes[0]]) throw new ExpectedError(messages[e.codes[0]], e.codes)
+    throw e
+  }
+}
+
+const REPEAT_TEXT: Record<string, string> = {
+  frequencia: 'Este lançamento já se repete: ele já faz parte de uma recorrência.',
+  destino: 'Pagamento de fatura não se repete sozinho. Pague cada fatura quando ela fechar.',
+  cartao: 'Compra parcelada não se repete: as parcelas já estão lançadas.'
+}
+const SETTLE_TEXT: Record<string, string> = {
+  cartao: 'Recorrência no cartão entra sozinha na fatura no dia; não há o que pagar antes.',
+  data: 'Confira as datas: a ocorrência precisa ser uma cobrança futura ainda não lançada, e o pagamento, de hoje ou antes.'
 }
 
 /** Para chamadas que devolvem um Result. */
@@ -98,30 +138,70 @@ function plain<T>(fn: () => T): T {
 export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date()): Record<string, Handler> {
   const today = () => todayLocal(now())
 
+  /** O banco aberto, com as cobranças das recorrências em dia (uma consulta quando já está). */
+  const fresh = () => {
+    const db = getDb()
+    generateDue(db, today())
+    return db
+  }
+
+  /**
+   * Arquivar ou desarquivar conta, cartão ou categoria. Antes de arquivar, a geração cobra o que vence até hoje
+   * com a referência ainda ativa (`prepareArchive`); antes de desarquivar, anda o cursor das bloqueadas sem
+   * cobrar o período parado (`prepareUnarchive`); depois de desarquivar, a geração normal cobra o que voltou a
+   * valer (inclusive a cobrança de hoje).
+   */
+  function archiving<T>(archived: boolean | undefined, apply: (db: Db) => T): T {
+    const db = getDb()
+    if (archived === true) prepareArchive(db, today())
+    if (archived === false) prepareUnarchive(db, today())
+    const result = apply(db)
+    if (archived === false) generateDue(db, today())
+    return result
+  }
+
   return {
     'grao:accounts.list': () => plain(() => {
-      const db = getDb()
+      const db = fresh()
       const txs = allTransactions(db)
       const asOf = today()
       return listAccounts(db).map((a) => ({ ...a, balanceCents: accountBalance(a, txs, asOf) }))
     }),
     'grao:accounts.create': (i) => safe(() => createAccount(getDb(), guard.accountInput(i))),
-    'grao:accounts.update': (id, patch) => safe(() => updateAccount(getDb(), guard.id(id), guard.accountPatch(patch))),
+    'grao:accounts.update': (id, patch) => safe(() => {
+      const accountId = guard.id(id)
+      const p = guard.accountPatch(patch)
+      return archiving(p.archived, (db) => updateAccount(db, accountId, p))
+    }),
 
     'grao:categories.list': () => plain(() => listCategories(getDb())),
     'grao:categories.create': (i) => safe(() => createCategory(getDb(), guard.categoryInput(i))),
-    'grao:categories.update': (id, patch) => safe(() => updateCategory(getDb(), guard.id(id), guard.categoryPatch(patch))),
-    'grao:categories.setArchived': (id, archived) =>
-      safe(() => setCategoryArchived(getDb(), guard.id(id), guard.bool(archived, 'arquivada'))),
+    'grao:categories.update': (id, patch) => safe(() => {
+      const categoryId = guard.id(id)
+      const p = guard.categoryPatch(patch)
+      return archiving(p.archived, (db) => updateCategory(db, categoryId, p))
+    }),
+    'grao:categories.setArchived': (id, archived) => safe(() => {
+      const categoryId = guard.id(id)
+      const value = guard.bool(archived, 'arquivada')
+      return archiving(value, (db) => setCategoryArchived(db, categoryId, value))
+    }),
     'grao:categories.usage': (id) => safe(() => categoryUsage(getDb(), guard.id(id))),
     'grao:categories.remove': (id, moveToId) =>
       safe(() => removeCategory(getDb(), guard.id(id), moveToId === undefined ? undefined : guard.id(moveToId, 'categoria de destino'))),
 
-    'grao:transactions.list': (f) => plain(() => listTransactions(getDb(), guard.txFilter(f))),
+    'grao:transactions.list': (f) => plain(() => {
+      const filter = guard.txFilter(f)
+      return listTransactions(fresh(), filter)
+    }),
     'grao:transactions.create': (i) => safe(() => createTransaction(getDb(), guard.transactionInput(i))),
     'grao:transactions.update': (id, i) => safe(() => updateTransaction(getDb(), guard.id(id), guard.transactionInput(i))),
     'grao:transactions.remove': (id) => safe(() => removeTransaction(getDb(), guard.id(id))),
     'grao:transactions.restore': (t) => safe(() => restoreTransaction(getDb(), guard.transaction(t))),
+    'grao:transactions.updateGroup': (id, i) => safe(() => updateGroup(getDb(), guard.id(id), guard.transactionInput(i))),
+    'grao:transactions.removeGroup': (id) => safe(() => removeGroup(getDb(), guard.id(id))),
+    'grao:transactions.restoreMany': (rows) => safe(() => restoreMany(getDb(), guard.transactions(rows))),
+    'grao:transactions.move': (id, direction) => safe(() => moveToInvoice(getDb(), guard.id(id), guard.direction(direction))),
 
     'grao:tags.list': () => plain(() => listTags(getDb())),
     'grao:tags.listWithUsage': () => plain(() => listTagsWithUsage(getDb())),
@@ -129,23 +209,47 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
       safe(() => renameTag(getDb(), guard.tagName(name), guard.tagName(newName, 'novo nome'), guard.flag(merge, 'juntar'))),
     'grao:tags.remove': (name) => safe(() => removeTag(getDb(), guard.tagName(name))),
 
-    'grao:dashboard.get': (kind, ref) => plain((): Dashboard => {
+    'grao:cards.list': () => plain(() => cardSummaries(fresh(), today())),
+    'grao:cards.create': (i) => safe(() => createCard(getDb(), guard.cardInput(i))),
+    'grao:cards.update': (id, patch) => safe(() => {
+      const cardId = guard.id(id)
+      const p = guard.cardPatch(patch)
+      return archiving(p.archived, (db) => updateCard(db, cardId, p, today()))
+    }),
+    'grao:cards.invoices': (cardId) => safe(() => {
+      const id = guard.id(cardId, 'cartão')
+      const db = fresh()
+      return cardInvoices(db, getCard(db, id), today())
+    }),
+    'grao:cards.choices': (cardId, date) => safe(() => invoiceOptions(getDb(), guard.id(cardId, 'cartão'), guard.day(date))),
+    'grao:cards.pay': (p) => safe(() => payInvoice(getDb(), guard.paymentInput(p, today()), today())),
+
+    'grao:recurrences.list': () => plain(() => recurrenceSummaries(fresh(), today())),
+    'grao:recurrences.create': (i) => safe(() => createRecurrence(getDb(), guard.recurrenceInput(i), today())),
+    'grao:recurrences.update': (id, p) => safe(() => updateRecurrence(getDb(), guard.id(id), guard.recurrencePatch(p), today())),
+    'grao:recurrences.setPaused': (id, paused) => safe(() => setPaused(getDb(), guard.id(id), guard.bool(paused, 'pausada'), today())),
+    'grao:recurrences.end': (id, lastDate) =>
+      safe(() => endRecurrence(getDb(), guard.id(id), guard.optionalDate(lastDate, 'última cobrança'), today())),
+    'grao:recurrences.changeAmount': (id, fromDate, amountCents) =>
+      safe(() => changeAmount(getDb(), guard.id(id), guard.day(fromDate, 'a partir de'), guard.cents(amountCents))),
+    'grao:recurrences.repair': (id) => safe(() => repairRecurrence(getDb(), guard.id(id), today())),
+    'grao:recurrences.settle': (id, occurrence, pay) => safe(() => explained(() =>
+      settleOccurrence(getDb(), guard.id(id), guard.day(occurrence, 'ocorrência'), guard.settlement(pay), today()), SETTLE_TEXT)),
+    'grao:recurrences.fromTransaction': (txId, auto) => safe(() => explained(() =>
+      fromTransaction(getDb(), guard.id(txId, 'lançamento'), guard.bool(auto, 'lançar automaticamente'), today()), REPEAT_TEXT)),
+    'grao:recurrences.remove': (id, removeUnpaid) =>
+      safe(() => removeRecurrence(getDb(), guard.id(id), guard.bool(removeUnpaid, 'apagar os pendentes'))),
+    'grao:recurrences.restore': (r) => safe(() => restoreRecurrence(getDb(), guard.recurrenceRemoval(r))),
+
+    'grao:calendar.get': (from, to) => plain(() => {
+      const range = guard.calendarRange(from, to)
+      return calendar(fresh(), range.from, range.to, today())
+    }),
+
+    'grao:dashboard.get': (kind, ref) => plain(() => {
       const k = guard.periodKind(kind)
       const r = guard.isoDate(ref)
-      const db = getDb()
-      const asOf = today()
-      const range = periodRange(k, r)
-      const txs = allTransactions(db) // já vem da mais recente para a mais antiga
-      const accounts = listAccounts(db)
-      return {
-        totalCents: totalBalance(accounts, txs, asOf),
-        ...periodSummary(txs, range),
-        byCategory: spendingByCategory(txs, listCategories(db), range),
-        netWorth: netWorthSeries(accounts, txs, 6, asOf),
-        recent: txs.filter((t) => t.status === 'pago' && t.date <= asOf).slice(0, 6),
-        upcoming: upcoming(txs, asOf, 5),
-        pendingCount: txs.filter((t) => t.status === 'pendente').length
-      }
+      return dashboard(fresh(), k, r, today())
     }),
 
     'grao:settings.get': (key) => plain(() => getSetting(getDb(), guard.settingKey(key))),

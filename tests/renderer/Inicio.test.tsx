@@ -37,6 +37,7 @@ const categories = [
 function dashboard(over: Partial<Dashboard> = {}): Dashboard {
   return {
     totalCents: 1248000,
+    accountsCents: 1248000, cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [], monthToPayCents: 0,
     incomeCents: 620000,
     expenseCents: 391000,
     byCategory: [
@@ -131,6 +132,7 @@ test('só transferência: entradas e saídas ficam em R$ 0,00 e o gráfico avisa
   api.accounts.list.mockResolvedValue(accounts.map((a) => ({ ...a, balanceCents: 0 })))
   api.dashboard.get.mockResolvedValue({
     totalCents: totalBalance(accounts, txs, today),
+    accountsCents: totalBalance(accounts, txs, today), cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [], monthToPayCents: 0,
     ...periodSummary(txs, range),
     byCategory: spendingByCategory(txs, categories as never, range),
     netWorth: netWorthSeries(accounts, txs, 6, today),

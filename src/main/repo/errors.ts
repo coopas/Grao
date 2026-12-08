@@ -13,3 +13,11 @@ export class InvalidDestinationError extends Error {
     this.name = 'InvalidDestinationError'
   }
 }
+
+/** Erro esperado com mensagem própria para a tela e os códigos que a motivaram. */
+export class ExpectedError extends Error {
+  constructor(message: string, public codes: string[]) {
+    super(message)
+    this.name = 'ExpectedError'
+  }
+}

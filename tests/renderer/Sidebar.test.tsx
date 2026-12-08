@@ -31,6 +31,7 @@ const antiga: Row = { id: 3, name: 'Antiga', type: 'poupanca', initialBalanceCen
 function dashboard(over: Partial<Dashboard> = {}): Dashboard {
   return {
     totalCents: 0,
+    accountsCents: 0, cardsOwedCents: 0, cardsCommittedCents: 0, agenda: [], monthToPayCents: 0,
     incomeCents: 620000,
     expenseCents: 391000,
     byCategory: [],

@@ -1,0 +1,163 @@
+import { addDays, periodRange, type ISODate, type PeriodKind } from '@shared/dates'
+import type { CalendarItem, CardSummary, Dashboard, InvoiceChoice, RecurrenceSummary } from '@shared/api'
+import type { Card, InvoiceView, MonthKey, Transaction } from '@shared/types'
+import { totalBalance } from '@core/balances'
+import { cardPosition, cardsOwed, invoiceViews } from '@core/cards'
+import { closingDate, dueDate, invoiceChoices, invoiceMonthFor } from '@core/cycle'
+import {
+  agenda, byAgendaOrder, forecast, monthToPay, netWorthSeries, periodSummary, spendingByCategory, upcoming
+} from '@core/summary'
+import type { Db } from './db/connection'
+import { listAccounts } from './repo/accounts'
+import { cardFlows, ensureInvoice, getCard, invoiceSums, listCards, listInvoices } from './repo/cards'
+import { listCategories } from './repo/categories'
+import { ATTENTION_REASON, listRecurrences } from './repo/recurrences'
+import { allTransactions, listTransactions } from './repo/transactions'
+
+// O que as telas leem de uma vez (painel, cartões, calendário, recorrências), montado de agregados SQL e das
+// regras puras de `core/`. Os totais de cartão vêm de `cardFlows`/`invoiceSums`, nunca das linhas.
+
+/**
+ * Faturas do cartão, com saldo anterior, restante e estado de hoje. Cartão ativo garante a linha da fatura
+ * aberta (a que recebe as compras de hoje), para ela mostrar o saldo que veio da anterior.
+ */
+export function cardInvoices(db: Db, card: Card, today: ISODate): InvoiceView[] {
+  let invoices = listInvoices(db, card.id)
+  if (!card.archived) {
+    const open = invoiceMonthFor(today, card.closingDay, invoices)
+    if (!invoices.some((i) => i.closeMonth === open)) {
+      ensureInvoice(db, card.id, open)
+      invoices = listInvoices(db, card.id)
+    }
+  }
+  return invoiceViews(invoices, invoiceSums(db, card.id), today)
+}
+
+/** Cartões (arquivados inclusive) com posição, fatura aberta e a fechada mais antiga com saldo. */
+export function cardSummaries(db: Db, today: ISODate): CardSummary[] {
+  const flows = cardFlows(db, today)
+  return listCards(db).map((card) => {
+    const views = cardInvoices(db, card, today)
+    const position = cardPosition(card, views, flows, today)
+    return {
+      ...card, position,
+      current: views.find((v) => v.closeMonth === position.openMonth) ?? null,
+      due: views.find((v) => (v.state === 'fechada' || v.state === 'vencida') && v.remainingCents > 0) ?? null
+    }
+  })
+}
+
+/** Fatura em que uma compra em `date` cai e as escolhas (anterior, regra, seguinte). Não grava nada. */
+export function invoiceOptions(db: Db, cardId: number, date: ISODate): { rule: MonthKey; options: InvoiceChoice[] } {
+  const card = getCard(db, cardId)
+  const stored = listInvoices(db, cardId)
+  const { previous, rule, next } = invoiceChoices(date, card.closingDay, stored)
+  const options = [previous, rule, next].map((m): InvoiceChoice => {
+    const s = stored.find((i) => i.closeMonth === m)
+    return s
+      ? { closeMonth: m, closingDate: s.closingDate, dueDate: s.dueDate }
+      : { closeMonth: m, closingDate: closingDate(m, card.closingDay), dueDate: dueDate(m, card) }
+  })
+  return { rule, options }
+}
+
+/** Faturas dos cartões ativos, com o nome do cartão. */
+function activeInvoices(db: Db, cards: Card[], today: ISODate): (InvoiceView & { cardName: string })[] {
+  return cards.filter((c) => !c.archived).flatMap((c) => cardInvoices(db, c, today).map((v) => ({ ...v, cardName: c.name })))
+}
+
+/** Painel: lê os lançamentos uma vez (como antes); os cartões entram por agregados. */
+export function dashboard(db: Db, kind: PeriodKind, ref: ISODate, today: ISODate): Dashboard {
+  const range = periodRange(kind, ref)
+  const txs = allTransactions(db) // já vem da mais recente para a mais antiga
+  const accounts = listAccounts(db)
+  const cards = listCards(db)
+  const invoices = activeInvoices(db, cards, today)
+  const owedAt = (d: ISODate) => cardsOwed(cards, invoices, cardFlows(db, d), d)
+  const cardsNow = owedAt(today)
+  const accountsCents = totalBalance(accounts, txs, today)
+  const recurrences = listRecurrences(db, today)
+  return {
+    totalCents: accountsCents - cardsNow.owedCents,
+    accountsCents,
+    cardsOwedCents: cardsNow.owedCents,
+    cardsCommittedCents: cardsNow.committedCents,
+    ...periodSummary(txs, range),
+    byCategory: spendingByCategory(txs, listCategories(db), range),
+    netWorth: netWorthSeries(accounts, txs, 6, today, (d) => owedAt(d).owedCents),
+    recent: txs.filter((t) => t.status === 'pago' && t.date <= today).slice(0, 6),
+    upcoming: upcoming(txs, today, 5),
+    pendingCount: txs.filter((t) => t.status === 'pendente').length,
+    agenda: agenda({ txs, recurrences, invoices, today, days: 30, limit: 6 }),
+    monthToPayCents: monthToPay({ txs, recurrences, invoices, today })
+  }
+}
+
+/** Ocorrências de recorrência (`id|data`) que já têm linha, com a data da ocorrência em [from, to]. */
+function takenBetween(db: Db, from: ISODate, to: ISODate): Set<string> {
+  const rows = db.all<{ id: number; d: string }>(
+    `SELECT recurrence_id AS id, recurrence_date AS d FROM transactions
+     WHERE recurrence_id IS NOT NULL AND recurrence_date BETWEEN ? AND ?`,
+    from, to
+  )
+  return new Set(rows.map((r) => `${r.id}|${r.d}`))
+}
+
+/** Lançamentos com data em [from, to], em blocos (a faixa já é curta). */
+function rowsBetween(db: Db, from: ISODate, to: ISODate): Transaction[] {
+  const out: Transaction[] = []
+  for (let offset = 0; ; offset += 500) {
+    const { rows } = listTransactions(db, { from, to, limit: 500, offset })
+    out.push(...rows)
+    if (rows.length < 500) return out
+  }
+}
+
+const CALENDAR_ORDER: Record<CalendarItem['type'], number> = { lancamento: 0, previsto: 1, fechamento: 2, fatura: 3 }
+const calendarKey = (i: CalendarItem): number =>
+  i.type === 'lancamento' ? i.tx.id : i.type === 'previsto' ? i.recurrenceId : i.invoiceId
+
+/** Uma fatura sem nada (nem saldo anterior) não marca o calendário. */
+const hasActivity = (v: InvoiceView): boolean =>
+  v.previousCents !== 0 || v.purchasesCents !== 0 || v.creditsCents !== 0 || v.paymentsCents !== 0
+
+/**
+ * Itens dos dias de `from` a `to`: pendentes e cobranças de recorrência já lançadas, ocorrências previstas
+ * (de amanhã em diante) e o fechamento e o vencimento das faturas dos cartões ativos. Consultas limitadas à
+ * faixa, mais a agenda pura das recorrências.
+ */
+export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate): CalendarItem[] {
+  const items: CalendarItem[] = []
+  for (const tx of rowsBetween(db, from, to)) {
+    if (tx.status === 'pendente' || tx.recurrence) items.push({ type: 'lancamento', date: tx.date, tx })
+  }
+  const tomorrow = addDays(today, 1)
+  items.push(...forecast(listRecurrences(db, today), takenBetween(db, from, to), from > tomorrow ? from : tomorrow, to))
+  for (const v of activeInvoices(db, listCards(db), today)) {
+    if (!hasActivity(v)) continue
+    const card = { cardId: v.cardId, cardName: v.cardName, invoiceId: v.id }
+    if (v.closingDate >= from && v.closingDate <= to) items.push({ type: 'fechamento', date: v.closingDate, ...card })
+    if (v.dueDate >= from && v.dueDate <= to) {
+      items.push({ type: 'fatura', date: v.dueDate, ...card, remainingCents: v.remainingCents, state: v.state })
+    }
+  }
+  // Em ordem de data (o calendário não põe vencidos na frente).
+  return items.sort(byAgendaOrder<CalendarItem>('0000-00-00', calendarKey, (i) => CALENDAR_ORDER[i.type]))
+}
+
+/** Recorrências com o total do mês de hoje (o que já foi lançado nele e o que ainda cai nele) e se pedem reparo. */
+export function recurrenceSummaries(db: Db, today: ISODate): RecurrenceSummary[] {
+  const { from, to } = periodRange('mes', today)
+  const charged = new Map(db.all<{ id: number; cents: number }>(
+    `SELECT recurrence_id AS id, SUM(amount_cents) AS cents FROM transactions
+     WHERE recurrence_id IS NOT NULL AND recurrence_date BETWEEN ? AND ? GROUP BY recurrence_id`,
+    from, to
+  ).map((r) => [r.id, r.cents]))
+  const taken = takenBetween(db, from, to)
+  const rest = addDays(today, 1)
+  return listRecurrences(db, today).map((r) => ({
+    ...r,
+    attention: r.pausedReason === ATTENTION_REASON,
+    monthCents: (charged.get(r.id) ?? 0) + forecast([r], taken, rest, to).reduce((n, f) => n + f.amountCents, 0)
+  }))
+}

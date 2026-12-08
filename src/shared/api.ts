@@ -1,12 +1,52 @@
 import type { ISODate, PeriodKind } from './dates'
 import type {
-  Account, Category, Transaction, TransactionInput, TxFilter
+  Account, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Recurrence,
+  RecurrenceInput, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind
 } from './types'
 import type { spendingByCategory } from '../core/summary'
 import type { AutoBackup, PickResult, RecoveryStatus } from './backup'
 
+/** Cartão com a posição de hoje, a fatura aberta e a fechada mais antiga ainda com saldo. */
+export interface CardSummary extends Card {
+  /** Arquivado: tudo zero (não entra no saldo total). */
+  position: CardPosition
+  /** A fatura aberta hoje (a do mês de `position.openMonth`); `null` só em cartão arquivado sem ela. */
+  current: InvoiceView | null
+  /** A fechada (ou vencida) mais antiga com saldo > 0. */
+  due: InvoiceView | null
+}
+/** Uma fatura possível para uma compra (anterior, a da regra ou a seguinte), com as datas. */
+export interface InvoiceChoice { closeMonth: MonthKey; closingDate: ISODate; dueDate: ISODate }
+/** Item de "Próximas contas" e do calendário. */
+export type AgendaItem =
+  | { type: 'lancamento'; date: ISODate; tx: Transaction }
+  | {
+      type: 'previsto'; date: ISODate; recurrenceId: number; kind: TxKind; description: string; amountCents: number
+      accountId: number | null; cardId: number | null; destAccountId: number | null; categoryId: number | null
+      /** Lançada sozinha no dia (automática, ou no cartão); senão vira um pendente. */
+      auto: boolean
+    }
+  | { type: 'fatura'; date: ISODate; cardId: number; cardName: string; invoiceId: number; remainingCents: number; state: InvoiceState }
+export type CalendarItem = AgendaItem | { type: 'fechamento'; date: ISODate; cardId: number; cardName: string; invoiceId: number }
+/** Recorrência com o total do mês corrente: o que já foi cobrado nele mais o que ainda cai nele. */
+export interface RecurrenceSummary extends RecurrenceView {
+  monthCents: number
+  /** "Precisa de atenção" (controle das cobranças inválido ou depois de hoje): parada, motivo em `pausedReason`; sai com `repair`. */
+  attention: boolean
+}
+
 export interface Dashboard {
+  /** Contas − devido nos cartões ativos. */
   totalCents: number; incomeCents: number; expenseCents: number
+  accountsCents: number
+  /** Faturas fechadas não pagas + a aberta (cartões ativos). */
+  cardsOwedCents: number
+  /** Parcelas de faturas futuras; abaixo de zero (estorno futuro) vem como está, a tela mostra zero. */
+  cardsCommittedCents: number
+  /** Até 6: vencidos primeiro, depois por data; pendentes até hoje + 30, previstas e faturas. */
+  agenda: AgendaItem[]
+  /** Ainda a pagar no mês de hoje: despesas pendentes do mês, despesas previstas em conta de amanhã ao fim do mês e o saldo das faturas que vencem no mês. */
+  monthToPayCents: number
   byCategory: ReturnType<typeof spendingByCategory>
   netWorth: { month: string; cents: number }[]      // 6 meses
   recent: Transaction[]                             // 6 últimos pagos
@@ -46,8 +86,60 @@ export interface GraoApi {
     create(i: TransactionInput): Promise<Result<Transaction>>
     update(id: number, i: TransactionInput): Promise<Result<Transaction>>
     remove(id: number): Promise<Result<Transaction>>
-    /** Põe de volta um lançamento devolvido por `remove` ("Desfazer"), aceitando a conta ou categoria arquivada que ele já tinha. */
+    /**
+     * Põe de volta um lançamento devolvido por `remove` ("Desfazer"), aceitando a conta, o cartão ou a categoria
+     * arquivada que ele já tinha. Chamar duas vezes com a mesma linha é seguro enquanto ela voltou com o mesmo
+     * id; se o id já estava ocupado e ela voltou com outro, uma segunda chamada a duplicaria: a tela desliga o
+     * "Desfazer" depois de usá-lo.
+     */
     restore(t: Transaction): Promise<Result<Transaction>>
+    /** "Esta e as próximas" parcelas: valor, descrição, categoria, observação e etiquetas. */
+    updateGroup(id: number, i: TransactionInput): Promise<Result<Transaction[]>>
+    /** Exclui a parcela e as seguintes; devolve o que apagou (para `restoreMany`). */
+    removeGroup(id: number): Promise<Result<Transaction[]>>
+    /** Desfaz `removeGroup` (até 24 linhas); mesmo cuidado de `restore`: usar uma vez por ação. */
+    restoreMany(rows: Transaction[]): Promise<Result<Transaction[]>>
+    /** Para a fatura anterior (-1) ou seguinte (1); parcela move o grupo inteiro. Devolve as linhas movidas. */
+    move(id: number, direction: -1 | 1): Promise<Result<Transaction[]>>
+  }
+  cards: {
+    /** Todos, arquivados inclusive, com posição e faturas de hoje. */
+    list(): Promise<CardSummary[]>
+    create(i: CardInput): Promise<Result<Card>>
+    update(id: number, patch: CardPatch): Promise<Result<Card>>
+    /** Faturas do cartão em ordem de fechamento, com saldo anterior, restante e estado de hoje. */
+    invoices(cardId: number): Promise<Result<InvoiceView[]>>
+    /** Fatura em que uma compra nessa data cai (`rule`) e as três escolhas: anterior, regra e seguinte. */
+    choices(cardId: number, date: ISODate): Promise<Result<{ rule: MonthKey; options: InvoiceChoice[] }>>
+    /** Pagamento (data até hoje, conta ativa); pode ser parcial, adiantado e repetido. */
+    pay(p: PaymentInput): Promise<Result<Transaction>>
+  }
+  recurrences: {
+    list(): Promise<RecurrenceSummary[]>
+    create(i: RecurrenceInput): Promise<Result<Recurrence>>
+    update(id: number, p: RecurrencePatch): Promise<Result<Recurrence>>
+    setPaused(id: number, paused: boolean): Promise<Result<Recurrence>>
+    /** Última cobrança em `lastDate`; `null` reativa. */
+    end(id: number, lastDate: ISODate | null): Promise<Result<Recurrence>>
+    /** Valor novo a partir de `fromDate` (depois da última cobrança; senão `valor-data`); cobranças já feitas nunca mudam. */
+    changeAmount(id: number, fromDate: ISODate, amountCents: number): Promise<Result<Recurrence>>
+    /** Tira do estado "precisa de atenção": volta a cobrar de hoje em diante, sem o período desconhecido. */
+    repair(id: number): Promise<Result<Recurrence>>
+    /** Paga antes do dia uma ocorrência ainda não lançada. */
+    settle(id: number, occurrence: ISODate, pay: { date: ISODate; accountId: number }): Promise<Result<Transaction>>
+    /** "Repetir todo mês" a partir de um lançamento. */
+    fromTransaction(txId: number, auto: boolean): Promise<Result<Recurrence>>
+    /** Exclui; com `removeUnpaid`, apaga também os pendentes dela. Devolve tudo para `restore`. */
+    remove(id: number, removeUnpaid: boolean): Promise<Result<RecurrenceRemoval>>
+    /** Desfaz `remove`. Repetir com o mesmo pacote é seguro (a recorrência volta pelo id, sem duplicar), mas a tela usa uma vez só. */
+    restore(r: RecurrenceRemoval): Promise<Result<Recurrence>>
+  }
+  /** Itens de cada dia de `from` a `to` (até CALENDAR_SPAN_MAX dias), em ordem de data. */
+  calendar: { get(from: ISODate, to: ISODate): Promise<CalendarItem[]> }
+  /** Avisos do processo principal. */
+  events: {
+    /** O dia virou (com o app aberto) e as cobranças do dia novo já foram geradas. Devolve o "parar de ouvir". */
+    onDayChange(listener: (today: ISODate) => void): () => void
   }
   tags: {
     list(): Promise<string[]>

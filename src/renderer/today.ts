@@ -1,15 +1,20 @@
 import { useSyncExternalStore } from 'react'
 import { todayLocal, type ISODate } from '@shared/dates'
 import { queryClient } from './queries'
+import { grao } from './api'
 
 // "Hoje" do app inteiro. Vira à meia-noite local; também confere ao voltar à janela (relógio
 // acertado, computador que dormiu, fuso trocado) e, por garantia, de hora em hora. Quando o dia
 // muda, painel, saldos e listas são relidos (o saldo de hoje passa a contar o que era futuro).
+// O processo principal também avisa a virada (depois de gerar as cobranças do dia novo): o aviso só
+// confere a data, e como `check` relê apenas quando o dia daqui ainda não virou, os dois relógios
+// juntos releem uma vez só.
 
 const MAX_WAIT_MS = 60 * 60 * 1000
 
 let current: ISODate = todayLocal()
 let timer: ReturnType<typeof setTimeout> | undefined
+let stopMain: (() => void) | undefined
 const listeners = new Set<() => void>()
 
 function check(): void {
@@ -40,6 +45,8 @@ function subscribe(listener: () => void): () => void {
     schedule()
     window.addEventListener('focus', check)
     document.addEventListener('visibilitychange', onVisible)
+    // Sem a ponte (testes de tela com uma ponte parcial), só o relógio daqui.
+    stopMain = grao?.events?.onDayChange?.(() => check())
   }
   listeners.add(listener)
   return () => {
@@ -48,6 +55,8 @@ function subscribe(listener: () => void): () => void {
       clearTimeout(timer)
       window.removeEventListener('focus', check)
       document.removeEventListener('visibilitychange', onVisible)
+      stopMain?.()
+      stopMain = undefined
     }
   }
 }

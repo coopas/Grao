@@ -19,3 +19,8 @@ export const INSTALLMENTS_MAX = 24
 export const RECURRENCE_EVERY_MAX = 99
 /** Quanto a data de início pode ficar no passado (evita criar centenas de lançamentos de uma vez). */
 export const RECURRENCE_BACKFILL_DAYS = 366
+
+/** Maior faixa (em dias, contando as duas pontas) que o calendário pede de uma vez: a grade 7×6 com folga. */
+export const CALENDAR_SPAN_MAX = 62
+/** Linhas e ligações que uma exclusão de recorrência devolve para desfazer. */
+export const RESTORE_ROWS_MAX = 5000

@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, powerMonitor, session, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { startAutoBackupTimer } from './backup/auto'
 import { createDataHost, type DataHost } from './data-host'
+import { startDayWatch, type DayWatch } from './day-watch'
 import { atRiskDetail, registerIpc, type BackupUi } from './ipc'
 import { appMenuTemplate } from './app-menu'
 import { artRoot, registerArtProtocol, registerArtScheme } from './art-protocol'
@@ -33,6 +34,33 @@ const appOrigin = {
 
 let host: DataHost | null = null
 let stopAutoBackup: (() => void) | null = null
+let dayWatch: DayWatch | null = null
+/** Aviso de virada do dia para o renderizador (mesmo nome no preload). */
+const DAY_CHANGED = 'grao:day-changed'
+
+/**
+ * Virada do dia com o app aberto: gera as cobranças do dia novo (o DataHost não gera com o banco fechado,
+ * trocando ou em recuperação) e avisa a janela. O renderizador só relê se o `useToday` dele ainda não tiver
+ * virado (as leituras também geram antes), então o aviso e o relógio de lá não releem duas vezes.
+ */
+function watchDay(data: DataHost): void {
+  dayWatch = startDayWatch((today) => {
+    data.generate()
+    const win = mainWindow
+    if (win && !win.isDestroyed()) win.webContents.send(DAY_CHANGED, today)
+  })
+  // Computador acordando ou tela destravada: confere na hora (o relógio do timer pode ter parado no sono).
+  powerMonitor.on('resume', dayWatch.check)
+  powerMonitor.on('unlock-screen', dayWatch.check)
+}
+
+function stopDayWatch(): void {
+  if (!dayWatch) return
+  powerMonitor.removeListener('resume', dayWatch.check)
+  powerMonitor.removeListener('unlock-screen', dayWatch.check)
+  dayWatch()
+  dayWatch = null
+}
 let mainWindow: BrowserWindow | null = null
 
 /** Diálogos nativos do backup, presos à janela do app. */
@@ -155,6 +183,7 @@ if (!app.requestSingleInstanceLock()) {
       data.start()
       host = data
       stopAutoBackup = startAutoBackupTimer(() => data.autoBackup())
+      watchDay(data)
       // Só no roteiro de capturas "recuperacao-risco": mostra o aviso de uma troca que estragou o
       // arquivo (que, de verdade, só aparece depois de falhas de disco que não dá para provocar).
       if (import.meta.env.DEV && SHOTS_DIR && SHOTS_FLOW === 'recuperacao-risco') (await devShots)?.markAtRiskForShots(data, atRiskDetail)
@@ -180,6 +209,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     stopAutoBackup?.()
+    stopDayWatch()
     // A cópia do dia, se ainda faltar (app aberto desde ontem, ou dados criados hoje no primeiro
     // uso). Síncrona: a saída espera só a própria cópia; uma falha é registrada e ignorada.
     host?.autoBackup()

@@ -4,6 +4,8 @@ import type { Db } from './db/connection'
 import { runAutoBackup } from './backup/auto'
 import { listKeptCopies } from './backup/kept'
 import { BACKUPS_DIR, DB_FILE, startup } from './startup'
+import { generateDue } from './repo/recurrences'
+import { todayLocal } from '@shared/dates'
 
 /** Pedido que chegou enquanto o arquivo do banco estava fechado para troca (ou não abriu). */
 export class MaintenanceError extends Error {
@@ -45,6 +47,11 @@ export interface DataHost {
    * saída do app). Falhas são registradas e ignoradas. Devolve o caminho criado, ou `null`.
    */
   autoBackup(): string | null
+  /**
+   * Cobranças das recorrências até hoje (`generateDue`), só com o banco aberto: nunca durante uma troca nem na
+   * recuperação. Falhas são registradas e ignoradas. Devolve quantas linhas criou.
+   */
+  generate(): number
   close(): void
 }
 
@@ -113,6 +120,15 @@ export function createDataHost(dataDir: string, now: () => Date = () => new Date
       } catch (e) {
         console.error('cópia automática:', e)
         return null
+      }
+    },
+    generate() {
+      if (!current) return 0
+      try {
+        return generateDue(current, todayLocal(now()))
+      } catch (e) {
+        console.error('recorrências:', e)
+        return 0
       }
     },
     close

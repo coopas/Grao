@@ -1,6 +1,8 @@
-import { addMonths, monthKey, periodRange, type ISODate } from '@shared/dates'
-import type { Account, Category, Transaction } from '@shared/types'
+import { addDays, addMonths, monthKey, periodRange, type ISODate } from '@shared/dates'
+import type { Account, Category, InvoiceView, RecurrenceView, Transaction } from '@shared/types'
+import type { AgendaItem } from '@shared/api'
 import { totalBalance } from './balances'
+import { amountOn, occurrences } from './recurrence'
 
 export interface Range { from: ISODate; to: ISODate }
 
@@ -58,4 +60,91 @@ export function upcoming(txs: Transaction[], asOf: ISODate, limit: number): Tran
     .filter(t => t.status === 'pendente')
     .sort((a, b) => overdue(a) - overdue(b) || (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id))
     .slice(0, Math.max(0, limit))
+}
+
+type Forecast = Extract<AgendaItem, { type: 'previsto' }>
+
+/**
+ * Ocorrências ainda não lançadas das recorrências ativas em [from, to]: as que já têm linha (`taken`, chaves
+ * `id|data` da ocorrência; inclui as pagas antes do dia) ficam de fora. Em cartão é sempre automática.
+ */
+export function forecast(recurrences: RecurrenceView[], taken: Set<string>, from: ISODate, to: ISODate): Forecast[] {
+  const out: Forecast[] = []
+  if (from > to) return out
+  for (const r of recurrences) {
+    if (r.state !== 'ativa') continue
+    for (const date of occurrences(r, from, to)) {
+      if (taken.has(`${r.id}|${date}`)) continue
+      out.push({
+        type: 'previsto', date, recurrenceId: r.id, kind: r.kind, description: r.description, amountCents: amountOn(r.amounts, date),
+        accountId: r.accountId, cardId: r.cardId, destAccountId: r.destAccountId, categoryId: r.categoryId, auto: r.cardId !== null || r.auto
+      })
+    }
+  }
+  return out
+}
+
+/** Chaves `id|data` das ocorrências que já têm linha. */
+export function takenOccurrences(txs: Transaction[]): Set<string> {
+  const taken = new Set<string>()
+  for (const t of txs) if (t.recurrence) taken.add(`${t.recurrence.id}|${t.recurrence.date}`)
+  return taken
+}
+
+const TYPE_ORDER: Record<AgendaItem['type'], number> = { lancamento: 0, fatura: 1, previsto: 2 }
+const itemKey = (i: AgendaItem): number => (i.type === 'lancamento' ? i.tx.id : i.type === 'fatura' ? i.invoiceId : i.recurrenceId)
+
+/** Vencidos (antes de `today`) primeiro, depois por data; no mesmo dia, lançamentos, faturas e previstas. */
+export function byAgendaOrder<T extends { type: string; date: ISODate }>(today: ISODate, key: (i: T) => number, order: (i: T) => number) {
+  const overdue = (i: T): number => (i.date < today ? 0 : 1)
+  return (a: T, b: T): number =>
+    overdue(a) - overdue(b) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || order(a) - order(b) || key(a) - key(b)
+}
+
+/** Fatura de cartão ativo que pede atenção: fechada ou vencida (sempre com saldo), ou aberta com saldo e vencimento até `end`. */
+const invoiceDue = (v: InvoiceView, end: ISODate): boolean =>
+  v.state === 'fechada' || v.state === 'vencida' || (v.state === 'aberta' && v.remainingCents > 0 && v.dueDate <= end)
+
+/**
+ * "Próximas contas": pendentes até hoje + `days` (vencidos inclusive), ocorrências previstas das recorrências
+ * ativas de amanhã até hoje + `days` e faturas a pagar (`invoices` só de cartões ativos). Vencidos primeiro,
+ * depois por data; no máximo `limit`.
+ */
+export function agenda(input: {
+  txs: Transaction[]; recurrences: RecurrenceView[]; invoices: (InvoiceView & { cardName: string })[]
+  today: ISODate; days: number; limit: number
+}): AgendaItem[] {
+  const { txs, today } = input
+  const end = addDays(today, input.days)
+  const items: AgendaItem[] = []
+  for (const t of txs) if (t.status === 'pendente' && t.date <= end) items.push({ type: 'lancamento', date: t.date, tx: t })
+  items.push(...forecast(input.recurrences, takenOccurrences(txs), addDays(today, 1), end))
+  for (const v of input.invoices) {
+    if (!invoiceDue(v, end)) continue
+    items.push({
+      type: 'fatura', date: v.dueDate, cardId: v.cardId, cardName: v.cardName, invoiceId: v.id, remainingCents: v.remainingCents, state: v.state
+    })
+  }
+  return items.sort(byAgendaOrder<AgendaItem>(today, itemKey, (i) => TYPE_ORDER[i.type])).slice(0, Math.max(0, input.limit))
+}
+
+/**
+ * Ainda a pagar no mês de `today`: despesas pendentes com data no mês, despesas previstas em conta (não no
+ * cartão, que entram pela fatura) de amanhã ao fim do mês e o saldo das faturas que vencem no mês e não
+ * estão pagas. Receitas e transferências não são "a pagar".
+ */
+export function monthToPay(input: {
+  txs: Transaction[]; recurrences: RecurrenceView[]; invoices: InvoiceView[]; today: ISODate
+}): number {
+  const { from, to } = periodRange('mes', input.today)
+  let cents = 0
+  for (const t of input.txs) {
+    if (t.status === 'pendente' && t.kind === 'despesa' && t.date >= from && t.date <= to) cents += t.amountCents
+  }
+  const onAccount = input.recurrences.filter((r) => r.kind === 'despesa' && r.cardId === null)
+  for (const f of forecast(onAccount, takenOccurrences(input.txs), addDays(input.today, 1), to)) cents += f.amountCents
+  for (const v of input.invoices) {
+    if (v.dueDate >= from && v.dueDate <= to && v.state !== 'paga' && v.remainingCents > 0) cents += v.remainingCents
+  }
+  return cents
 }

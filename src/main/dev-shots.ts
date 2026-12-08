@@ -2,6 +2,7 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runBackupShots } from './dev-shots-backup'
+import { runCartoesShots } from './dev-shots-cartoes'
 import { runConfiguracoesShots } from './dev-shots-configuracoes'
 import { runContasShots } from './dev-shots-contas'
 import { runFinalShots } from './dev-shots-final'
@@ -32,6 +33,7 @@ export function runShotFlow(win: BrowserWindow, dir: string, flow: string | unde
   if (flow?.startsWith('lancamentos')) return runLancamentosShots(win, dir, flow)
   if (flow?.startsWith('inicio')) return runInicioShots(win, dir, flow)
   if (flow?.startsWith('final')) return runFinalShots(win, dir, flow)
+  if (flow?.startsWith('cartoes')) return runCartoesShots(win, dir, flow)
   return runShots(win, dir)
 }
 

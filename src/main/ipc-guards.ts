@@ -1,13 +1,18 @@
-import { isISODate, type PeriodKind } from '@shared/dates'
+import { addDays, isISODate, isTxDate, type ISODate, type PeriodKind } from '@shared/dates'
 import { SETTING_KEYS, type AccountInput, type AccountPatch, type CategoryInput, type CategoryPatch, type SettingKey } from '@shared/api'
-import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
-import { NOTES_MAX, SEARCH_MAX, TAG_MAX, TAGS_PER_TX_MAX } from '@shared/limits'
-import { ACCOUNT_TYPES, CATEGORY_KINDS } from '@shared/validate'
+import type {
+  AmountStep, CardInput, CardPatch, Installment, MonthKey, PaymentInput, Recurrence, RecurrenceInput, RecurrencePatch,
+  RecurrenceRemoval, RecurrenceUnit, Transaction, TransactionInput, TxFilter, TxKind, TxStatus
+} from '@shared/types'
+import { CALENDAR_SPAN_MAX, INSTALLMENTS_MAX, NOTES_MAX, RESTORE_ROWS_MAX, SEARCH_MAX, TAG_MAX, TAGS_PER_TX_MAX } from '@shared/limits'
+import { ACCOUNT_TYPES, CATEGORY_KINDS, RECURRENCE_UNITS, ValidationError, isMonthKey } from '@shared/validate'
 import { TITLE_BAR_STATES, type TitleBarState } from './title-bar'
 
 // O renderizador não é confiável: tudo o que chega por IPC passa por aqui antes de tocar o banco.
 // As funções devolvem objetos novos só com as chaves conhecidas e lançam GuardError se a forma estiver errada.
-// Regras de negócio (valor positivo, conta existente...) continuam nos validadores dos repositórios.
+// Regras de negócio (valor positivo, conta existente...) continuam nos validadores dos repositórios: aqui um
+// número precisa ser inteiro (centavos, dias, parcelas, frequência), e a faixa certa é conferida lá, com o
+// código que a tela entende (`valor`, `fechamento`, `parcelas`...).
 
 export const LIMITS = { notes: NOTES_MAX, tag: TAG_MAX, tags: TAGS_PER_TX_MAX, search: SEARCH_MAX, settingKey: 64, settingValue: 4000, text: 200, description: 1000 } as const
 
@@ -48,6 +53,20 @@ function date(v: unknown, what: string): string {
   return v as string
 }
 const nullableId = (v: unknown, what: string): number | null => (v === null || v === undefined ? null : id(v, what))
+/** Inteiro (centavos, dia, parcelas, frequência); a faixa é do validador do repositório. */
+function int(v: unknown, what: string): number {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v)) bad(what)
+  return v as number
+}
+/** Data real na faixa dos lançamentos. */
+function txDate(v: unknown, what: string): ISODate {
+  if (typeof v !== 'string' || !isTxDate(v)) bad(what)
+  return v as ISODate
+}
+function list(v: unknown, what: string, max: number, min = 0): unknown[] {
+  if (!Array.isArray(v) || v.length < min || v.length > max) bad(what)
+  return v as unknown[]
+}
 
 function present(o: Obj, key: string): boolean { return o[key] !== undefined }
 
@@ -105,13 +124,13 @@ function tags(v: unknown): string[] {
   })
 }
 
-export function transactionInput(v: unknown): TransactionInput {
-  const o = obj(v)
+/** Campos comuns ao lançamento novo e ao gravado. */
+function txFields(o: Obj): Omit<TransactionInput, 'invoiceMonth' | 'installments'> {
   return {
     kind: oneOf<TxKind>(o.kind, TX_KINDS, 'tipo'),
     status: oneOf<TxStatus>(o.status, TX_STATUS, 'situação'),
     date: date(o.date, 'data'),
-    amountCents: num(o.amountCents, 'valor'),
+    amountCents: int(o.amountCents, 'valor'),
     accountId: nullableId(o.accountId, 'conta'),
     cardId: nullableId(o.cardId, 'cartão'),
     destAccountId: nullableId(o.destAccountId, 'conta de destino'),
@@ -122,14 +141,158 @@ export function transactionInput(v: unknown): TransactionInput {
   }
 }
 
-/** Lançamento completo, com o id que tinha (para restaurar depois de excluir). */
+/** Lançamento novo ou editado: no cartão, também a fatura escolhida e as parcelas (só ao criar). */
+export function transactionInput(v: unknown): TransactionInput {
+  const o = obj(v)
+  const i: TransactionInput = txFields(o)
+  if (o.invoiceMonth !== undefined) i.invoiceMonth = o.invoiceMonth === null ? null : monthKey(o.invoiceMonth, 'fatura')
+  if (o.installments !== undefined) i.installments = int(o.installments, 'parcelas')
+  return i
+}
+
+function installment(v: unknown): Installment | null {
+  if (v === null || v === undefined) return null
+  const o = obj(v, 'parcela')
+  const count = int(o.count, 'parcelas')
+  const number = int(o.number, 'parcela')
+  if (count < 2 || count > INSTALLMENTS_MAX || number < 1 || number > count) bad('parcela')
+  return { group: id(o.group, 'grupo de parcelas'), number, count }
+}
+
+function recurrenceLink(v: unknown): Transaction['recurrence'] {
+  if (v === null || v === undefined) return null
+  const o = obj(v, 'recorrência')
+  return { id: id(o.id, 'recorrência'), date: txDate(o.date, 'data da recorrência') }
+}
+
+/** Lançamento completo, com o id, a fatura, a parcela e a recorrência que tinha (para restaurar depois de excluir). */
 export function transaction(v: unknown): Transaction {
   const o = obj(v)
-  // As colunas de cartão, parcela e recorrência ainda não chegam pela API (Tarefa 9): ficam vazias.
   return {
-    id: id(o.id), ...transactionInput(o),
-    destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null
+    id: id(o.id), ...txFields(o),
+    destCardId: nullableId(o.destCardId, 'cartão de destino'),
+    invoiceId: nullableId(o.invoiceId, 'fatura'),
+    invoiceMoved: o.invoiceMoved === undefined ? false : bool(o.invoiceMoved, 'fatura movida'),
+    installment: installment(o.installment),
+    recurrence: recurrenceLink(o.recurrence)
   }
+}
+
+/** Linhas devolvidas por uma exclusão em grupo (até INSTALLMENTS_MAX), para desfazer. */
+export function transactions(v: unknown): Transaction[] {
+  return list(v, 'lançamentos', INSTALLMENTS_MAX, 1).map(transaction)
+}
+
+/** Mover para a fatura anterior (-1) ou seguinte (1). */
+export function direction(v: unknown): -1 | 1 {
+  if (v !== -1 && v !== 1) bad('direção')
+  return v as -1 | 1
+}
+
+export function monthKey(v: unknown, what = 'mês'): MonthKey {
+  if (!isMonthKey(v)) bad(what)
+  return v as MonthKey
+}
+
+export function cardInput(v: unknown): CardInput {
+  const o = obj(v)
+  return {
+    name: str(o.name, 'nome', LIMITS.text),
+    limitCents: int(o.limitCents, 'limite'),
+    closingDay: int(o.closingDay, 'dia de fechamento'),
+    dueDay: int(o.dueDay, 'dia de vencimento'),
+    payAccountId: nullableId(o.payAccountId, 'conta que paga'),
+    artKey: o.artKey === undefined ? null : artKey(o.artKey)
+  }
+}
+
+export function cardPatch(v: unknown): CardPatch {
+  const o = obj(v)
+  const p: CardPatch = {}
+  if (present(o, 'name')) p.name = str(o.name, 'nome', LIMITS.text)
+  if (present(o, 'limitCents')) p.limitCents = int(o.limitCents, 'limite')
+  if (present(o, 'closingDay')) p.closingDay = int(o.closingDay, 'dia de fechamento')
+  if (present(o, 'dueDay')) p.dueDay = int(o.dueDay, 'dia de vencimento')
+  if (present(o, 'payAccountId')) p.payAccountId = nullableId(o.payAccountId, 'conta que paga')
+  if (present(o, 'artKey')) p.artKey = artKey(o.artKey)
+  if (present(o, 'archived')) p.archived = bool(o.archived, 'arquivado')
+  return p
+}
+
+/** Pagamento de fatura. Data depois de `today` é recusada aqui também, com o código da validação. */
+export function paymentInput(v: unknown, today: ISODate): PaymentInput {
+  const o = obj(v)
+  const p: PaymentInput = {
+    cardId: id(o.cardId, 'cartão'), invoiceId: id(o.invoiceId, 'fatura'), accountId: id(o.accountId, 'conta'),
+    amountCents: int(o.amountCents, 'valor'), date: txDate(o.date, 'data')
+  }
+  if (p.date > today) throw new ValidationError(['data'])
+  return p
+}
+
+/** Pagamento antecipado de uma ocorrência de recorrência. */
+export function settlement(v: unknown): { date: ISODate; accountId: number } {
+  const o = obj(v)
+  return { date: txDate(o.date, 'data'), accountId: id(o.accountId, 'conta') }
+}
+
+const nullableDate = (v: unknown, what: string): ISODate | null => (v === null || v === undefined ? null : txDate(v, what))
+
+export function recurrencePatch(v: unknown): RecurrencePatch {
+  const o = obj(v)
+  return {
+    kind: oneOf<TxKind>(o.kind, TX_KINDS, 'tipo'),
+    accountId: nullableId(o.accountId, 'conta'),
+    cardId: nullableId(o.cardId, 'cartão'),
+    destAccountId: nullableId(o.destAccountId, 'conta de destino'),
+    categoryId: nullableId(o.categoryId, 'categoria'),
+    description: str(o.description, 'nome', LIMITS.text),
+    notes: str(o.notes ?? '', 'observações', LIMITS.notes),
+    unit: oneOf<RecurrenceUnit>(o.unit, RECURRENCE_UNITS, 'frequência'),
+    every: int(o.every, 'frequência'),
+    startDate: txDate(o.startDate, 'início'),
+    endDate: nullableDate(o.endDate, 'fim'),
+    auto: bool(o.auto, 'lançar automaticamente')
+  }
+}
+
+export function recurrenceInput(v: unknown): RecurrenceInput {
+  return { ...recurrencePatch(v), amountCents: int(obj(v).amountCents, 'valor') }
+}
+
+function amountSteps(v: unknown): AmountStep[] {
+  return list(v, 'valores', RESTORE_ROWS_MAX, 1).map((s) => {
+    const o = obj(s, 'valor')
+    return { fromDate: txDate(o.fromDate, 'data do valor'), amountCents: int(o.amountCents, 'valor') }
+  })
+}
+
+function recurrence(v: unknown): Recurrence {
+  const o = obj(v, 'recorrência')
+  return {
+    id: id(o.id, 'recorrência'), ...recurrencePatch(o),
+    paused: bool(o.paused, 'pausada'),
+    generatedThrough: o.generatedThrough === null || o.generatedThrough === undefined ? null : date(o.generatedThrough, 'cursor'),
+    amounts: amountSteps(o.amounts)
+  }
+}
+
+/** O pacote devolvido por `recurrences.remove`, para desfazer. */
+export function recurrenceRemoval(v: unknown): RecurrenceRemoval {
+  const o = obj(v)
+  return {
+    recurrence: recurrence(o.recurrence),
+    removed: list(o.removed, 'lançamentos', RESTORE_ROWS_MAX).map(transaction),
+    unlinked: list(o.unlinked, 'lançamentos', RESTORE_ROWS_MAX).map((x) => id(x, 'lançamento'))
+  }
+}
+
+/** Faixa do calendário: datas reais, em ordem, de até CALENDAR_SPAN_MAX dias (contando as duas pontas). */
+export function calendarRange(from: unknown, to: unknown): { from: ISODate; to: ISODate } {
+  const f = txDate(from, 'data inicial')
+  const t = txDate(to, 'data final')
+  if (t < f || addDays(f, CALENDAR_SPAN_MAX - 1) < t) bad('período do calendário')
+  return { from: f, to: t }
 }
 
 function count(v: unknown, what: string, min: number): number {
@@ -145,6 +308,8 @@ export function txFilter(v: unknown): TxFilter {
   if (present(o, 'to')) f.to = date(o.to, 'data final')
   if (present(o, 'accountId')) f.accountId = id(o.accountId, 'conta')
   if (present(o, 'categoryId')) f.categoryId = id(o.categoryId, 'categoria')
+  if (present(o, 'cardId')) f.cardId = id(o.cardId, 'cartão')
+  if (present(o, 'invoiceId')) f.invoiceId = id(o.invoiceId, 'fatura')
   if (present(o, 'tag')) f.tag = str(o.tag, 'etiqueta', LIMITS.tag)
   if (present(o, 'kind')) f.kind = oneOf<TxKind>(o.kind, TX_KINDS, 'tipo')
   if (present(o, 'status')) f.status = oneOf<TxStatus>(o.status, TX_STATUS, 'situação')
@@ -173,10 +338,17 @@ export function bool(v: unknown, what: string): boolean {
 
 export function periodKind(v: unknown): PeriodKind { return oneOf<PeriodKind>(v, PERIOD_KINDS, 'período') }
 export function isoDate(v: unknown): string { return date(v, 'data') }
+/** Data opcional (ausente ou nula vira null), na faixa dos lançamentos. */
+export function optionalDate(v: unknown, what = 'data'): ISODate | null { return nullableDate(v, what) }
+/** Data na faixa dos lançamentos. */
+export function day(v: unknown, what = 'data'): ISODate { return txDate(v, what) }
+/** Inteiro (centavos): a faixa é do repositório. */
+export function cents(v: unknown, what = 'valor'): number { return int(v, what) }
 
 export function settingKey(v: unknown): SettingKey {
   const k = str(v, 'chave', LIMITS.settingKey)
-  if (!(SETTING_KEYS as readonly string[]).includes(k)) bad('chave de configuração')
+  // Chaves `interno.*` (contadores dos repositórios) nunca passam pela ponte, nem se entrarem na lista por engano.
+  if (k.startsWith('interno.') || !(SETTING_KEYS as readonly string[]).includes(k)) bad('chave de configuração')
   return k as SettingKey
 }
 export function settingValue(v: unknown): string { return str(v, 'valor', LIMITS.settingValue) }
