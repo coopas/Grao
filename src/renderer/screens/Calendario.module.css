@@ -1,5 +1,6 @@
 /* Barra do mês: o seletor (como em Lançamentos), "Hoje" e o resumo à direita. */
 .toolbar {
+  container: calbar / inline-size;
   display: flex;
   align-items: center;
   gap: var(--s-3);
@@ -74,6 +75,21 @@
   font-size: var(--fs-tiny);
   color: var(--muted);
   white-space: nowrap;
+}
+
+.noteShort {
+  display: none;
+}
+
+/* Barra estreita (menu aberto numa janela pequena): a nota curta, para as duas não se encostarem. */
+@container calbar (max-width: 760px) {
+  .noteLong {
+    display: none;
+  }
+
+  .noteShort {
+    display: inline;
+  }
 }
 
 .retry {
@@ -164,7 +180,26 @@
   padding-block: var(--s-1);
 }
 
-/* Mês vazio, erro: um aviso calmo no meio da grade (a grade continua atrás). */
+/* Mês vazio: a faixa do estado vazio logo embaixo dos dias da semana; as semanas (vazias) cedem a altura dela,
+   e o mês inteiro continua cabendo sem rolar. */
+.emptyRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--calendar-empty-band);
+  border-bottom: 1px solid var(--line);
+  background: var(--well);
+}
+
+.calendar[data-empty] .weeks {
+  height: calc(6 * var(--calendar-week) - var(--calendar-empty-band));
+}
+
+.calendar[data-short][data-empty] .weeks {
+  height: calc(6 * var(--calendar-week-short) - var(--calendar-empty-band));
+}
+
+/* Erro: um aviso calmo no meio da grade (a grade continua atrás). */
 .overlay {
   position: absolute;
   left: 50%;
@@ -181,15 +216,6 @@
   border: 1px solid var(--card-edge);
   box-shadow: var(--shadow-card);
   text-align: center;
-}
-
-.overlayIcon {
-  color: var(--accent);
-}
-
-.overlayTitle {
-  font-size: var(--fs-lead);
-  font-weight: var(--fw-medium);
 }
 
 .overlayText {

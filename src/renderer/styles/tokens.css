@@ -184,6 +184,8 @@
   /* Janela baixa (680): semanas mais baixas, com duas linhas por dia, para as seis caberem sem rolar. */
   --calendar-week-short: 62px;
   --calendar-dot: 6px;
+  /* A faixa do mês vazio (o estado vazio logo embaixo dos dias da semana). */
+  --calendar-empty-band: 136px;
   /* Seletor de mês (nome do mês com largura fixa, as setas não andam) e o aviso no meio da grade. */
   --month-name-w: 156px;
   --calendar-note-w: 360px;

@@ -66,7 +66,7 @@ function periodHint(kind: PeriodKind, today: ISODate): string {
  * vira o menor entre o máximo do token e a largura do bloco dividida por isto.
  */
 function fitEm(cents: number): number {
-  const whole = formatBRL(cents).replace(/^− /, '').replace(/^R\$ /, '').split(',')[0]
+  const whole = formatBRL(cents).replace(/^−\s/, '').replace(/^R\$\s/, '').split(',')[0]
   return 0.6 * whole.length + 1.5 + (cents < 0 ? 0.7 : 0)
 }
 

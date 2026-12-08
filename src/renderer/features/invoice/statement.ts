@@ -167,10 +167,9 @@ export function invoiceStatement(inv: InvoiceView, all: InvoiceView[], openMonth
 }
 
 function resultOf(role: InvoiceRole, inv: InvoiceView, all: InvoiceView[], today: ISODate, sum: number): Statement['result'] {
-  // Aberta só com crédito (nada a pagar, sem compras que contam): o crédito, não "Até agora R$ 0,00".
-  if (role === 'aberta' && inv.dueCents === 0 && inv.countedPurchasesCents === 0 && inv.unallocatedCents > 0) {
-    return { kind: 'credito', label: 'Crédito', cents: inv.unallocatedCents }
-  }
+  // Só com crédito (nada a pagar, sem compras que contam): o crédito, não "Até agora R$ 0,00" nem "Paga".
+  const onlyCredit = inv.dueCents === 0 && inv.countedPurchasesCents === 0 && inv.unallocatedCents > 0
+  if (onlyCredit && role !== 'prevista') return { kind: 'credito', label: 'Crédito', cents: inv.unallocatedCents }
   if (role === 'aberta') return { kind: 'ate-agora', label: 'Até agora', cents: inv.dueCents }
   if (role === 'prevista') return { kind: 'previsto', label: 'Previsto até agora', cents: inv.ownRemainingCents }
   // A fechada a pagar que ainda deve (o saldo das anteriores) diz quanto falta, mesmo com as compras dela cobertas.
@@ -185,9 +184,6 @@ function resultOf(role: InvoiceRole, inv: InvoiceView, all: InvoiceView[], today
       label: next ? `Passou para a ${invoiceName(next, today)}` : 'Passou para a fatura seguinte',
       cents: inv.ownRemainingCents
     }
-  }
-  if (inv.countedPurchasesCents === 0 && inv.unallocatedCents > 0) {
-    return { kind: 'credito', label: 'Crédito', cents: inv.unallocatedCents }
   }
   return { kind: 'paga', label: 'Paga', cents: Math.max(0, sum) }
 }

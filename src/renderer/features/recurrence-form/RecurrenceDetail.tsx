@@ -28,10 +28,12 @@ interface Props {
   onEdit(): void
   onMove(): void
   onClose(): void
+  /** "uma cobrança pendente venceu há 18 dias": cobranças vencidas ainda pendentes (a tela passa). */
+  overdue?: string | null
 }
 
 /** Uma conta fixa por inteiro: quanto, quando, onde, como entra, e as ações com o que cada uma faz. */
-export function RecurrenceDetail({ bill, accounts, cards, categories, onAction, onEdit, onMove, onClose }: Props) {
+export function RecurrenceDetail({ bill, overdue = null, accounts, cards, categories, onAction, onEdit, onMove, onClose }: Props) {
   const today = useToday()
   const where = whereInfo(bill, accounts, cards)
   const art = billArt(bill, categories)
@@ -90,7 +92,13 @@ export function RecurrenceDetail({ bill, accounts, cards, categories, onAction, 
           <dt>Próxima</dt>
           <dd>{when}</dd>
         </div>
-        <div>
+        {overdue && (
+          <div data-tone="vencido">
+            <dt>Pendente</dt>
+            <dd className={styles.overdue}>{capital(overdue)}</dd>
+          </div>
+        )}
+        <div className={styles.centerRow}>
           <dt>Onde</dt>
           <dd className={styles.where}>
             {where.art && <Art name={where.art} size={20} fallbackIcon={where.icon} label="" />}

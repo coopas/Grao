@@ -7,7 +7,7 @@ import styles from './RollingNumber.module.css'
 /** Separa `− R$ 12.480,00` em sinal, inteiro e centavos para tamanhos diferentes. */
 function parts(cents: number): { sign: string; whole: string; fraction: string } {
   const text = formatBRL(Math.round(cents))
-  const match = /^(\u2212 )?R\$ ([\d.]+),(\d{2})$/.exec(text)
+  const match = /^(\u2212\s)?R\$\s([\d.]+),(\d{2})$/.exec(text)
   if (!match) return { sign: '', whole: text, fraction: '' }
   return { sign: match[1] ? '\u2212' : '', whole: match[2], fraction: match[3] }
 }

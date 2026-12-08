@@ -20,10 +20,15 @@ interface PanelProps {
   otherDue: boolean
   onPay(): void
   onSelect(id: number): void
+  /**
+   * As outras faturas do cartão com crédito lançado nelas (`unallocatedCents` > 0): o crédito do cartão dito em
+   * toda fatura, com o atalho para a fatura onde ele está.
+   */
+  creditElsewhere?: InvoiceView[]
 }
 
 /** A fatura escolhida: título, estado, o número em destaque com a ação de pagar e o extrato. */
-export function InvoicePanel({ invoice, statement, empty, canPay, otherDue, onPay, onSelect }: PanelProps) {
+export function InvoicePanel({ invoice, statement, empty, canPay, otherDue, onPay, onSelect, creditElsewhere = [] }: PanelProps) {
   const today = useToday()
   const { result, role } = statement
   const state = stateLabel(invoice, statement)
@@ -87,6 +92,16 @@ export function InvoicePanel({ invoice, statement, empty, canPay, otherDue, onPa
           </button>
         </p>
       )}
+
+      {creditElsewhere.map((v) => (
+        <p key={v.id} className={styles.separate} data-key="credito-cartao">
+          Este cartão tem <span className={styles.amount}>{formatBRL(v.unallocatedCents)}</span> de crédito (lançado na{' '}
+          {invoiceName(v, today)}) — abate as próximas compras.{' '}
+          <button type="button" className={styles.link} onClick={() => onSelect(v.id)}>
+            Ver a fatura
+          </button>
+        </p>
+      ))}
 
       {empty ? (
         <div className={styles.calm}>

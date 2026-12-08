@@ -309,3 +309,12 @@
   white-space: nowrap;
   color: var(--muted);
 }
+
+/* Cobrança que ficou pendente e já venceu: dita na linha, no vermelho dos vencidos. */
+.overdue {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-size: var(--fs-small);
+  color: var(--negative);
+}

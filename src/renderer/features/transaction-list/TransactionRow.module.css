@@ -199,19 +199,59 @@
 }
 
 /* Linha estreita (gaveta do dia, lista da fatura em janela pequena): o meio não tem espaço vazio, e a pílula
-   flutuando cobriria o nome e os detalhes. Ali ela entra no fluxo, antes do valor, só no hover e no foco: o nome
-   encolhe (reticências) e nada fica por baixo dela. */
+   flutuando cobriria o nome e os detalhes. Ali ela fica por cima da coluna do valor (que esmaece enquanto ela
+   aparece), no hover e no foco: nada muda de lugar nem de altura. Os detalhes ficam numa linha, com reticências. */
 @container txrow (max-width: 560px) {
   .tools {
-    position: static;
-    display: none;
-    transform: none;
+    right: 0;
+    transform: translateY(-50%) translateX(4px);
   }
 
   .row:hover .tools,
   .row:focus-within .tools {
-    display: flex;
-    transform: none;
+    transform: translateY(-50%);
+  }
+
+  .amount {
+    transition: opacity 0.15s;
+  }
+
+  .row:hover .amount,
+  .row:focus-within .amount {
+    opacity: 0;
+  }
+
+  .main {
+    max-width: 100%;
+  }
+
+  /* A coluna do valor sem a largura fixa das listas largas: o nome e os detalhes ficam com o resto. */
+  .amount {
+    min-width: 0;
+  }
+
+  .meta {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* Só o que não cabe encolhe, do fim para o começo: a categoria e o "onde" ficam inteiros enquanto der. */
+  .meta > span {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .meta > span:first-child {
+    flex-shrink: 0.2;
+  }
+
+  .meta > .tag,
+  .meta > .badge {
+    flex: none;
   }
 }
 

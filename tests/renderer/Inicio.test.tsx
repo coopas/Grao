@@ -28,6 +28,10 @@ import { queryClient } from '../../src/renderer/queries'
 import { Inicio } from '../../src/renderer/screens/Inicio'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
 
+/** O valor em dinheiro como `formatBRL` escreve (espaços que não quebram dentro do valor). */
+const brl = (s: string): string => s.replace(/([−+]) R\$\s/g, '$1\u00a0R$\u00a0').replace(/R\$\s/g, 'R$\u00a0')
+
+
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, api)
 
 // Hoje é terça, 15/12/2026.
@@ -281,11 +285,11 @@ test('próximas contas: vencidas primeiro e em vermelho, cada uma com a sua aç�
   const list = within(await block('Próximas contas')).getByRole('list')
   const rows = within(list).getAllByRole('listitem')
   expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual([
-    'Internet · venceu há 39 dias · Nubank · conta fixa · R$ 99,90',
-    'Fatura Laranjinha · venceu há 10 dias · R$ 200,00',
-    'Fatura Roxinho · vence hoje · R$ 422,30',
-    'Luz · vence em 5 dias · Nubank · R$ 180,00',
-    'Celular · vence em 5 dias · Nubank · automática · R$ 49,90'
+    brl('Internet · venceu há 39 dias · Nubank · conta fixa · R$ 99,90'),
+    brl('Fatura Laranjinha · venceu há 10 dias · R$ 200,00'),
+    brl('Fatura Roxinho · vence hoje · R$ 422,30'),
+    brl('Luz · vence em 5 dias · Nubank · R$ 180,00'),
+    brl('Celular · vence em 5 dias · Nubank · automática · R$ 49,90')
   ])
   expect(within(rows[0]).getByText(/venceu há 39 dias/)).toHaveAttribute('data-overdue')
   expect(within(rows[3]).getByText(/vence em 5 dias/)).not.toHaveAttribute('data-overdue')
@@ -355,8 +359,8 @@ test('receita pendente: "a receber", valor com sinal, "Marcar como recebido" no 
   renderInicio()
   const agenda = await block('Próximas contas')
   const row = within(agenda).getByRole('listitem', { name: /^Freela/ })
-  expect(row).toHaveAccessibleName('Freela · a receber em 14 dias · Nubank · + R$ 1.500,00')
-  expect(within(agenda).getByRole('listitem', { name: /^Reembolso/ })).toHaveAccessibleName('Reembolso · a receber desde 10 de dezembro · Nubank · + R$ 300,00')
+  expect(row).toHaveAccessibleName(brl('Freela · a receber em 14 dias · Nubank · + R$ 1.500,00'))
+  expect(within(agenda).getByRole('listitem', { name: /^Reembolso/ })).toHaveAccessibleName(brl('Reembolso · a receber desde 10 de dezembro · Nubank · + R$ 300,00'))
   // Receita atrasada não é dívida: nada de vermelho.
   expect(within(agenda).getByRole('listitem', { name: /^Reembolso/ })).not.toHaveAttribute('data-overdue')
   await userEvent.click(within(row).getByRole('button', { name: 'Marcar como recebido' }))
@@ -488,8 +492,8 @@ test('o mês sem nada de antes: sem a nota; contas fixas que não carregaram ten
 })
 
 test('a nota da parte de antes do mês: a mesma frase do calendário', () => {
-  expect(beforeMonthNote(9_990, 'dezembro', 'pagar')).toBe('inclui R$ 99,90 vencido antes de dezembro')
-  expect(beforeMonthNote(30_000, 'dezembro', 'receber')).toBe('inclui R$ 300,00 de antes de dezembro')
+  expect(beforeMonthNote(9_990, 'dezembro', 'pagar')).toBe(brl('inclui R$ 99,90 vencido antes de dezembro'))
+  expect(beforeMonthNote(30_000, 'dezembro', 'receber')).toBe(brl('inclui R$ 300,00 de antes de dezembro'))
   expect(beforeMonthNote(0, 'dezembro', 'pagar')).toBeNull()
 })
 
@@ -613,7 +617,7 @@ test('sem nenhuma conta, convida a criar a primeira e leva para Contas', async (
 
 test('clicar numa barra abre Lançamentos filtrado pela categoria, no mês', async () => {
   renderInicio()
-  const bar = await screen.findByRole('button', { name: 'Restaurante: R$ 1.410,00. Ver lançamentos' })
+  const bar = await screen.findByRole('button', { name: brl('Restaurante: R$ 1.410,00. Ver lançamentos') })
   await userEvent.click(bar)
   expect(listPreset()).toEqual({ month: today, filters: { categoryId: 11 } })
   await waitFor(() => expect(navState()).toMatchObject({ screen: 'lancamentos' }))
@@ -623,7 +627,7 @@ test('em Semana, a barra leva o intervalo da semana (o total da lista bate com o
   renderInicio()
   await block('Saldo total')
   await userEvent.click(screen.getByRole('radio', { name: 'Semana' }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Restaurante: R$ 1.410,00. Ver lançamentos' }))
+  await userEvent.click(await screen.findByRole('button', { name: brl('Restaurante: R$ 1.410,00. Ver lançamentos') }))
   expect(listPreset()).toEqual({ month: today, range: periodRange('semana', today), filters: { categoryId: 11 } })
 })
 

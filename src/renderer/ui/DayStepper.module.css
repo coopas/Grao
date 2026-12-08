@@ -74,5 +74,6 @@
 }
 
 .dayInput::placeholder {
+  font-size: var(--fs-small);
   color: var(--placeholder);
 }

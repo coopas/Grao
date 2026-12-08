@@ -51,6 +51,7 @@ export function InvoicePurchases({ invoiceId, future, actions }: { invoiceId: nu
                 categories={categories ?? []}
                 actions={actions}
                 cardName={null}
+                onInvoice
                 note={tx.kind === 'receita' && tx.date > today ? 'ainda não abate' : undefined}
               />
             ))}

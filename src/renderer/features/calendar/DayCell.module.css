@@ -229,17 +229,44 @@
   gap: var(--s-2);
 }
 
+.total + .total .icon {
+  visibility: hidden;
+}
+
 .total .icon {
   margin-right: calc(-1 * var(--s-1));
 }
 
-/* Janela estreita: o valor vale mais que o nome. Marca com valor fica com o ícone e o valor; sem valor, com o nome. */
+/* Célula estreita: o nome nunca some. Com lugar para duas linhas por marca (`data-wrap`), o nome numa linha
+   (reticências) e o valor embaixo; sem lugar, uma linha: o nome (pendentes e previstas) ou, na fatura (o ícone
+   do cartão já diz o que é), o valor. O painel do dia tem tudo. */
 @container calendario (max-width: 720px) {
-  .mark[data-amount] .label {
+  .marks[data-wrap] .mark {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .marks[data-wrap] .label {
+    display: block;
+    flex: 1 1 0;
+    white-space: nowrap;
+    -webkit-line-clamp: unset;
+  }
+
+  .marks[data-wrap] .mark .amount {
+    flex-basis: 100%;
+    text-align: right;
+  }
+
+  .marks:not([data-wrap]) .mark[data-amount]:not([data-kind='fatura']) .amount {
     display: none;
   }
 
-  .mark[data-amount] .amount {
+  .marks:not([data-wrap]) .mark[data-kind='fatura'][data-amount] .label {
+    display: none;
+  }
+
+  .marks:not([data-wrap]) .mark[data-kind='fatura'] .amount {
     margin-left: auto;
   }
 }

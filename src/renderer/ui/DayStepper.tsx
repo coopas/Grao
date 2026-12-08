@@ -47,7 +47,7 @@ export function DayStepper({ id, label, value, invalid, describedBy, onChange, c
           inputMode="numeric"
           autoComplete="off"
           maxLength={2}
-          placeholder="–"
+          placeholder="dia"
           value={value}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}

@@ -384,6 +384,18 @@ test('excluir apagando os pendentes e desfazer', async () => {
   await waitFor(() => expect(api.recurrences.restore).toHaveBeenCalledWith(removal))
 })
 
+test('cobrança que ficou pendente e venceu: dita na linha e no detalhe da conta fixa', async () => {
+  const pending = { id: 50, kind: 'despesa', status: 'pendente', date: '2026-11-13', amountCents: 9_990, accountId: 1, cardId: null,
+    destAccountId: null, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null,
+    recurrence: { id: 1, date: '2026-11-13' }, categoryId: 5, description: 'Internet', notes: '', tags: [] }
+  api.transactions.list.mockResolvedValue({ rows: [pending], total: 1 })
+  renderScreen()
+  expect(await screen.findByText('uma cobrança pendente venceu há 25 dias')).toBeInTheDocument()
+  expect(api.transactions.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'pendente' }))
+  const drawer = await openBill('Internet')
+  expect(within(drawer).getByText('Pendente').closest('div')).toHaveTextContent('Uma cobrança pendente venceu há 25 dias')
+})
+
 test('mudar o dia encerra a antiga e cria a nova num passo só, dizendo de quando', async () => {
   renderScreen()
   const drawer = await openBill('Internet')

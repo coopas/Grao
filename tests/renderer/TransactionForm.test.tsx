@@ -25,6 +25,10 @@ import { ToastProvider } from '../../src/renderer/ui/Toast'
 import { installmentsPreview } from '../../src/renderer/features/transaction-form/InstallmentsField'
 import { go, useNav } from '../../src/renderer/nav'
 
+/** O valor em dinheiro como `formatBRL` escreve (espaços que não quebram dentro do valor). */
+const brl = (s: string): string => s.replace(/([−+]) R\$\s/g, '$1\u00a0R$\u00a0').replace(/R\$\s/g, 'R$\u00a0')
+
+
 void (window.grao as GraoApi)
 
 const nubank = { id: 1, name: 'Nubank', type: 'corrente', initialBalanceCents: 0, archived: false, balanceCents: 0 }
@@ -462,10 +466,10 @@ describe('compra no cartão', () => {
     await userEvent.type(count, '3')
     expect(screen.getByLabelText('Valor total')).toBeInTheDocument()
     // Compra em 20/12 (fecha dia 10): a 1ª na fatura de janeiro, a 3ª na de março (faturas seguidas).
-    await waitFor(() => expect(preview()).toBe('3× · 1ª de R$ 33,35, depois R$ 33,33 · última na fatura de março de 2027'))
+    await waitFor(() => expect(preview()).toBe(brl('3× · 1ª de R$ 33,35, depois R$ 33,33 · última na fatura de março de 2027')))
     await userEvent.click(screen.getByRole('button', { name: 'Mais uma parcela' }))
-    expect(preview()).toBe('4× · 1ª de R$ 25,01, depois R$ 25,00 · última na fatura de abril de 2027')
-    expect(installmentsPreview(10_000, 4, 'fatura de abril de 2027')).toEqual({ split: '4× de R$ 25,00', last: 'última na fatura de abril de 2027' })
+    expect(preview()).toBe(brl('4× · 1ª de R$ 25,01, depois R$ 25,00 · última na fatura de abril de 2027'))
+    expect(installmentsPreview(10_000, 4, 'fatura de abril de 2027')).toEqual({ split: brl('4× de R$ 25,00'), last: 'última na fatura de abril de 2027' })
     expect(installmentsPreview(3, 4, 'fatura de abril de 2027')).toEqual({ split: 'O valor não dá 4 parcelas de pelo menos R$ 0,01', last: null })
     await userEvent.click(screen.getByRole('button', { name: 'Menos uma parcela' }))
     await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
@@ -732,11 +736,11 @@ describe('rodada 1', () => {
     await userEvent.clear(count)
     await userEvent.type(count, '3')
     // 08/12, antes do dia 10: a 1ª na fatura de dezembro, a 3ª na de fevereiro.
-    await waitFor(() => expect(preview()).toBe('3× · 1ª de R$ 150,01, depois R$ 150,00 · última na fatura de fevereiro de 2027'))
+    await waitFor(() => expect(preview()).toBe(brl('3× · 1ª de R$ 150,01, depois R$ 150,00 · última na fatura de fevereiro de 2027')))
     await userEvent.click(screen.getByRole('button', { name: /^mudar/ }))
     await userEvent.click(screen.getByRole('radio', { name: /Janeiro/ }))
     // A api põe as parcelas em faturas seguidas a partir da escolhida: a última vai junto.
-    expect(preview()).toBe('3× · 1ª de R$ 150,01, depois R$ 150,00 · última na fatura de março de 2027')
+    expect(preview()).toBe(brl('3× · 1ª de R$ 150,01, depois R$ 150,00 · última na fatura de março de 2027'))
     await userEvent.click(screen.getByRole('button', { name: 'Lançar' }))
     await waitFor(() =>
       expect(api.transactions.create).toHaveBeenCalledWith(expect.objectContaining({ installments: 3, invoiceMonth: '2027-01' }))

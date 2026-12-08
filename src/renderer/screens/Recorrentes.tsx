@@ -8,6 +8,7 @@ import { formatBRL } from '@shared/money'
 import { billArt, isEnded, modeWords, stateSeal, whereInfo } from '../features/recurrence-form/billInfo'
 import { fixedMonthCents } from '../features/recurrence-form/fixedMonth'
 import { chargedToday } from '../features/recurrence-form/movePlan'
+import { overdueText, useOverdueCharges, type OverdueCharges } from '../features/recurrence-form/overdueCharges'
 import { BillArt, RecurrenceDetail } from '../features/recurrence-form/RecurrenceDetail'
 import { BillDialog, type BillAction } from '../features/recurrence-form/RecurrenceDialogs'
 import { RecurrenceForm, type RecurrenceFormMode } from '../features/recurrence-form/RecurrenceForm'
@@ -102,7 +103,8 @@ export function Recorrentes() {
             ? 'Editar conta fixa'
             : 'Mudar o dia ou onde cobra'
 
-  const rowProps = { accounts, cards, categories, today, onOpen: open }
+  const overdue = useOverdueCharges(today)
+  const rowProps = { overdue, accounts, cards, categories, today, onOpen: open }
 
   return (
     <>
@@ -120,7 +122,7 @@ export function Recorrentes() {
           fallbackIcon={Repeat}
           title="Nenhuma conta fixa ainda"
           text="Internet, streaming, academia: cadastre uma vez e ela entra sozinha todo mês, na conta ou no cartão."
-          action={newButton}
+          action={{ label: 'Nova conta fixa', icon: Plus, onClick: () => setDrawer({ view: 'form', mode: { kind: 'new' }, back: null }) }}
         />
       )}
 
@@ -213,6 +215,7 @@ export function Recorrentes() {
         {drawer?.view === 'detalhe' && shown && (
           <RecurrenceDetail
             bill={shown}
+            overdue={overdue.get(shown.id) ? overdueText(overdue.get(shown.id)!, today) : null}
             accounts={accounts}
             cards={cards}
             categories={categories}
@@ -243,6 +246,8 @@ export function Recorrentes() {
 }
 
 interface RowContext {
+  /** Cobranças vencidas e ainda pendentes, por conta fixa. */
+  overdue: Map<number, OverdueCharges>
   accounts: Account[]
   cards: CardSummary[]
   categories: Category[]
@@ -268,7 +273,8 @@ function BillSection({ title, bills, empty, ...ctx }: RowContext & { title: stri
   )
 }
 
-function BillRow({ bill, accounts, cards, categories, today, onOpen }: RowContext & { bill: RecurrenceSummary }) {
+function BillRow({ bill, overdue, accounts, cards, categories, today, onOpen }: RowContext & { bill: RecurrenceSummary }) {
+  const late = overdue.get(bill.id)
   const where = whereInfo(bill, accounts, cards)
   const art = billArt(bill, categories)
   const blocked = bill.state === 'pausada' && !bill.attention && bill.pausedReason !== null
@@ -312,11 +318,16 @@ function BillRow({ bill, accounts, cards, categories, today, onOpen }: RowContex
           {bill.kind !== 'transferencia' && <span>{modeWords(bill)}</span>}
         </span>
         <span className={styles.status}>{status}</span>
+        {late && (
+          <span className={styles.overdue}>
+            <AlertCircle size={12} strokeWidth={2} aria-hidden />
+            {overdueText(late, today)}
+          </span>
+        )}
       </div>
       <span className={styles.end}>
         <span className={styles.amount} data-kind={bill.kind}>
-          {bill.kind === 'receita' ? '+ ' : ''}
-          {formatBRL(bill.currentAmountCents)}
+          {formatBRL(bill.currentAmountCents, { sign: bill.kind === 'receita' })}
         </span>
         {(bill.monthCents > 0 || inToday) && (
           <span className={styles.month}>

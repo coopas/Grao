@@ -6,6 +6,7 @@ import { cardArt } from '../card-form/cardArt'
 import { dueMonthAbbr } from '../invoice/invoiceText'
 import { CATEGORY_ICON, categoryArt, isPayment } from '../transaction-form/options'
 import { amountText } from './amount'
+import { markPaidLabel, markPaidShort } from './paidWords'
 import styles from './TransactionRow.module.css'
 
 export interface RowActions {
@@ -32,6 +33,8 @@ interface TransactionRowProps {
   invoices?: Map<number, Pick<Invoice, 'dueDate'>>
   /** Selo quieto ao lado da parcela (ex.: "ainda não abate", num estorno com data futura). */
   note?: string
+  /** Na lista de uma fatura: compra sem sinal (o que a fatura soma), estorno com "+". */
+  onInvoice?: boolean
 }
 
 /** Nome do cartão com a arte dele, pequena, onde estaria o nome da conta. */
@@ -48,7 +51,7 @@ function CardName({ card, prefix }: { card: Card | undefined; prefix?: string })
 const MAX_TAGS = 3
 
 /** Uma linha da lista. Leve de propósito: sem animação por linha, só CSS. */
-export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices, note }: TransactionRowProps) {
+export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices, note, onInvoice = false }: TransactionRowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const parent = category?.parentId == null ? undefined : categories.find((c) => c.id === category.parentId)
   const account = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
@@ -143,19 +146,19 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
         {pending && actions.markPaid && (
           <>
             <span className={styles.seal}>Pendente</span>
-            <button type="button" className={styles.pay} aria-label="Marcar como pago" onClick={() => actions.markPaid?.(tx)}>
+            <button type="button" className={styles.pay} aria-label={markPaidLabel(tx.kind)} onClick={() => actions.markPaid?.(tx)}>
               <Check size={14} strokeWidth={2} aria-hidden />
               <span className={styles.payLong} aria-hidden>
-                Marcar como pago
+                {markPaidLabel(tx.kind)}
               </span>
               <span className={styles.payShort} aria-hidden>
-                Pagar
+                {markPaidShort(tx.kind)}
               </span>
             </button>
           </>
         )}
 
-        <span className={styles.amount}>{amountText(tx)}</span>
+        <span className={styles.amount}>{amountText(tx, { onInvoice })}</span>
       </span>
     </li>
   )

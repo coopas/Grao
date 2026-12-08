@@ -284,6 +284,7 @@ function SelectedInvoice({ invoice, invoices, openMonth, canPay, onPay, onSelect
         otherDue={otherDue}
         onPay={onPay}
         onSelect={onSelect}
+        creditElsewhere={invoices.filter((v) => v.id !== invoice.id && v.unallocatedCents > 0)}
       />
       <InvoicePurchases invoiceId={invoice.id} future={statement.role === 'prevista'} actions={actions} />
       <InvoicePayments payments={payments} onRemove={onRemovePayment} />

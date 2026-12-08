@@ -98,7 +98,7 @@ export function Cartoes() {
               fallbackIcon={CreditCard}
               title="Nenhum cartão cadastrado"
               text="Com o limite e os dias de fechamento e vencimento, cada compra cai sozinha na fatura certa."
-              action={newButton}
+              action={{ label: 'Novo cartão', icon: Plus, onClick: () => setDrawer('new') }}
             />
           )}
 

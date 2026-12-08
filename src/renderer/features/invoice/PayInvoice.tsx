@@ -144,10 +144,11 @@ export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone,
   const absorbed = role === 'fechada' && cents && open ? Math.min(cents, dueNow) - due : 0
   const openName = open ? invoiceName(open, today) : ''
   // A sobra além do que vence agora segue a regra das faturas: abate as parcelas das seguintes, e só o resto é crédito.
-  const where = extra > 0 ? excessWords(extra, invoices, openMonth, today) : ''
+  // Com data antes de hoje, outros abatimentos podem vir antes dele na ordem das datas: a frase não promete para onde.
+  const where = extra > 0 && date === today ? excessWords(extra, invoices, openMonth, today) : ''
   const overpay =
     absorbed > 0 && extra > 0
-      ? `${formatBRL(absorbed)} abate também as compras da ${openName}, e sobram ${formatBRL(extra)}${where}.`
+      ? `${formatBRL(absorbed)} abate também as compras da ${openName}, e sobra ${formatBRL(extra)}${where}.`
       : absorbed > 0
         ? `${formatBRL(absorbed)} abate também as compras da ${openName}.`
         : extra > 0

@@ -3,7 +3,7 @@ import { useQueries } from '@tanstack/react-query'
 import type { CalendarItem, CardSummary } from '@shared/api'
 import type { ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
-import type { Account, InvoiceView, Transaction, TransactionInput, TxKind } from '@shared/types'
+import type { Account, InvoiceView, Transaction, TransactionInput } from '@shared/types'
 import { callApi, grao } from '../../api'
 import { useFailureToast, useUndoToast } from '../../feedback'
 import { go, openBill, openCard } from '../../nav'
@@ -15,6 +15,7 @@ import { PayInvoice } from '../invoice/PayInvoice'
 import { useStalePayGuard } from '../invoice/useStalePayGuard'
 import { openQuickEntry, openTransactionEditor } from '../transaction-form/QuickEntry'
 import { MarkPaid, type PayableItem, type Payment } from '../transaction-list/MarkPaid'
+import { markedPaidText, markPaidLabel } from '../transaction-list/paidWords'
 
 type Payable = Extract<CalendarItem, { type: 'lancamento' | 'previsto' }>
 
@@ -28,8 +29,7 @@ const payableOf = (item: Payable): PayableItem =>
         destAccountId: item.destAccountId, description: item.description
       }
 
-/** "Marcar como pago", ou "Marcar como recebido" numa receita pendente: o botão e o título do modal. */
-export const markPaidLabel = (kind: TxKind): string => (kind === 'receita' ? 'Marcar como recebido' : 'Marcar como pago')
+export { markPaidLabel }
 
 /** O título do modal é a ação que a pessoa escolheu. */
 const markTitle = (item: Payable): string =>
@@ -121,7 +121,7 @@ export function useDayActions({ cards, accounts, invoices, closePanel }: Options
         setMarking(null)
         if (!result.ok) return void (await failed(result))
         offerUndo(
-          tx.kind === 'receita' ? 'Marcado como recebido' : 'Marcado como pago',
+          markedPaidText(tx.kind),
           () => grao.transactions.update(tx.id, { ...toInput(result.value), status: tx.status, date: tx.date, accountId: tx.accountId }),
           'Voltou a ficar pendente'
         )

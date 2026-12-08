@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, ReceiptText, Search, SearchX, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, ReceiptText, Search, SearchX, X } from 'lucide-react'
 import { addMonths, localDate, periodRange, todayLocal, type ISODate } from '@shared/dates'
 import { SEARCH_MAX } from '@shared/limits'
 import { formatBRL } from '@shared/money'
@@ -24,6 +24,7 @@ import { Modal } from '../ui/Modal'
 import { Picker, type PickerOption } from '../ui/Picker'
 import { useToast } from '../ui/Toast'
 import { useToday } from '../today'
+import { markedPaidText, markPaidLabel } from '../features/transaction-list/paidWords'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Lancamentos.module.css'
 
@@ -212,7 +213,7 @@ export function Lancamentos() {
       )
       setPaying(null)
       if (!result.ok) return void (await failed(result))
-      toastRef.current.show('Marcado como pago', {
+      toastRef.current.show(markedPaidText(tx.kind), {
         label: 'Desfazer',
         async run() {
           const back = await callApi(() =>
@@ -391,7 +392,8 @@ export function Lancamentos() {
           art="vazios/sem-lancamentos"
           fallbackIcon={ReceiptText}
           title="Nenhum lançamento ainda"
-          text="Registre um gasto, uma entrada ou uma transferência em “Lançar”. Ctrl+N abre o lançamento rápido de qualquer tela."
+          text="Registre um gasto, uma entrada ou uma transferência; Ctrl+N abre o lançamento rápido de qualquer tela."
+          action={{ label: 'Lançar', icon: Plus, onClick: () => openQuickEntry() }}
         />
       ) : (
         <>
@@ -515,7 +517,12 @@ export function Lancamentos() {
                   ? `Nenhum lançamento de ${shownName} combina com esses filtros.`
                   : `Nenhum lançamento em ${shownName}.`
               }
-              compact
+              action={
+                pills.length > 0
+                  ? { label: 'Limpar filtros', onClick: clearAll }
+                  : { label: 'Lançar', icon: Plus, onClick: () => openQuickEntry() }
+              }
+              variant="band"
             />
           )}
 
@@ -573,7 +580,7 @@ export function Lancamentos() {
         )}
       </Modal>
 
-      <Modal open={paying !== null} onClose={() => !payBusy && setPaying(null)} title="Marcar como pago">
+      <Modal open={paying !== null} onClose={() => !payBusy && setPaying(null)} title={markPaidLabel(paying?.kind ?? 'despesa')}>
         {paying && (
           <MarkPaid
             tx={paying}

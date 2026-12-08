@@ -113,6 +113,15 @@
   color: var(--ink);
 }
 
+/* A linha com a arte (Onde): rótulo e valor alinhados pelo meio, não pela base da arte. */
+.facts > .centerRow {
+  align-items: center;
+}
+
+.overdue {
+  color: var(--negative);
+}
+
 .where {
   display: inline-flex;
   align-items: center;

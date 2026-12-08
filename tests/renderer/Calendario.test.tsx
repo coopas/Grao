@@ -25,6 +25,7 @@ vi.mock('../../src/renderer/features/transaction-form/QuickEntry', () => ({
   QuickEntry: () => null
 }))
 
+import { DayCell, isRoomy, totalLinesOf } from '../../src/renderer/features/calendar/DayCell'
 import { calendarGrid, weeksIn } from '../../src/renderer/features/calendar/grid'
 import { itemCents } from '../../src/renderer/features/calendar/items'
 import { clearBillFocus, closeCard, go, useBillFocus, useCardFocus, useNav } from '../../src/renderer/nav'
@@ -32,6 +33,10 @@ import { queryClient } from '../../src/renderer/queries'
 import { Calendario, forgetCalendarPosition } from '../../src/renderer/screens/Calendario'
 import { MOTION_MIRROR_KEY, MotionPrefsProvider } from '../../src/renderer/ui/motion'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
+
+/** O valor em dinheiro como `formatBRL` escreve (espaços que não quebram dentro do valor). */
+const brl = (s: string): string => s.replace(/([−+]) R\$\s/g, '$1\u00a0R$\u00a0').replace(/R\$\s/g, 'R$\u00a0')
+
 
 const grao = (window as unknown as { grao: Partial<GraoApi> }).grao
 grao.accounts = api.accounts as unknown as GraoApi['accounts']
@@ -280,7 +285,7 @@ test('o nome de cada dia diz os seus itens por extenso', async () => {
   const cinco = await day('5 de dezembro')
   await waitFor(() =>
     expect(cinco).toHaveAccessibleName(
-      'sábado, 5 de dezembro, 2 itens: Aluguel · venceu há 10 dias · Nubank · R$ 1.200,00; Fatura Laranjinha · venceu há 10 dias · R$ 200,00'
+      brl('sábado, 5 de dezembro, 2 itens: Aluguel · venceu há 10 dias · Nubank · R$ 1.200,00; Fatura Laranjinha · venceu há 10 dias · R$ 200,00')
     )
   )
   // As marcas visíveis: o nome do cartão no fundo da fatura a pagar e o valor.
@@ -288,9 +293,9 @@ test('o nome de cada dia diz os seus itens por extenso', async () => {
   expect(within(cinco).getByText('200,00')).toBeInTheDocument()
   // Hoje: a fatura e o total do dia (a academia paga está nele, não vira marca).
   const hoje = await day('15 de dezembro')
-  expect(hoje).toHaveAccessibleName('terça, 15 de dezembro, hoje, 2 itens: Fatura Roxinho · vence hoje · R$ 422,30; Gastos do dia R$ 119,00')
+  expect(hoje).toHaveAccessibleName(brl('terça, 15 de dezembro, hoje, 2 itens: Fatura Roxinho · vence hoje · R$ 422,30; Gastos do dia R$ 119,00'))
   expect(within(hoje).queryByText('Academia')).toBeNull()
-  expect(within(hoje).getByText('Roxinho').closest('li')).toHaveAttribute('title', 'Fatura Roxinho · vence hoje · R$ 422,30')
+  expect(within(hoje).getByText('Roxinho').closest('li')).toHaveAttribute('title', brl('Fatura Roxinho · vence hoje · R$ 422,30'))
 })
 
 test('mais de três itens num dia: três marcas, "+N" e "e mais N" no nome', async () => {
@@ -299,8 +304,8 @@ test('mais de três itens num dia: três marcas, "+N" e "e mais N" no nome', asy
   await waitFor(() => expect(marksOf(vinte)).toHaveLength(3))
   expect(within(vinte).getByText('+2')).toBeInTheDocument()
   expect(vinte).toHaveAccessibleName(
-    'domingo, 20 de dezembro, 5 itens: Luz · vence em 5 dias · Nubank · R$ 180,00; ' +
-      'Streaming · previsto · Roxinho · entra na fatura · R$ 55,90; Celular · previsto · Nubank · automática · R$ 49,90; e mais 2'
+    brl('domingo, 20 de dezembro, 5 itens: Luz · vence em 5 dias · Nubank · R$ 180,00; ') +
+      brl('Streaming · previsto · Roxinho · entra na fatura · R$ 55,90; Celular · previsto · Nubank · automática · R$ 49,90; e mais 2')
   )
 })
 
@@ -325,14 +330,14 @@ test('as previstas dizem "previsto" e ficam mais leves', async () => {
   renderScreen()
   const vinte = await day('20 de dezembro')
   await waitFor(() => expect(within(vinte).getByText('Streaming').closest('li')).toHaveAttribute('data-tone', 'previsto'))
-  expect(vinte).toHaveAccessibleName(/Streaming · previsto · Roxinho · entra na fatura · R\$ 55,90/)
+  expect(vinte).toHaveAccessibleName(/Streaming · previsto · Roxinho · entra na fatura · R\$\s55,90/)
 })
 
 test('dia que passou: o total do dia, em cinza, com o que foi gasto', async () => {
   renderScreen()
   const dez = await day('10 de dezembro')
   await waitFor(() => expect(within(dez).getByText('−356,80')).toBeInTheDocument())
-  expect(dez).toHaveAccessibleName('quinta, 10 de dezembro, 2 itens: Fatura Azul · paga; Gastos do dia R$ 356,80')
+  expect(dez).toHaveAccessibleName(brl('quinta, 10 de dezembro, 2 itens: Fatura Azul · paga; Gastos do dia R$ 356,80'))
   // A fatura paga: com o visto, sem valor.
   expect(within(dez).getByText('Azul').closest('li')).toHaveAttribute('data-tone', 'feito')
 })
@@ -340,10 +345,10 @@ test('dia que passou: o total do dia, em cinza, com o que foi gasto', async () =
 test('conta fixa paga antes do dia: no dia dela, "paga em …"', async () => {
   renderScreen()
   const dezoito = await day('18 de dezembro')
-  await waitFor(() => expect(dezoito).toHaveAccessibleName('sexta, 18 de dezembro, 1 item: Água · paga em 12 de dezembro · conta fixa · Nubank · R$ 80,00'))
+  await waitFor(() => expect(dezoito).toHaveAccessibleName(brl('sexta, 18 de dezembro, 1 item: Água · paga em 12 de dezembro · conta fixa · Nubank · R$ 80,00')))
   expect(within(dezoito).getByText('Água').closest('li')).toHaveAttribute('data-tone', 'feito')
   // No dia do pagamento ela está só no total.
-  expect(await day('12 de dezembro')).toHaveAccessibleName('sábado, 12 de dezembro, 1 item: Gastos do dia R$ 80,00')
+  expect(await day('12 de dezembro')).toHaveAccessibleName(brl('sábado, 12 de dezembro, 1 item: Gastos do dia R$ 80,00'))
 })
 
 test('o fechamento fica no alto do dia ("fecha"), fora das marcas, com o cartão no nome', async () => {
@@ -352,14 +357,14 @@ test('o fechamento fica no alto do dia ("fecha"), fora das marcas, com o cartão
   const tres = await day('3 de janeiro', 'Janeiro de 2027')
   await waitFor(() =>
     expect(tres).toHaveAccessibleName(
-      'domingo, 3 de janeiro de 2027, 1 item: Fatura Roxinho · fecha em 19 dias · até agora R$ 289,90 — ainda não é para pagar'
+      brl('domingo, 3 de janeiro de 2027, 1 item: Fatura Roxinho · fecha em 19 dias · até agora R$ 289,90 — ainda não é para pagar')
     )
   )
   expect(within(tres).getByText('fecha')).toBeInTheDocument()
   expect(marksOf(tres)).toHaveLength(0)
   await userEvent.click(tres)
   const panel = await screen.findByRole('dialog', { name: 'Domingo, 3 de janeiro de 2027' })
-  const row = within(panel).getByRole('listitem', { name: 'Fatura Roxinho · fecha em 19 dias · até agora R$ 289,90 — ainda não é para pagar' })
+  const row = within(panel).getByRole('listitem', { name: brl('Fatura Roxinho · fecha em 19 dias · até agora R$ 289,90 — ainda não é para pagar') })
   expect(within(row).queryByRole('button', { name: 'Pagar fatura' })).toBeNull()
   await userEvent.click(within(row).getByRole('button', { name: 'Ver fatura' }))
   expect(navState()).toEqual({ screen: 'cartoes', card: { cardId: 2, invoiceId: 22 }, bill: null })
@@ -373,7 +378,7 @@ test('dia com fatura vencida e pendente abre o painel com uma ação cada', asyn
   await waitFor(() => expect(within(cinco).getByText('Laranjinha').closest('li')).toHaveAttribute('data-tone', 'vencido'))
   await userEvent.click(cinco)
   const panel = await screen.findByRole('dialog', { name: 'Sábado, 5 de dezembro' })
-  const fatura = within(panel).getByRole('listitem', { name: 'Fatura Laranjinha · venceu há 10 dias · R$ 200,00' })
+  const fatura = within(panel).getByRole('listitem', { name: brl('Fatura Laranjinha · venceu há 10 dias · R$ 200,00') })
   expect(within(fatura).getByRole('button', { name: 'Pagar fatura' })).toBeInTheDocument()
   await userEvent.click(within(fatura).getByRole('button', { name: 'Ver fatura' }))
   expect(navState()).toEqual({ screen: 'cartoes', card: { cardId: 3, invoiceId: 31 }, bill: null })
@@ -383,7 +388,7 @@ test('"Abrir lançamento" abre o editor com o lançamento', async () => {
   renderScreen()
   await userEvent.click(await day('5 de dezembro'))
   const panel = await screen.findByRole('dialog', { name: 'Sábado, 5 de dezembro' })
-  const pendente = within(panel).getByRole('listitem', { name: 'Aluguel · venceu há 10 dias · Nubank · R$ 1.200,00' })
+  const pendente = within(panel).getByRole('listitem', { name: brl('Aluguel · venceu há 10 dias · Nubank · R$ 1.200,00') })
   await userEvent.click(within(pendente).getByRole('button', { name: 'Abrir lançamento' }))
   expect(entry.openTransactionEditor).toHaveBeenCalledWith(aluguel)
 })
@@ -393,14 +398,14 @@ test('o painel diz cada tipo com as suas palavras e uma ação; "Ver conta fixa"
   await userEvent.click(await day('20 de dezembro'))
   const panel = await screen.findByRole('dialog', { name: 'Domingo, 20 de dezembro' })
   const row = (name: string) => within(panel).getByRole('listitem', { name })
-  expect(within(row('Luz · vence em 5 dias · Nubank · R$ 180,00')).getByRole('button', { name: 'Marcar como pago' })).toBeInTheDocument()
+  expect(within(row(brl('Luz · vence em 5 dias · Nubank · R$ 180,00'))).getByRole('button', { name: 'Marcar como pago' })).toBeInTheDocument()
   // No cartão e automática: sem botão de pagar, só o que vai acontecer.
-  const streaming = row('Streaming · previsto · Roxinho · entra na fatura · R$ 55,90')
+  const streaming = row(brl('Streaming · previsto · Roxinho · entra na fatura · R$ 55,90'))
   expect(within(streaming).queryByRole('button', { name: /Pagar/ })).toBeNull()
   expect(streaming).toHaveTextContent('Roxinho · entra na fatura sozinha no dia')
-  expect(row('Celular · previsto · Nubank · automática · R$ 49,90')).toHaveTextContent('Nubank · lançada automaticamente no dia')
-  expect(within(row('Seguro · previsto · Nubank · você confirma · R$ 64,30')).getByRole('button', { name: 'Pagar agora' })).toBeInTheDocument()
-  expect(within(row('Salário · previsto · Nubank · automática · R$ 5.000,00')).queryByRole('button', { name: /agora/ })).toBeNull()
+  expect(row(brl('Celular · previsto · Nubank · automática · R$ 49,90'))).toHaveTextContent('Nubank · lançada automaticamente no dia')
+  expect(within(row(brl('Seguro · previsto · Nubank · você confirma · R$ 64,30'))).getByRole('button', { name: 'Pagar agora' })).toBeInTheDocument()
+  expect(within(row(brl('Salário · previsto · Nubank · automática · R$ 5.000,00'))).queryByRole('button', { name: /agora/ })).toBeNull()
   await userEvent.click(within(streaming).getByRole('button', { name: 'Ver conta fixa' }))
   expect(navState()).toEqual({ screen: 'recorrentes', card: null, bill: 8 })
 })
@@ -458,7 +463,7 @@ test('pagar a fatura pelo painel abre o pagamento da fatura certa; "Desfazer" ap
   renderScreen()
   await userEvent.click(await day('15 de dezembro'))
   const panel = await screen.findByRole('dialog', { name: 'Terça, 15 de dezembro' })
-  const fatura = within(panel).getByRole('listitem', { name: 'Fatura Roxinho · vence hoje · R$ 422,30' })
+  const fatura = within(panel).getByRole('listitem', { name: brl('Fatura Roxinho · vence hoje · R$ 422,30') })
   await userEvent.click(within(fatura).getByRole('button', { name: 'Pagar fatura' }))
   const pay = await screen.findByRole('dialog', { name: 'Pagar fatura de dezembro' })
   expect(within(pay).getByLabelText('Valor')).toHaveValue('422,30')
@@ -472,7 +477,7 @@ test('a fatura do pagamento deixou de se pagar: o modal fecha com um aviso', asy
   renderScreen()
   await userEvent.click(await day('15 de dezembro'))
   const panel = await screen.findByRole('dialog', { name: 'Terça, 15 de dezembro' })
-  const fatura = within(panel).getByRole('listitem', { name: 'Fatura Roxinho · vence hoje · R$ 422,30' })
+  const fatura = within(panel).getByRole('listitem', { name: brl('Fatura Roxinho · vence hoje · R$ 422,30') })
   await userEvent.click(within(fatura).getByRole('button', { name: 'Pagar fatura' }))
   await screen.findByRole('dialog', { name: 'Pagar fatura de dezembro' })
   // Paga em outra tela.
@@ -500,7 +505,7 @@ test('marcar como pago no painel pede data e conta; "Desfazer" volta como estava
   renderScreen()
   await userEvent.click(await day('5 de dezembro'))
   const panel = await screen.findByRole('dialog', { name: 'Sábado, 5 de dezembro' })
-  const pendente = within(panel).getByRole('listitem', { name: 'Aluguel · venceu há 10 dias · Nubank · R$ 1.200,00' })
+  const pendente = within(panel).getByRole('listitem', { name: brl('Aluguel · venceu há 10 dias · Nubank · R$ 1.200,00') })
   await userEvent.click(within(pendente).getByRole('button', { name: 'Marcar como pago' }))
   const modal = await screen.findByRole('dialog', { name: 'Marcar como pago' })
   expect(within(modal).getByLabelText('Data do pagamento')).toHaveValue('2026-12-05')
@@ -533,7 +538,7 @@ test('pagar agora uma prevista chama settle com a ocorrência; o modal tem o nom
   await userEvent.click(screen.getByRole('button', { name: 'Próximo mês' }))
   await userEvent.click(await day('5 de janeiro', 'Janeiro de 2027'))
   const panel = await screen.findByRole('dialog', { name: 'Terça, 5 de janeiro de 2027' })
-  const row = within(panel).getByRole('listitem', { name: 'Internet · previsto · Nubank · você confirma · R$ 99,90' })
+  const row = within(panel).getByRole('listitem', { name: brl('Internet · previsto · Nubank · você confirma · R$ 99,90') })
   await userEvent.click(within(row).getByRole('button', { name: 'Pagar agora' }))
   const modal = await screen.findByRole('dialog', { name: 'Pagar agora' })
   expect(modal).toHaveTextContent('Internet · R$ 99,90')
@@ -548,7 +553,7 @@ test('"Receber agora" numa entrada prevista que espera confirmação', async () 
   renderScreen()
   await userEvent.click(await day('22 de dezembro'))
   const panel = await screen.findByRole('dialog', { name: 'Terça, 22 de dezembro' })
-  const row = within(panel).getByRole('listitem', { name: 'Freela · previsto · Nubank · você confirma · R$ 1.500,00' })
+  const row = within(panel).getByRole('listitem', { name: brl('Freela · previsto · Nubank · você confirma · R$ 1.500,00') })
   await userEvent.click(within(row).getByRole('button', { name: 'Receber agora' }))
   const modal = await screen.findByRole('dialog', { name: 'Receber agora' })
   await userEvent.click(within(modal).getByRole('button', { name: 'Confirmar' }))
@@ -573,7 +578,7 @@ test('fatura sem nada a pagar agora: sem valor na grade e sem "Pagar fatura"', a
   expect(within(cinco).queryByText('0,00')).toBeNull()
   await userEvent.click(cinco)
   const panel = await screen.findByRole('dialog', { name: 'Terça, 5 de janeiro de 2027' })
-  const row = within(panel).getByRole('listitem', { name: 'Fatura Laranjinha · vence em 21 dias · aberta, até agora · R$ 0,00' })
+  const row = within(panel).getByRole('listitem', { name: brl('Fatura Laranjinha · vence em 21 dias · aberta, até agora · R$ 0,00') })
   expect(within(row).queryByRole('button', { name: 'Pagar fatura' })).toBeNull()
   expect(within(row).getByRole('button', { name: 'Ver fatura' })).toBeInTheDocument()
 })
@@ -768,4 +773,31 @@ test('virando o mês, quem olhava o mês de hoje passa para o novo', async () =>
   vi.setSystemTime(new Date(2027, 0, 1, 9))
   await act(async () => window.dispatchEvent(new Event('focus')))
   expect(await day('1 de janeiro', 'Janeiro de 2027')).toHaveAttribute('aria-current', 'date')
+})
+
+test('célula: duas marcas num orçamento de cinco linhas ficam com duas linhas cada; três não', () => {
+  expect(isRoomy(2, 0, 5)).toBe(true)
+  expect(isRoomy(3, 0, 5)).toBe(false)
+  expect(isRoomy(2, 1, 5)).toBe(true)
+  expect(isRoomy(2, 2, 5)).toBe(false)
+  expect(isRoomy(0, 0, 5)).toBe(false)
+})
+
+test('total do dia com gasto e recebido: duas linhas (uma embaixo da outra), contadas no orçamento', () => {
+  expect(totalLinesOf(undefined)).toBe(0)
+  expect(totalLinesOf({ type: 'dia', date: '2026-12-05', spentCents: 22_148, receivedCents: 0, count: 3, amountCents: 22_148 })).toBe(1)
+  expect(totalLinesOf({ type: 'dia', date: '2026-12-05', spentCents: 22_148, receivedCents: 620_000, count: 4, amountCents: 22_148 })).toBe(2)
+})
+
+test('célula com duas marcas e cinco linhas: marcas com `data-wrap`; com três, não', () => {
+  const ctx = { today: '2026-12-15', accounts: new Map([[1, nubank]]), cards: new Map(), invoices: new Map() }
+  const two = [lanc(aluguel), lanc(luz)]
+  const { container, rerender } = render(
+    <DayCell date="2026-12-20" outside={false} today="2026-12-15" selected={false} focusable={false} items={two} total={undefined} context={ctx} lines={5} onOpen={() => {}} />
+  )
+  expect(container.querySelector('ul')).toHaveAttribute('data-wrap')
+  rerender(
+    <DayCell date="2026-12-20" outside={false} today="2026-12-15" selected={false} focusable={false} items={[...two, lanc(tx({ id: 70, description: 'Gás' }))]} total={undefined} context={ctx} lines={5} onOpen={() => {}} />
+  )
+  expect(container.querySelector('ul')).not.toHaveAttribute('data-wrap')
 })

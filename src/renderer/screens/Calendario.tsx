@@ -13,11 +13,12 @@ import { monthWords } from '../features/agenda/monthWords'
 import { useCardInvoices, useDayActions } from '../features/agenda/useDayActions'
 import { useMonthSummary, type SummaryFigure } from '../features/calendar/useMonthSummary'
 import { openQuickEntry } from '../features/transaction-form/QuickEntry'
-import { beforeMonthNote } from '../monthNote'
+import { beforeMonthNote, beforeMonthNoteShort } from '../monthNote'
 import { monthLabel } from '../features/transaction-list/days'
 import { useAccounts, useCalendar, useCards, useCategories } from '../queries'
 import { useToday } from '../today'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { reducedFade, useReducedMotion } from '../ui/motion'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Calendario.module.css'
@@ -188,12 +189,24 @@ export function Calendario() {
         </Button>
 
         <section className={styles.summary} aria-label={`Resumo de ${words}`}>
-          <Figure label="A pagar no mês" figure={summary.toPay} note={beforeMonthNote(summary.toPay.beforeCents, words, 'pagar')} onRetry={summary.retry} />
-          <Figure label="A receber" figure={summary.toReceive} note={beforeMonthNote(summary.toReceive.beforeCents, words, 'receber')} onRetry={summary.retry} />
+          <Figure
+            label="A pagar no mês"
+            figure={summary.toPay}
+            note={beforeMonthNote(summary.toPay.beforeCents, words, 'pagar')}
+            short={beforeMonthNoteShort(summary.toPay.beforeCents, 'pagar')}
+            onRetry={summary.retry}
+          />
+          <Figure
+            label="A receber"
+            figure={summary.toReceive}
+            note={beforeMonthNote(summary.toReceive.beforeCents, words, 'receber')}
+            short={beforeMonthNoteShort(summary.toReceive.beforeCents, 'receber')}
+            onRetry={summary.retry}
+          />
         </section>
       </div>
 
-      <div className={styles.calendar} data-short={short || undefined}>
+      <div className={styles.calendar} data-short={short || undefined} data-empty={empty || undefined}>
         <div
           ref={gridRef}
           role="grid"
@@ -210,6 +223,21 @@ export function Calendario() {
               </div>
             ))}
           </div>
+          {empty && (
+            // O mês vazio: o estado vazio do app, numa faixa logo embaixo dos dias da semana (a grade continua).
+            <div role="row" className={styles.emptyRow}>
+              <div role="gridcell" aria-colspan={7}>
+                <EmptyState
+                  art="vazios/sem-lancamentos"
+                  fallbackIcon={CalendarCheck}
+                  title="Nada marcado neste mês"
+                  text="Contas a pagar, contas fixas e faturas aparecem nos seus dias."
+                  action={{ label: 'Lançar neste mês', icon: Plus, onClick: () => openQuickEntry({ date: isCurrent ? today : firstOfMonth(month) }) }}
+                  variant="band"
+                />
+              </div>
+            </div>
+          )}
           <motion.div
             key={month}
             role="rowgroup"
@@ -249,16 +277,6 @@ export function Calendario() {
             </Button>
           </div>
         )}
-        {empty && (
-          <div className={styles.overlay}>
-            <CalendarCheck size={22} strokeWidth={1.5} aria-hidden className={styles.overlayIcon} />
-            <h2 className={styles.overlayTitle}>Nada marcado neste mês</h2>
-            <p className={styles.overlayText}>Contas a pagar, contas fixas e faturas aparecem nos seus dias.</p>
-            <Button variant="secondary" icon={Plus} onClick={() => openQuickEntry({ date: isCurrent ? today : firstOfMonth(month) })}>
-              Lançar neste mês
-            </Button>
-          </div>
-        )}
       </div>
 
       <DayPanel
@@ -282,7 +300,8 @@ export function Calendario() {
  * Um número do resumo, com a parte de antes do mês quando há ("inclui R$ 99,90 vencido antes de dezembro");
  * enquanto carrega, o lugar fica guardado (sem pulo); se falhou, "Tentar de novo".
  */
-function Figure({ label, figure, note, onRetry }: { label: string; figure: SummaryFigure; note: string | null; onRetry(): void }) {
+function Figure(props: { label: string; figure: SummaryFigure; note: string | null; short: string | null; onRetry(): void }) {
+  const { label, figure, note, short, onRetry } = props
   return (
     <div className={styles.figure}>
       <span className={styles.figureLabel}>{label}</span>
@@ -299,7 +318,11 @@ function Figure({ label, figure, note, onRetry }: { label: string; figure: Summa
       )}
       {/* A linha da nota fica sempre reservada: a grade não pula entre meses com e sem ela. */}
       {note ? (
-        <span className={styles.figureNote}>{note}</span>
+        // Inteira onde cabe; curta ("inclui R$ 99,90 vencido") na barra estreita: as duas notas nunca se encostam.
+        <span className={styles.figureNote}>
+          <span className={styles.noteLong}>{note}</span>
+          <span className={styles.noteShort}>{short}</span>
+        </span>
       ) : (
         <span className={styles.figureNote} aria-hidden>
           {'\u00a0'}

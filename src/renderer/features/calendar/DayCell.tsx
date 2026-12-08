@@ -30,6 +30,23 @@ export function useShortWindow(): boolean {
 /** Valor curto da marca: sem "R$" (o nome acessível e o painel têm o valor inteiro). */
 const markCents = (cents: number, sign: '' | '+' | '−') => `${sign}${formatBRL(cents).replace(/^R\$\s/, '')}`
 
+/**
+ * Linhas do total do dia: o gasto numa, o recebido embaixo (nunca lado a lado: numa célula estreita um deles
+ * ficaria cortado na borda).
+ */
+export function totalLinesOf(total: DayItem | undefined): number {
+  if (!total) return 0
+  return (total.spentCents > 0 ? 1 : 0) + (total.receivedCents > 0 ? 1 : 0)
+}
+
+/**
+ * Cada marca cabe em duas linhas (o nome inteiro; na célula estreita, o nome numa linha e o valor na outra)?
+ * Senão uma linha por marca: o nome com reticências (a fatura, só o valor, numa célula estreita).
+ */
+export function isRoomy(marks: number, totalLines: number, lines: number): boolean {
+  return marks > 0 && marks * 2 + totalLines <= lines
+}
+
 interface DayCellProps {
   date: ISODate
   outside: boolean
@@ -53,11 +70,11 @@ export const DayCell = memo(function DayCell({ date, outside, today, selected, f
   const closings = items.filter((i) => i.type === 'fechamento').map((i) => describeItem(i, context))
   const marks = items.filter((i) => i.type !== 'fechamento' && !inDayTotal(i)).map((i) => ({ item: i, text: describeItem(i, context) }))
   const hasTotal = total !== undefined && (total.spentCents > 0 || total.receivedCents > 0)
-  const room = Math.max(0, lines - (hasTotal ? 1 : 0))
+  const totalLines = totalLinesOf(total)
+  const room = Math.max(0, lines - totalLines)
   const shown = marks.slice(0, room)
   const more = marks.length - shown.length
-  // Com linha sobrando para cada marca ocupar duas, o nome quebra em vez de virar reticências.
-  const roomy = shown.length * 2 + (hasTotal ? 1 : 0) <= lines
+  const roomy = isRoomy(shown.length, totalLines, lines)
   const isToday = date === today
 
   const sentences = [...marks.map((m) => m.text.sentence), ...(hasTotal ? [dayTotalSentence(total)] : []), ...closings.map((c) => c.sentence)]
@@ -113,11 +130,18 @@ export const DayCell = memo(function DayCell({ date, outside, today, selected, f
               </li>
             )
           })}
-          {hasTotal && (
+          {hasTotal && total.spentCents > 0 && (
             <li className={styles.total} title={dayTotalSentence(total)}>
               <Check className={styles.icon} size={10} strokeWidth={2.5} />
-              {total.spentCents > 0 && <span className={styles.amount}>{markCents(total.spentCents, '−')}</span>}
-              {total.receivedCents > 0 && <span className={styles.amount} data-income>{markCents(total.receivedCents, '+')}</span>}
+              <span className={styles.amount}>{markCents(total.spentCents, '−')}</span>
+            </li>
+          )}
+          {hasTotal && total.receivedCents > 0 && (
+            <li className={styles.total} title={dayTotalSentence(total)}>
+              <Check className={styles.icon} size={10} strokeWidth={2.5} />
+              <span className={styles.amount} data-income>
+                {markCents(total.receivedCents, '+')}
+              </span>
             </li>
           )}
         </ul>

@@ -9,3 +9,9 @@ export function beforeMonthNote(cents: number, monthWords: string, side: 'pagar'
   if (cents <= 0) return null
   return `inclui ${formatBRL(cents)} ${side === 'pagar' ? 'vencido antes de' : 'de antes de'} ${monthWords}`
 }
+
+/** A mesma nota curta, para onde não cabe a inteira: "inclui R$ 99,90 vencido", "inclui R$ 300,00 de antes". */
+export function beforeMonthNoteShort(cents: number, side: 'pagar' | 'receber'): string | null {
+  if (cents <= 0) return null
+  return `inclui ${formatBRL(cents)} ${side === 'pagar' ? 'vencido' : 'de antes'}`
+}

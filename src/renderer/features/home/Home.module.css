@@ -312,6 +312,7 @@
 /* ---- O mês ---- */
 
 .flows {
+  margin-bottom: var(--s-5);
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--s-4);
@@ -343,7 +344,9 @@
 }
 
 .rest {
-  margin-top: var(--s-5);
+  /* Embaixo do bloco quando a linha é mais alta (o vizinho manda na altura): nada de buraco no pé. */
+  margin-top: auto;
+  padding-bottom: 0;
   padding-top: var(--s-4);
   border-top: 1px solid var(--line);
 }

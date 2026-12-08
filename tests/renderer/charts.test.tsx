@@ -4,6 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { AreaChart, monotonePath, scaleY } from '../../src/renderer/ui/charts/AreaChart'
 import { BarChart, type BarDatum } from '../../src/renderer/ui/charts/BarChart'
 
+/** O valor em dinheiro como `formatBRL` escreve (espaços que não quebram dentro do valor). */
+const brl = (s: string): string => s.replace(/([−+]) R\$\s/g, '$1\u00a0R$\u00a0').replace(/R\$\s/g, 'R$\u00a0')
+
+
 const NINE: BarDatum[] = [900, 800, 700, 600, 500, 400, 300, 200, 100].map((v, i) => ({
   key: i + 1,
   label: `Categoria ${i + 1}`,
@@ -37,7 +41,7 @@ test('BarChart com onSelect: barras focáveis que chamam onSelect no clique e no
   render(<BarChart data={NINE.slice(0, 3)} label="Gastos" onSelect={onSelect} />)
   const buttons = screen.getAllByRole('button')
   expect(buttons).toHaveLength(3)
-  expect(buttons[1]).toHaveAccessibleName('Categoria 2: R$ 800,00')
+  expect(buttons[1]).toHaveAccessibleName(brl('Categoria 2: R$ 800,00'))
 
   await userEvent.click(buttons[1])
   expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ key: 2, label: 'Categoria 2' }), 1)
@@ -162,7 +166,7 @@ test('AreaChart: o cursor escolhe o mês mais próximo, com guia e valor', () =>
   expect(screen.getAllByText('m2 · R$ 1.300,00').length).toBeGreaterThan(0)
   expect(container.querySelector('svg line')).not.toBeNull()
   // O mouse só mostra: o valor anunciado continua o do último mês, sem região viva.
-  expect(plot).toHaveAttribute('aria-valuetext', 'm5 · R$ 1.600,00')
+  expect(plot).toHaveAttribute('aria-valuetext', brl('m5 · R$ 1.600,00'))
   expect(container.querySelector('[aria-live]')).toBeNull()
   fireEvent.mouseLeave(plot)
   expect(screen.queryAllByText('m2 · R$ 1.300,00')).toHaveLength(0)
@@ -174,21 +178,21 @@ test('AreaChart pelo teclado: foco mostra o último mês, setas andam pelos mese
   await userEvent.tab()
   const plot = screen.getByRole('slider', { name: 'Patrimônio por mês' })
   expect(plot).toHaveFocus()
-  expect(plot).toHaveAttribute('aria-valuetext', 'm2 · R$ 1.300,00')
+  expect(plot).toHaveAttribute('aria-valuetext', brl('m2 · R$ 1.300,00'))
   await userEvent.keyboard('{ArrowLeft}')
   expect(screen.getAllByText('m1 · R$ 1.200,00').length).toBeGreaterThan(0)
-  expect(plot).toHaveAttribute('aria-valuetext', 'm1 · R$ 1.200,00')
+  expect(plot).toHaveAttribute('aria-valuetext', brl('m1 · R$ 1.200,00'))
   expect(plot).toHaveAttribute('aria-valuenow', '1')
   await userEvent.keyboard('{Home}')
   expect(screen.getAllByText('m0 · R$ 1.000,00').length).toBeGreaterThan(0)
-  expect(plot).toHaveAttribute('aria-valuetext', 'm0 · R$ 1.000,00')
+  expect(plot).toHaveAttribute('aria-valuetext', brl('m0 · R$ 1.000,00'))
 })
 
 test('BarChart: barra marcada como não selecionável não vira botão', () => {
   const onSelect = vi.fn()
   render(<BarChart data={[NINE[0], { ...NINE[1], selectable: false }]} label="Gastos" onSelect={onSelect} />)
   expect(screen.getAllByRole('button')).toHaveLength(1)
-  expect(screen.getByRole('button')).toHaveAccessibleName('Categoria 1: R$ 900,00')
+  expect(screen.getByRole('button')).toHaveAccessibleName(brl('Categoria 1: R$ 900,00'))
 })
 
 test('BarChart sem dados não monta grade vazia', () => {

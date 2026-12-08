@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { formatBRL } from '../../src/shared/money'
 import type { CardSummary, GraoApi } from '../../src/shared/api'
 import type { InvoiceView, Transaction } from '../../src/shared/types'
 
@@ -23,6 +24,8 @@ import { closeCard, openCard } from '../../src/renderer/nav'
 import { queryClient } from '../../src/renderer/queries'
 import { Cartoes } from '../../src/renderer/screens/Cartoes'
 import { ToastProvider } from '../../src/renderer/ui/Toast'
+
+
 
 const grao = (window as unknown as { grao: Partial<GraoApi> }).grao
 grao.accounts = api.accounts as unknown as GraoApi['accounts']
@@ -376,6 +379,10 @@ test('linhas: parcela "2/6", "movida", estorno positivo; compras se editam pelo 
   expect(await within(compras).findByText('2/6')).toBeInTheDocument()
   expect(within(compras).getByText('movida')).toBeInTheDocument()
   expect(within(compras).getByText('+ R$ 30,00')).toBeInTheDocument()
+  // Na fatura, a compra vai sem sinal (o que a fatura soma, como no extrato); o estorno, com "+".
+  const pizzaRow = within(compras).getByText('Pizza').closest('li') as HTMLElement
+  expect(pizzaRow).toHaveTextContent(formatBRL(pizza.amountCents).replace(/\s/g, ' '))
+  expect(pizzaRow).not.toHaveTextContent('−')
   expect(within(compras).getByRole('button', { name: 'Editar Pizza' })).toBeInTheDocument()
   expect(within(compras).getByRole('button', { name: 'Editar Casaco' })).toBeInTheDocument()
   expect(within(compras).getByRole('button', { name: 'Mover Pizza para a fatura anterior' })).toBeInTheDocument()
@@ -469,7 +476,7 @@ test('pagar a mais: o excedente abate primeiro as compras da aberta', async () =
   expect(within(dialog).getByText('R$ 100,00 abate também as compras da fatura de janeiro de 2027.')).toBeInTheDocument()
   await typeAmount(dialog, '700,00')
   expect(
-    within(dialog).getByText('R$ 289,90 abate também as compras da fatura de janeiro de 2027, e sobram R$ 110,10, que já abate a fatura de fevereiro de 2027.')
+    within(dialog).getByText('R$ 289,90 abate também as compras da fatura de janeiro de 2027, e sobra R$ 110,10, que já abate a fatura de fevereiro de 2027.')
   ).toBeInTheDocument()
   await typeAmount(dialog, '300,00')
   expect(within(dialog).queryByText(/abate também|crédito/)).toBeNull()
@@ -485,6 +492,16 @@ test('pagar a mais sem compras na aberta: o excedente abate as parcelas da previ
   expect(
     within(dialog).getByText('Vai sobrar R$ 300,00: R$ 200,00 já abate a fatura de fevereiro de 2027 e R$ 100,00 fica de crédito para as próximas compras.')
   ).toBeInTheDocument()
+})
+
+test('pagar a mais com data antes de hoje: a frase não promete para onde vai a sobra (a ordem é pelas datas)', async () => {
+  invoices = [{ ...dez, remainingCents: 30_000, dueCents: 30_000 }, { ...jan, purchasesCents: 0, ownRemainingCents: 0, dueCents: 0 }, fev]
+  const dialog = await openPay()
+  await typeAmount(dialog, '400,00')
+  expect(within(dialog).getByText('Vai sobrar R$ 100,00, que já abate a fatura de fevereiro de 2027.')).toBeInTheDocument()
+  fireEvent.change(within(dialog).getByLabelText('Data do pagamento'), { target: { value: '2026-12-10' } })
+  expect(await within(dialog).findByText('Vai sobrar R$ 100,00.')).toBeInTheDocument()
+  expect(within(dialog).queryByText(/já abate|crédito/)).toBeNull()
 })
 
 test('pagar a mais sem nenhuma fatura depois: o excedente vira crédito', async () => {
@@ -509,6 +526,21 @@ test('aberta só com crédito: "Crédito de", não "Até agora R$ 0,00"', async 
   const j = await panel('Fatura de janeiro de 2027')
   expect(j).toHaveTextContent('Crédito deR$ 50,00')
   expect(j).not.toHaveTextContent('Até agora')
+})
+
+test('crédito lançado em outra fatura: toda fatura do cartão diz quanto e onde, com o atalho', async () => {
+  // O crédito está em dezembro; a tela abre em janeiro (a aberta).
+  const dezCredito = { ...pagaDez, unallocatedCents: 30_000 }
+  invoices = [dezCredito, jan, fev]
+  rows = []
+  renderDetail(card({ current: jan, due: null }))
+  const j = await panel('Fatura de janeiro de 2027')
+  const line = within(j).getByText(/Este cartão tem/)
+  expect(line).toHaveTextContent('Este cartão tem R$ 300,00 de crédito (lançado na fatura de dezembro) — abate as próximas compras.')
+  await userEvent.click(within(line).getByRole('button', { name: 'Ver a fatura' }))
+  const d = await panel('Fatura de dezembro')
+  // Na própria fatura do crédito, a linha não se repete (ela já mostra o crédito no extrato).
+  expect(within(d).queryByText(/Este cartão tem/)).toBeNull()
 })
 
 test('conta que fica negativa: a frase diz com quanto', async () => {
@@ -544,7 +576,7 @@ test('excluir um pagamento, sair e voltar ao cartão, pagar: o "Desfazer" antigo
   api.cards.pay.mockResolvedValue({ ok: true, value: paid(99, 45_230) })
   renderDetail()
   const pagamentos = await screen.findByRole('region', { name: 'Pagamentos' })
-  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$ 400,00/ }))
+  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$\s400,00/ }))
   await screen.findByText('Pagamento de R$ 400,00 excluído')
   await userEvent.click(screen.getByRole('button', { name: 'Cartões' }))
   act(() => openCard(1))
@@ -564,7 +596,7 @@ test('duas exclusões seguidas: só o último "Desfazer" vale', async () => {
   api.transactions.restore.mockImplementation(async (r: Transaction) => ({ ok: true, value: r }))
   renderDetail()
   const pagamentos = await screen.findByRole('region', { name: 'Pagamentos' })
-  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$ 400,00/ }))
+  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$\s400,00/ }))
   await screen.findByText('Pagamento de R$ 400,00 excluído')
   await pick('Fatura de janeiro de 2027, aberta')
   await userEvent.click(await screen.findByRole('button', { name: 'Excluir Pizza' }))
@@ -581,7 +613,7 @@ test('excluir pagamento e desfazer usa restore com o que voltou', async () => {
   renderDetail()
   const pagamentos = await screen.findByRole('region', { name: 'Pagamentos' })
   expect(pagamentos).toHaveTextContent('exclua e pague de novo')
-  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$ 400,00/ }))
+  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$\s400,00/ }))
   expect(api.transactions.remove).toHaveBeenCalledWith(30)
   await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
   expect(api.transactions.restore).toHaveBeenCalledWith(pagamento)
@@ -655,6 +687,6 @@ test('o "Desfazer" aparece antes da releitura terminar (excluir)', async () => {
   const pagamentos = await screen.findByRole('region', { name: 'Pagamentos' })
   // Daqui em diante a releitura das faturas não termina.
   api.cards.invoices.mockImplementation(() => new Promise(() => {}))
-  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$ 400,00/ }))
+  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$\s400,00/ }))
   expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
 })

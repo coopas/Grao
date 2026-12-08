@@ -43,13 +43,19 @@ function integerPart(text: string): string | null {
   return /^\d{1,3}(\.\d{3})+$/.test(text) ? text.replace(/\./g, '') : null
 }
 
-/** Formata centavos como `R$ 1.234,56`, com espaço comum e sinal U+2212 para negativos. */
+/** Espaço que não quebra: um valor em dinheiro nunca se parte entre linhas ("R$" de um lado, o número do outro). */
+const NBSP = '\u00a0'
+
+/**
+ * Formata centavos como `R$ 1.234,56`, com sinal U+2212 para negativos. Os espaços dentro do valor (depois do
+ * sinal e depois de "R$") não quebram: o valor fica inteiro numa linha, no app todo.
+ */
 export function formatBRL(cents: number, opts?: { sign?: boolean }): string {
   const abs = Math.abs(Math.trunc(cents))
   const reais = Math.floor(abs / 100)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-  const body = `R$ ${reais},${String(abs % 100).padStart(2, '0')}`
-  if (cents < 0) return `\u2212 ${body}`
-  return opts?.sign && cents > 0 ? `+ ${body}` : body
+  const body = `R$${NBSP}${reais},${String(abs % 100).padStart(2, '0')}`
+  if (cents < 0) return `\u2212${NBSP}${body}`
+  return opts?.sign && cents > 0 ? `+${NBSP}${body}` : body
 }

@@ -26,8 +26,6 @@
 
 .saldoArea {
   grid-area: saldo;
-  /* Do tamanho do que tem: a linha pode ser mais alta por causa do vizinho (cartões), sem bloco meio vazio. */
-  align-self: start;
   --block-reserve: var(--home-reserve-saldo);
 }
 
@@ -43,7 +41,6 @@
 
 .monthArea {
   grid-area: month;
-  align-self: start;
   --block-reserve: var(--home-reserve-month);
 }
 
@@ -101,6 +98,9 @@
 }
 
 .next {
+  /* No pé do bloco: o saldo divide a altura da linha com o vizinho, e o espaço que sobra fica entre o número
+     (com as partes) e a próxima conta, sem buraco embaixo. */
+  margin-top: auto;
   display: flex;
   align-items: center;
   gap: var(--s-2);

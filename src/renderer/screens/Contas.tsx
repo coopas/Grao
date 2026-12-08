@@ -67,7 +67,7 @@ export function Contas() {
           fallbackIcon={Wallet}
           title="Nenhuma conta cadastrada"
           text="Conta corrente, poupança, dinheiro na carteira: cada uma aparece aqui com o seu saldo."
-          action={newButton}
+          action={{ label: 'Nova conta', icon: Plus, onClick: () => setDrawer('new') }}
         />
       )}
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react'
 import { AnimatePresence, animate, motion, useMotionValue, type Transition } from 'motion/react'
 import { PanelLeftClose, PanelLeftOpen, Sprout } from 'lucide-react'
-import { MENU_SECTIONS, SCREEN_INFO, useNav, type Screen } from '../nav'
+import { closeCard, MENU_SECTIONS, SCREEN_INFO, useNav, type Screen } from '../nav'
 import { Art } from './Art'
 import { isAnyDialogOpen } from './dialog'
 import { reducedFade, spring, useReducedMotion } from './motion'
@@ -144,7 +144,12 @@ function NavItem({ screen, open, count = 0, tips }: { screen: Screen; open: bool
       aria-current={active ? 'page' : undefined}
       aria-label={label}
       aria-describedby={count > 0 ? countId : undefined}
-      onClick={() => nav.go(screen)}
+      onClick={() => {
+        // O item Cartões sempre mostra a lista (um cartão aberto antes fica para trás); `openCard`, de outras
+        // telas, continua levando direto a um cartão.
+        if (screen === 'cartoes') closeCard()
+        nav.go(screen)
+      }}
       {...tipEvents}
     >
       {active && (

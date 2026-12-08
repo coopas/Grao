@@ -679,3 +679,29 @@ describe('páginas da lista depois de gravar', () => {
     expect(api.transactions.list).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 100 }))
   })
 })
+
+test('receita pendente: "Marcar como recebido" no botão, no título do modal e no aviso', async () => {
+  const row = tx({ id: 8, kind: 'receita', status: 'pendente', categoryId: 20, description: 'Freela' })
+  listWith([row])
+  wrap(<Lancamentos />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Marcar como recebido' }))
+  const modal = await screen.findByRole('dialog', { name: 'Marcar como recebido' })
+  await userEvent.click(within(modal).getByRole('button', { name: 'Confirmar' }))
+  expect(await screen.findByText('Marcado como recebido')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Marcar como pago' })).toBeNull()
+})
+
+test('cabeçalho do dia: o total só aparece com receita ou despesa paga (pendentes e transferências não somam)', async () => {
+  const d1 = todayLocal()
+  const d2 = addMonths(d1, -1)
+  listWith([
+    tx({ id: 1, date: d1, status: 'pendente', amountCents: 5000, description: 'Luz' }),
+    tx({ id: 2, date: d1, kind: 'transferencia', destAccountId: 2, categoryId: null, amountCents: 10_000, description: 'Guardar' }),
+    tx({ id: 3, date: d2, amountCents: 8640, description: 'Feira' })
+  ])
+  wrap(<Lancamentos />)
+  const days = await screen.findAllByRole('region')
+  const [only, paid] = [days.find((s) => within(s).queryByText('Luz'))!, days.find((s) => within(s).queryByText('Feira'))!]
+  expect(within(only).getByRole('heading').parentElement).not.toHaveTextContent('R$')
+  expect(within(paid).getByRole('heading').parentElement).toHaveTextContent('− R$ 86,40')
+})

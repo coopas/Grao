@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { SavedMotionPref } from './features/settings/motionPref'
 import { QuickEntry } from './features/transaction-form/QuickEntry'
@@ -45,11 +45,23 @@ function useTitleBarScrim(reduced: boolean): void {
   }, [dialogOpen, reduced])
 }
 
+/**
+ * Tela nova começa do alto: ao entrar (montada de novo a cada troca de tela), volta a rolagem do conteúdo para
+ * o topo. Fechar uma gaveta ou abrir um cartão dentro da mesma tela não mexe na rolagem.
+ */
+function ScrollToTop({ target }: { target: RefObject<HTMLDivElement | null> }) {
+  useLayoutEffect(() => {
+    if (target.current) target.current.scrollTop = 0
+  }, [target])
+  return null
+}
+
 function Shell() {
   const { screen } = useNav()
   const reduced = useReducedMotion()
   useTitleBarScrim(reduced)
   const Current = Vitrine ?? SCREENS[screen]
+  const scroll = useRef<HTMLDivElement>(null)
 
   return (
     <div className={styles.app}>
@@ -57,7 +69,7 @@ function Shell() {
       <div className={styles.body}>
         <Sidebar />
         <main className={styles.content}>
-          <div className={styles.scroll}>
+          <div ref={scroll} className={styles.scroll}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={Vitrine ? 'vitrine' : screen}
@@ -69,6 +81,7 @@ function Shell() {
                 exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4, filter: 'blur(4px)' }}
                 transition={reduced ? reducedFade : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               >
+                <ScrollToTop target={scroll} />
                 <Suspense fallback={null}>
                   <Current />
                 </Suspense>
