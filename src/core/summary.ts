@@ -103,11 +103,11 @@ export function byAgendaOrder<T extends { type: string; date: ISODate }>(today: 
 }
 
 /**
- * Fatura de cartão ativo que pede atenção: a fechada (ou vencida) com saldo que não passou o resto adiante
- * (`isDue`; só a mais recente do cartão), ou a aberta com saldo e vencimento até `end`.
+ * Fatura de cartão ativo com algo a pagar: a fechada mais recente com `dueCents` > 0 (`isDue`) e a aberta com
+ * compras ainda não quitadas (`dueCents` > 0, só a parte dela, sem o saldo que veio da fechada). As duas
+ * juntas somam o devido do cartão; a aberta entra mesmo vencendo depois da janela, para a soma bater.
  */
-const invoiceDue = (v: InvoiceView, end: ISODate): boolean =>
-  isDue(v) || (v.state === 'aberta' && v.remainingCents > 0 && v.dueDate <= end)
+const invoiceToPay = (v: InvoiceView): boolean => isDue(v) || (v.state === 'aberta' && v.dueCents > 0)
 
 /** Pendente que aparece como "a pagar": não é de uma conta arquivada (`hidden`). */
 export const pendingShown = (t: Transaction, hidden?: ReadonlySet<number>): boolean =>
@@ -115,8 +115,8 @@ export const pendingShown = (t: Transaction, hidden?: ReadonlySet<number>): bool
 
 /**
  * "Próximas contas": pendentes até hoje + `days` (vencidos inclusive), ocorrências previstas das recorrências
- * ativas de amanhã até hoje + `days` e faturas a pagar (`invoices` só de cartões ativos; a que passou o resto
- * para a seguinte não entra). Pendentes de contas arquivadas (`hiddenAccounts`) ficam de fora. Vencidos
+ * ativas de amanhã até hoje + `days` e faturas a pagar (`invoices` só de cartões ativos): por cartão, no
+ * máximo a fechada a pagar e a aberta, cada uma com o seu `dueCents` (somam o devido). Pendentes de contas arquivadas (`hiddenAccounts`) ficam de fora. Vencidos
  * primeiro, depois por data; no máximo `limit`.
  */
 export function agenda(input: {
@@ -129,9 +129,9 @@ export function agenda(input: {
   for (const t of txs) if (pendingShown(t, input.hiddenAccounts) && t.date <= end) items.push({ type: 'lancamento', date: t.date, tx: t })
   items.push(...forecast(input.recurrences, takenOccurrences(txs), addDays(today, 1), end))
   for (const v of input.invoices) {
-    if (!invoiceDue(v, end)) continue
+    if (!invoiceToPay(v)) continue
     items.push({
-      type: 'fatura', date: v.dueDate, cardId: v.cardId, cardName: v.cardName, invoiceId: v.id, remainingCents: v.remainingCents, state: v.state
+      type: 'fatura', date: v.dueDate, cardId: v.cardId, cardName: v.cardName, invoiceId: v.id, remainingCents: v.dueCents, state: v.state
     })
   }
   return items.sort(byAgendaOrder<AgendaItem>(today, itemKey, (i) => TYPE_ORDER[i.type])).slice(0, Math.max(0, input.limit))
@@ -142,8 +142,8 @@ export function agenda(input: {
  * - despesas pendentes com data até o fim do mês, inclusive as vencidas de meses anteriores (ainda a pagar),
  *   menos as de contas arquivadas (`hiddenAccounts`);
  * - despesas previstas de recorrências em conta, de amanhã ao fim do mês (as que ainda não viraram linha);
- * - o saldo positivo das faturas (de cartões ativos) que vencem no mês, não pagas e que não passaram o resto
- *   para a seguinte.
+ * - faturas de cartões ativos: o `dueCents` da fechada a pagar se ela já venceu (mesmo em mês anterior) ou
+ *   vence neste mês, e o `dueCents` da aberta se ela vence neste mês.
  * Fica de fora: receitas e transferências (não são "a pagar") e cobranças futuras de recorrências no cartão
  * (entram pela fatura quando forem lançadas).
  */
@@ -158,7 +158,8 @@ export function monthToPay(input: {
   const onAccount = input.recurrences.filter((r) => r.kind === 'despesa' && r.cardId === null)
   for (const f of forecast(onAccount, takenOccurrences(input.txs), addDays(input.today, 1), to)) cents += f.amountCents
   for (const v of input.invoices) {
-    if (v.dueDate >= from && v.dueDate <= to && v.state !== 'paga' && !v.rolledOver && v.remainingCents > 0) cents += v.remainingCents
+    // A fechada a pagar conta se venceu (mesmo em outro mês) ou vence neste mês; a aberta, se vence neste mês.
+    if (isDue(v) ? v.dueDate <= to : v.state === 'aberta' && v.dueCents > 0 && v.dueDate >= from && v.dueDate <= to) cents += v.dueCents
   }
   return cents
 }

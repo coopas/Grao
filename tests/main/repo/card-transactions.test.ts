@@ -38,7 +38,7 @@ const asInput = (t: Transaction): TransactionInput => ({
   destAccountId: t.destAccountId, categoryId: t.categoryId, description: t.description, notes: t.notes, tags: t.tags
 })
 const viewOf = (month: string, today: string) =>
-  invoiceViews(listInvoices(db, cartao.id), invoiceSums(db, cartao.id), today).find((v) => v.closeMonth === month)!
+  invoiceViews(listInvoices(db, cartao.id), invoiceSums(db, cartao.id, today), today).find((v) => v.closeMonth === month)!
 const codesOf = (fn: () => unknown): string[] => {
   try { fn() } catch (e) { if (e instanceof ValidationError) return e.codes; throw e }
   throw new Error('não lançou')

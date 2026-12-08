@@ -254,8 +254,12 @@ describe('somas', () => {
     const dez = ensureInvoice(db, cartao.id, '2026-12'); const jan = ensureInvoice(db, cartao.id, '2027-01')
     ensureInvoice(db, cartao.id, '2027-02') // sem movimento: não aparece
     expect(invoiceSums(db, cartao.id)).toEqual([
-      { invoiceId: dez.id, purchasesCents: 30_000, creditsCents: 0, paymentsCents: 10_000 },
-      { invoiceId: jan.id, purchasesCents: 15_000, creditsCents: 2_000, paymentsCents: 0 }])
+      { invoiceId: dez.id, purchasesCents: 30_000, laterPurchasesCents: 0, creditsCents: 0, paymentsCents: 10_000 },
+      { invoiceId: jan.id, purchasesCents: 15_000, laterPurchasesCents: 0, creditsCents: 2_000, paymentsCents: 0 }])
+    // Com o dia da leitura, como em cardFlows: o estorno de 20/12 ainda não abate em 15/12.
+    expect(invoiceSums(db, cartao.id, '2026-12-15')).toEqual([
+      { invoiceId: dez.id, purchasesCents: 30_000, laterPurchasesCents: 0, creditsCents: 0, paymentsCents: 10_000 },
+      { invoiceId: jan.id, purchasesCents: 15_000, laterPurchasesCents: 0, creditsCents: 0, paymentsCents: 0 }])
     // Compras (+) e abatimentos (−) vêm separados: o devido precisa ver cada pagamento (cardPosition).
     expect(cardFlows(db, '2026-12-15')).toEqual([
       { cardId: cartao.id, closeMonth: '2026-12', upToAsOf: true, cents: 30_000 },

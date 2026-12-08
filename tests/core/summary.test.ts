@@ -1,6 +1,8 @@
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { agenda, monthToPay, netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
-import type { InvoiceView } from '@shared/types'
+import type { AgendaItem } from '@shared/api'
+import type { CardFlow, InvoiceView } from '@shared/types'
+import { invoiceViews, isDue } from '@core/cards'
 import { A, B, C, cats, dez, pend, tx, txs, txs2 } from './fixtures'
 
 test('transferência não é receita nem despesa', () => expect(periodSummary(txs, dez)).toEqual({ incomeCents: 620_000, expenseCents: 8_640 }))
@@ -120,12 +122,12 @@ test('sem cartões, patrimônio e saldo total são os de antes', () => {
 const fatura = (over: Partial<InvoiceView>): InvoiceView & { cardName: string } => ({
   id: 1, cardId: 1, cardName: 'Nubank', closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20',
   purchasesCents: 20_000, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 20_000, remainingCents: 20_000,
-  rolledOver: false, rolledToMonth: null, state: 'vencida', ...over
+  ownRemainingCents: 20_000, dueCents: 20_000, rolledOver: false, rolledToMonth: null, state: 'vencida', ...over
 })
 test('agenda e "a pagar" ignoram a fatura passada adiante e contam só a mais recente', () => {
   const invoices = [
-    fatura({ rolledOver: true, rolledToMonth: '2026-12', state: 'fechada' }),
-    fatura({ id: 2, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20', previousCents: 20_000, totalCents: 25_000, remainingCents: 25_000, state: 'fechada' })
+    fatura({ rolledOver: true, rolledToMonth: '2026-12', state: 'fechada', dueCents: 0 }),
+    fatura({ id: 2, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20', previousCents: 20_000, totalCents: 25_000, remainingCents: 25_000, ownRemainingCents: 5_000, dueCents: 25_000, state: 'fechada' })
   ]
   const items = agenda({ txs: [], recurrences: [], invoices, today: '2026-12-15', days: 30, limit: 6 })
   expect(items.map((i) => [i.type, i.date])).toEqual([['fatura', '2026-12-20']])
@@ -143,4 +145,141 @@ test('"a pagar": pendentes vencidas de antes entram; de conta arquivada e receit
   expect(monthToPay({ txs: lista, recurrences: [], invoices: [], today: '2026-12-15', hiddenAccounts: hidden })).toBe(1_200)
   expect(agenda({ txs: lista, recurrences: [], invoices: [], today: '2026-12-15', days: 30, limit: 6, hiddenAccounts: hidden })
     .map((i) => i.date)).toEqual(['2026-10-05', '2026-12-05', '2026-12-30', '2027-01-02'])
+})
+
+// ---- O que pagar no cartão soma o devido (passeio mês a mês e sequências aleatórias) ----
+
+const CARD: Card = { id: 1, name: 'Nubank', limitCents: 0, closingDay: 10, dueDay: 20, payAccountId: 1, artKey: null, archived: false }
+const MONTHS = ['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07']
+const INVOICES: Invoice[] = MONTHS.map((m, k) => ({ id: k + 1, cardId: 1, closeMonth: m, closingDate: `${m}-10`, dueDate: `${m}-20` }))
+type Ev = { kind: 'compra' | 'estorno' | 'pagamento'; date: string; month: string; cents: number }
+const ruleMonth = (date: string) => (date.slice(8) < '10' ? date.slice(0, 7) : MONTHS[MONTHS.indexOf(date.slice(0, 7)) + 1])
+
+/** Somas e fluxos como o banco devolveria em `today` (invoiceSums com asOf e cardFlows). */
+function card(events: Ev[], today: string) {
+  const id = (m: string) => INVOICES.find((i) => i.closeMonth === m)!.id
+  const sums = INVOICES.map((inv) => {
+    const of = events.filter((e) => id(e.month) === inv.id)
+    const total = (k: Ev['kind'], pred: (e: Ev) => boolean = () => true) => of.filter((e) => e.kind === k && pred(e)).reduce((n, e) => n + e.cents, 0)
+    return {
+      invoiceId: inv.id, purchasesCents: total('compra'), laterPurchasesCents: total('compra', (e) => e.date > today),
+      creditsCents: total('estorno', (e) => e.date <= today), paymentsCents: total('pagamento', (e) => e.date <= today)
+    }
+  })
+  const flows: CardFlow[] = events.map((e) => ({ cardId: 1, closeMonth: e.month, upToAsOf: e.date <= today, cents: e.kind === 'compra' ? e.cents : -e.cents }))
+  const views = invoiceViews(INVOICES, sums, today)
+  const owed = cardPosition(CARD, INVOICES, flows, today).owedCents
+  const items = agenda({ txs: [], recurrences: [], invoices: views.map((v) => ({ ...v, cardName: 'Nubank' })), today, days: 30, limit: 99 })
+    .filter((i) => i.type === 'fatura') as Extract<AgendaItem, { type: 'fatura' }>[]
+  const toPay = monthToPay({ txs: [], recurrences: [], invoices: views, today })
+  const closed = views.filter((v) => today >= v.closingDate)
+  const latest = closed[closed.length - 1]
+  const payDefault = latest && latest.dueCents > 0 ? latest.closeMonth : views.find((v) => today < v.closingDate)!.closeMonth
+  return { views, owed, items, toPay, payDefault }
+}
+
+describe('passeio de um cartão mês a mês', () => {
+  const events: Ev[] = [
+    { kind: 'compra', date: '2026-11-05', month: '2026-11', cents: 40_000 },
+    { kind: 'compra', date: '2026-12-12', month: '2027-01', cents: 6_000 },
+    { kind: 'compra', date: '2027-01-15', month: '2027-02', cents: 3_000 },
+    { kind: 'pagamento', date: '2027-02-01', month: '2027-01', cents: 20_000 },
+    { kind: 'pagamento', date: '2027-03-01', month: '2027-02', cents: 29_000 }
+  ]
+  // dia, devido, itens [vencimento, valor], a pagar no mês, fatura padrão do pagamento
+  const walk: [string, number, [string, number][], number, string][] = [
+    ['2026-12-09', 40_000, [['2026-11-20', 40_000]], 40_000, '2026-11'],
+    ['2026-12-10', 40_000, [['2026-12-20', 40_000]], 40_000, '2026-12'],
+    ['2026-12-21', 46_000, [['2026-12-20', 40_000], ['2027-01-20', 6_000]], 40_000, '2026-12'],
+    ['2027-01-09', 46_000, [['2026-12-20', 40_000], ['2027-01-20', 6_000]], 46_000, '2026-12'],
+    ['2027-01-10', 46_000, [['2027-01-20', 46_000]], 46_000, '2027-01'],
+    ['2027-01-21', 49_000, [['2027-01-20', 46_000], ['2027-02-20', 3_000]], 46_000, '2027-01'],
+    ['2027-02-01', 29_000, [['2027-01-20', 26_000], ['2027-02-20', 3_000]], 29_000, '2027-01'],
+    ['2027-02-10', 29_000, [['2027-02-20', 29_000]], 29_000, '2027-02'],
+    ['2027-03-15', 0, [], 0, '2027-04']
+  ]
+  test.each(walk)('%s', (today, owed, items, toPay, payDefault) => {
+    const c = card(events, today)
+    expect(c.owed).toBe(owed)
+    expect(c.items.map((i) => [i.date, i.remainingCents])).toEqual(items)
+    expect(c.items.reduce((n, i) => n + i.remainingCents, 0)).toBe(owed)
+    expect(c.toPay).toBe(toPay)
+    expect(c.payDefault).toBe(payDefault)
+    expect(c.views.filter(isDue).length).toBeLessThanOrEqual(1)
+  })
+
+  test('pagamento feito na aberta quita antes a fechada: nada vencido, devido zero', () => {
+    const c = card([
+      { kind: 'compra', date: '2026-11-05', month: '2026-12', cents: 40_000 },
+      { kind: 'pagamento', date: '2026-12-22', month: '2027-01', cents: 40_000 }
+    ], '2026-12-22')
+    expect(c.owed).toBe(0)
+    expect(c.items).toEqual([])
+    expect(c.views.find((v) => v.closeMonth === '2026-12')).toMatchObject({ state: 'paga', dueCents: 0, remainingCents: 40_000 })
+    expect(c.payDefault).toBe('2027-01')
+  })
+
+  test('sem a fatura seguinte guardada, a vencida de antes ainda é a pagar', () => {
+    const only = [INVOICES[1]]
+    const sums = [{ invoiceId: INVOICES[1].id, purchasesCents: 30_000, creditsCents: 0, paymentsCents: 0 }]
+    const views = invoiceViews(only, sums, '2026-12-15')
+    expect(views[0]).toMatchObject({ rolledOver: false, dueCents: 30_000, state: 'vencida' })
+    expect(monthToPay({ txs: [], recurrences: [], invoices: views, today: '2026-12-15' })).toBe(30_000)
+  })
+
+  test('estorno e depois uma fatura sem pagar', () => {
+    const c = card([
+      { kind: 'compra', date: '2026-11-01', month: '2026-11', cents: 20_000 },
+      { kind: 'estorno', date: '2026-11-08', month: '2026-11', cents: 5_000 },
+      { kind: 'compra', date: '2026-12-05', month: '2026-12', cents: 10_000 }
+    ], '2026-12-15')
+    expect(c.owed).toBe(25_000)
+    expect(c.items.map((i) => [i.date, i.remainingCents])).toEqual([['2026-12-20', 25_000]])
+  })
+
+  test('estorno com data futura não abate o que pagar hoje', () => {
+    const events: Ev[] = [
+      { kind: 'compra', date: '2026-11-20', month: '2026-12', cents: 30_000 },
+      { kind: 'estorno', date: '2026-12-20', month: '2027-01', cents: 10_000 }
+    ]
+    const c = card(events, '2026-12-15')
+    expect(c.owed).toBe(30_000)
+    expect(c.items.map((i) => i.remainingCents)).toEqual([30_000])
+    expect(card(events, '2026-12-20').owed).toBe(20_000)
+    expect(card(events, '2026-12-20').items.map((i) => i.remainingCents)).toEqual([20_000])
+  })
+})
+
+test('sequências aleatórias: o que pagar soma o devido, nada negativo, no máximo uma fatura vencendo', () => {
+  let seed = 20261208
+  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+  const day = (m: string, d: number) => `${m}-${String(d).padStart(2, '0')}`
+  for (let run = 0; run < 300; run++) {
+    const events: Ev[] = []
+    for (let k = 0; k < 12 + Math.floor(rand() * 20); k++) {
+      const m = MONTHS[1 + Math.floor(rand() * 7)]
+      const date = day(m, 1 + Math.floor(rand() * 28))
+      const r = rand()
+      const rule = ruleMonth(date)
+      const month = rand() < 0.1 && MONTHS.indexOf(rule) < MONTHS.length - 1 ? MONTHS[MONTHS.indexOf(rule) + 1] : rule
+      if (r < 0.6) events.push({ kind: 'compra', date, month, cents: 100 + Math.floor(rand() * 50_000) })
+      else if (r < 0.75) events.push({ kind: 'estorno', date, month: rule, cents: 100 + Math.floor(rand() * 10_000) })
+      else {
+        // pagamento na fechada mais recente ou na aberta daquele dia
+        const open = ruleMonth(date)
+        const target = rand() < 0.5 ? open : MONTHS[Math.max(0, MONTHS.indexOf(open) - 1)]
+        events.push({ kind: 'pagamento', date, month: target, cents: 100 + Math.floor(rand() * 60_000) })
+      }
+    }
+    for (const m of MONTHS.slice(1, 9)) {
+      for (const d of [1, 9, 10, 15, 20, 21, 28]) {
+        const today = day(m, d)
+        const c = card(events, today)
+        const sum = c.items.reduce((n, i) => n + i.remainingCents, 0)
+        if (sum !== Math.max(0, c.owed) || c.items.some((i) => i.remainingCents <= 0) || c.views.filter(isDue).length > 1) {
+          throw new Error(`run ${run}, ${today}: soma ${sum}, devido ${c.owed}, itens ${JSON.stringify(c.items.map((i) => [i.date, i.remainingCents]))}`)
+        }
+      }
+    }
+  }
 })

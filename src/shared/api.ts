@@ -13,8 +13,9 @@ export interface CardSummary extends Card {
   /** A fatura aberta hoje (a do mês de `position.openMonth`); `null` em cartão arquivado. */
   current: InvoiceView | null
   /**
-   * A fechada mais recente, se ainda tem saldo (o total dela já traz o resto das anteriores, que ficam
-   * `rolledOver`); `null` se está paga ou em cartão arquivado.
+   * A fechada mais recente, enquanto há o que pagar por ela (`dueCents` > 0: o total dela já traz o resto das
+   * anteriores, que ficam `rolledOver`, descontados os pagamentos feitos na aberta); `null` se não há, ou em
+   * cartão arquivado. A tela mostra `due.dueCents` como "falta pagar".
    */
   due: InvoiceView | null
 }
@@ -29,7 +30,12 @@ export type AgendaItem =
       /** Lançada sozinha no dia (automática, ou no cartão); senão vira um pendente. */
       auto: boolean
     }
-  | { type: 'fatura'; date: ISODate; cardId: number; cardName: string; invoiceId: number; remainingCents: number; state: InvoiceState }
+  | {
+      type: 'fatura'; date: ISODate; cardId: number; cardName: string; invoiceId: number
+      /** O que pagar por este item: o `dueCents` da fatura (a fechada a pagar e a aberta somam o devido do cartão). */
+      remainingCents: number
+      state: InvoiceState
+    }
 export type CalendarItem = AgendaItem | { type: 'fechamento'; date: ISODate; cardId: number; cardName: string; invoiceId: number }
 /** Recorrência com o total do mês corrente: o que já foi cobrado nele mais o que ainda cai nele. */
 export interface RecurrenceSummary extends RecurrenceView {

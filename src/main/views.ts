@@ -3,7 +3,7 @@ import type { CalendarItem, CardSummary, Dashboard, InvoiceChoice, RecurrenceSum
 import type { Card, InvoiceView, MonthKey, Transaction } from '@shared/types'
 import { totalBalance } from '@core/balances'
 import { cardPosition, cardsOwed, invoiceViews, isDue } from '@core/cards'
-import { closingDate, dueDate, invoiceChoices, invoiceMonthFor } from '@core/cycle'
+import { addMonthsToKey, closingDate, dueDate, invoiceChoices, invoiceMonthFor } from '@core/cycle'
 import {
   agenda, byAgendaOrder, forecast, monthToPay, netWorthSeries, pendingShown, periodSummary, spendingByCategory, upcoming
 } from '@core/summary'
@@ -18,24 +18,29 @@ import { allTransactions, listTransactions } from './repo/transactions'
 // regras puras de `core/`. Os totais de cartão vêm de `cardFlows`/`invoiceSums`, nunca das linhas.
 
 /**
- * Faturas do cartão, com saldo anterior, restante e estado de hoje. Cartão ativo garante a linha da fatura
- * aberta (a que recebe as compras de hoje), para ela mostrar o saldo que veio da anterior. Se essa gravação
- * falhar, a leitura segue sem ela (a falha vai para o log).
+ * Faturas do cartão, com saldo anterior, restante, o que pagar e estado de hoje. Cartão ativo garante uma
+ * linha para cada mês da fatura mais antiga até a aberta (a que recebe as compras de hoje): a cadeia de
+ * saldos nunca pula um mês que ninguém leu, e a aberta mostra o saldo que veio da anterior. Se essa
+ * gravação falhar, a leitura segue com o que há (a falha vai para o log).
  */
 export function cardInvoices(db: Db, card: Card, today: ISODate): InvoiceView[] {
   let invoices = listInvoices(db, card.id)
   if (!card.archived) {
     const open = invoiceMonthFor(today, card.closingDay, invoices)
-    if (!invoices.some((i) => i.closeMonth === open)) {
+    const have = new Set(invoices.map((i) => i.closeMonth))
+    const first = invoices.length && invoices[0].closeMonth < open ? invoices[0].closeMonth : open
+    const missing: MonthKey[] = []
+    for (let m = first; m <= open; m = addMonthsToKey(m, 1)) if (!have.has(m)) missing.push(m)
+    if (missing.length) {
       try {
-        ensureInvoice(db, card.id, open)
-        invoices = listInvoices(db, card.id)
+        for (const m of missing) ensureInvoice(db, card.id, m)
       } catch (e) {
-        console.error('faturas: não deu para gravar a fatura aberta; a leitura segue sem ela', e)
+        console.error('faturas: não deu para gravar as faturas que faltavam; a leitura segue sem elas', e)
       }
+      invoices = listInvoices(db, card.id)
     }
   }
-  return invoiceViews(invoices, invoiceSums(db, card.id), today)
+  return invoiceViews(invoices, invoiceSums(db, card.id, today), today)
 }
 
 /**
@@ -152,10 +157,14 @@ export function calendar(db: Db, from: ISODate, to: ISODate, today: ISODate): Ca
     if (!hasActivity(v)) continue
     const card = { cardId: v.cardId, cardName: v.cardName, invoiceId: v.id }
     if (v.closingDate >= from && v.closingDate <= to) items.push({ type: 'fechamento', date: v.closingDate, ...card })
-    // A que passou o resto para a seguinte não marca vencimento: o que falta vence com a seguinte.
-    if (v.dueDate >= from && v.dueDate <= to && !v.rolledOver) {
-      items.push({ type: 'fatura', date: v.dueDate, ...card, remainingCents: v.remainingCents, state: v.state })
-    }
+    // Vencimento com o que pagar por ela, nunca contando duas vezes: a fechada a pagar e a aberta com o seu
+    // `dueCents`; as futuras com as próprias compras; uma fechada antiga só como "paga". A que passou o resto
+    // para a seguinte não marca vencimento: o que falta vence com a seguinte.
+    if (v.dueDate < from || v.dueDate > to || v.rolledOver) continue
+    const closed = today >= v.closingDate
+    if (closed && v.dueCents === 0 && v.state !== 'paga') continue
+    const future = !closed && v.dueCents === 0
+    items.push({ type: 'fatura', date: v.dueDate, ...card, remainingCents: future ? Math.max(0, v.ownRemainingCents) : v.dueCents, state: v.state })
   }
   // Em ordem de data (o calendário não põe vencidos na frente).
   return items.sort(byAgendaOrder<CalendarItem>('0000-00-00', calendarKey, (i) => CALENDAR_ORDER[i.type]))

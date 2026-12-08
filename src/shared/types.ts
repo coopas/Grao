@@ -15,15 +15,26 @@ export type CardInput = Omit<Card, 'id' | 'archived'>
 export type CardPatch = Partial<Omit<Card, 'id'>>
 export interface Invoice { id: number; cardId: number; closeMonth: MonthKey; closingDate: ISODate; dueDate: ISODate }
 export type InvoiceState = 'aberta' | 'fechada' | 'paga' | 'vencida'
-export interface InvoiceSums { invoiceId: number; purchasesCents: number; creditsCents: number; paymentsCents: number }
+export interface InvoiceSums {
+  invoiceId: number; purchasesCents: number
+  /** Estornos com data até o dia da leitura (um estorno com data futura ainda não abate nada). */
+  creditsCents: number
+  paymentsCents: number
+  /** Parte de `purchasesCents` com data depois do dia da leitura (ainda não é devida: é comprometido). */
+  laterPurchasesCents?: number
+}
 export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId'> {
   previousCents: number      // saldo anterior (negativo = crédito)
   totalCents: number         // previous + purchases − credits
   remainingCents: number     // total − payments
+  /** Tela: "destas compras, falta R$ X" (o que falta só das compras desta fatura; pagamentos quitam antes as mais antigas). */
+  ownRemainingCents: number
   /**
-   * Fechada, sem pagar tudo, e a seguinte (guardada) já fechou: o resto agora vive no saldo anterior da
-   * seguinte. Nunca é `vencida` (fica `fechada`) e nunca conta como "a pagar".
+   * Tela: "falta pagar R$ X" — o valor a pagar por esta fatura agora (na fechada mais recente, o que falta de
+   * todas as fechadas; na aberta, só a parte dela; nas outras, 0). Nunca some `remainingCents` para isso.
    */
+  dueCents: number
+  /** Tela: "saldo levado para a fatura de <rolledToMonth>" em vez de "falta pagar" (o resto já está na seguinte; nunca vencida). */
   rolledOver: boolean
   /** Mês da fatura que carrega o saldo desta, quando `rolledOver`; senão null. */
   rolledToMonth: MonthKey | null

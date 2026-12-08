@@ -148,18 +148,23 @@ export function ensureInvoice(db: Db, cardId: number, closeMonth: MonthKey): Inv
   return toInvoice(find()!)
 }
 
-/** Compras, estornos e pagamentos de cada fatura com movimento, em ordem de fechamento. Uma consulta. */
-export function invoiceSums(db: Db, cardId: number): InvoiceSums[] {
+/**
+ * Compras, estornos e pagamentos de cada fatura com movimento, em ordem de fechamento. Uma consulta. Com
+ * `asOf`, como em `cardFlows`: estorno ou pagamento com data depois de `asOf` ainda não abate, e as compras com data
+ * depois de `asOf` vêm também à parte (`laterPurchasesCents`). Sem `asOf`, tudo conta.
+ */
+export function invoiceSums(db: Db, cardId: number, asOf: ISODate = '9999-12-31'): InvoiceSums[] {
   return db.all<InvoiceSums>(
     `SELECT t.invoice_id AS invoiceId,
        SUM(CASE WHEN t.kind = 'despesa' THEN t.amount_cents ELSE 0 END) AS purchasesCents,
-       SUM(CASE WHEN t.kind = 'receita' THEN t.amount_cents ELSE 0 END) AS creditsCents,
-       SUM(CASE WHEN t.kind = 'transferencia' THEN t.amount_cents ELSE 0 END) AS paymentsCents
+       SUM(CASE WHEN t.kind = 'despesa' AND t.date > ? THEN t.amount_cents ELSE 0 END) AS laterPurchasesCents,
+       SUM(CASE WHEN t.kind = 'receita' AND t.date <= ? THEN t.amount_cents ELSE 0 END) AS creditsCents,
+       SUM(CASE WHEN t.kind = 'transferencia' AND t.date <= ? THEN t.amount_cents ELSE 0 END) AS paymentsCents
      FROM transactions t JOIN invoices i ON i.id = t.invoice_id
      WHERE i.card_id = ?
      GROUP BY t.invoice_id
      ORDER BY i.close_month`,
-    cardId
+    asOf, asOf, asOf, cardId
   )
 }
 

@@ -2,9 +2,9 @@ import type { ISODate } from '@shared/dates'
 import type { Card, CardFlow, CardPosition, Invoice, InvoiceSums, InvoiceState, InvoiceView } from '@shared/types'
 import { invoiceMonthFor } from './cycle'
 
-/** A fatura que pede pagamento agora: fechada ou vencida, com saldo e sem ter passado o resto adiante. */
+/** A fatura que pede pagamento agora: a fechada mais recente do cartão, com `dueCents` > 0. */
 export function isDue(v: InvoiceView): boolean {
-  return (v.state === 'fechada' || v.state === 'vencida') && v.remainingCents > 0 && !v.rolledOver
+  return (v.state === 'fechada' || v.state === 'vencida') && v.dueCents > 0
 }
 
 export function invoiceState(inv: Invoice, remainingCents: number, today: ISODate): InvoiceState {
@@ -14,28 +14,63 @@ export function invoiceState(inv: Invoice, remainingCents: number, today: ISODat
 }
 
 /**
- * Faturas de um cartão em ordem de fechamento; o que sobra (ou o crédito) de uma passa para a seguinte.
- * Uma fechada sem pagar tudo cuja seguinte já fechou fica `rolledOver` (o resto está no saldo anterior da
- * seguinte): continua `fechada`, nunca `vencida`. Só a fechada mais recente de cada cartão pode vencer.
+ * Faturas de um cartão em ordem de fechamento; o que sobra (ou o crédito) de uma passa para a seguinte
+ * (`previousCents`, `totalCents`, `remainingCents`: o extrato de cada uma).
+ *
+ * O que pagar vem de outra conta, a mesma do devido (`cardPosition`): abatimentos (pagamentos e estornos
+ * até hoje, em qualquer fatura) quitam primeiro a dívida mais antiga. Cada fatura tem as suas compras
+ * (nas fechadas e na aberta, só as com data até hoje; nas futuras, todas), e `ownRemainingCents` é o que
+ * delas ainda falta depois dos abatimentos aplicados da mais antiga para a mais nova. `dueCents`:
+ * - fechada mais recente (L): o que falta de todas as fechadas (as anteriores já passaram o resto para ela);
+ * - aberta (O): o que falta das compras dela;
+ * - as outras: 0.
+ * Assim `dueCents(L) + dueCents(O)` é o devido do cartão (quando ele é positivo), sem contar nada duas vezes.
+ * L com `dueCents` 0 lê `paga` (um pagamento feito na aberta quita primeiro o saldo da fechada).
+ *
+ * Uma fechada que não é a mais recente e cuja seguinte (guardada) já fechou, com saldo no extrato, fica
+ * `rolledOver`: o resto está no saldo anterior da seguinte; nunca `vencida`. Sem a seguinte guardada, não
+ * é `rolledOver` (e ainda assim não é a pagar: `dueCents` 0 se não for a mais recente).
  */
 export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: ISODate): InvoiceView[] {
   const byId = new Map(sums.map((s) => [s.invoiceId, s]))
   const ordered = [...invoices].sort((a, b) => (a.closeMonth < b.closeMonth ? -1 : a.closeMonth > b.closeMonth ? 1 : 0))
+  const openIdx = ordered.findIndex((i) => today < i.closingDate)
+  const lastClosed = (openIdx === -1 ? ordered.length : openIdx) - 1
+  const sumOf = (inv: Invoice) => {
+    const s = byId.get(inv.id)
+    return {
+      purchasesCents: s?.purchasesCents ?? 0, creditsCents: s?.creditsCents ?? 0, paymentsCents: s?.paymentsCents ?? 0,
+      laterPurchasesCents: s?.laterPurchasesCents ?? 0
+    }
+  }
+
+  // Abatimentos até hoje, aplicados da fatura mais antiga para a mais nova.
+  let pool = ordered.reduce((n, inv) => n + sumOf(inv).creditsCents + sumOf(inv).paymentsCents, 0)
+  const own = ordered.map((inv, k) => {
+    const s = sumOf(inv)
+    const charges = openIdx === -1 || k <= openIdx ? s.purchasesCents - s.laterPurchasesCents : s.purchasesCents
+    const applied = Math.max(0, Math.min(charges, pool))
+    pool -= applied
+    return charges - applied
+  })
+  const closedDue = own.slice(0, lastClosed + 1).reduce((n, c) => n + c, 0)
+
   let previousCents = 0
   return ordered.map((inv, k) => {
-    const s = byId.get(inv.id)
-    const purchasesCents = s?.purchasesCents ?? 0
-    const creditsCents = s?.creditsCents ?? 0
-    const paymentsCents = s?.paymentsCents ?? 0
+    const { purchasesCents, creditsCents, paymentsCents } = sumOf(inv)
     const totalCents = previousCents + purchasesCents - creditsCents
     const remainingCents = totalCents - paymentsCents
     const next = ordered[k + 1]
-    const rolledOver = remainingCents > 0 && today >= inv.closingDate && next !== undefined && today >= next.closingDate
-    const state = invoiceState(inv, remainingCents, today)
+    const rolledOver = k < lastClosed && remainingCents > 0 && next !== undefined && today >= next.closingDate
+    const dueCents = k === lastClosed ? Math.max(0, closedDue) : k === openIdx ? Math.max(0, own[k]) : 0
+    let state = invoiceState(inv, remainingCents, today)
+    if (rolledOver && state === 'vencida') state = 'fechada'
+    if (k === lastClosed) state = dueCents > 0 ? invoiceState(inv, dueCents, today) : 'paga'
     const view: InvoiceView = {
       ...inv, purchasesCents, creditsCents, paymentsCents, previousCents, totalCents, remainingCents,
+      ownRemainingCents: own[k], dueCents,
       rolledOver, rolledToMonth: rolledOver ? next.closeMonth : null,
-      state: rolledOver && state === 'vencida' ? 'fechada' : state
+      state
     }
     previousCents = remainingCents
     return view
