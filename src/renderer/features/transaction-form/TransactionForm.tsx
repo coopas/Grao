@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Wallet } from 'lucide-react'
 import { todayLocal, type ISODate } from '@shared/dates'
 import type { Transaction, TransactionInput, TxKind, TxStatus } from '@shared/types'
+import { NOTES_MAX } from '@shared/limits'
 import { validateTransaction, type TxError } from '@shared/validate'
 import { callApi, grao } from '../../api'
 import { useNav } from '../../nav'
@@ -19,7 +20,6 @@ import { GONE_MESSAGE, isGone } from './stale'
 import { TagsInput } from './TagsInput'
 import styles from './TransactionForm.module.css'
 
-export const NOTES_MAX = 2000
 
 const FIELD_MESSAGES: Record<TxError, string> = {
   valor: 'Informe um valor',

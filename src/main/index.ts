@@ -1,9 +1,11 @@
-import { app, BrowserWindow, dialog, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { startAutoBackupTimer } from './backup/auto'
 import { createDataHost, type DataHost } from './data-host'
 import { atRiskDetail, registerIpc, type BackupUi } from './ipc'
+import { appMenuTemplate } from './app-menu'
 import { artRoot, registerArtProtocol, registerArtScheme } from './art-protocol'
 import { TITLE_BAR_COLOR, titleBarOverlay } from './title-bar'
 
@@ -29,6 +31,7 @@ const appOrigin = {
 }
 
 let host: DataHost | null = null
+let stopAutoBackup: (() => void) | null = null
 let mainWindow: BrowserWindow | null = null
 
 /** Diálogos nativos do backup, presos à janela do app. */
@@ -150,12 +153,15 @@ if (!app.requestSingleInstanceLock()) {
       const data = createDataHost(app.getPath('userData'))
       data.start()
       host = data
+      stopAutoBackup = startAutoBackupTimer(() => data.autoBackup())
       // Só no roteiro de capturas "recuperacao-risco": mostra o aviso de uma troca que estragou o
       // arquivo (que, de verdade, só aparece depois de falhas de disco que não dá para provocar).
       if (import.meta.env.DEV && SHOTS_DIR && SHOTS_FLOW === 'recuperacao-risco') (await devShots)?.markAtRiskForShots(data, atRiskDetail)
       const failed = data.status()
       if (failed) console.error(`banco: ${failed.reason}: ${failed.detail}`)
       const ui = devShots && SHOTS_FLOW?.match(/^(backup|recuperacao)/) ? (await devShots).devBackupUi(nativeUi) : nativeUi
+      const menu = appMenuTemplate(process.platform, app.isPackaged)
+      if (menu !== undefined) Menu.setApplicationMenu(menu && Menu.buildFromTemplate(menu))
       registerIpc(data, ui, () => mainWindow, appOrigin)
       registerArtProtocol()
       if (import.meta.env.DEV && process.env['GRAO_NET_LOG']) logRequests()
@@ -172,6 +178,10 @@ if (!app.requestSingleInstanceLock()) {
     })
 
   app.on('will-quit', () => {
+    stopAutoBackup?.()
+    // A cópia do dia, se ainda faltar (app aberto desde ontem, ou dados criados hoje no primeiro
+    // uso). Síncrona: a saída espera só a própria cópia; uma falha é registrada e ignorada.
+    host?.autoBackup()
     host?.close()
     host = null
   })

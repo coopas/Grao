@@ -1,4 +1,5 @@
-import { todayLocal, yesterdayLocal, type ISODate } from '@shared/dates'
+import { localDate, yesterdayLocal, type ISODate } from '@shared/dates'
+import { useToday } from '../../today'
 import styles from './TransactionForm.module.css'
 
 interface DateFieldProps {
@@ -11,8 +12,8 @@ interface DateFieldProps {
 
 /** Campo de data do sistema (dd/mm/aaaa em pt-BR, com o calendário dele) e atalhos "Hoje" e "Ontem". */
 export function DateField({ id, value, onChange, invalid, describedBy }: DateFieldProps) {
-  const today = todayLocal()
-  const yesterday = yesterdayLocal()
+  const today = useToday()
+  const yesterday = yesterdayLocal(localDate(today))
   return (
     <div className={styles.dateRow}>
       <div className={styles.dateBox} data-invalid={invalid || undefined}>

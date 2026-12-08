@@ -18,6 +18,7 @@ export const keys = {
   dashboard: (kind: PeriodKind, ref: ISODate) => ['dashboard', kind, ref] as const,
   transactions: (filter: Omit<TxFilter, 'limit' | 'offset'>) => ['transactions', filter] as const,
   tags: ['tags'] as const,
+  tagsUsage: ['tags', 'usage'] as const,
   ultimaConta: ['settings', 'ultimaConta'] as const
 }
 

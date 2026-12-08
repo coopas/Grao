@@ -46,10 +46,9 @@ const hasRows = (db: Db) =>
  * empurraria uma boa para fora da rotação).
  */
 export function runAutoBackup(db: Db, backupsDir: string, now: Date): string | null {
-  if (!hasRows(db)) return null
-  mkdirSync(backupsDir, { recursive: true })
   const path = join(backupsDir, `auto-${todayLocal(now)}.db`)
-  if (existsSync(path)) return null
+  if (existsSync(path) || !hasRows(db)) return null
+  mkdirSync(backupsDir, { recursive: true })
   writeVia(path, now, (temp) => db.run('VACUUM INTO ?', temp))
   pruneAutoBackups(backupsDir, now)
   return path
@@ -68,4 +67,18 @@ export function pruneAutoBackups(backupsDir: string, now: Date): void {
     if (i >= AUTO_KEEP && (newerHasData || !good)) rmSync(b.path, { force: true })
     if (good) newerHasData = true
   })
+}
+
+/** De quanto em quanto tempo o app aberto confere se falta a cópia do dia. */
+export const AUTO_CHECK_MS = 60 * 60 * 1000
+
+/**
+ * Com o app aberto por dias (ou no primeiro uso, quando a abertura pulou o banco vazio), `check`
+ * roda de hora em hora; ela mesma é barata quando a cópia do dia já existe. Devolve o "parar".
+ */
+export function startAutoBackupTimer(check: () => void, every = AUTO_CHECK_MS): () => void {
+  const timer = setInterval(check, every)
+  // Não segura o processo vivo só por causa do relógio.
+  ;(timer as { unref?: () => void }).unref?.()
+  return () => clearInterval(timer)
 }

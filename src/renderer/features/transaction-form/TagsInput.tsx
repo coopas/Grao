@@ -1,10 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import { X } from 'lucide-react'
+import { TAG_MAX, TAGS_PER_TX_MAX as TAGS_MAX } from '@shared/limits'
 import styles from './TransactionForm.module.css'
-
-// Mesmos limites que o processo principal impõe (src/main/ipc-guards.ts).
-export const TAG_MAX = 40
-export const TAGS_MAX = 20
 const SUGGESTIONS_SHOWN = 6
 
 const lower = (s: string) => s.toLocaleLowerCase('pt-BR')

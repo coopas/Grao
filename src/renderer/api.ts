@@ -1,9 +1,10 @@
 import type { GraoApi, Result } from '@shared/api'
+import { GENERIC_ERROR } from '@shared/limits'
 
 /** A ponte para o banco, exposta pelo preload. Toda tela fala com o app só por aqui. */
 export const grao: GraoApi = window.grao
 
-export const GENERIC_ERROR = 'Algo deu errado. Nada foi alterado.'
+export { GENERIC_ERROR }
 
 /**
  * Chamada de gravação que nunca rejeita: uma falha da ponte (promessa rejeitada) vira

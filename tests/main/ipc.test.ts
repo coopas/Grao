@@ -111,6 +111,29 @@ describe('argumentos não confiáveis', () => {
     const gone = await call('grao:transactions.restore', { ...t, id: 500, accountId: 99_999 })
     expect(gone).toMatchObject({ ok: false, codes: ['conta'] })
   })
+  test('etiquetas: listar com uso, renomear, juntar só com confirmação e excluir', async () => {
+    createTransaction(env.db, { ...env.despesa, tags: ['casa', 'lar'] })
+    createTransaction(env.db, { ...env.despesa, tags: ['casa'] })
+    expect(await call('grao:tags.listWithUsage')).toEqual([{ name: 'casa', count: 2 }, { name: 'lar', count: 1 }])
+    expect(await call('grao:tags.rename', 'casa', 'Lar')).toMatchObject({ ok: false, codes: ['existe'] })
+    expect(await call('grao:tags.rename', 'casa', 'Lar', true)).toEqual({ ok: true, value: { merged: true } })
+    expect(await call('grao:tags.listWithUsage')).toEqual([{ name: 'lar', count: 2 }])
+    expect(await call('grao:tags.rename', 'lar', 'Casa')).toEqual({ ok: true, value: { merged: false } })
+    expect(await call('grao:tags.remove', 'casa')).toEqual({ ok: true, value: { count: 2 } })
+    expect(await call('grao:tags.remove', 'casa')).toMatchObject({ ok: false, codes: ['nao-encontrado'] })
+    expect(await call('grao:tags.listWithUsage')).toEqual([])
+  })
+  test('etiquetas: formas erradas nunca chegam ao banco', async () => {
+    createTransaction(env.db, { ...env.despesa, tags: ['casa'] })
+    const run = sqlSpy()
+    for (const bad of [null, 1, '', '   ', 'x'.repeat(41), {}]) {
+      await refused('grao:tags.rename', 'casa', bad)
+      await refused('grao:tags.rename', bad, 'novo')
+      await refused('grao:tags.remove', bad)
+    }
+    await refused('grao:tags.rename', 'casa', 'novo', 'sim')
+    expect(run).not.toHaveBeenCalled()
+  })
   test('ids inválidos em update/remove', async () => {
     for (const bad of ['1', 0, -3, 1.2, null, undefined, {}]) {
       await refused('grao:transactions.update', bad, tx())

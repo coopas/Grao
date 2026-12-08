@@ -24,7 +24,12 @@ const api: GraoApi = {
     remove: (id) => call('transactions.remove', id),
     restore: (t) => call('transactions.restore', t)
   },
-  tags: { list: () => call('tags.list') },
+  tags: {
+    list: () => call('tags.list'),
+    listWithUsage: () => call('tags.listWithUsage'),
+    rename: (name, newName, merge) => call('tags.rename', name, newName, merge),
+    remove: (name) => call('tags.remove', name)
+  },
   dashboard: { get: (kind, ref) => call('dashboard.get', kind, ref) },
   settings: {
     get: (key) => call('settings.get', key),

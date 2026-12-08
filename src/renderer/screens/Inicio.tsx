@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, ArrowRight, ChevronRight, Wallet } from 'lucide-react'
 import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
-import { periodRange, todayLocal, type ISODate, type PeriodKind } from '@shared/dates'
+import { localDate, periodRange, type ISODate, type PeriodKind } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { Account, Category, Transaction } from '@shared/types'
 import { callApi, grao } from '../api'
@@ -20,6 +20,7 @@ import { AreaChart } from '../ui/charts/AreaChart'
 import { BarChart, type BarDatum } from '../ui/charts/BarChart'
 import { RollingNumber } from '../ui/RollingNumber'
 import { Segmented } from '../ui/Segmented'
+import { useToday } from '../today'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Inicio.module.css'
 
@@ -35,7 +36,6 @@ const MONTH_YEAR = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'nume
 const MONTH_LONG = new Intl.DateTimeFormat('pt-BR', { month: 'long' })
 const MONTH_SHORT = new Intl.DateTimeFormat('pt-BR', { month: 'short' })
 
-const asDate = (d: ISODate) => new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)))
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const shortMonth = (d: Date) => MONTH_SHORT.format(d).replace('.', '')
 
@@ -46,9 +46,9 @@ function asPeriod(value: string | null | undefined): PeriodKind {
 /** "hoje", "6 a 12 de dez" (ou "29 de nov a 5 de dez") ou "dezembro". */
 function periodHint(kind: PeriodKind, today: ISODate): string {
   if (kind === 'dia') return 'hoje'
-  if (kind === 'mes') return MONTH_LONG.format(asDate(today))
+  if (kind === 'mes') return MONTH_LONG.format(localDate(today))
   const { from, to } = periodRange('semana', today)
-  const [a, b] = [asDate(from), asDate(to)]
+  const [a, b] = [localDate(from), localDate(to)]
   return a.getMonth() === b.getMonth()
     ? `${a.getDate()} a ${b.getDate()} de ${shortMonth(b)}`
     : `${a.getDate()} de ${shortMonth(a)} a ${b.getDate()} de ${shortMonth(b)}`
@@ -145,7 +145,7 @@ function TxRow({ tx, meta, accounts, categories }: RowProps) {
 }
 
 export function Inicio() {
-  const today = todayLocal()
+  const today = useToday()
   const accountsQuery = useAccounts()
   const { data: categories = [] } = useCategories()
   const saved = useQuery({ queryKey: PERIOD_KEY, queryFn: () => grao.settings.get('periodoInicio'), retry: false })
@@ -191,7 +191,7 @@ export function Inicio() {
   // Entradas e Saídas no mesmo tamanho; a medida inclui o saldo para não mudar a cada
   // período (nem no meio da rolagem dos dígitos).
   const pairFit = data ? Math.max(fitEm(data.incomeCents), fitEm(data.expenseCents), fitEm(Math.abs(data.totalCents))) : 5
-  const worth = (data?.netWorth ?? []).map((p) => ({ label: shortMonth(asDate(`${p.month}-01`)), value: p.cents }))
+  const worth = (data?.netWorth ?? []).map((p) => ({ label: shortMonth(localDate(`${p.month}-01`)), value: p.cents }))
   const worthEmpty = worth.every((p) => p.value === 0)
 
   return (
@@ -201,7 +201,7 @@ export function Inicio() {
         subtitle={
           // Sem espaço para tudo numa linha, a segunda parte quebra e fica escondida: só o mês.
           <span className={styles.subtitle}>
-            <span>{capitalize(MONTH_YEAR.format(asDate(today)))}</span>
+            <span>{capitalize(MONTH_YEAR.format(localDate(today)))}</span>
             <span>· tudo salvo neste computador</span>
           </span>
         }
@@ -280,7 +280,7 @@ export function Inicio() {
               {data.recent.length > 0 ? (
                 <ul className={styles.rows}>
                   {data.recent.map((tx) => (
-                    <TxRow key={tx.id} tx={tx} accounts={accountMap} categories={categories} meta={<span>{dayLabel(tx.date)}</span>} />
+                    <TxRow key={tx.id} tx={tx} accounts={accountMap} categories={categories} meta={<span>{dayLabel(tx.date, localDate(today))}</span>} />
                   ))}
                 </ul>
               ) : (

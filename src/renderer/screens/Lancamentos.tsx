@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, ReceiptText, Search, SearchX, X } from 'lucide-react'
-import { addMonths, periodRange, todayLocal, type ISODate } from '@shared/dates'
+import { addMonths, localDate, periodRange, todayLocal, type ISODate } from '@shared/dates'
+import { SEARCH_MAX } from '@shared/limits'
 import { formatBRL } from '@shared/money'
 import type { Result } from '@shared/api'
 import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
@@ -18,11 +19,11 @@ import { EmptyState } from '../ui/EmptyState'
 import { Modal } from '../ui/Modal'
 import { Picker, type PickerOption } from '../ui/Picker'
 import { useToast } from '../ui/Toast'
+import { useToday } from '../today'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Lancamentos.module.css'
 
 const SEARCH_DELAY_MS = 250
-const SEARCH_MAX = 100
 const ARCHIVED_GROUP = 'Arquivadas'
 
 interface Filters {
@@ -78,6 +79,16 @@ export function Lancamentos() {
   const [month, setMonth] = useState<ISODate>(() => periodRange('mes', listPreset()?.month ?? todayLocal()).from)
   const [filters, setFilters] = useState<Filters>(() => ({ ...listPreset()?.filters }))
   useEffect(clearListPreset, [])
+
+  // O dia virou: quem olhava o mês corrente passa para o novo mês corrente.
+  const today = useToday()
+  const shownToday = useRef(today)
+  useEffect(() => {
+    const before = periodRange('mes', shownToday.current).from
+    shownToday.current = today
+    const now = periodRange('mes', today).from
+    if (now !== before) setMonth((m) => (m === before ? now : m))
+  }, [today])
   const [searchText, setSearchText] = useState('')
   const search = useDebounced(searchText.trim(), SEARCH_DELAY_MS)
 
@@ -375,9 +386,9 @@ export function Lancamentos() {
               </p>
               <div className={styles.days}>
                 {groups.map((group) => (
-                  <section key={group.date} className={styles.day} aria-label={dayLabel(group.date)}>
+                  <section key={group.date} className={styles.day} aria-label={dayLabel(group.date, localDate(today))}>
                     <header className={styles.dayHeader}>
-                      <h2>{dayLabel(group.date)}</h2>
+                      <h2>{dayLabel(group.date, localDate(today))}</h2>
                       <span data-sign={Math.sign(group.netCents)}>{formatBRL(group.netCents, { sign: true })}</span>
                     </header>
                     <ul className={styles.rows}>

@@ -1,4 +1,4 @@
-import { todayLocal, yesterdayLocal, type ISODate } from '@shared/dates'
+import { localDate, todayLocal, yesterdayLocal, type ISODate } from '@shared/dates'
 import type { Transaction } from '@shared/types'
 
 export interface DayGroup {
@@ -33,15 +33,14 @@ const DAY_YEAR = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: 'nume
 export function dayLabel(date: ISODate, now: Date = new Date()): string {
   if (date === todayLocal(now)) return 'Hoje'
   if (date === yesterdayLocal(now)) return 'Ontem'
-  const [y, m, d] = [Number(date.slice(0, 4)), Number(date.slice(5, 7)), Number(date.slice(8, 10))]
-  const local = new Date(y, m - 1, d)
-  return (y === now.getFullYear() ? DAY : DAY_YEAR).format(local)
+  const local = localDate(date)
+  return (local.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(local)
 }
 
 const MONTH = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
 
 /** "Dezembro de 2026" */
 export function monthLabel(firstDay: ISODate): string {
-  const text = MONTH.format(new Date(Number(firstDay.slice(0, 4)), Number(firstDay.slice(5, 7)) - 1, 1))
+  const text = MONTH.format(localDate(firstDay))
   return text.charAt(0).toUpperCase() + text.slice(1)
 }

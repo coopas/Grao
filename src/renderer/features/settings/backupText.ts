@@ -1,13 +1,11 @@
 import { COPY_KIND_TEXT, type AutoBackup, type InspectReason, type KeptCopy } from '@shared/backup'
-import type { ISODate } from '@shared/dates'
+import { localDate, type ISODate } from '@shared/dates'
 
 const LONG = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
-const local = (date: ISODate) => new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)))
-
 /** "segunda-feira, 7 de dezembro de 2026". */
 export function longDate(date: ISODate): string {
-  return LONG.format(local(date))
+  return LONG.format(localDate(date))
 }
 
 /** "07/12/2026". */

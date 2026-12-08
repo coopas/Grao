@@ -1,6 +1,7 @@
 import { isISODate, type PeriodKind } from '@shared/dates'
 import { SETTING_KEYS, type AccountInput, type AccountPatch, type CategoryInput, type CategoryPatch, type SettingKey } from '@shared/api'
 import type { Transaction, TransactionInput, TxFilter, TxKind, TxStatus } from '@shared/types'
+import { NOTES_MAX, SEARCH_MAX, TAG_MAX, TAGS_PER_TX_MAX } from '@shared/limits'
 import { ACCOUNT_TYPES, CATEGORY_KINDS } from '@shared/validate'
 import { TITLE_BAR_STATES, type TitleBarState } from './title-bar'
 
@@ -8,7 +9,7 @@ import { TITLE_BAR_STATES, type TitleBarState } from './title-bar'
 // As funções devolvem objetos novos só com as chaves conhecidas e lançam GuardError se a forma estiver errada.
 // Regras de negócio (valor positivo, conta existente...) continuam nos validadores dos repositórios.
 
-export const LIMITS = { notes: 2000, tag: 40, tags: 20, search: 100, settingKey: 64, settingValue: 4000, text: 200, description: 1000 } as const
+export const LIMITS = { notes: NOTES_MAX, tag: TAG_MAX, tags: TAGS_PER_TX_MAX, search: SEARCH_MAX, settingKey: 64, settingValue: 4000, text: 200, description: 1000 } as const
 
 export class GuardError extends Error {
   constructor(message: string) {
@@ -146,6 +147,19 @@ export function txFilter(v: unknown): TxFilter {
   if (present(o, 'limit')) f.limit = count(o.limit, 'limite', 1)
   if (present(o, 'offset')) f.offset = count(o.offset, 'deslocamento', 0)
   return f
+}
+
+/** Nome de etiqueta: texto de 1 a 40 caracteres (sem contar espaços nas pontas). */
+export function tagName(v: unknown, what = 'etiqueta'): string {
+  if (typeof v !== 'string' || v.trim().length < 1 || v.trim().length > LIMITS.tag) bad(what)
+  return v as string
+}
+
+/** Sim/não opcional (ausente vale não). */
+export function flag(v: unknown, what: string): boolean {
+  if (v === undefined) return false
+  if (typeof v !== 'boolean') bad(what)
+  return v as boolean
 }
 
 export function periodKind(v: unknown): PeriodKind { return oneOf<PeriodKind>(v, PERIOD_KINDS, 'período') }

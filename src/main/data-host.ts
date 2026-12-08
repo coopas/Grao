@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import type { RecoveryStatus } from '@shared/backup'
 import type { Db } from './db/connection'
+import { runAutoBackup } from './backup/auto'
 import { listKeptCopies } from './backup/kept'
 import { BACKUPS_DIR, DB_FILE, startup } from './startup'
 
@@ -39,6 +40,11 @@ export interface DataHost {
    * `allowFresh`: reabre criando um banco vazio se o arquivo não estiver lá ("Começar do zero").
    */
   swap(work: () => void, options?: { allowFresh?: boolean }): void
+  /**
+   * Cópia automática do dia, se ainda faltar e o banco tiver dados (relógio de hora em hora e
+   * saída do app). Falhas são registradas e ignoradas. Devolve o caminho criado, ou `null`.
+   */
+  autoBackup(): string | null
   close(): void
 }
 
@@ -98,6 +104,15 @@ export function createDataHost(dataDir: string, now: () => Date = () => new Date
         work()
       } finally {
         open(options?.allowFresh === true)
+      }
+    },
+    autoBackup() {
+      if (!current) return null
+      try {
+        return runAutoBackup(current, backupsDir, now())
+      } catch (e) {
+        console.error('cópia automática:', e)
+        return null
       }
     },
     close

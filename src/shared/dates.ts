@@ -25,6 +25,12 @@ export function yesterdayLocal(now: Date = new Date()): ISODate {
   return todayLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
 }
 
+/** Meia-noite local do dia `d` (para formatar com Intl ou comparar com `Date`). */
+export function localDate(d: ISODate): Date {
+  const [y, m, day] = parts(d)
+  return new Date(y, m - 1, day)
+}
+
 /** Aceita só datas reais no formato YYYY-MM-DD. */
 export function isISODate(s: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false

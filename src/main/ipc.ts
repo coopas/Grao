@@ -4,6 +4,7 @@ import { basename } from 'node:path'
 import { periodRange, todayLocal } from '@shared/dates'
 import type { Dashboard, Result } from '@shared/api'
 import { bestCopy, FRESH_START_REASONS, type PickResult } from '@shared/backup'
+import { GENERIC_ERROR } from '@shared/limits'
 import { ValidationError } from '@shared/validate'
 import { accountBalance, totalBalance } from '@core/balances'
 import { netWorthSeries, periodSummary, spendingByCategory, upcoming } from '@core/summary'
@@ -20,6 +21,7 @@ import { createAccount, listAccounts, updateAccount } from './repo/accounts'
 import { CategoryInUseError, categoryUsage, createCategory, listCategories, removeCategory, updateCategory } from './repo/categories'
 import { InvalidDestinationError, NotFoundError } from './repo/errors'
 import { getSetting, setSetting } from './repo/settings'
+import { listTagsWithUsage, removeTag, renameTag, TagExistsError } from './repo/tags'
 import {
   allTransactions, createTransaction, listTags, listTransactions, removeTransaction, restoreTransaction, updateTransaction
 } from './repo/transactions'
@@ -28,7 +30,7 @@ import { applyTitleBar } from './title-bar'
 
 type Handler = (...args: unknown[]) => unknown
 
-const GENERIC = 'Algo deu errado. Nada foi alterado.'
+const GENERIC = GENERIC_ERROR
 
 const CODE_TEXT: Record<string, string> = {
   valor: 'o valor precisa ser maior que zero', data: 'a data é inválida', conta: 'a conta é inválida',
@@ -58,6 +60,9 @@ function failure(e: unknown, fallback = GENERIC): Result<never> {
       ok: false,
       error: `Esta categoria está em uso por ${e.count} lançamento(s) ou subcategoria(s). Escolha outra categoria para receber os itens.`
     }
+  }
+  if (e instanceof TagExistsError) {
+    return { ok: false, error: `Já existe a etiqueta “${e.existing}”. Confirme para juntar as duas.`, codes: ['existe'] }
   }
   if (e instanceof NotFoundError) return { ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] }
   if (e instanceof InvalidDestinationError) {
@@ -115,6 +120,10 @@ export function buildHandlers(getDb: () => Db, now: () => Date = () => new Date(
     'grao:transactions.restore': (t) => safe(() => restoreTransaction(getDb(), guard.transaction(t))),
 
     'grao:tags.list': () => plain(() => listTags(getDb())),
+    'grao:tags.listWithUsage': () => plain(() => listTagsWithUsage(getDb())),
+    'grao:tags.rename': (name, newName, merge) =>
+      safe(() => renameTag(getDb(), guard.tagName(name), guard.tagName(newName, 'novo nome'), guard.flag(merge, 'juntar'))),
+    'grao:tags.remove': (name) => safe(() => removeTag(getDb(), guard.tagName(name))),
 
     'grao:dashboard.get': (kind, ref) => plain((): Dashboard => {
       const k = guard.periodKind(kind)

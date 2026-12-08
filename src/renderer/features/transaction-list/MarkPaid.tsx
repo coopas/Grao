@@ -8,7 +8,10 @@ import { DateField } from '../transaction-form/DateField'
 import { accountOptions } from '../transaction-form/options'
 import styles from './MarkPaid.module.css'
 
-export interface Payment { date: ISODate; accountId: number }
+export interface Payment {
+  date: ISODate
+  accountId: number
+}
 
 /** Data sugerida: hoje, se a pendente for para depois; senão a data que ela já tinha (conta vencida). */
 export function paymentDate(stored: ISODate, today: ISODate): ISODate {
@@ -31,10 +34,7 @@ export function MarkPaid({ tx, accounts, busy = false, onConfirm, onCancel }: Ma
   const [dateError, setDateError] = useState(false)
 
   // Ativas, mais a arquivada que o lançamento já usa. Numa transferência, a origem não pode ser o destino.
-  const options = useMemo(
-    () => accountOptions(accounts, [tx.accountId]).filter((o) => o.value !== tx.destAccountId),
-    [accounts, tx]
-  )
+  const options = useMemo(() => accountOptions(accounts, [tx.accountId]).filter((o) => o.value !== tx.destAccountId), [accounts, tx])
 
   function submit(event: FormEvent): void {
     event.preventDefault()
@@ -74,7 +74,13 @@ export function MarkPaid({ tx, accounts, busy = false, onConfirm, onCancel }: Ma
         <span className={styles.label} id={`${id}-conta`}>
           {tx.kind === 'transferencia' ? 'De qual conta' : 'Conta'}
         </span>
-        <Picker labelledBy={`${id}-conta`} options={options} value={accountId} onChange={(v: number) => setAccountId(v)} placeholder="Escolha a conta" />
+        <Picker
+          labelledBy={`${id}-conta`}
+          options={options}
+          value={accountId}
+          onChange={(v: number) => setAccountId(v)}
+          placeholder="Escolha a conta"
+        />
       </div>
       <div className={styles.actions}>
         <Button variant="ghost" onClick={onCancel}>

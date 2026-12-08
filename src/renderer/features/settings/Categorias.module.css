@@ -119,6 +119,13 @@ button.art:hover {
   color: var(--muted);
 }
 
+.count {
+  flex: none;
+  font-size: var(--fs-label);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .prefix {
   color: var(--faint);
 }

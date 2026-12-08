@@ -46,7 +46,15 @@ export interface GraoApi {
     /** Põe de volta um lançamento devolvido por `remove` ("Desfazer"), aceitando a conta ou categoria arquivada que ele já tinha. */
     restore(t: Transaction): Promise<Result<Transaction>>
   }
-  tags: { list(): Promise<string[]> }
+  tags: {
+    list(): Promise<string[]>
+    /** Etiquetas em uso, com quantos lançamentos cada uma tem. */
+    listWithUsage(): Promise<{ name: string; count: number }[]>
+    /** Renomeia em todos os lançamentos. Nome de outra etiqueta: código `existe`, a não ser com `merge` (junta as duas). */
+    rename(name: string, newName: string, merge?: boolean): Promise<Result<{ merged: boolean }>>
+    /** Tira a etiqueta de todos os lançamentos; devolve quantos eram. */
+    remove(name: string): Promise<Result<{ count: number }>>
+  }
   dashboard: { get(kind: PeriodKind, ref: ISODate): Promise<Dashboard> }
   settings: { get(key: SettingKey): Promise<string | null>; set(key: SettingKey, value: string): Promise<void> }
   backup: {
