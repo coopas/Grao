@@ -54,7 +54,8 @@ Junto vai o `SHA256SUMS.txt`, com a soma SHA-256 de cada arquivo, para conferir 
   ou vencida), pagamento da fatura de outra conta, estornos, mudar uma compra de fatura e o limite usado.
 - **Parcelas:** compra parcelada no cartão, com cada parcela na fatura do mês dela.
 - **Contas fixas:** o que se repete (aluguel, assinatura, salário, transferência para a poupança), gerado na
-  data certa, com pausa, mudança de valor e de dia.
+  data certa, com pausa, mudança de valor e de dia; com prazo ("Até quando": 3 vezes, ou até uma data), um
+  empréstimo ou um parcelamento no boleto fica só os meses dele e cada cobrança mostra qual é ("2 de 3").
 - **Calendário:** o mês com o total de cada dia, o que vence e o que entra.
 - **Início:** o resumo do mês, as contas, o que está para pagar e para receber.
 - **Backup:** um arquivo `.grao` com todos os dados, para guardar ou levar para outro computador; cópias
