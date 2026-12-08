@@ -457,6 +457,46 @@ fn retriable(e: &io::Error) -> bool {
     }
 }
 
+/// A renomeação do `renameSync` do Node no Windows: o libuv chama `MoveFileExW(de, para,
+/// MOVEFILE_REPLACE_EXISTING)` e nada mais. O `std::fs::rename` do Rust chama o mesmo, mas, se ele falha com acesso
+/// negado (5), tenta de novo com a semântica POSIX (`FileRenameInfoEx`), que substitui um destino aberto por outro
+/// programa com `FILE_SHARE_DELETE` (um antivírus, o indexador, outro processo do Node). Aí o Rust trocaria o banco
+/// vivo onde o TS recusa (EPERM, cinco tentativas e a volta da cópia de segurança). Por isso aqui é a chamada do
+/// libuv, sem o segundo passo: o mesmo desfecho em todos os casos (destino aberto com ou sem `FILE_SHARE_DELETE`,
+/// somente leitura, pasta, outro disco).
+#[cfg(windows)]
+fn os_rename(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+    }
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    let wide = |p: &Path| -> io::Result<Vec<u16>> {
+        let mut v: Vec<u16> = p.as_os_str().encode_wide().collect();
+        if v.contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "caminho com um caractere nulo",
+            ));
+        }
+        v.push(0);
+        Ok(v)
+    };
+    let (from, to) = (wide(from)?, wide(to)?);
+    // SAFETY: dois textos UTF-16 terminados em zero, vivos durante a chamada; a função só os lê.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING) } != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(windows))]
+fn os_rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
+}
+
 /// Quantas vezes `rename_retrying` tenta, no máximo.
 pub const RENAME_ATTEMPTS: usize = 5;
 /// A espera entre duas tentativas.
@@ -474,7 +514,7 @@ pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
                 16
             }))
         } else {
-            fs::rename(from, to)
+            os_rename(from, to)
         };
         match r {
             Ok(()) => return Ok(()),
@@ -492,7 +532,8 @@ pub fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
 /// Pontos de falha dos testes, por fio: `fail(op, after)` faz a chamada `op` de número `after` (contando do zero)
 /// e as seguintes falharem; `fail_times` limita quantas falham. `op`: `"rename"` (uma tentativa de renomear),
 /// `"sync"` ([`sync_file`]) e `"check"` (a segunda conferência do destino em [`write_via`], que passa a vê-lo
-/// ocupado). Só existe em teste: fora dele, `hit` é sempre `false`.
+/// ocupado). A importação e a recuperação (`backup::import`, `backup::recover`) acrescentam os delas. Só existe em
+/// teste: fora dele, `hit` é sempre `false`.
 #[cfg(test)]
 pub mod failpoint {
     use std::cell::RefCell;
@@ -548,7 +589,7 @@ pub mod failpoint {
 }
 
 #[cfg(not(test))]
-mod failpoint {
+pub(crate) mod failpoint {
     #[inline(always)]
     pub(crate) fn hit(_op: &str) -> bool {
         false

@@ -211,6 +211,55 @@ fn renomear_espera_o_arquivo_ser_solto() {
     drop(held);
 }
 
+/// Os casos em que o `std::fs::rename` do Rust e o `renameSync` do Node divergiam (o Rust tenta de novo com a
+/// semântica POSIX depois de um acesso negado). Desfechos do Node 24 (`renameSync`, conferidos à parte): destino
+/// aberto com `FILE_SHARE_DELETE` → EPERM; destino somente leitura → EPERM; destino que é pasta → EPERM. Aqui, o
+/// código 5 (EPERM do libuv) nos três, e o destino como estava.
+#[cfg(windows)]
+#[test]
+fn renomear_por_cima_recusa_como_o_node() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = Scratch::new("como-node");
+    let p = |n: &str| dir.path().join(n);
+    failpoint::fail("rename", usize::MAX); // só conta as tentativas
+
+    // Aberto por outro programa que deixa apagar (o padrão do Rust e do libuv): o Rust puro trocaria.
+    fs::write(p("novo"), "novo").unwrap();
+    fs::write(p("vivo"), "vivo").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1 | 2 | 4)
+        .open(p("vivo"))
+        .unwrap();
+    let e = rename_retrying(&p("novo"), &p("vivo")).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(5), "{e}");
+    assert_eq!(failpoint::calls("rename"), RENAME_ATTEMPTS);
+    drop(held);
+    assert_eq!(fs::read_to_string(p("vivo")).unwrap(), "vivo");
+    assert!(p("novo").exists());
+
+    // Somente leitura.
+    let mut perm = fs::metadata(p("vivo")).unwrap().permissions();
+    perm.set_readonly(true);
+    fs::set_permissions(p("vivo"), perm.clone()).unwrap();
+    let e = rename_retrying(&p("novo"), &p("vivo")).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(5), "{e}");
+    assert_eq!(fs::read_to_string(p("vivo")).unwrap(), "vivo");
+    #[allow(clippy::permissions_set_readonly_false)]
+    perm.set_readonly(false);
+    fs::set_permissions(p("vivo"), perm).unwrap();
+
+    // Uma pasta no lugar.
+    fs::create_dir(p("pasta")).unwrap();
+    let e = rename_retrying(&p("novo"), &p("pasta")).unwrap_err();
+    assert_eq!(e.raw_os_error(), Some(5), "{e}");
+    assert!(p("pasta").is_dir() && p("novo").exists());
+
+    // Livre: substitui.
+    rename_retrying(&p("novo"), &p("vivo")).unwrap();
+    assert_eq!(fs::read_to_string(p("vivo")).unwrap(), "novo");
+}
+
 #[test]
 fn copia_automatica_que_falha_nao_apaga_as_antigas() {
     let dir = Scratch::new("auto-falha");

@@ -18,7 +18,7 @@ const SQLITE_CORRUPT: i32 = 11;
 
 /// Começa com o cabeçalho do SQLite (100 bytes, os 16 primeiros o texto mágico)? Lido direto do disco, sem abrir
 /// como banco. Pasta, arquivo que não existe ou que não abre: não.
-fn looks_like_sqlite(path: &Path) -> bool {
+pub(crate) fn looks_like_sqlite(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
@@ -41,7 +41,7 @@ fn looks_like_sqlite(path: &Path) -> bool {
 }
 
 /// Há um `-wal` com bytes ao lado: cópia crua de um banco aberto.
-fn has_pending_wal(path: &Path) -> bool {
+pub(crate) fn has_pending_wal(path: &Path) -> bool {
     let [wal, _, _] = side_files(path);
     fs::metadata(wal).is_ok_and(|m| m.len() > 0)
 }
