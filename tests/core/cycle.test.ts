@@ -32,6 +32,11 @@ test('mover para a anterior ou a seguinte atravessa o ano', () => {
   expect(invoiceChoices('2026-12-12', 10, [])).toEqual({ previous: '2026-12', rule: '2027-01', next: '2027-02' })
   expect(invoiceChoices('2027-01-05', 10, [])).toEqual({ previous: '2026-12', rule: '2027-01', next: '2027-02' })
 })
+test('anterior, regra e seguinte a partir do fechamento guardado', () => {
+  const stored = [{ closeMonth: '2026-12', closingDate: '2026-12-20' }]   // o cartão passou a fechar no dia 10
+  expect(invoiceChoices('2026-12-15', 10, stored)).toEqual({ previous: '2026-11', rule: '2026-12', next: '2027-01' })
+  expect(invoiceChoices('2026-12-20', 10, stored)).toEqual({ previous: '2026-12', rule: '2027-01', next: '2027-02' })
+})
 test('fatura guardada com fechamento antigo vale até fechar', () => {
   const stored = [{ closeMonth: '2026-12', closingDate: '2026-12-20' }]   // o cartão passou a fechar no dia 10
   expect(invoiceMonthFor('2026-12-15', 10, stored)).toBe('2026-12')

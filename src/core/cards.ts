@@ -29,14 +29,19 @@ export function invoiceViews(invoices: Invoice[], sums: InvoiceSums[], today: IS
   })
 }
 
-/** Devido = faturas até a aberta atual (fluxos até `asOf`); comprometido = o resto (parcelas futuras). */
+/**
+ * Devido = faturas até a aberta atual (fluxos até `asOf`); comprometido = o resto (parcelas futuras).
+ * Abatimento (pagamento ou estorno, fluxo negativo) já feito reduz sempre o devido, qualquer que seja a
+ * fatura: pagar o cartão, mesmo adiantado para uma fatura futura, não muda o patrimônio. Por isso os
+ * fluxos chegam com compras e abatimentos separados (`cardFlows`).
+ */
 export function cardPosition(card: Card, invoices: Invoice[], flows: CardFlow[], asOf: ISODate): CardPosition {
   const openMonth = invoiceMonthFor(asOf, card.closingDay, invoices.filter((i) => i.cardId === card.id))
   let owedCents = 0
   let committedCents = 0
   for (const f of flows) {
     if (f.cardId !== card.id) continue
-    if (f.upToAsOf && f.closeMonth <= openMonth) owedCents += f.cents
+    if (f.upToAsOf && (f.cents < 0 || f.closeMonth <= openMonth)) owedCents += f.cents
     else committedCents += f.cents
   }
   return {

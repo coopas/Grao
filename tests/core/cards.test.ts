@@ -81,6 +81,26 @@ describe('devido e comprometido', () => {
     expect(cardPosition(C, invs, full, '2026-12-05')).toEqual({ owedCents: 42_000, committedCents: 14_000, availableCents: 444_000, openMonth: '2026-12' }))
   test('pagamento da fatura fechada reduz o devido (fluxo negativo)', () =>
     expect(cardPosition(C, invs, [...full, { cardId: 1, closeMonth: '2026-11', upToAsOf: true, cents: -12_000 }], '2026-12-05').owedCents).toBe(30_000))
+  test('pagamento antecipado numa fatura futura: o devido cai, o comprometido não muda, o patrimônio fica igual', () => {
+    const accountsBefore = 100_000
+    const before = cardPosition(C, invs, full, '2026-12-05')
+    const pago = [...full, { cardId: 1, closeMonth: '2027-02', upToAsOf: true, cents: -5_000 }]
+    const after = cardPosition(C, invs, pago, '2026-12-05')
+    expect(after.owedCents).toBe(before.owedCents - 5_000)
+    expect(after.committedCents).toBe(before.committedCents)
+    expect((accountsBefore - 5_000) - after.owedCents).toBe(accountsBefore - before.owedCents)
+    expect(after.availableCents).toBe(before.availableCents! + 5_000)
+  })
+  test('estorno já feito numa fatura futura também abate o devido; compra movida para a futura segue comprometida', () => {
+    const flows: CardFlow[] = [...full,
+      { cardId: 1, closeMonth: '2027-01', upToAsOf: true, cents: 4_000 },   // compra de hoje movida para a seguinte
+      { cardId: 1, closeMonth: '2027-01', upToAsOf: true, cents: -1_000 }]  // estorno dela
+    expect(cardPosition(C, invs, flows, '2026-12-05')).toMatchObject({ owedCents: 41_000, committedCents: 18_000 })
+  })
+  test('pagamento maior que o devido deixa crédito no devido e nunca torna o comprometido negativo', () => {
+    const p = cardPosition(C, invs, [...full, { cardId: 1, closeMonth: '2027-02', upToAsOf: true, cents: -60_000 }], '2026-12-05')
+    expect(p).toMatchObject({ owedCents: -18_000, committedCents: 14_000 })
+  })
   test('cardsOwed soma só cartões ativos', () => {
     const c2: Card = { ...C, id: 2, archived: false }
     const invs2: Invoice[] = [...invs, { id: 9, cardId: 2, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20' }]
