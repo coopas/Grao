@@ -73,7 +73,9 @@ pelo app: **Configurações › Backup › Abrir a pasta**. Desinstalar o Grão 
 - **Importar:** Configurações › Backup › Importar backup. Antes de substituir, o Grão guarda uma
   cópia dos dados atuais (`backups/pre-importacao-*.db`; ficam as 7 mais recentes). Um backup da
   versão anterior do Grão é atualizado ao importar; um backup feito numa versão mais nova é recusado
-  (atualize o app para abri-lo): um backup de uma versão anterior abre nesta, o contrário não.
+  (atualize o app para abri-lo): um backup de uma versão anterior abre nesta, o contrário não. Do
+  backup só entram os dados: eles são copiados para um banco novo, com as regras desta versão; um
+  backup com dados que essas regras não aceitam é recusado inteiro, sem mudar nada.
 - **Cópias automáticas:** uma por dia, ao abrir o app, na pasta `backups` ao lado do `grao.db`.
   O Grão mantém as 7 mais recentes.
 - **Planilha:** Configurações › Backup › Exportar CSV gera os lançamentos para abrir no Excel

@@ -7,12 +7,13 @@ import {
 import { todayLocal } from '@shared/dates'
 import { openDb } from '../db/connection'
 import { APP_ID, SCHEMA_VERSION, MigrationError, migrate } from '../db/migrate'
-import { schemaProblem, structureProblem } from '../db/schema'
+import { structureProblem } from '../db/schema'
 import { ExpectedError } from '../repo/errors'
 import {
   freePath, openReadOnly, removeWithSideFiles, renameRetrying, samePath, sideFiles, stamp, syncDir, syncFile, tempBeside, touchesLive,
   writeVia
 } from './files'
+import { rebuildFromRows, unreadableData } from './rebuild'
 
 export type { BackupInfo, InspectResult } from '@shared/backup'
 
@@ -84,9 +85,22 @@ function pragma(db: DatabaseSync, name: string): number {
   return Number(Object.values(db.prepare(`PRAGMA ${name}`).get() ?? {})[0] ?? 0)
 }
 
+/** Linha do `integrity_check` que fala de uma regra (CHECK ou NOT NULL) e não do arquivo: diz a tabela. */
+const RULE_LINE = /^(?:CHECK constraint failed in|NULL value in) "?([A-Za-z_][\w]*)/
+
+/**
+ * O que o `integrity_check` achou: `ok`; só linhas que não passam numa regra (CHECK, NOT NULL), com a
+ * primeira tabela (o arquivo está inteiro; os dados é que não servem, e a importação diz isso); ou estragado.
+ */
+export function integrityOf(rows: { integrity_check: string }[]): { kind: 'ok' } | { kind: 'regra'; table: string } | { kind: 'estragado' } {
+  if (rows.length === 1 && rows[0].integrity_check === 'ok') return { kind: 'ok' }
+  const tables = rows.map((r) => RULE_LINE.exec(r.integrity_check)?.[1])
+  return rows.length > 0 && tables.every(Boolean) ? { kind: 'regra', table: tables[0]! } : { kind: 'estragado' }
+}
+
+/** Inteiro (linhas que só quebram uma regra contam como inteiro: a importação recusa depois, dizendo a tabela). */
 function integrityOk(db: DatabaseSync): boolean {
-  const rows = db.prepare('PRAGMA integrity_check(1)').all() as { integrity_check: string }[]
-  return rows.length === 1 && rows[0].integrity_check === 'ok'
+  return integrityOf(db.prepare('PRAGMA integrity_check(100)').all() as { integrity_check: string }[]).kind !== 'estragado'
 }
 
 const hasTable = (db: DatabaseSync, name: string) =>
@@ -134,11 +148,16 @@ export function assertImportable(backupPath: string, livePath: string): void {
 
 /**
  * Prepara o arquivo que vai entrar no lugar do banco: copia `sourcePath` (aberto só para leitura)
- * para um temporário na pasta do banco, confere carimbo, versão e integridade, e migra. Devolve o
- * temporário pronto; em qualquer falha apaga o temporário e lança. O banco vivo não é tocado.
+ * para um temporário na pasta do banco, confere carimbo, versão, integridade e que não há gatilho nem visão,
+ * migra o temporário e confere a estrutura (tabelas e colunas do app, nada a mais). Com `rebuild` (o padrão),
+ * o arquivo que volta é um banco NOVO, criado pelas migrações do app, com as linhas do backup copiadas para
+ * ele (`rebuildFromRows`): o esquema do arquivo nunca entra. Sem `rebuild` (só para pôr de volta a cópia de
+ * segurança que o próprio app acabou de fazer do banco vivo), volta o temporário migrado. Em qualquer falha
+ * apaga os temporários e lança. O banco vivo não é tocado.
  */
-export function stageReplacement(sourcePath: string, livePath: string, now: Date): string {
+export function stageReplacement(sourcePath: string, livePath: string, now: Date, options: { rebuild?: boolean } = {}): string {
   const temp = tempBeside(livePath, now)
+  let fresh: string | null = null
   try {
     const source = openReadOnly(sourcePath)
     try {
@@ -152,26 +171,36 @@ export function stageReplacement(sourcePath: string, livePath: string, now: Date
       const version = db.get<{ user_version: number }>('PRAGMA user_version')!.user_version
       if (appId !== APP_ID) throw new BackupRefusedError('nao-e-grao')
       if (version > SCHEMA_VERSION) throw new BackupRefusedError('versao-mais-nova')
-      const check = db.all<{ integrity_check: string }>('PRAGMA integrity_check(1)')
-      if (check.length !== 1 || check[0].integrity_check !== 'ok') throw new BackupRefusedError('corrompido')
+      const integrity = integrityOf(db.all<{ integrity_check: string }>('PRAGMA integrity_check(100)'))
+      if (integrity.kind === 'estragado') throw new BackupRefusedError('corrompido')
+      if (integrity.kind === 'regra') throw unreadableData(integrity.table)
+      // Nada do esquema do arquivo roda: gatilho ou visão (com qualquer nome) recusa antes de migrar.
+      db.exec('PRAGMA trusted_schema = OFF')
+      if (db.get("SELECT 1 AS x FROM sqlite_master WHERE type IN ('trigger', 'view')") !== undefined) {
+        throw new BackupRefusedError('nao-e-grao', NOT_GRAO_SHAPE)
+      }
       migrate(db)
-      // Carimbo e versão do Grão não bastam: a forma tem de ser a do app. Estrutura diferente (tabela, coluna,
-      // índice, qualquer gatilho ou visão) é recusada; só o texto diferente (restrições escritas por uma versão
-      // de desenvolvimento) entra, com aviso no log.
+      // Carimbo e versão do Grão não bastam: tabelas e colunas têm de ser as do app (nada a menos, nada a mais).
       const structure = structureProblem(db)
       if (structure !== null) {
         console.error('backup com a forma errada:', structure)
         throw new BackupRefusedError('nao-e-grao', NOT_GRAO_SHAPE)
       }
-      const text = schemaProblem(db)
-      if (text !== null) console.error('backup com a estrutura do Grão mas outro texto no esquema (aceito):', text)
     } finally {
       db.close()
     }
-    syncFile(temp)
-    return temp
+    if (options.rebuild === false) {
+      syncFile(temp)
+      return temp
+    }
+    fresh = tempBeside(livePath, now)
+    rebuildFromRows(temp, fresh)
+    syncFile(fresh)
+    removeWithSideFiles(temp)
+    return fresh
   } catch (e) {
     removeWithSideFiles(temp)
+    if (fresh) removeWithSideFiles(fresh)
     throw e
   }
 }
@@ -376,7 +405,8 @@ function replaceWith(backupPath: string, livePath: string, safetyCopy: string, n
 /** Volta a cópia de segurança para o lugar do banco. Se nem isso der, lança dizendo onde ela está. */
 function restoreSafetyCopy(safetyCopy: string, livePath: string, now: Date, cause: unknown): void {
   try {
-    swapIn(stageReplacement(safetyCopy, livePath, now), livePath, now)
+    // A cópia que o próprio app fez do banco vivo há instantes volta como era (sem refazer o banco).
+    swapIn(stageReplacement(safetyCopy, livePath, now, { rebuild: false }), livePath, now)
     checkLive(livePath)
   } catch (e) {
     console.error('importação: não foi possível voltar a cópia de segurança', e, 'causa:', cause)

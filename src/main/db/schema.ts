@@ -11,8 +11,10 @@ import { MIGRATIONS, migrate, type Migration } from './migrate'
 //   (CHECK, chaves estrangeiras, UNIQUE de tabela) ficam de fora: o texto delas mudou numa versão de
 //   desenvolvimento (cf61eab → 14c0988), e um banco desse intervalo é do Grão. É o que a abertura confere:
 //   ela nunca deixa a pessoa de fora por causa de texto.
-// - Texto (`schemaProblem`): o `sql` de cada objeto, normalizado, igual ao da referência. A importação confere
-//   os dois; um arquivo que só difere no texto, com a estrutura certa, entra (com aviso no log).
+// - Texto (`schemaProblem`): o `sql` de cada objeto, normalizado, igual ao da referência. Não decide nada na
+//   abertura nem na importação: a importação confere a estrutura do arquivo e copia só as linhas para um banco
+//   novo criado pelas migrações (`backup/rebuild.ts`), então o texto do banco que entra é sempre o da referência
+//   (os testes conferem isso com esta função).
 //
 // Objetos internos do SQLite que ficam de fora: as tabelas `sqlite_sequence`, `sqlite_stat1` e `sqlite_stat4`
 // e os índices automáticos `sqlite_autoindex_*`. Qualquer outro objeto com nome `sqlite_` (um gatilho posto

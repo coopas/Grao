@@ -11,7 +11,7 @@ import { referenceSchema, schemaOf, schemaProblem, structureProblem } from '../.
 import { migration002AtCf61eab } from '../db/fixtures/migration-002-cf61eab'
 import { createAccount, listAccounts } from '../../../src/main/repo/accounts'
 import { createCard } from '../../../src/main/repo/cards'
-import { createRecurrence } from '../../../src/main/repo/recurrences'
+import { createRecurrence, listRecurrences, removeRecurrence } from '../../../src/main/repo/recurrences'
 import { DETAIL, startup } from '../../../src/main/startup'
 import { listCategories } from '../../../src/main/repo/categories'
 import { allTransactions, createTransaction } from '../../../src/main/repo/transactions'
@@ -430,12 +430,13 @@ describe('forma do banco: carimbo e versão do Grão não bastam', () => {
       }
     })
 
-    test('o backup dessa versão é importado (com aviso no log)', () => {
+    test('o backup dessa versão é importado e sai com as restrições de hoje (o esquema do app, texto igual)', () => {
       const path = join(box.dir, 'antigo.grao')
       oldBuildFile(path)
       importBackup({ livePath, backupPath: path, backupsDir: box.backupsDir, now })
-      expect(allTransactions(box.open(livePath)).map((t) => t.description)).toEqual(['Antiga', 'Antiga', 'Antiga'])
-      expect(vi.mocked(console.error).mock.calls.some((c) => String(c[0]).includes('aceito'))).toBe(true)
+      const db = box.open(livePath)
+      expect(allTransactions(db).map((t) => t.description)).toEqual(['Antiga', 'Antiga', 'Antiga'])
+      expect(schemaOf(db)).toEqual(referenceSchema())
     })
   })
 
@@ -474,4 +475,174 @@ test('depois de importar um backup v1, o primeiro grupo de parcelas e a primeira
   }, TODAY)
   expect(fixa.id).toBe(1) // nenhuma recorrência antes
   expect(Number(db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'interno.proximaRecorrencia'")!.value)).toBe(2)
+})
+
+describe('importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje', () => {
+  /** Um backup v2 de verdade (dos dados de agora), mexido de fora com `sql`; confere que a mexida pegou. */
+  function tampered(name: string, sql: string, took?: (raw: DatabaseSync) => boolean): string {
+    const path = join(box.dir, name)
+    const db = box.open(livePath)
+    exportBackup(db, path)
+    db.close()
+    rawSqlite(path, sql)
+    if (took) {
+      const raw = new DatabaseSync(path, { readOnly: true })
+      try {
+        expect(took(raw)).toBe(true)
+      } finally {
+        raw.close()
+      }
+    }
+    return path
+  }
+  const sqlOf = (raw: DatabaseSync, name: string) => (raw.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(name) as { sql: string }).sql
+  const importIt = (path: string) => importBackup({ livePath, backupPath: path, backupsDir: box.backupsDir, now })
+  /** Importa e confere que foi recusado com a mensagem dos dados ilegíveis, sem mexer no banco vivo. */
+  function refusedData(path: string, words: string): void {
+    const before = hash(livePath)
+    let error: unknown = null
+    try {
+      importIt(path)
+    } catch (e) {
+      error = e
+    }
+    expect((error as Error)?.message).toBe(`Este backup tem dados que o Grão não consegue ler (${words}). Os seus dados atuais não foram alterados.`)
+    expect(hash(livePath)).toBe(before)
+    expect(readdirSync(box.dir).filter((f) => f.startsWith('.grao-temp'))).toEqual([])
+  }
+  const writable = (body: string) => `PRAGMA writable_schema = ON; ${body}; PRAGMA writable_schema = OFF;`
+
+  test('backup legítimo: o banco que entra tem o esquema do app, texto igual, e as mesmas linhas', () => {
+    const path = tampered('legitimo.grao', 'SELECT 1')
+    const before = box.open(livePath)
+    const rows = allTransactions(before)
+    const settings = before.all('SELECT * FROM settings ORDER BY key')
+    before.close()
+    importIt(path)
+    const db = box.open(livePath)
+    expect(schemaOf(db)).toEqual(referenceSchema())
+    expect(allTransactions(db)).toEqual(rows)
+    expect(db.all('SELECT * FROM settings ORDER BY key')).toEqual(settings)
+    expect(db.get<{ application_id: number }>('PRAGMA application_id')!.application_id).toBe(APP_ID)
+  })
+
+  test('(1) ON DELETE SET NULL trocado por CASCADE: volta SET NULL; excluir a conta fixa guarda as cobranças pagas', () => {
+    const path = tampered('cascade.grao', writable("UPDATE sqlite_master SET sql = replace(sql, 'ON DELETE SET NULL', 'ON DELETE CASCADE') WHERE name = 'transactions'"),
+      (raw) => sqlOf(raw, 'transactions').includes('ON DELETE CASCADE'))
+    importIt(path)
+    const db = box.open(livePath)
+    expect(schemaOf(db)).toEqual(referenceSchema())
+    const aluguel = listRecurrences(db, TODAY).find((r) => r.description === 'Aluguel')!
+    const paid = allTransactions(db).filter((t) => t.recurrence?.id === aluguel.id && t.status === 'pago')
+    expect(paid).toHaveLength(4)
+    removeRecurrence(db, aluguel.id, false)
+    const left = allTransactions(db).filter((t) => paid.some((p) => p.id === t.id))
+    expect(left).toHaveLength(4)
+    expect(left.every((t) => t.recurrence === null)).toBe(true)
+  })
+
+  test('(2) CHECK tirado e só linhas válidas: importa e o banco volta a ter o CHECK', () => {
+    const path = tampered('sem-check.grao', writable("UPDATE sqlite_master SET sql = replace(sql, 'CHECK (archived IN (0, 1))', '') WHERE name = 'cards'"),
+      (raw) => !sqlOf(raw, 'cards').includes('archived IN ('))
+    importIt(path)
+    const db = box.open(livePath)
+    expect(schemaOf(db)).toEqual(referenceSchema())
+    expect(() => db.run('UPDATE cards SET archived = 5')).toThrow(/CHECK/)
+  })
+
+  test('(2) CHECK tirado e uma linha que ele recusava: recusado com a mensagem, nada muda', () => {
+    const path = tampered('check-violado.grao', writable("UPDATE sqlite_master SET sql = replace(sql, 'CHECK (archived IN (0, 1))', '') WHERE name = 'cards'") +
+      ' PRAGMA ignore_check_constraints = ON; UPDATE cards SET archived = 5 WHERE id = 1;')
+    refusedData(path, 'cartões')
+  })
+
+  test.each([
+    ['lançamento com conta e cartão ao mesmo tempo', 'UPDATE transactions SET account_id = 1 WHERE id = (SELECT MIN(id) FROM transactions WHERE card_id IS NOT NULL)'],
+    ['cobrança pendente no cartão', "UPDATE transactions SET status = 'pendente' WHERE id = (SELECT MIN(id) FROM transactions WHERE card_id IS NOT NULL)"],
+    ['parcela 30 de 99', 'UPDATE transactions SET installment_number = 30, installment_count = 99 WHERE id = (SELECT MIN(id) FROM transactions WHERE installment_group IS NOT NULL)'],
+    ['data que não existe', "UPDATE recurrences SET start_date = '2026-02-30' WHERE id = (SELECT MIN(id) FROM recurrences)"]
+  ])('arquivo estragado com %s (o esquema dele não recusa mais): recusado com a mensagem', (what, sql) => {
+    const path = tampered(`estragado-${what.length}.grao`, `PRAGMA ignore_check_constraints = ON; ${sql};`)
+    refusedData(path, sql.includes('recurrences') ? 'contas fixas' : 'lançamentos')
+  })
+
+  test('limite negativo num cartão: recusado com a mensagem', () => {
+    refusedData(tampered('limite.grao', 'PRAGMA ignore_check_constraints = ON; UPDATE cards SET limit_cents = -100 WHERE id = 1;'), 'cartões')
+  })
+
+  test('(3) etiquetas sem COLLATE NOCASE: volta NOCASE; com duas que só diferem na caixa, recusado', () => {
+    const rebuildTags = `PRAGMA foreign_keys = OFF;
+      CREATE TABLE tags_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+      INSERT INTO tags_new SELECT * FROM tags;
+      DROP TABLE tags;
+      ALTER TABLE tags_new RENAME TO tags;`
+    const ok = tampered('binary.grao', rebuildTags, (raw) => !sqlOf(raw, 'tags').includes('NOCASE'))
+    importIt(ok)
+    const db = box.open(livePath)
+    expect(schemaOf(db)).toEqual(referenceSchema())
+    expect(() => db.run("INSERT INTO tags (name) VALUES ('CASA')")).toThrow(/UNIQUE/)
+    db.close()
+    refusedData(tampered('binary-dupla.grao', `${rebuildTags} INSERT INTO tags (name) VALUES ('CASA');`), 'etiquetas')
+  })
+
+  test('(4) padrão mudado: volta o padrão do app', () => {
+    const path = tampered('padrao.grao', writable("UPDATE sqlite_master SET sql = replace(sql, 'limit_cents INTEGER NOT NULL DEFAULT 0', 'limit_cents INTEGER NOT NULL DEFAULT 999') WHERE name = 'cards'"),
+      (raw) => sqlOf(raw, 'cards').includes('DEFAULT 999'))
+    importIt(path)
+    const db = box.open(livePath)
+    expect(schemaOf(db)).toEqual(referenceSchema())
+    db.run("INSERT INTO cards (name, closing_day, due_day) VALUES ('Sem limite', 1, 10)")
+    expect(db.get<{ l: number }>("SELECT limit_cents AS l FROM cards WHERE name = 'Sem limite'")!.l).toBe(0)
+  })
+
+  test('(5) contas refeita com UNIQUE a mais e sem o CHECK do tipo: sai do jeito do app', () => {
+    const path = tampered('unique.grao', `PRAGMA foreign_keys = OFF;
+      CREATE TABLE accounts_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL,
+        initial_balance_cents INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, UNIQUE (name));
+      INSERT INTO accounts_new SELECT * FROM accounts;
+      DROP TABLE accounts;
+      ALTER TABLE accounts_new RENAME TO accounts;`, (raw) => sqlOf(raw, 'accounts').includes('UNIQUE'))
+    importIt(path)
+    const db = box.open(livePath)
+    expect(schemaOf(db)).toEqual(referenceSchema())
+    db.run("INSERT INTO accounts (name, type) VALUES ('Conta', 'corrente')") // nome repetido: vale de novo
+    expect(() => db.run("INSERT INTO accounts (name, type) VALUES ('X', 'cofre')")).toThrow(/CHECK/)
+  })
+
+  test('tabela desconhecida a mais ou coluna a mais: recusado (um backup do Grão não tem nenhuma)', () => {
+    for (const [name, sql] of [['tabela-extra.grao', 'CREATE TABLE notas (x)'], ['coluna-extra.grao', 'ALTER TABLE cards ADD COLUMN apelido TEXT']]) {
+      const path = tampered(name, sql)
+      const before = hash(livePath)
+      expect(() => importIt(path)).toThrow(NOT_GRAO_SHAPE)
+      expect(hash(livePath)).toBe(before)
+    }
+  })
+
+  test('50.000 lançamentos: importa dentro do limite, lendo linha por linha', () => {
+    const big = join(box.dir, 'grande.db')
+    const db = openDb(big)
+    migrate(db)
+    db.run("INSERT INTO accounts (name, type) VALUES ('Conta', 'corrente')")
+    db.run("INSERT INTO tags (name) VALUES ('casa')")
+    db.transaction(() => {
+      for (let i = 0; i < 50_000; i++) {
+        db.run(
+          `INSERT INTO transactions (kind, status, date, amount_cents, account_id, category_id, description, notes)
+           VALUES ('despesa', 'pago', ?, ?, 1, 1, 'Compra do dia com uma descrição comprida', '')`,
+          `2026-${String((i % 12) + 1).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}`, 100 + (i % 997)
+        )
+        if (i % 5 === 0) db.run('INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (?, 1)', i + 1)
+      }
+    })
+    const file = join(box.dir, 'grande.grao')
+    exportBackup(db, file)
+    db.close()
+    const t0 = performance.now()
+    importIt(file)
+    const ms = performance.now() - t0
+    const live = box.open(livePath)
+    expect(live.get<{ n: number }>('SELECT COUNT(*) AS n FROM transactions')!.n).toBe(50_000)
+    expect(live.get<{ n: number }>('SELECT COUNT(*) AS n FROM transaction_tags')!.n).toBe(10_000)
+    expect(ms).toBeLessThan(10_000)
+  })
 })
