@@ -2,7 +2,7 @@
 // cada arquivo gravou (vetores dourados e manifesto dos arquivos), grava conformance/coverage.json e confere
 // que todo canal, todo código de erro e toda função exportada das regras têm fixture.
 import { beforeAll, describe, expect, test } from 'vitest'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { formatLines, OUT, PARTS, readJson, writeJson, writeText } from './canon'
 import { buildBackupHandlers, buildHandlers, type BackupUi } from '../../src/main/ipc'
@@ -141,6 +141,19 @@ describe('cobertura das fixtures', () => {
     for (const r of reasons.filter((x) => x !== 'banco-atual')) {
       expect(manifest.some((e) => !e.import.ok && e.import.codes?.includes(r)), r).toBe(true)
     }
+  })
+
+  test('as fixtures cabem no limite combinado (24 MB no disco; ~1 MB no pacote do Git)', () => {
+    let total = 0
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name)
+        if (statSync(p).isDirectory()) walk(p)
+        else total += Math.ceil(statSync(p).size / 4096) * 4096 // em blocos, como o `du`
+      }
+    }
+    walk(OUT)
+    expect(total).toBeLessThan(24 * 1024 * 1024)
   })
 
   test('toda função exportada de src/core e de shared/dates, validate e backup tem vetor dourado', () => {
