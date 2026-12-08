@@ -166,6 +166,7 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
       date,
       amountCents: cents ?? 0,
       accountId: accountId ?? 0,
+      cardId: null,
       destAccountId: kind === 'transferencia' ? destId : null,
       categoryId: kind === 'transferencia' ? null : categoryId,
       description: description.trim(),

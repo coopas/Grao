@@ -1,5 +1,6 @@
 import type { Db } from './connection'
 import { migration001 } from './migrations/001-init'
+import { migration002 } from './migrations/002-cartoes'
 
 export const APP_ID = 0x4752414f // 'GRAO'
 
@@ -21,7 +22,7 @@ export function assertMigrationList(list: Migration[]): void {
   for (let v = 1; v <= list.length; v++) if (!seen.has(v)) fail(`falta a versão ${v}`)
 }
 
-export const MIGRATIONS: Migration[] = [migration001]
+export const MIGRATIONS: Migration[] = [migration001, migration002]
 assertMigrationList(MIGRATIONS)
 export const SCHEMA_VERSION: number = Math.max(...MIGRATIONS.map(m => m.version))
 

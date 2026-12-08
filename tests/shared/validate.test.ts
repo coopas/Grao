@@ -12,6 +12,11 @@ describe('validateTransaction', () => {
   test('conta arquivada', () => expect(validateTransaction({ ...despesa, accountId: arquivadaId }, ctx)).toContain('conta'))
   test.each([0, -1, 1.5, MAX_CENTS + 1, NaN])('valor %s inválido', (v) => expect(validateTransaction({ ...despesa, amountCents: v }, ctx)).toContain('valor'))
   test('lançamento válido', () => expect(validateTransaction(despesa, ctx)).toEqual([]))
+  test('sem conta e sem cartão', () => expect(validateTransaction({ ...despesa, accountId: null }, ctx)).toContain('conta'))
+  test('no cartão, até o cartão existir na API, é recusado como conta', () => {
+    expect(validateTransaction({ ...despesa, accountId: null, cardId: 1 }, ctx)).toContain('conta')
+    expect(validateTransaction({ ...despesa, cardId: 1 }, ctx)).toContain('conta')
+  })
   test('transferência válida', () => expect(validateTransaction(transf, ctx)).toEqual([]))
   test.each(['0001-01-01', '1899-12-31', '3000-01-01', '9999-12-31'])('data %s fora de 1900–2999', (d) =>
     expect(validateTransaction({ ...despesa, date: d }, ctx)).toContain('data'))
@@ -32,7 +37,7 @@ describe('validateTransaction', () => {
 
 describe('validateTransaction com lançamento gravado', () => {
   test('conta arquivada igual à gravada é aceita; outra arquivada não', () => {
-    const stored = { ...despesa, id: 1, accountId: arquivadaId }
+    const stored = { ...despesa, id: 1, accountId: arquivadaId, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null }
     expect(validateTransaction({ ...stored }, { ...ctx, stored })).toEqual([])
     expect(validateTransaction({ ...despesa, accountId: arquivadaId }, ctx)).toContain('conta')
   })

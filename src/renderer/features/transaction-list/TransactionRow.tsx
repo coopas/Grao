@@ -26,7 +26,7 @@ const MAX_TAGS = 3
 export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions }: TransactionRowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const parent = category?.parentId == null ? undefined : categories.find((c) => c.id === category.parentId)
-  const account = accounts.get(tx.accountId)?.name ?? 'Conta'
+  const account = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
   const isTransfer = tx.kind === 'transferencia'
   const where = isTransfer ? `${account} → ${accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta'}` : account
   const categoryName = category ? (parent ? `${parent.name} › ${category.name}` : category.name) : ''

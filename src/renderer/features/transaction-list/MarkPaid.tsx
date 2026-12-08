@@ -30,7 +30,7 @@ interface MarkPaidProps {
 export function MarkPaid({ tx, accounts, busy = false, onConfirm, onCancel }: MarkPaidProps) {
   const id = useId()
   const [date, setDate] = useState<ISODate>(() => paymentDate(tx.date, todayLocal()))
-  const [accountId, setAccountId] = useState<number>(tx.accountId)
+  const [accountId, setAccountId] = useState<number | null>(tx.accountId)
   const [dateError, setDateError] = useState(false)
 
   // Ativas, mais a arquivada que o lançamento já usa. Numa transferência, a origem não pode ser o destino.
@@ -40,6 +40,8 @@ export function MarkPaid({ tx, accounts, busy = false, onConfirm, onCancel }: Ma
     event.preventDefault()
     if (busy) return
     if (!isTxDate(date)) return setDateError(true)
+    // Só pendente chega aqui, e pendente é sempre de conta.
+    if (accountId === null) return
     onConfirm({ date, accountId })
   }
 

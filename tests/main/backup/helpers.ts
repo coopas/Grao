@@ -38,15 +38,15 @@ export function seedGraoFile(path: string): void {
   const mercado = cats.find((c) => c.name === 'Mercado')!
   const salario = cats.find((c) => c.name === 'Salário')!
   createTransaction(db, {
-    kind: 'despesa', status: 'pago', date: '2026-12-03', amountCents: 8_640, accountId: conta.id, destAccountId: null,
+    kind: 'despesa', status: 'pago', date: '2026-12-03', amountCents: 8_640, accountId: conta.id, cardId: null, destAccountId: null,
     categoryId: mercado.id, description: '=SOMA(A1);"teste"', notes: 'linha 1\nlinha 2', tags: ['casa', 'mês']
   })
   createTransaction(db, {
-    kind: 'receita', status: 'pago', date: '2026-12-05', amountCents: 500_000, accountId: conta.id, destAccountId: null,
+    kind: 'receita', status: 'pago', date: '2026-12-05', amountCents: 500_000, accountId: conta.id, cardId: null, destAccountId: null,
     categoryId: salario.id, description: 'Salário de dezembro', notes: '', tags: []
   })
   createTransaction(db, {
-    kind: 'despesa', status: 'pendente', date: '2026-11-28', amountCents: 123_456, accountId: conta.id, destAccountId: null,
+    kind: 'despesa', status: 'pendente', date: '2026-11-28', amountCents: 123_456, accountId: conta.id, cardId: null, destAccountId: null,
     categoryId: mercado.id, description: 'Feira açaí', notes: '', tags: []
   })
   db.close()

@@ -111,7 +111,7 @@ function TxRow({ tx, meta, accounts, categories }: RowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const isTransfer = tx.kind === 'transferencia'
   const title = tx.description || (isTransfer ? 'Transferência' : (category?.name ?? 'Lançamento'))
-  const from = accounts.get(tx.accountId)?.name ?? 'Conta'
+  const from = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
   const account = isTransfer ? `${from} → ${accounts.get(tx.destAccountId ?? -1)?.name ?? 'Conta'}` : from
   const art = categoryArt(category, categories)
   return (

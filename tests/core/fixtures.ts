@@ -16,7 +16,10 @@ export const cats: Category[] = [
 
 let nextId = 1
 export function tx(p: Partial<Transaction> & Pick<Transaction, 'kind' | 'date' | 'amountCents' | 'accountId'>): Transaction {
-  return { id: nextId++, status: 'pago', destAccountId: null, categoryId: null, description: '', notes: '', tags: [], ...p }
+  return {
+    id: nextId++, status: 'pago', cardId: null, destAccountId: null, destCardId: null, invoiceId: null, invoiceMoved: false,
+    installment: null, recurrence: null, categoryId: null, description: '', notes: '', tags: [], ...p
+  }
 }
 
 // A: +620.000 salário, −8.640 mercado, −200.000 transferência para B

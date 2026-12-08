@@ -112,7 +112,8 @@ export function transactionInput(v: unknown): TransactionInput {
     status: oneOf<TxStatus>(o.status, TX_STATUS, 'situação'),
     date: date(o.date, 'data'),
     amountCents: num(o.amountCents, 'valor'),
-    accountId: id(o.accountId, 'conta'),
+    accountId: nullableId(o.accountId, 'conta'),
+    cardId: nullableId(o.cardId, 'cartão'),
     destAccountId: nullableId(o.destAccountId, 'conta de destino'),
     categoryId: nullableId(o.categoryId, 'categoria'),
     description: str(o.description ?? '', 'descrição', LIMITS.description),
@@ -124,7 +125,11 @@ export function transactionInput(v: unknown): TransactionInput {
 /** Lançamento completo, com o id que tinha (para restaurar depois de excluir). */
 export function transaction(v: unknown): Transaction {
   const o = obj(v)
-  return { id: id(o.id), ...transactionInput(o) }
+  // As colunas de cartão, parcela e recorrência ainda não chegam pela API (Tarefa 9): ficam vazias.
+  return {
+    id: id(o.id), ...transactionInput(o),
+    destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null
+  }
 }
 
 function count(v: unknown, what: string, min: number): number {

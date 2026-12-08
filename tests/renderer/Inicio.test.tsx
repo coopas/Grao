@@ -123,7 +123,7 @@ test('o período guardado é o primeiro pedido', async () => {
 test('só transferência: entradas e saídas ficam em R$ 0,00 e o gráfico avisa que não há nada', async () => {
   const transfer: Transaction = {
     id: 1, kind: 'transferencia', status: 'pago', date: today, amountCents: 20000,
-    accountId: 1, destAccountId: 2, categoryId: null, description: 'Saque', notes: '', tags: []
+    accountId: 1, cardId: null, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null, destAccountId: 2, categoryId: null, description: 'Saque', notes: '', tags: []
   }
   const accounts = [nubank, carteira]
   const txs = [transfer]
@@ -182,7 +182,7 @@ test('próximas contas: vencida em vermelho com "venceu há N dias"', async () =
   const past = todayLocal(d)
   const pending = (id: number, date: string, description: string): Transaction => ({
     id, kind: 'despesa', status: 'pendente', date, amountCents: 18990,
-    accountId: 1, destAccountId: null, categoryId: 10, description, notes: '', tags: []
+    accountId: 1, cardId: null, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null, recurrence: null, destAccountId: null, categoryId: 10, description, notes: '', tags: []
   })
   api.dashboard.get.mockResolvedValue(dashboard({ upcoming: [pending(1, past, 'Internet'), pending(2, today, 'Luz')] }))
   renderInicio()

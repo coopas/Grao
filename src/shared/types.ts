@@ -6,15 +6,45 @@ export type CategoryKind = 'despesa' | 'receita'
 export interface Category { id: number; name: string; kind: CategoryKind; parentId: number | null; artKey: string | null; archived: boolean }
 export type TxKind = 'despesa' | 'receita' | 'transferencia'
 export type TxStatus = 'pago' | 'pendente'
+export type MonthKey = string // 'AAAA-MM' (mês em que a fatura fecha)
+export interface Card {
+  id: number; name: string; limitCents: number; closingDay: number; dueDay: number
+  payAccountId: number | null; artKey: string | null; archived: boolean
+}
+export interface Invoice { id: number; cardId: number; closeMonth: MonthKey; closingDate: ISODate; dueDate: ISODate }
+export interface Installment { group: number; number: number; count: number }
 export interface Transaction {
   id: number; kind: TxKind; status: TxStatus; date: ISODate; amountCents: number
-  accountId: number; destAccountId: number | null; categoryId: number | null
-  description: string; notes: string; tags: string[]
+  accountId: number | null        // null quando é no cartão
+  cardId: number | null           // compra ou estorno no cartão
+  destAccountId: number | null
+  destCardId: number | null       // pagamento de fatura: o cartão que recebe
+  invoiceId: number | null        // fatura da compra, do estorno ou do pagamento
+  invoiceMoved: boolean           // a pessoa moveu para outra fatura
+  installment: Installment | null
+  recurrence: { id: number; date: ISODate } | null
+  categoryId: number | null; description: string; notes: string; tags: string[]
 }
-export type TransactionInput = Omit<Transaction, 'id'>
+export interface TransactionInput {
+  kind: TxKind; status: TxStatus; date: ISODate; amountCents: number
+  accountId: number | null; cardId: number | null; destAccountId: number | null; categoryId: number | null
+  description: string; notes: string; tags: string[]
+  /** Só em compra/estorno no cartão: fatura escolhida; ausente ou null = regra do fechamento. */
+  invoiceMonth?: MonthKey | null
+  /** Só ao criar despesa no cartão: 1 a 24; `amountCents` é o total. */
+  installments?: number
+}
 export interface TxFilter {
   from?: ISODate; to?: ISODate; accountId?: number; categoryId?: number
   tag?: string; kind?: TxKind; status?: TxStatus; search?: string; limit?: number; offset?: number
+  cardId?: number; invoiceId?: number
 }
-
-export type MonthKey = string // 'AAAA-MM' (mês em que a fatura fecha)
+export type RecurrenceUnit = 'dia' | 'semana' | 'mes' | 'ano'
+export interface AmountStep { fromDate: ISODate; amountCents: number }
+export interface Recurrence {
+  id: number; kind: TxKind; accountId: number | null; cardId: number | null; destAccountId: number | null
+  categoryId: number | null; description: string; notes: string
+  unit: RecurrenceUnit; every: number; startDate: ISODate; endDate: ISODate | null
+  auto: boolean; paused: boolean; generatedThrough: ISODate | null
+  amounts: AmountStep[]                              // crescente por fromDate; o primeiro é startDate
+}

@@ -18,11 +18,11 @@ export function makeEnv() {
   const restaurante = byName('Restaurante', 'despesa')
   const salarioId = byName('Salário', 'receita').id
   const despesa: TransactionInput = {
-    kind: 'despesa', status: 'pago', date: '2026-12-01', amountCents: 1500, accountId: conta.id,
+    kind: 'despesa', status: 'pago', date: '2026-12-01', amountCents: 1500, accountId: conta.id, cardId: null,
     destAccountId: null, categoryId: mercado.id, description: 'Padaria do bairro', notes: '', tags: []
   }
   const transf: TransactionInput = {
-    kind: 'transferencia', status: 'pago', date: '2026-12-02', amountCents: 5000, accountId: conta.id,
+    kind: 'transferencia', status: 'pago', date: '2026-12-02', amountCents: 5000, accountId: conta.id, cardId: null,
     destAccountId: destino.id, categoryId: null, description: 'Reserva', notes: '', tags: []
   }
   const ctx = () => ({ accounts: listAccounts(db), categories: listCategories(db) })

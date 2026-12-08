@@ -34,7 +34,9 @@ export function validateTransaction(
   const { stored } = ctx
   const usable = (id: unknown, kept: number | null | undefined) =>
     ctx.accounts.find((a) => a.id === id && (!a.archived || (stored !== undefined && id === kept)))
-  if (!usable(i.accountId, stored?.accountId)) errors.push('conta')
+  // Conta OU cartão. Até haver cartão na API, lançamento no cartão é recusado como conta inválida.
+  if (i.cardId != null) errors.push('conta')
+  else if (i.accountId == null || !usable(i.accountId, stored?.accountId)) errors.push('conta')
 
   if (i.kind === 'transferencia') {
     if (i.destAccountId == null || !usable(i.destAccountId, stored?.destAccountId) || i.destAccountId === i.accountId) errors.push('destino')

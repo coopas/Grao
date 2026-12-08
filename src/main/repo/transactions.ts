@@ -9,11 +9,16 @@ export type { TxFilter }
 
 interface TxRow {
   id: number; kind: TxKind; status: TxStatus; date: string; amount_cents: number
-  account_id: number; dest_account_id: number | null; category_id: number | null
-  description: string; notes: string
+  account_id: number | null; card_id: number | null; dest_account_id: number | null; dest_card_id: number | null
+  invoice_id: number | null; invoice_moved: number
+  installment_group: number | null; installment_number: number | null; installment_count: number | null
+  recurrence_id: number | null; recurrence_date: string | null
+  category_id: number | null; description: string; notes: string
 }
 
-const COLUMNS = 'id, kind, status, date, amount_cents, account_id, dest_account_id, category_id, description, notes'
+const COLUMNS = `id, kind, status, date, amount_cents, account_id, card_id, dest_account_id, dest_card_id, invoice_id,
+  invoice_moved, installment_group, installment_number, installment_count, recurrence_id, recurrence_date,
+  category_id, description, notes`
 const DEFAULT_LIMIT = 100
 const MAX_LIMIT = 500
 
@@ -22,8 +27,13 @@ const lower = (s: string) => s.toLocaleLowerCase('pt-BR')
 function toTransaction(r: TxRow, tags: string[]): Transaction {
   return {
     id: r.id, kind: r.kind, status: r.status, date: r.date, amountCents: r.amount_cents,
-    accountId: r.account_id, destAccountId: r.dest_account_id, categoryId: r.category_id,
-    description: r.description, notes: r.notes, tags
+    accountId: r.account_id, cardId: r.card_id, destAccountId: r.dest_account_id, destCardId: r.dest_card_id,
+    invoiceId: r.invoice_id, invoiceMoved: r.invoice_moved === 1,
+    installment: r.installment_group === null
+      ? null
+      : { group: r.installment_group, number: r.installment_number!, count: r.installment_count! },
+    recurrence: r.recurrence_id === null ? null : { id: r.recurrence_id, date: r.recurrence_date! },
+    categoryId: r.category_id, description: r.description, notes: r.notes, tags
   }
 }
 
@@ -127,9 +137,9 @@ export function createTransaction(db: Db, i: TransactionInput): Transaction {
   return db.transaction(() => {
     assertValid(db, i)
     const r = db.run(
-      `INSERT INTO transactions (kind, status, date, amount_cents, account_id, dest_account_id, category_id, description, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      i.kind, i.status, i.date, i.amountCents, i.accountId, i.destAccountId ?? null, i.categoryId ?? null,
+      `INSERT INTO transactions (kind, status, date, amount_cents, account_id, card_id, dest_account_id, category_id, description, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      i.kind, i.status, i.date, i.amountCents, i.accountId, i.cardId ?? null, i.destAccountId ?? null, i.categoryId ?? null,
       i.description.trim(), i.notes ?? ''
     )
     replaceTags(db, r.lastInsertRowid, cleanTags(i.tags))
@@ -143,9 +153,11 @@ export function updateTransaction(db: Db, id: number, i: TransactionInput): Tran
     if (!stored) throw new NotFoundError('Lançamento')
     assertValid(db, i, stored)
     db.run(
-      `UPDATE transactions SET kind = ?, status = ?, date = ?, amount_cents = ?, account_id = ?, dest_account_id = ?,
+      `UPDATE transactions SET kind = ?, status = ?, date = ?, amount_cents = ?, account_id = ?, card_id = ?, dest_account_id = ?,
+         dest_card_id = NULL, invoice_id = NULL, invoice_moved = 0,
+         installment_group = NULL, installment_number = NULL, installment_count = NULL,
          category_id = ?, description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      i.kind, i.status, i.date, i.amountCents, i.accountId, i.destAccountId ?? null, i.categoryId ?? null,
+      i.kind, i.status, i.date, i.amountCents, i.accountId, i.cardId ?? null, i.destAccountId ?? null, i.categoryId ?? null,
       i.description.trim(), i.notes ?? '', id
     )
     replaceTags(db, id, cleanTags(i.tags))
@@ -164,10 +176,10 @@ export function restoreTransaction(db: Db, t: Transaction): Transaction {
     assertValid(db, i, t)
     const free = getTransaction(db, wanted) === undefined
     const r = db.run(
-      `INSERT INTO transactions (${free ? 'id, ' : ''}kind, status, date, amount_cents, account_id, dest_account_id, category_id, description, notes)
-       VALUES (${free ? '?, ' : ''}?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transactions (${free ? 'id, ' : ''}kind, status, date, amount_cents, account_id, card_id, dest_account_id, category_id, description, notes)
+       VALUES (${free ? '?, ' : ''}?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ...(free ? [wanted] : []),
-      i.kind, i.status, i.date, i.amountCents, i.accountId, i.destAccountId ?? null, i.categoryId ?? null,
+      i.kind, i.status, i.date, i.amountCents, i.accountId, i.cardId ?? null, i.destAccountId ?? null, i.categoryId ?? null,
       i.description.trim(), i.notes ?? ''
     )
     const id = free ? wanted : r.lastInsertRowid
