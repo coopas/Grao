@@ -2,7 +2,7 @@
 //! renomeado ao lado, junto com os seus `-wal`/`-shm`, e continua na pasta dos dados.
 
 use super::files::{free_path, remove_with_side_files, rename_retrying, side_files};
-use super::import::{assert_importable, data_at_risk, stage_replacement, swap_in};
+use super::import::{assert_importable, caught, data_at_risk, stage_replacement, swap_in};
 use crate::clock::LocalNow;
 use crate::repo::errors::RiskStage;
 use crate::repo::{AppError, Res};
@@ -59,10 +59,10 @@ pub fn recover_from_backup(
     // Uma cópia que não migra para esta versão já volta como a recusa `migracao` (ver `stage_replacement`).
     let temp = stage_replacement(backup, live, now, true)?;
     let mut aside: Option<PathBuf> = None;
-    let swapped = (|| -> Res<()> {
+    let swapped = caught(|| -> Res<()> {
         aside = set_aside(live, now, prefix)?;
         swap_in(&temp, live, now)
-    })();
+    });
     if let Err(e) = swapped {
         eprintln!("recuperação: a troca falhou: {e}");
         remove_with_side_files(&temp)?;
@@ -87,7 +87,11 @@ pub fn recover_from_backup(
 
 /// "Começar do zero": guarda o banco de lado; a próxima abertura cria um banco vazio.
 pub fn start_fresh(live: &Path, now: &LocalNow, prefix: &str) -> Res<Option<PathBuf>> {
-    Ok(set_aside(live, now, prefix)?)
+    let aside = set_aside(live, now, prefix)?;
+    if super::files::failpoint::hit("fresh-panic") {
+        panic!("pânico simulado depois de guardar o banco de lado");
+    }
+    Ok(aside)
 }
 
 #[cfg(test)]

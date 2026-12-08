@@ -6,7 +6,7 @@ use super::*;
 use crate::backup::files::failpoint;
 use crate::clock::{Clock, FixedClock};
 use crate::ipc::BackupUi;
-use crate::shared::backup::CopyKind;
+use crate::shared::backup::{refusal_text, CopyKind};
 use crate::startup::tests::{at, names, seed, Scratch};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
@@ -356,12 +356,27 @@ fn virada_do_dia_gera_so_com_o_banco_aberto() {
 #[test]
 fn panico_no_meio_da_importacao_nao_deixa_o_app_sem_dados() {
     let a = app("panico");
+    // Pânico na troca, antes e depois da renomeação: o mesmo caminho de uma exceção no `try` de `replaceWith` do TS
+    // (a cópia de segurança volta e a frase diz isso), sem recarga (a janela continua aberta nos mesmos dados).
+    for fp in ["swap-panic", "swap-panic-after"] {
+        a.pick(&a.file);
+        failpoint::fail_times(fp, 0, 1);
+        let r = a.call("grao:backup.import", &[arg(&a.file)]);
+        assert_eq!(r["codes"], json!(["desfeito"]), "{fp}: {r}");
+        assert_eq!(a.count(), 2, "{fp}");
+        assert_eq!(a.ui.reloads(), 0, "{fp}");
+        failpoint::clear();
+    }
+    // Pânico fora dos passos guardados (logo depois da cópia de segurança): a frase da troca sem diagnóstico, nunca
+    // "Nada foi alterado", e o banco reabre.
     a.pick(&a.file);
-    failpoint::fail_times("swap-panic", 0, 1);
+    failpoint::fail_times("safety-panic", 0, 1);
     assert_eq!(
-        a.api.call("grao:backup.import", &[arg(&a.file)]),
-        Err(crate::ipc::envelope::GENERIC.to_string())
+        a.call("grao:backup.import", &[arg(&a.file)]),
+        json!({"ok": false, "error": REPLACE_UNKNOWN})
     );
+    assert_eq!(a.ui.reloads(), 0);
+    failpoint::clear();
     // A troca reabriu nos dados de antes: a recuperação diz que está aberto e os canais de dados respondem.
     assert_eq!(a.call("grao:recovery.status", &[]), Value::Null);
     assert_eq!(a.count(), 2);
@@ -410,4 +425,241 @@ fn salvar_em_pasta_funda_e_nome_com_ponto_como_o_node() {
     *a.ui.save.lock().unwrap() = Some(fora.path().join("p.csv."));
     assert_eq!(a.call("grao:backup.exportCsv", &[])["ok"], true);
     assert!(names(fora.path()).contains(&"p.csv.".to_string()));
+}
+
+#[test]
+fn panico_na_recuperacao_recarrega_quando_o_estado_muda() {
+    // Depois de guardar o banco estragado de lado, um pânico em "Começar do zero": a troca reabre (criando o banco
+    // vazio), o estado mudou de recuperação para aberto e a janela recarrega, com a frase da troca sem diagnóstico.
+    let a = app("panico-recupera");
+    a.api.close();
+    fs::write(a.s.join("grao.db"), "isto não é um banco").unwrap();
+    fs::remove_dir_all(a.s.join("backups")).unwrap();
+    a.api.start();
+    assert_eq!(a.status().unwrap().reason, RecoveryReason::Corrompido);
+    failpoint::fail_times("fresh-panic", 0, 1);
+    assert_eq!(
+        a.call("grao:recovery.startFresh", &[]),
+        json!({"ok": false, "error": REPLACE_UNKNOWN})
+    );
+    assert_eq!(a.ui.reloads(), 1);
+    assert!(a.status().is_none());
+    assert!(names(a.s.path()).contains(&"corrompido-20261207-090000.db".to_string()));
+    // Pânico depois da renomeação numa restauração: o arquivo novo já está no lugar (o TS diz "dados em risco",
+    // apontando o arquivo guardado de lado); o banco abre e a janela recarrega.
+    a.api.close();
+    fs::write(a.s.join("grao.db"), "estragado de novo").unwrap();
+    a.api.start();
+    failpoint::fail_times("swap-panic-after", 0, 1);
+    *a.ui.open.lock().unwrap() = Some(a.file.clone());
+    assert_eq!(a.call("grao:recovery.pick", &[])["path"], arg(&a.file));
+    let r = a.call("grao:recovery.import", &[arg(&a.file)]);
+    assert_eq!(r["codes"], json!(["dados-em-risco"]), "{r}");
+    assert_eq!(a.ui.reloads(), 2);
+    assert!(a.status().is_none());
+    assert_eq!(a.count(), 3);
+}
+
+/// Um caminho com `\\?\` (o Windows não tira o ponto nem o espaço do fim do nome), para montar os casos.
+#[cfg(windows)]
+fn verbatim(p: &Path) -> PathBuf {
+    PathBuf::from(format!(r"\\?\{}", p.display()))
+}
+
+/// Nome escolhido com ponto ou espaço no fim, nos quatro arranjos medidos no TS (`inspectBackup`, `importBackup` e
+/// os canais, Node 24.22.1): só o nome com ponto, só o sem ponto, os dois com o de ponto estragado, os dois válidos.
+/// O TS diz `ilegivel` nos três primeiros e, no quarto, lê o arquivo SEM ponto (outro arquivo): aqui sempre
+/// `ilegivel` (desvio declarado: nunca se abre um arquivo diferente do escolhido).
+/// Um arranjo: o nome da pasta e os arquivos (nome, fixture copiada ou `None` para lixo).
+#[cfg(windows)]
+type Layout<'a> = (&'static str, Vec<(String, Option<&'a PathBuf>)>);
+
+#[cfg(windows)]
+#[test]
+fn arquivo_escolhido_com_ponto_no_fim_e_ilegivel() {
+    let a = app("ponto-fonte");
+    let fora = Scratch::new("ponto-fonte-fora");
+    let rico = crate::startup::tests::fixture("named/v2-rico.grao");
+    let v1 = crate::startup::tests::fixture("named/v1-com-etiquetas.grao");
+    let refused = json!({"ok": false, "reason": "ilegivel"});
+    for end in [".", " "] {
+        let layouts: [Layout; 4] = [
+            ("so-com-ponto", vec![(format!("x.grao{end}"), Some(&rico))]),
+            ("so-sem-ponto", vec![("x.grao".to_string(), Some(&rico))]),
+            (
+                "lixo-com-ponto",
+                vec![
+                    (format!("x.grao{end}"), None),
+                    ("x.grao".to_string(), Some(&rico)),
+                ],
+            ),
+            (
+                "ambos-validos",
+                vec![
+                    (format!("x.grao{end}"), Some(&v1)),
+                    ("x.grao".to_string(), Some(&rico)),
+                ],
+            ),
+        ];
+        for (name, files) in layouts {
+            let dir = fora
+                .path()
+                .join(format!("{name}{}", if end == "." { "" } else { "-espaco" }));
+            fs::create_dir(&dir).unwrap();
+            for (f, src) in &files {
+                let target = verbatim(&dir.join(f));
+                match src {
+                    Some(src) => {
+                        fs::copy(src, &target).unwrap();
+                    }
+                    None => fs::write(&target, "lixo").unwrap(),
+                }
+            }
+            let chosen = dir.join(format!("x.grao{end}"));
+            a.pick(&chosen);
+            *a.ui.open.lock().unwrap() = Some(chosen.clone());
+            let picked = a.call("grao:backup.pick", &[]);
+            assert_eq!(picked["result"], refused, "{name} {end:?}");
+            assert_eq!(
+                a.call("grao:backup.import", &[arg(&chosen)]),
+                json!({"ok": false, "error": refusal_text(RefusalReason::Ilegivel), "codes": ["ilegivel"]}),
+                "{name} {end:?}"
+            );
+        }
+    }
+    assert_eq!(a.count(), 2);
+}
+
+/// Destino de salvar com ponto no fim do nome: grava `b.ext.` como o Node (a renomeação com `\\?\`), sem tocar em
+/// `b.ext`, nos quatro arranjos medidos no TS. Pasta com ponto no fim: recusa antes de gravar (o TS grava a planilha
+/// dentro de `p.` e falha no backup, deixando um temporário em `p`; desvio declarado: aqui as duas recusam).
+#[cfg(windows)]
+#[test]
+fn destino_com_ponto_no_fim_grava_o_nome_dado() {
+    let a = app("ponto-destino");
+    let fora = Scratch::new("ponto-destino-fora");
+    let read = |p: &Path| -> String {
+        String::from_utf8_lossy(&fs::read(verbatim(p)).unwrap())
+            .chars()
+            .take(15)
+            .collect::<String>()
+            .replace('\u{feff}', "")
+    };
+    for (ch, head) in [
+        ("exportCsv", "data;tipo;sit"),
+        ("export", "SQLite format 3"),
+    ] {
+        let layouts: [(&str, &[(&str, &str)]); 4] = [
+            ("nenhum", &[]),
+            ("so-sem-ponto", &[("b.ext", "velho")]),
+            ("so-com-ponto", &[("b.ext.", "velho-ponto")]),
+            ("ambos", &[("b.ext", "velho"), ("b.ext.", "velho-ponto")]),
+        ];
+        for (name, files) in layouts {
+            let dir = fora.path().join(format!("{ch}-{name}"));
+            fs::create_dir(&dir).unwrap();
+            for (f, t) in files {
+                fs::write(verbatim(&dir.join(f)), t).unwrap();
+            }
+            let dest = dir.join("b.ext.");
+            *a.ui.save.lock().unwrap() = Some(dest.clone());
+            assert_eq!(
+                a.call(&format!("grao:backup.{ch}"), &[]),
+                json!({"ok": true, "value": {"path": dest.to_string_lossy()}}),
+                "{ch} {name}"
+            );
+            assert!(
+                read(&dest).starts_with(&head[..head.len().min(13)]),
+                "{ch} {name}: {}",
+                read(&dest)
+            );
+            let had_plain = files.iter().any(|(f, _)| *f == "b.ext");
+            assert_eq!(
+                names(&dir).contains(&"b.ext".to_string()),
+                had_plain,
+                "{ch} {name}"
+            );
+            if had_plain {
+                assert_eq!(fs::read_to_string(dir.join("b.ext")).unwrap(), "velho");
+            }
+            assert_eq!(
+                names(&dir).len(),
+                1 + usize::from(had_plain),
+                "{ch} {name}: {:?}",
+                names(&dir)
+            );
+        }
+        let dir = fora.path().join(format!("{ch}-pasta"));
+        fs::create_dir_all(verbatim(&dir.join("p."))).unwrap();
+        fs::create_dir_all(dir.join("p")).unwrap();
+        *a.ui.save.lock().unwrap() = Some(dir.join("p.").join("b.ext"));
+        assert_eq!(
+            a.call(&format!("grao:backup.{ch}"), &[]),
+            json!({"ok": false, "error": SAVE_UNKNOWN}),
+            "{ch} pasta"
+        );
+        assert_eq!(names(&dir.join("p")), Vec::<String>::new());
+        assert_eq!(fs::read_dir(verbatim(&dir.join("p."))).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn caminhos_que_o_windows_mudaria() {
+    let p = |s: &str| win32_strips_name(Path::new(s), true);
+    let dirs = |s: &str| win32_strips_name(Path::new(s), false);
+    if cfg!(windows) {
+        assert!(
+            p(r"C:\x\a.grao.") && p(r"C:\x\a.grao ") && p(r"C:\x.\a.grao") && p(r"C:\x \a.grao")
+        );
+        assert!(
+            !p(r"C:\x\a.grao")
+                && !p(r"C:\x\..\a.grao")
+                && !p(r".\a.grao")
+                && !p(r"\\?\C:\x\a.grao.")
+        );
+        assert!(!dirs(r"C:\x\a.grao.") && dirs(r"C:\x.\a.grao") && !dirs(r"\\?\C:\x.\a"));
+        assert!(p(r"\\servidor\pasta\sub.\a.grao"));
+    } else {
+        assert!(!p("/x/a.grao.") && !dirs("/x./a"));
+    }
+}
+
+/// Destinos com ponto no fim dentro da pasta dos dados: a comparação de caminhos tira o ponto (como o Windows) e
+/// recusa. O TS também recusa (por estar dentro da pasta dos dados; aqui, por ser o banco vivo: outra frase de
+/// recusa, mesmo desfecho). E o arquivo escolhido `grao.db.`: ilegível, como no TS.
+#[cfg(windows)]
+#[test]
+fn ponto_no_fim_perto_do_banco_vivo_e_recusado() {
+    let a = app("ponto-vivo");
+    for dest in [
+        a.s.join("grao.db."),
+        a.s.join("grao.db-wal "),
+        a.s.join("backups.").join("x.csv"),
+    ] {
+        *a.ui.save.lock().unwrap() = Some(dest.clone());
+        let r = a.call("grao:backup.exportCsv", &[]);
+        assert_eq!(r["ok"], false, "{}: {r}", dest.display());
+    }
+    assert_eq!(
+        fs::read_dir(verbatim(a.s.path()))
+            .unwrap()
+            .filter(|e| {
+                let n = e
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned();
+                n.ends_with('.') || n.ends_with(' ')
+            })
+            .count(),
+        0
+    );
+    a.pick(&a.s.join("grao.db."));
+    *a.ui.open.lock().unwrap() = Some(a.s.join("grao.db."));
+    assert_eq!(
+        a.call("grao:backup.pick", &[])["result"],
+        json!({"ok": false, "reason": "ilegivel"})
+    );
+    assert_eq!(a.count(), 2);
 }

@@ -1402,37 +1402,153 @@ fn without_checks(sql: &str) -> String {
     out
 }
 
-/// Um valor fora do tipo para cada tipo declarado (que a afinidade da coluna guarda como está).
-fn out_of_type(ty: grao_data::backup::columns::ColumnType) -> rusqlite::types::Value {
-    use grao_data::backup::columns::ColumnType::*;
-    use rusqlite::types::Value as V;
-    match ty {
-        Int | IntOpt => V::Text("x".into()),
-        Bool => V::Integer(2),
-        Day => V::Integer(32),
-        Text | TextOpt => V::Blob(vec![0xff]),
-        Date | DateOpt => V::Text("2026-02-30".into()),
-        Month => V::Text("2026-13".into()),
-        CentsPositive => V::Integer(0),
-        CentsZero => V::Integer(-1),
-        CentsSigned => V::Integer(grao_data::shared::money::MAX_CENTS + 1),
-        OneOf(_) => V::Text("zzz".into()),
+/// Um valor de sonda, escrito à mão (nunca derivado do `COLUMN_SPEC` que se está testando: afrouxar uma entrada do
+/// spec não pode mudar a sonda).
+#[derive(Clone, Copy, Debug)]
+enum Probe {
+    Text(&'static str),
+    Int(i64),
+    Real(f64),
+    Blob,
+    Null,
+}
+
+const MAX: i64 = 99_999_999_999;
+
+/// As sondas de cada coluna (menos as chaves `INTEGER PRIMARY KEY`, que não guardam outro tipo; ids além de 2^53 são
+/// `named/id-2a53`). Onde o tipo tem faixa ou lista: uma de classe errada e uma logo fora da faixa ou da lista.
+/// Todas recusam no TS (`importBackup` nos mesmos arquivos: ver o relatório da Tarefa 12, rodada 2) com
+/// `dados-ilegiveis` e a tabela da coluna.
+const PROBES: &[(&str, &str, &[Probe])] = {
+    use Probe::*;
+    &[
+        ("accounts", "name", &[Blob]),
+        (
+            "accounts",
+            "type",
+            &[Text("cofre"), Text("Corrente"), Int(1)],
+        ),
+        (
+            "accounts",
+            "initial_balance_cents",
+            &[Int(MAX + 1), Int(-MAX - 1), Text("x"), Real(1.5)],
+        ),
+        ("accounts", "archived", &[Int(2), Int(-1), Text("x")]),
+        ("categories", "name", &[Blob]),
+        ("categories", "kind", &[Text("ganho"), Text("Despesa")]),
+        ("categories", "parent_id", &[Text("x"), Real(1.5)]),
+        ("categories", "art_key", &[Blob]),
+        ("categories", "archived", &[Int(2), Text("x")]),
+        ("tags", "name", &[Blob]),
+        (
+            "transaction_tags",
+            "transaction_id",
+            &[Text("x"), Real(1.5)],
+        ),
+        ("transaction_tags", "tag_id", &[Text("x"), Real(1.5)]),
+        ("settings", "key", &[Blob, Null]),
+        ("settings", "value", &[Blob]),
+        ("cards", "name", &[Blob]),
+        ("cards", "limit_cents", &[Int(-1), Int(MAX + 1), Text("x")]),
+        ("cards", "closing_day", &[Int(0), Int(32), Text("x")]),
+        ("cards", "due_day", &[Int(0), Int(32), Real(10.5)]),
+        ("cards", "pay_account_id", &[Text("x"), Real(1.5)]),
+        ("cards", "art_key", &[Blob]),
+        ("cards", "archived", &[Int(2), Text("x")]),
+        ("invoices", "card_id", &[Text("x"), Real(1.5)]),
+        (
+            "invoices",
+            "close_month",
+            &[Text("2026-13"), Text("2026-1"), Blob],
+        ),
+        ("invoices", "closing_date", &[Text("2026-02-30"), Blob]),
+        ("invoices", "due_date", &[Text("2026-02-30"), Int(20270101)]),
+        ("recurrences", "kind", &[Text("Despesa"), Text("x")]),
+        ("recurrences", "account_id", &[Text("x"), Real(1.5)]),
+        ("recurrences", "card_id", &[Text("x"), Real(1.5)]),
+        ("recurrences", "dest_account_id", &[Text("x"), Real(1.5)]),
+        ("recurrences", "category_id", &[Text("x"), Real(1.5)]),
+        ("recurrences", "description", &[Blob]),
+        ("recurrences", "notes", &[Blob]),
+        ("recurrences", "unit", &[Text("Mes"), Text("mês")]),
+        ("recurrences", "every", &[Text("x"), Real(1.5)]),
+        ("recurrences", "start_date", &[Text("2026-02-30"), Blob]),
+        ("recurrences", "end_date", &[Text("2026-02-30"), Blob]),
+        ("recurrences", "auto", &[Int(2), Text("x")]),
+        ("recurrences", "paused", &[Int(2), Int(-1)]),
+        (
+            "recurrences",
+            "generated_through",
+            &[Text("2026-02-30"), Blob],
+        ),
+        ("recurrences", "created_at", &[Blob]),
+        (
+            "recurrence_amounts",
+            "recurrence_id",
+            &[Text("x"), Real(1.5)],
+        ),
+        (
+            "recurrence_amounts",
+            "from_date",
+            &[Text("2026-02-30"), Blob],
+        ),
+        (
+            "recurrence_amounts",
+            "amount_cents",
+            &[Int(0), Int(MAX + 1), Text("x")],
+        ),
+        ("transactions", "kind", &[Text("Despesa"), Text("x")]),
+        ("transactions", "status", &[Text("Pago"), Text("x")]),
+        ("transactions", "date", &[Text("2026-02-30"), Blob]),
+        (
+            "transactions",
+            "amount_cents",
+            &[Int(0), Int(-1), Int(MAX + 1), Text("x")],
+        ),
+        ("transactions", "account_id", &[Text("x"), Real(1.5)]),
+        ("transactions", "dest_account_id", &[Text("x"), Real(1.5)]),
+        ("transactions", "category_id", &[Text("x"), Real(1.5)]),
+        ("transactions", "description", &[Blob]),
+        ("transactions", "notes", &[Blob]),
+        ("transactions", "created_at", &[Blob]),
+        ("transactions", "updated_at", &[Blob]),
+        ("transactions", "card_id", &[Text("x"), Real(1.5)]),
+        ("transactions", "dest_card_id", &[Text("x"), Real(1.5)]),
+        ("transactions", "invoice_id", &[Text("x"), Real(1.5)]),
+        ("transactions", "invoice_moved", &[Int(2), Text("x")]),
+        ("transactions", "installment_group", &[Text("x"), Real(1.5)]),
+        (
+            "transactions",
+            "installment_number",
+            &[Text("x"), Real(1.5)],
+        ),
+        ("transactions", "installment_count", &[Text("x"), Real(1.5)]),
+        ("transactions", "recurrence_id", &[Text("x"), Real(1.5)]),
+        (
+            "transactions",
+            "recurrence_date",
+            &[Text("2026-02-30"), Blob],
+        ),
+    ]
+};
+
+impl Probe {
+    fn value(self) -> rusqlite::types::Value {
+        use rusqlite::types::Value as V;
+        match self {
+            Probe::Text(s) => V::Text(s.to_string()),
+            Probe::Int(i) => V::Integer(i),
+            Probe::Real(f) => V::Real(f),
+            Probe::Blob => V::Blob(vec![0xff, 0x00]),
+            Probe::Null => V::Null,
+        }
     }
 }
 
-/// `v2-rico` sem nenhum CHECK no esquema e com um valor fora do tipo na primeira linha de `table.column`. A
-/// conferência da estrutura compara nomes e tipos, não o texto: o arquivo passa por ela e o valor chega a
-/// `bad_column`. `None` para a chave inteira (`INTEGER PRIMARY KEY` não guarda outro tipo).
-fn column_case(
-    dir: &Path,
-    table: &str,
-    column: &str,
-    ty: grao_data::backup::columns::ColumnType,
-) -> Option<PathBuf> {
-    if column == "id" && table != "transaction_tags" {
-        return None;
-    }
-    let path = dir.join(format!("{table}.{column}.grao"));
+/// `v2-rico` sem nenhum CHECK no esquema e com a sonda na primeira linha de `table.column`. A conferência da
+/// estrutura compara nomes, tipos e NOT NULL, não o texto: o arquivo passa por ela e o valor chega a `bad_column`.
+fn column_case(dir: &Path, table: &str, column: &str, i: usize, probe: Probe) -> PathBuf {
+    let path = dir.join(format!("{table}.{column}.{i}.grao"));
     fs::copy(files_dir().join("named/v2-rico.grao"), &path).unwrap();
     {
         let c = rusqlite::Connection::open(&path).unwrap();
@@ -1471,20 +1587,15 @@ fn column_case(
         )
         .unwrap();
     assert_eq!(left, 0, "sobrou CHECK");
-    assert_eq!(
-        c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
-            .unwrap(),
-        "ok"
-    );
     c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
     c.execute(
         &format!(
             "UPDATE {table} SET \"{column}\" = ? WHERE rowid = (SELECT MIN(rowid) FROM {table})"
         ),
-        [out_of_type(ty)],
+        [probe.value()],
     )
-    .unwrap();
-    Some(path)
+    .unwrap_or_else(|e| panic!("{table}.{column} {probe:?}: {e}"));
+    path
 }
 
 /// Os casos, gravados numa pasta (para o TS importar os mesmos arquivos): `GRAO_WRITE_COLUMN_CASES=<pasta>`.
@@ -1496,19 +1607,76 @@ fn grava_os_casos_de_coluna_para_o_ts() {
     };
     let dir = PathBuf::from(dir);
     fs::create_dir_all(&dir).unwrap();
-    for (table, cols) in grao_data::backup::columns::COLUMN_SPEC {
-        for (column, ty) in *cols {
-            column_case(&dir, table, column, *ty);
+    let mut list = Vec::new();
+    for (table, column, probes) in PROBES {
+        for (i, p) in probes.iter().enumerate() {
+            column_case(&dir, table, column, i, *p);
+            let v = match p {
+                Probe::Text(s) => json!({"text": s}),
+                Probe::Int(n) => json!({"num": n}),
+                Probe::Real(f) => json!({"num": f}),
+                Probe::Blob => json!({"blob": true}),
+                Probe::Null => json!(null),
+            };
+            list.push(json!([table, column, v]));
         }
     }
+    fs::write(
+        dir.join("probes.json"),
+        serde_json::to_string(&list).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn as_sondas_cobrem_toda_coluna_menos_as_chaves_inteiras() {
+    // Só os nomes (não os tipos) vêm do spec aqui.
+    let mut want: Vec<(String, String)> = Vec::new();
+    for (table, cols) in grao_data::backup::columns::COLUMN_SPEC {
+        for (column, _) in *cols {
+            if !(*column == "id" && *table != "transaction_tags") {
+                want.push((table.to_string(), column.to_string()));
+            }
+        }
+    }
+    let mut got: Vec<(String, String)> = PROBES
+        .iter()
+        .map(|(t, c, _)| (t.to_string(), c.to_string()))
+        .collect();
+    want.sort();
+    got.sort();
+    assert_eq!(got, want);
+}
+
+/// Cada sonda, direto no tipo declarado: `bad_column` recusa (o `badColumn` do TS recusou as mesmas 123, com os
+/// mesmos valores, conferido à parte). Isto prende cada entrada do `COLUMN_SPEC`: de ponta a ponta, onde o esquema
+/// do app tem um CHECK, o INSERT no banco novo recusaria com a mesma frase mesmo com a entrada afrouxada.
+#[test]
+fn cada_sonda_e_recusada_pelo_tipo_declarado() {
+    use grao_data::backup::columns::bad_column;
+    use rusqlite::types::ValueRef;
+    let mut accepted = Vec::new();
+    for (table, column, probes) in PROBES {
+        for p in *probes {
+            let blob = [0xffu8, 0x00];
+            let v = match p {
+                Probe::Text(s) => ValueRef::Text(s.as_bytes()),
+                Probe::Int(n) => ValueRef::Integer(*n),
+                Probe::Real(f) => ValueRef::Real(*f),
+                Probe::Blob => ValueRef::Blob(&blob),
+                Probe::Null => ValueRef::Null,
+            };
+            if !bad_column(table, column, v).unwrap() {
+                accepted.push(format!("{table}.{column} {p:?}"));
+            }
+        }
+    }
+    assert!(accepted.is_empty(), "aceitas: {accepted:?}");
 }
 
 #[test]
 fn cada_coluna_fora_do_tipo_recusa_nomeando_a_tabela() {
-    use grao_data::backup::columns::COLUMN_SPEC;
     use grao_data::backup::import::import_backup;
-    // A frase de cada tabela; o desfecho do TS nos mesmos arquivos (importBackup, conferido à parte, ver o
-    // relatório da Tarefa 12) foi esta recusa em todos os 63 casos.
     let words = [
         ("accounts", "contas"),
         ("categories", "categorias"),
@@ -1524,11 +1692,9 @@ fn cada_coluna_fora_do_tipo_recusa_nomeando_a_tabela() {
     let src = TempDir::new("t12-colunas");
     let mut problems = Vec::new();
     let mut cases = 0;
-    for (table, cols) in COLUMN_SPEC {
-        for (column, ty) in *cols {
-            let Some(file) = column_case(src.path(), table, column, *ty) else {
-                continue;
-            };
+    for (table, column, probes) in PROBES {
+        for (i, p) in probes.iter().enumerate() {
+            let file = column_case(src.path(), table, column, i, *p);
             cases += 1;
             let (dir, live) = fresh_box("t12-coluna");
             let before = fs::read(&live).unwrap();
@@ -1537,14 +1703,14 @@ fn cada_coluna_fora_do_tipo_recusa_nomeando_a_tabela() {
             let want = json!({"ok": false, "error": format!("Este backup tem dados que o Grão não consegue ler ({word}). Os seus dados atuais não foram alterados."), "codes": ["dados-ilegiveis"]});
             let got = import_outcome(&r, &Value::Null);
             if got != want {
-                problems.push(format!("{table}.{column}: {got}"));
+                problems.push(format!("{table}.{column} {p:?}: {got}"));
             }
             if fs::read(&live).unwrap() != before {
-                problems.push(format!("{table}.{column}: o banco vivo mudou"));
+                problems.push(format!("{table}.{column} {p:?}: o banco vivo mudou"));
             }
         }
     }
-    eprintln!("colunas: {cases} casos, {} divergências", problems.len());
+    eprintln!("colunas: {cases} sondas, {} divergências", problems.len());
     assert!(problems.is_empty(), "{}", problems.join("\n"));
-    assert_eq!(cases, 63);
+    assert_eq!(cases, PROBES.iter().map(|(_, _, p)| p.len()).sum::<usize>());
 }

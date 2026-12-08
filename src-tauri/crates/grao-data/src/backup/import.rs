@@ -67,9 +67,49 @@ pub fn migration_refused() -> AppError {
     }
 }
 
+/// O Windows tira o ponto e o espaço do fim de cada nome de um caminho comum (sem `\\?\`): `x.grao.` abriria
+/// `x.grao`. O `fs` do Node não tira (ele passa tudo com `\\?\`), mas o SQLite tira, e a mistura dos dois lê um
+/// arquivo e abre outro. Um caminho que vem de fora (o arquivo escolhido, o destino de salvar) com um nome assim
+/// é recusado antes de qualquer leitura ou escrita: nunca se lê nem se grava um arquivo diferente do nomeado.
+/// `last`: confere também o último nome (o arquivo); sem ele, só as pastas. Fora do Windows, nunca.
+pub fn win32_strips_name(path: &Path, last: bool) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    use std::path::{Component, Prefix};
+    let mut names: Vec<&std::ffi::OsStr> = Vec::new();
+    for c in path.components() {
+        match c {
+            // Com `\\?\` o Windows não mexe no nome.
+            Component::Prefix(p)
+                if matches!(
+                    p.kind(),
+                    Prefix::Verbatim(_) | Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..)
+                ) =>
+            {
+                return false
+            }
+            Component::Normal(n) => names.push(n),
+            _ => {}
+        }
+    }
+    if !last {
+        names.pop();
+    }
+    names.iter().any(|n| {
+        let s = n.to_string_lossy();
+        s.ends_with('.') || s.ends_with(' ')
+    })
+}
+
 /// Recusa (com erro) o que não pode ser importado sobre `live`: o próprio banco vivo ou um anexo dele
 /// (`banco-atual`), ou um arquivo que a conferência recusa (com o motivo dela).
 pub fn assert_importable(backup: &Path, live: &Path) -> Res<()> {
+    // O TS recusa como ilegível o nome com ponto ou espaço no fim (lê um arquivo que o SQLite não abre), menos quando
+    // existe o mesmo nome sem o ponto, que ele importaria no lugar do escolhido: aqui sempre ilegível.
+    if win32_strips_name(backup, true) {
+        return Err(refused(RefusalReason::Ilegivel));
+    }
     if touches_live(backup, live) {
         return Err(refused(RefusalReason::BancoAtual));
     }
@@ -158,7 +198,7 @@ pub fn stage_replacement(
 ) -> Res<PathBuf> {
     let temp = temp_beside(live, now);
     let mut fresh: Option<PathBuf> = None;
-    let done = (|| -> Res<PathBuf> {
+    let done = caught(|| -> Res<PathBuf> {
         {
             let src = open_read_only(source)?;
             src.execute("VACUUM INTO ?", [temp.to_string_lossy().as_ref()])?;
@@ -177,7 +217,7 @@ pub fn stage_replacement(
         sync_file(&f)?;
         remove_with_side_files(&temp)?;
         Ok(f)
-    })();
+    });
     match done {
         Ok(p) => Ok(p),
         Err(e) => {
@@ -211,6 +251,17 @@ pub fn clear_side_files(live: &Path, now: &LocalNow, prefix: &str) -> io::Result
     Ok(())
 }
 
+/// Um pânico dentro de um passo que o TS guarda num `try`/`catch` vira erro ali mesmo, para seguir o mesmo caminho
+/// de uma exceção do TS (apagar os temporários, voltar a cópia de segurança ou devolver o arquivo guardado de lado)
+/// em vez de pular essa volta e subir até o `Api::call`.
+pub(crate) fn caught<T>(f: impl FnOnce() -> Res<T>) -> Res<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        Err(AppError::Internal(
+            "falha inesperada (pânico) durante a troca".to_string(),
+        ))
+    })
+}
+
 /// Põe o temporário preparado no lugar do banco vivo (que precisa estar fechado).
 pub fn swap_in(temp: &Path, live: &Path, now: &LocalNow) -> Res<()> {
     clear_side_files(live, now, "anterior")?;
@@ -221,6 +272,9 @@ pub fn swap_in(temp: &Path, live: &Path, now: &LocalNow) -> Res<()> {
         panic!("pânico simulado na troca");
     }
     rename_retrying(temp, live)?;
+    if failpoint::hit("swap-panic-after") {
+        panic!("pânico simulado depois da troca");
+    }
     if failpoint::hit("swap-corrupt") {
         // A troca deu certo, mas o arquivo que ficou no lugar não abre (o `corrupt` dos testes do TS).
         fs::write(live, "estragado depois de trocar")?;
@@ -364,6 +418,9 @@ fn take_safety_copy(live: &Path, backups_dir: &Path, now: &LocalNow) -> Res<Path
         Ok(safety)
     })();
     let safety = made.map_err(|e| failed(e.to_string()))?;
+    if failpoint::hit("safety-panic") {
+        panic!("pânico simulado depois da cópia de segurança");
+    }
     if failpoint::hit("safety-corrupt") {
         // A cópia ficou no disco mas não abre (o `corrupt` do TS na renomeação dela).
         fs::write(&safety, "estragado depois de trocar").map_err(|e| failed(e.to_string()))?;
@@ -378,11 +435,11 @@ fn take_safety_copy(live: &Path, backups_dir: &Path, now: &LocalNow) -> Res<Path
 /// Volta a cópia de segurança para o lugar do banco. Se nem isso der, `DataAtRisk` dizendo onde ela está.
 fn restore_safety_copy(safety: &Path, live: &Path, now: &LocalNow, cause: &AppError) -> Res<()> {
     // A cópia que o próprio app fez do banco vivo há instantes volta como era (sem refazer o banco).
-    let back = (|| -> Res<()> {
+    let back = caught(|| -> Res<()> {
         let staged = stage_replacement(safety, live, now, false)?;
         swap_in(&staged, live, now)?;
         check_live(live)
-    })();
+    });
     back.map_err(|e| {
         eprintln!("importação: não foi possível voltar a cópia de segurança: {e}; causa: {cause}");
         data_at_risk(safety, RiskStage::Importacao)
@@ -404,7 +461,7 @@ fn replace_with(backup: &Path, live: &Path, safety: &Path, now: &LocalNow) -> Re
             });
         }
     };
-    let swapped = swap_in(&temp, live, now).and_then(|()| check_live(live));
+    let swapped = caught(|| swap_in(&temp, live, now).and_then(|()| check_live(live)));
     if let Err(e) = swapped {
         eprintln!("importação: a troca falhou, voltando a cópia de segurança: {e}");
         remove_with_side_files(&temp)?;

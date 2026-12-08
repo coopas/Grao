@@ -11,7 +11,7 @@ use crate::backup::export::export_backup;
 use crate::backup::files::{
     is_inside, remove_with_side_files, rename_retrying, temp_beside, touches_live,
 };
-use crate::backup::import::{assert_importable, import_backup};
+use crate::backup::import::{assert_importable, import_backup, win32_strips_name};
 use crate::backup::inspect::inspect_backup;
 use crate::backup::kept::count_kept_copies;
 use crate::backup::recover::{recover_from_backup, start_fresh};
@@ -112,6 +112,14 @@ fn save_to(
     if is_inside(dest, host.data_dir()) {
         return Err(guard(NOT_IN_DATA_DIR));
     }
+    // Pasta com ponto ou espaço no fim: o temporário iria para outra pasta (a sem o ponto). Recusa antes de gravar,
+    // com a frase de salvar que falhou. (O nome final com ponto grava como no Node: a renomeação usa `\\?\`.)
+    if win32_strips_name(dest, false) {
+        return Err(AppError::Internal(format!(
+            "destino numa pasta com ponto ou espaço no fim do nome: {}",
+            dest.display()
+        )));
+    }
     let temp = temp_beside(dest, now);
     let written = write(&temp).and_then(|()| Ok(rename_retrying(&temp, dest)?));
     if let Err(e) = written {
@@ -152,7 +160,9 @@ fn replace_data(
     work: impl FnOnce() -> Res<()>,
 ) -> Res<()> {
     let was_open = host.failure_reason().is_none();
-    let error = host.swap(now, allow_fresh, work).err();
+    // Um pânico no trabalho (a troca já reabriu o banco ao cair) segue como o `catch` do TS: recarrega se o estado
+    // mudou e responde a frase da troca sem diagnóstico, nunca "nada foi alterado".
+    let error = crate::backup::import::caught(|| host.swap(now, allow_fresh, work)).err();
     let is_open = host.failure_reason().is_none();
     // O arquivo ficou estragado: a tela de recuperação que vem depois da recarga precisa contar o que houve e
     // apontar a cópia de logo antes, senão a mensagem some com a recarga.
@@ -201,7 +211,9 @@ fn pick(api: &Api) -> Result<Value, String> {
     };
     let shown = text(&path);
     *lock(&api.picked) = Some(shown.clone());
-    let result = if touches_live(&path, &api.data_dir.join(DB_FILE)) {
+    let result = if win32_strips_name(&path, true) {
+        PickResult::Refused(RefusalReason::Ilegivel)
+    } else if touches_live(&path, &api.data_dir.join(DB_FILE)) {
         PickResult::Refused(RefusalReason::BancoAtual)
     } else {
         match inspect_backup(&path) {
