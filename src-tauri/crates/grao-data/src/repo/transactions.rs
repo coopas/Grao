@@ -9,7 +9,7 @@
 //!
 //! `paymentInvoiceFor` (`transactions.ts:469-477`) não é usado por nenhum canal e não foi portado.
 
-use super::accounts::list_accounts;
+use super::accounts::accounts_for_validation;
 use super::cards::{ensure_invoice, get_card, list_cards, list_invoices};
 use super::categories::list_categories;
 use super::errors::{AppError, Res};
@@ -182,6 +182,8 @@ fn tx_rows<P: Params>(db: &Db, sql: &str, p: P) -> Res<Vec<Vec<Value>>> {
 
 /// Etiquetas de cada lançamento (ordenadas por nome), em uma consulta só. `None` = de todos.
 fn tags_by_transaction(db: &Db, ids: Option<&[i64]>) -> Res<HashMap<i64, Vec<String>>> {
+    // Só para consulta por id (o `Map` do TS também só é lido com `get`): a ordem das etiquetas de cada
+    // lançamento é a do `ORDER BY g.name` do SQL, e a das linhas é a de quem chama.
     let mut map: HashMap<i64, Vec<String>> = HashMap::new();
     if ids.is_some_and(|i| i.is_empty()) {
         return Ok(map);
@@ -465,7 +467,11 @@ fn replace_tags(db: &Db, tx_id: i64, tags: &[String]) -> Res<()> {
 // ---- Escrita ----
 
 fn assert_valid(db: &Db, i: &TransactionInput, stored: Option<&Transaction>) -> Res<()> {
-    let (accounts, categories, cards) = (list_accounts(db)?, list_categories(db)?, list_cards(db)?);
+    let (accounts, categories, cards) = (
+        accounts_for_validation(db)?,
+        list_categories(db)?,
+        list_cards(db)?,
+    );
     let ctx = TxCtx {
         accounts: &accounts,
         categories: &categories,
@@ -1018,7 +1024,7 @@ pub fn pay_invoice(db: &Db, p: &PaymentInput, today: &str) -> Res<Transaction> {
             Some(c) => list_invoices(db, c.id)?,
             None => Vec::new(),
         };
-        let errors = validate_payment(p, &list_accounts(db)?, &cards, &invoices, today);
+        let errors = validate_payment(p, &accounts_for_validation(db)?, &cards, &invoices, today);
         let card = match card {
             Some(c) if errors.is_empty() => c,
             _ => return Err(AppError::validation(&errors)),
@@ -1076,7 +1082,7 @@ fn restore_errors(db: &Db, t: &Transaction) -> Res<Vec<String>> {
     let mut errors = Vec::new();
     if let Some(dest_card) = t.dest_card_id {
         // Pagamento: a conta pode estar arquivada (era a dele) e a data pode ser qualquer uma válida.
-        let mut accounts = list_accounts(db)?;
+        let mut accounts = accounts_for_validation(db)?;
         for a in &mut accounts {
             if Some(a.id) == t.account_id {
                 a.archived = false;
@@ -1113,7 +1119,11 @@ fn restore_errors(db: &Db, t: &Transaction) -> Res<Vec<String>> {
         }
         return Ok(errors);
     }
-    let (accounts, categories, cards) = (list_accounts(db)?, list_categories(db)?, list_cards(db)?);
+    let (accounts, categories, cards) = (
+        accounts_for_validation(db)?,
+        list_categories(db)?,
+        list_cards(db)?,
+    );
     let ctx = TxCtx {
         accounts: &accounts,
         categories: &categories,

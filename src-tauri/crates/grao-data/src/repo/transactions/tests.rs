@@ -7,7 +7,9 @@ use crate::repo::cards::{create_card, ensure_invoice};
 use crate::repo::categories::list_categories;
 use crate::repo::settings::{get_setting, set_setting};
 use crate::repo::test_db::{mem, one, with_clock, Stamp};
-use crate::shared::types::{AccountType, Card, CardInput, CategoryKind, TxKind, TxStatus};
+use crate::shared::types::{
+    AccountType, Card, CardInput, CategoryKind, RecurrenceLink, TxKind, TxStatus,
+};
 
 const GROUP_KEY: &str = "interno.proximoGrupoParcelas";
 
@@ -1223,4 +1225,308 @@ fn linha_lida_como_o_js_e_fora_das_regras_vira_erro_sem_panico() {
         Err(AppError::Internal(_))
     ));
     assert_eq!(e.count("transactions"), 1);
+}
+
+// ---- Fix round 1: valores esperados tirados do TypeScript nos mesmos passos ----
+
+#[test]
+fn filtro_por_cartao_inclui_o_pagamento_da_fatura() {
+    let e = env();
+    let c = create_transaction(&e.db, &e.compra("2026-12-05", 30_000)).unwrap();
+    create_transaction(&e.db, &e.despesa()).unwrap();
+    let p = pay_invoice(
+        &e.db,
+        &PaymentInput {
+            card_id: e.cartao.id,
+            invoice_id: c.invoice_id.unwrap(),
+            account_id: e.conta,
+            amount_cents: 100,
+            date: "2026-12-08".into(),
+        },
+        "2026-12-08",
+    )
+    .unwrap();
+    let ids = |f: TxFilter| -> Vec<i64> {
+        list_transactions(&e.db, &f)
+            .unwrap()
+            .rows
+            .iter()
+            .map(|r| r.id)
+            .collect()
+    };
+    // TS: `{ cardId }` → [3, 1] (o pagamento casa por `dest_card_id`); `{ invoiceId }` → [3, 1].
+    let card = TxFilter {
+        card_id: Some(e.cartao.id),
+        ..Default::default()
+    };
+    assert_eq!(ids(card), [p.id, c.id]);
+    let invoice = TxFilter {
+        invoice_id: c.invoice_id,
+        ..Default::default()
+    };
+    assert_eq!(ids(invoice), [p.id, c.id]);
+}
+
+#[test]
+fn desfazer_com_a_ocorrencia_ja_ocupada_volta_sem_a_recorrencia() {
+    let e = env();
+    e.db.run(
+        "INSERT INTO recurrences (kind, account_id, category_id, description, unit, start_date) VALUES ('despesa', ?, ?, 'Luz', 'mes', '2026-12-01')",
+        [e.conta, e.mercado],
+    )
+    .unwrap();
+    let link = |id: i64| {
+        e.db.run(
+            "UPDATE transactions SET recurrence_id = 1, recurrence_date = '2026-12-01' WHERE id = ?",
+            [id],
+        )
+        .unwrap();
+    };
+    let a = create_transaction(&e.db, &e.despesa()).unwrap();
+    link(a.id);
+    let gone = remove_transaction(&e.db, a.id).unwrap();
+    let occurrence = Some(RecurrenceLink {
+        id: 1,
+        date: "2026-12-01".into(),
+    });
+    assert_eq!(gone.recurrence, occurrence);
+    // Livre: volta ligada.
+    let back = restore_transaction(&e.db, &gone).unwrap();
+    assert_eq!(back.recurrence, occurrence);
+    // Outra linha ocupou a mesma ocorrência (e o id): TS → id 2, `recurrence: null`.
+    let gone = remove_transaction(&e.db, back.id).unwrap();
+    let b = create_transaction(
+        &e.db,
+        &TransactionInput {
+            description: "Outra".into(),
+            ..e.despesa()
+        },
+    )
+    .unwrap();
+    link(b.id);
+    let again = restore_transaction(&e.db, &gone).unwrap();
+    assert_eq!((again.id, again.recurrence), (2, None));
+}
+
+#[test]
+fn desfazer_apara_a_descricao_e_o_segundo_desfazer_reconhece_a_linha() {
+    let e = env();
+    let t = create_transaction(&e.db, &e.despesa()).unwrap();
+    let gone = remove_transaction(&e.db, t.id).unwrap();
+    let padded = Transaction {
+        description: "  Padaria do bairro \u{a0}".into(),
+        ..gone
+    };
+    // TS: [1, "Padaria do bairro"], depois o mesmo id 1, e uma linha só.
+    let r = restore_transaction(&e.db, &padded).unwrap();
+    assert_eq!((r.id, r.description.as_str()), (1, "Padaria do bairro"));
+    let r2 = restore_transaction(&e.db, &padded).unwrap();
+    assert_eq!(r2.id, 1);
+    assert_eq!(e.count("transactions"), 1);
+}
+
+#[test]
+fn segundo_desfazer_depois_de_mover_a_linha_de_fatura_grava_de_novo() {
+    let e = env();
+    let a = create_transaction(&e.db, &e.compra("2026-12-05", 30_000)).unwrap();
+    let gone = remove_transaction(&e.db, a.id).unwrap();
+    restore_transaction(&e.db, &gone).unwrap();
+    let moved = move_to_invoice(&e.db, a.id, 1).unwrap();
+    assert_eq!(
+        (moved[0].id, moved[0].invoice_id, moved[0].invoice_moved),
+        (1, Some(2), true)
+    );
+    // A fatura mudou: não é "a mesma linha" (`alreadyBack` compara a fatura). TS: id 2 na fatura 1, sem "movida".
+    let again = restore_transaction(&e.db, &gone).unwrap();
+    assert_eq!(
+        (again.id, again.invoice_id, again.invoice_moved),
+        (2, Some(1), false)
+    );
+    let all: Vec<(i64, Option<i64>)> = all_transactions(&e.db)
+        .unwrap()
+        .iter()
+        .map(|r| (r.id, r.invoice_id))
+        .collect();
+    assert_eq!(all, [(2, Some(1)), (1, Some(2))]);
+}
+
+#[test]
+fn ids_repetidos_no_mesmo_pacote_o_segundo_ganha_id_novo() {
+    let e = env();
+    let t = create_transaction(&e.db, &e.despesa()).unwrap();
+    let gone = remove_transaction(&e.db, t.id).unwrap();
+    let second = Transaction {
+        description: "Segunda".into(),
+        ..gone.clone()
+    };
+    // TS: [[1, "Padaria do bairro"], [2, "Segunda"]].
+    let r = restore_many(&e.db, &[gone, second]).unwrap();
+    let got: Vec<(i64, &str)> = r.iter().map(|x| (x.id, x.description.as_str())).collect();
+    assert_eq!(got, [(1, "Padaria do bairro"), (2, "Segunda")]);
+}
+
+#[test]
+fn calendario_no_mesmo_dia_vai_por_id_crescente() {
+    let e = env();
+    let add = |description: &str, date: &str| {
+        create_transaction(
+            &e.db,
+            &TransactionInput {
+                status: TxStatus::Pendente,
+                description: description.into(),
+                date: date.into(),
+                ..e.despesa()
+            },
+        )
+        .unwrap()
+        .id
+    };
+    let a = add("a", "2026-12-10");
+    let b = add("b", "2026-12-09");
+    let c = add("c", "2026-12-10");
+    // TS: [2, 1, 3].
+    let ids: Vec<i64> = calendar_rows(&e.db, "2026-12-01", "2026-12-31")
+        .unwrap()
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(ids, [b, a, c]);
+}
+
+/// Duas etiquetas iguais em minúsculas mas distintas para o NOCASE do SQLite (só dobra ASCII).
+fn twin_tags(e: &Env) {
+    e.db.exec("INSERT INTO tags (id, name) VALUES (1, 'água'), (2, 'Água')")
+        .unwrap();
+}
+
+#[test]
+fn filtro_de_etiqueta_usa_a_primeira_que_casa() {
+    let e = env();
+    twin_tags(&e);
+    let add = |d: &str| {
+        let i = TransactionInput {
+            description: d.into(),
+            ..e.despesa()
+        };
+        create_transaction(&e.db, &i).unwrap().id
+    };
+    let (a, b) = (add("a"), add("b"));
+    e.db.run(
+        "INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (?, 1), (?, 2)",
+        [a, b],
+    )
+    .unwrap();
+    // TS (`.find`): "água" e "ÁGUA " casam a etiqueta 1 → só [a].
+    for tag in ["água", "ÁGUA "] {
+        let f = TxFilter {
+            tag: Some(tag.into()),
+            ..Default::default()
+        };
+        let ids: Vec<i64> = list_transactions(&e.db, &f)
+            .unwrap()
+            .rows
+            .iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(ids, [a], "{tag:?}");
+    }
+}
+
+#[test]
+fn etiqueta_reaproveitada_e_a_ultima_que_casa() {
+    let e = env();
+    twin_tags(&e);
+    // TS (`new Map(...)`, a última vence): ["Água"], sem criar etiqueta nova.
+    let t = create_transaction(
+        &e.db,
+        &TransactionInput {
+            tags: vec!["água".into()],
+            ..e.despesa()
+        },
+    )
+    .unwrap();
+    assert_eq!(t.tags, ["Água"]);
+    assert_eq!(e.count("tags"), 2);
+}
+
+#[test]
+fn pagamento_restaurado_movido_receita_ou_pendente_recusa_com_fatura() {
+    let e = env();
+    let dez = ensure_invoice(&e.db, e.cartao.id, "2026-12").unwrap();
+    let p = pay_invoice(
+        &e.db,
+        &PaymentInput {
+            card_id: e.cartao.id,
+            invoice_id: dez.id,
+            account_id: e.conta,
+            amount_cents: 100,
+            date: "2026-12-08".into(),
+        },
+        "2026-12-08",
+    )
+    .unwrap();
+    let gone = remove_transaction(&e.db, p.id).unwrap();
+    // TS: cada um → ["fatura"], nada gravado.
+    let tries = [
+        Transaction {
+            invoice_moved: true,
+            ..gone.clone()
+        },
+        Transaction {
+            kind: TxKind::Receita,
+            ..gone.clone()
+        },
+        Transaction {
+            status: TxStatus::Pendente,
+            ..gone
+        },
+    ];
+    for t in tries {
+        assert_eq!(codes(restore_transaction(&e.db, &t)), ["fatura"], "{t:?}");
+    }
+    assert_eq!(e.count("transactions"), 0);
+}
+
+#[test]
+fn conta_com_saldo_quebrado_ainda_valida_lancamento_e_pagamento() {
+    let e = env();
+    // `initial_balance_cents` não tem CHECK de tipo: o TS segue lendo as contas para validar (só id e
+    // arquivada importam). TS: criar [1, 1500], editar [1, 999], pagar [3, conta 1, 100], desfazer → 3; 3 linhas.
+    e.db.run(
+        "UPDATE accounts SET initial_balance_cents = 10.5 WHERE id = ?",
+        [e.conta],
+    )
+    .unwrap();
+    let a = create_transaction(&e.db, &e.despesa()).unwrap();
+    assert_eq!((a.id, a.amount_cents), (1, 1500));
+    let u = update_transaction(
+        &e.db,
+        a.id,
+        &TransactionInput {
+            amount_cents: 999,
+            ..e.despesa()
+        },
+    )
+    .unwrap();
+    assert_eq!((u.id, u.amount_cents), (1, 999));
+    let c = create_transaction(&e.db, &e.compra("2026-12-05", 30_000)).unwrap();
+    let p = pay_invoice(
+        &e.db,
+        &PaymentInput {
+            card_id: e.cartao.id,
+            invoice_id: c.invoice_id.unwrap(),
+            account_id: e.conta,
+            amount_cents: 100,
+            date: "2026-12-08".into(),
+        },
+        "2026-12-08",
+    )
+    .unwrap();
+    assert_eq!(
+        (p.id, p.account_id, p.amount_cents),
+        (3, Some(e.conta), 100)
+    );
+    let gone = remove_transaction(&e.db, p.id).unwrap();
+    assert_eq!(restore_transaction(&e.db, &gone).unwrap().id, 3);
+    assert_eq!(e.count("transactions"), 3);
 }
