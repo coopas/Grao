@@ -88,7 +88,8 @@ const roxinho = {
 const janeiro = {
   id: 31, cardId: 5, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-15', state: 'aberta',
   purchasesCents: 0, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 0, remainingCents: 0,
-  ownRemainingCents: 0, dueCents: 0, rolledOver: false, rolledToMonth: null
+  ownRemainingCents: 0, dueCents: 0, rolledOver: false, rolledToMonth: null,
+  countedPurchasesCents: 0, laterPurchasesCents: 0, allocations: [], settledOn: null, unallocatedCents: 0, laterCreditsCents: 0
 }
 const novembro = { ...janeiro, id: 29, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-15', state: 'paga' }
 const cardTx = (over: Partial<Record<string, unknown>> = {}) =>

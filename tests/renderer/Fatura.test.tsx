@@ -37,14 +37,19 @@ function invoice(over: Partial<InvoiceView>): InvoiceView {
     id: 11, cardId: 1, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20',
     purchasesCents: 0, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 0, remainingCents: 0,
     ownRemainingCents: 0, dueCents: 0, state: 'aberta', rolledOver: false, rolledToMonth: null,
+    countedPurchasesCents: over.purchasesCents ?? 0, laterPurchasesCents: 0, allocations: [], settledOn: null,
+    unallocatedCents: 0, laterCreditsCents: 0,
     ...over
   }
 }
 
+/** Um movimento da regra (dívida mais antiga primeiro), como a API manda. */
+const mov = (kind: 'pagamento' | 'estorno', fromMonth: string, toMonth: string, cents: number) => ({ kind, fromMonth, toMonth, cents })
+
 /** Hoje 15/12/2026: dezembro fechou dia 10 (vence 20), janeiro está aberta, fevereiro é prevista. */
 const dez = invoice({
   id: 11, purchasesCents: 85_230, paymentsCents: 40_000, totalCents: 85_230, remainingCents: 45_230,
-  ownRemainingCents: 45_230, dueCents: 45_230, state: 'fechada'
+  ownRemainingCents: 45_230, dueCents: 45_230, state: 'fechada', allocations: [mov('pagamento', '2026-12', '2026-12', 40_000)]
 })
 const jan = invoice({
   id: 12, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-20', previousCents: 45_230,
@@ -54,7 +59,10 @@ const fev = invoice({
   id: 13, closeMonth: '2027-02', closingDate: '2027-02-10', dueDate: '2027-02-20', previousCents: 74_220,
   purchasesCents: 20_000, totalCents: 94_220, remainingCents: 94_220, ownRemainingCents: 20_000
 })
-const pagaDez = { ...dez, paymentsCents: 85_230, remainingCents: 0, ownRemainingCents: 0, dueCents: 0, state: 'paga' as const }
+const pagaDez = {
+  ...dez, paymentsCents: 85_230, remainingCents: 0, ownRemainingCents: 0, dueCents: 0, state: 'paga' as const,
+  allocations: [mov('pagamento', '2026-12', '2026-12', 85_230)], settledOn: '2026-12-11'
+}
 
 function tx(over: Partial<Transaction>): Transaction {
   return {
@@ -133,19 +141,102 @@ test('nome da fatura pelo mês do vencimento, com o ano só se for outro', () =>
   expect(invoiceTitle({ dueDate: '2026-12-20' }, '2026-12-15')).toBe('Fatura de dezembro')
 })
 
-test('as linhas do extrato somam até o resultado em cada fatura', () => {
-  const realloc = [
-    { ...dez, ownRemainingCents: 42_230, dueCents: 42_230 },
-    { ...jan, creditsCents: 3_000 },
-    fev
-  ]
-  for (const all of [[dez, jan, fev], realloc]) {
+// Os cenários das contas (o exemplo do revisor, duas antigas devendo, pagamento a mais com crédito,
+// estorno com data futura): cada um é uma lista de faturas como a API manda, coerente consigo mesma.
+const out = (id: number, closeMonth: string, dueDate: string, over: Partial<InvoiceView>) =>
+  invoice({ id, closeMonth, closingDate: `${closeMonth}-10`, dueDate, state: 'fechada', ...over })
+/** O exemplo do revisor: janeiro 300,00 (100,00 com data futura), pagamento de 250,00 nela; fevereiro 200,00. */
+const adiantado = [
+  invoice({
+    id: 12, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-20', purchasesCents: 30_000,
+    countedPurchasesCents: 20_000, laterPurchasesCents: 10_000, paymentsCents: 25_000,
+    allocations: [mov('pagamento', '2027-01', '2027-01', 20_000), mov('pagamento', '2027-01', '2027-02', 5_000)]
+  }),
+  invoice({
+    id: 13, closeMonth: '2027-02', closingDate: '2027-02-10', dueDate: '2027-02-20', purchasesCents: 20_000,
+    ownRemainingCents: 15_000, allocations: [mov('pagamento', '2027-01', '2027-02', 5_000)]
+  })
+]
+const duasDevendo = [
+  out(9, '2026-10', '2026-10-20', { purchasesCents: 10_000, ownRemainingCents: 10_000, rolledOver: true, rolledToMonth: '2026-11' }),
+  out(10, '2026-11', '2026-11-20', { purchasesCents: 30_000, paymentsCents: 10_000, ownRemainingCents: 20_000, rolledOver: true, rolledToMonth: '2026-12', allocations: [mov('pagamento', '2026-11', '2026-11', 10_000)] }),
+  { ...dez, dueCents: 75_230 },
+  jan
+]
+const credito = [
+  { ...pagaDez },
+  invoice({
+    id: 12, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-20', purchasesCents: 28_990, paymentsCents: 50_000,
+    unallocatedCents: 21_010, allocations: [mov('pagamento', '2027-01', '2027-01', 28_990)]
+  })
+]
+const estornoFuturo = [{ ...jan, laterCreditsCents: 3_000 }]
+
+test('as duas contas de cada fatura fecham, e as linhas somam até o resultado', () => {
+  for (const [all, openMonth] of [
+    [[dez, jan, fev], '2027-01'], [adiantado, '2027-01'], [duasDevendo, '2027-01'], [credito, '2027-01'], [estornoFuturo, '2027-01']
+  ] as [InvoiceView[], string][]) {
     for (const inv of all) {
-      const { lines, result } = invoiceStatement(inv, all, '2027-01', '2026-12-15')
-      const sign = result.kind === 'credito' ? -1 : 1
-      expect(lines.reduce((n, l) => n + l.cents, 0)).toBe(sign * result.cents)
+      const into = inv.allocations.filter((m) => m.toMonth === inv.closeMonth).reduce((n, m) => n + m.cents, 0)
+      const outOf = inv.allocations.filter((m) => m.fromMonth === inv.closeMonth).reduce((n, m) => n + m.cents, 0)
+      expect(inv.countedPurchasesCents - into).toBe(inv.ownRemainingCents)
+      expect(inv.creditsCents + inv.paymentsCents).toBe(outOf + inv.unallocatedCents)
+      const st = invoiceStatement(inv, all, openMonth, '2026-12-15')
+      const sum = st.lines.reduce((n, l) => n + l.cents, 0)
+      if (st.result.kind !== 'credito') expect(sum).toBe(st.result.cents)
+      if (st.sent) expect(st.sent.lines.reduce((n, l) => n + l.cents, 0)).toBe(st.sent.total)
     }
   }
+})
+
+test('o exemplo do revisor: compra com data futura à parte e a sobra do pagamento em fevereiro', async () => {
+  invoices = adiantado
+  rows = []
+  renderDetail(card({ current: adiantado[0], due: null }))
+  const j = await panel('Fatura de janeiro de 2027')
+  expect(j).toHaveTextContent('Compras desta faturaR$ 200,00')
+  expect(j).toHaveTextContent('Pagamentos− R$ 200,00')
+  expect(j).toHaveTextContent('Até agoraR$ 0,00')
+  expect(j).toHaveTextContent('Compras com data depois de hoje · R$ 100,00 · ainda não contam')
+  const sent = j.querySelector('[aria-label="Estornos e pagamentos lançados nesta fatura"]') as HTMLElement
+  expect(sent).toHaveTextContent('Estornos e pagamentos lançados nesta fatura− R$ 250,00')
+  expect(sent).toHaveTextContent('Usados nesta fatura− R$ 200,00')
+  expect(sent).toHaveTextContent('Sobra que já abate a fatura de fevereiro de 2027o pagamento passou do total desta fatura− R$ 50,00')
+  expect(j).not.toHaveTextContent('Fica para depois')
+  expect(j).not.toHaveTextContent('Crédito')
+  await pick('Fatura de fevereiro de 2027, prevista')
+  const f = await panel('Fatura de fevereiro de 2027')
+  expect(f).toHaveTextContent('Pagamento feito na fatura de janeiro de 2027')
+  expect(f).toHaveTextContent('sobra que passou do total da fatura de lá− R$ 50,00')
+  expect(f).toHaveTextContent('Previsto até agoraR$ 150,00')
+})
+
+test('duas fechadas antigas devendo: um só "Saldo das faturas anteriores", com os meses', async () => {
+  invoices = duasDevendo
+  renderDetail(card({ due: duasDevendo[2] }))
+  const d = await panel('Fatura de dezembro')
+  expect(d).toHaveTextContent('Saldo das faturas anterioreso que faltou pagar das faturas de outubro e novembroR$ 300,00')
+  expect(d).toHaveTextContent('Falta pagarR$ 752,30')
+  await pick('Fatura de novembro, fechada')
+  expect(await panel('Fatura de novembro')).toHaveTextContent('Passou para a fatura de dezembro · R$ 200,00')
+})
+
+test('pagamento a mais: "Crédito para as próximas compras" com o que não abateu nada', async () => {
+  invoices = credito
+  renderDetail(card({ current: credito[1], due: null }))
+  const j = await panel('Fatura de janeiro de 2027')
+  expect(j).toHaveTextContent('Usados nesta fatura− R$ 289,90')
+  expect(j).toHaveTextContent('Crédito para as próximas comprasainda não abateu nada− R$ 210,10')
+})
+
+test('estorno com data futura: fora da soma, e a linha dele diz "ainda não abate"', async () => {
+  invoices = estornoFuturo
+  rows = [pizza, { ...estorno, date: '2026-12-20' }]
+  renderDetail(card({ current: estornoFuturo[0], due: null }))
+  const j = await panel('Fatura de janeiro de 2027')
+  expect(j).toHaveTextContent('Estornos e pagamentos com data depois de hoje · − R$ 30,00 · ainda não abatem')
+  const compras = await screen.findByRole('region', { name: 'Compras desta fatura' })
+  expect(await within(compras).findByText('ainda não abate')).toBeInTheDocument()
 })
 
 test('abre na fatura a pagar: compras, pagamentos e falta pagar somam, com quando vence', async () => {
@@ -174,60 +265,62 @@ test('a aberta não repete o saldo da fechada que ainda deve: nota com atalho e 
   const p = await panel('Fatura de janeiro de 2027')
   expect(p).toHaveTextContent('Compras desta faturaR$ 289,90')
   expect(p).not.toHaveTextContent('Saldo')
-  expect(p).not.toHaveTextContent('R$ 452,30 ')
   expect(p).not.toHaveTextContent('Falta pagar')
   expect(p).not.toHaveTextContent('Pagamentos')
   expect(p).toHaveTextContent('Até agoraR$ 289,90')
   expect(p).toHaveTextContent('fecha em 10 de janeiro · vence em 20 de janeiro')
-  expect(p).toHaveTextContent('A fatura de dezembro (R$ 452,30) se paga separada.')
+  expect(p).toHaveTextContent('A fatura de dezembro (R$ 452,30) é paga à parte.')
   await userEvent.click(within(p).getByRole('button', { name: 'Ver a fatura' }))
   expect(await panel('Fatura de dezembro')).toHaveTextContent('Falta pagar')
 })
 
-test('estorno lançado na aberta e usado na fechada aparece nas duas, e cada uma soma', async () => {
-  invoices = [{ ...dez, ownRemainingCents: 42_230, dueCents: 42_230 }, { ...jan, creditsCents: 3_000 }, fev]
+test('estorno lançado na aberta e usado na fechada: "Estorno da fatura de janeiro" lá, "Estorno que abateu" aqui', async () => {
+  invoices = [
+    { ...dez, ownRemainingCents: 42_230, dueCents: 42_230, allocations: [...dez.allocations, mov('estorno', '2027-01', '2026-12', 3_000)] },
+    { ...jan, creditsCents: 3_000, allocations: [mov('estorno', '2027-01', '2026-12', 3_000)] },
+    fev
+  ]
   renderDetail()
   const d = await panel('Fatura de dezembro')
-  expect(d).toHaveTextContent('Crédito vindo da fatura de janeiro de 2027')
-  expect(d).toHaveTextContent('um estorno ou pagamento lançado lá quita primeiro a fatura mais antiga− R$ 30,00')
+  expect(d).toHaveTextContent('Estorno da fatura de janeiro de 2027estornos e pagamentos abatem primeiro a fatura mais antiga− R$ 30,00')
   expect(d).toHaveTextContent('Falta pagarR$ 422,30')
   await pick('Fatura de janeiro de 2027, aberta')
   const j = await panel('Fatura de janeiro de 2027')
-  expect(j).toHaveTextContent('Estornos e créditos− R$ 30,00')
-  expect(j).toHaveTextContent('Estorno usado na fatura de dezembro')
-  expect(j).toHaveTextContent('quita primeiro a fatura mais antigaR$ 30,00')
-  expect(j).toHaveTextContent('Até agoraR$ 289,90')
+  expect(j).toHaveTextContent('Compras desta faturaR$ 289,90Até agoraR$ 289,90')
+  expect(j).toHaveTextContent('Estornos e pagamentos lançados nesta fatura− R$ 30,00')
+  expect(j).toHaveTextContent('Estorno que abateu a fatura de dezembroestornos e pagamentos abatem primeiro a fatura mais antiga− R$ 30,00')
 })
 
 test('sem fatura a pagar, abre na aberta', async () => {
   invoices = [pagaDez, { ...jan, previousCents: 0, totalCents: 28_990, remainingCents: 28_990 }, fev]
   renderDetail(card({ due: null }))
   expect(within(await strip()).getByRole('button', { name: 'Fatura de janeiro de 2027, aberta' })).toHaveAttribute('aria-current', 'true')
-  expect(await panel('Fatura de janeiro de 2027')).not.toHaveTextContent('se paga separada')
+  expect(await panel('Fatura de janeiro de 2027')).not.toHaveTextContent('paga à parte')
 })
 
-test('vencida quitada por um pagamento lançado na aberta: "Paga" com a data, sem zero grande nem botão', async () => {
-  const quitada = { ...dez, dueDate: '2026-12-12', dueCents: 0, ownRemainingCents: 0, state: 'paga' as const }
-  invoices = [quitada, { ...jan, paymentsCents: 45_230, remainingCents: 28_990 }, fev]
+test('vencida quitada por um pagamento lançado na aberta: "Paga em" pela data da API, sem zero grande nem botão', async () => {
+  const quitada = {
+    ...dez, dueDate: '2026-12-12', dueCents: 0, ownRemainingCents: 0, state: 'paga' as const, settledOn: '2026-12-14',
+    allocations: [...dez.allocations, mov('pagamento', '2027-01', '2026-12', 45_230)]
+  }
+  invoices = [quitada, { ...jan, paymentsCents: 45_230, remainingCents: 28_990, allocations: [mov('pagamento', '2027-01', '2026-12', 45_230)] }, fev]
   renderDetail(card({ due: null }))
   await pick('Fatura de dezembro, paga')
   const p = await panel('Fatura de dezembro')
-  expect(p).toHaveTextContent('Crédito vindo da fatura de janeiro de 2027')
-  expect(p).toHaveTextContent('Paga em 11 de dezembro')
+  expect(p).toHaveTextContent('Pagamento feito na fatura de janeiro de 2027')
+  expect(p).toHaveTextContent('Paga em 14 de dezembro')
   expect(p.querySelector('.visually-hidden')).toBeNull()
   expect(p).not.toHaveTextContent('Vencida')
   expect(within(p).queryByRole('button', { name: /Pagar/ })).toBeNull()
 })
 
 test('antiga com o saldo passado adiante: "Passou para" em texto normal; a seguinte mostra o saldo que veio', async () => {
-  const out = invoice({
-    id: 10, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20', purchasesCents: 30_000,
-    paymentsCents: 10_000, totalCents: 30_000, remainingCents: 20_000, ownRemainingCents: 20_000, state: 'fechada',
-    rolledOver: true, rolledToMonth: '2026-12'
+  const nov = out(10, '2026-11', '2026-11-20', {
+    purchasesCents: 30_000, paymentsCents: 10_000, totalCents: 30_000, remainingCents: 20_000, ownRemainingCents: 20_000,
+    rolledOver: true, rolledToMonth: '2026-12', allocations: [mov('pagamento', '2026-11', '2026-11', 10_000)]
   })
-  // Sem pagamento em dezembro: nada quitou novembro, que passou o resto para ela.
-  const dezSemPagar = { ...dez, paymentsCents: 0, previousCents: 20_000, totalCents: 105_230, remainingCents: 105_230, ownRemainingCents: 85_230, dueCents: 105_230 }
-  invoices = [out, dezSemPagar, jan, fev]
+  const dezSemPagar = { ...dez, paymentsCents: 0, previousCents: 20_000, totalCents: 105_230, remainingCents: 105_230, ownRemainingCents: 85_230, dueCents: 105_230, allocations: [] }
+  invoices = [nov, dezSemPagar, jan, fev]
   rows = [pizza]
   renderDetail()
   await pick('Fatura de novembro, fechada')
@@ -237,21 +330,26 @@ test('antiga com o saldo passado adiante: "Passou para" em texto normal; a segui
   expect(within(p).queryByRole('button', { name: /Pagar/ })).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Próxima fatura' }))
   const d = await panel('Fatura de dezembro')
-  expect(d).toHaveTextContent('Saldo que veio da fatura de novembro')
-  expect(d).toHaveTextContent('o que faltou pagar antesR$ 200,00')
+  expect(d).toHaveTextContent('Saldo que veio da fatura de novembroo que faltou pagar delaR$ 200,00')
   expect(d).toHaveTextContent('Falta pagarR$ 1.052,30')
 })
 
-test('antiga com o saldo passado adiante, já quitada pela regra da mais antiga primeiro, lê "Paga"', async () => {
-  const out = invoice({
-    id: 10, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20', purchasesCents: 30_000,
-    paymentsCents: 10_000, totalCents: 30_000, remainingCents: 20_000, ownRemainingCents: 0, state: 'fechada',
-    rolledOver: true, rolledToMonth: '2026-12'
+test('antiga com o saldo passado adiante e depois paga (rolledOver e settledOn): lê "Paga em"', async () => {
+  const nov = out(10, '2026-11', '2026-11-20', {
+    purchasesCents: 30_000, paymentsCents: 10_000, totalCents: 30_000, remainingCents: 20_000, ownRemainingCents: 0,
+    rolledOver: true, rolledToMonth: '2026-12', settledOn: '2026-12-12',
+    allocations: [mov('pagamento', '2026-11', '2026-11', 10_000), mov('pagamento', '2026-12', '2026-11', 20_000)]
   })
-  invoices = [out, { ...dez, previousCents: 20_000, paymentsCents: 60_000, ownRemainingCents: 45_230, dueCents: 45_230 }, jan, fev]
+  const dezPagou = {
+    ...dez, previousCents: 20_000, paymentsCents: 60_000,
+    allocations: [mov('pagamento', '2026-12', '2026-11', 20_000), mov('pagamento', '2026-12', '2026-12', 40_000)]
+  }
+  invoices = [nov, dezPagou, jan, fev]
   renderDetail()
   await pick('Fatura de novembro, paga')
-  expect(await panel('Fatura de novembro')).toHaveTextContent('Paga')
+  expect(await panel('Fatura de novembro')).toHaveTextContent('Paga em 12 de dezembro')
+  await userEvent.click(screen.getByRole('button', { name: 'Próxima fatura' }))
+  expect(await panel('Fatura de dezembro')).toHaveTextContent('Pagamento que abateu a fatura de novembro')
 })
 
 test('prevista mostra as parcelas e não se paga daqui', async () => {
@@ -314,7 +412,7 @@ test('pagar: Enter sem mexer paga o que falta, da conta do cartão, hoje, na fat
 
 test('pagar a fechada: a tela fica nela e mostra "Paga" (não pula para a aberta)', async () => {
   api.cards.pay.mockImplementation(async () => {
-    invoices = [pagaDez, { ...jan, previousCents: 0, remainingCents: 28_990 }, fev]
+    invoices = [{ ...pagaDez, settledOn: '2026-12-15' }, { ...jan, previousCents: 0, remainingCents: 28_990 }, fev]
     rows = [...rows, { ...pagamento, id: 99, amountCents: 45_230, date: '2026-12-15' }]
     return { ok: true, value: paid(99, 45_230) }
   })
@@ -489,16 +587,30 @@ test('compra de fatura fechada: excluir avisa antes', async () => {
   expect(api.transactions.remove).toHaveBeenCalledWith(50)
 })
 
-test('mover para uma fatura paga: o aviso diz quanto ela voltou a ter a pagar', async () => {
+test('mover para uma fatura paga: "Desfazer" na hora, e o aviso de quanto ela voltou a ter a pagar', async () => {
   invoices = [pagaDez, { ...jan, previousCents: 0 }, fev]
   api.transactions.move.mockImplementation(async () => {
-    invoices = [{ ...pagaDez, purchasesCents: 94_220, totalCents: 94_220, remainingCents: 8_990, ownRemainingCents: 8_990, dueCents: 8_990, state: 'fechada' }, jan, fev]
+    invoices = [
+      { ...pagaDez, purchasesCents: 94_220, countedPurchasesCents: 94_220, totalCents: 94_220, remainingCents: 8_990, ownRemainingCents: 8_990, dueCents: 8_990, state: 'fechada', settledOn: null },
+      jan, fev
+    ]
     return { ok: true, value: [{ ...pizza, invoiceId: 11, invoiceMoved: true }] }
   })
   renderDetail(card({ due: null }))
   await userEvent.click(await screen.findByRole('button', { name: 'Mover Pizza para a fatura anterior' }))
   expect(api.transactions.move).toHaveBeenCalledWith(21, -1)
-  expect(await screen.findByText('Movida para a fatura de dezembro. Ela voltou a ter R$ 89,90 a pagar')).toBeInTheDocument()
+  expect(await screen.findByText('Movida para a fatura de dezembro')).toBeInTheDocument()
+  expect(await screen.findByText('Fatura de dezembro voltou a ter R$ 89,90 a pagar')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Desfazer' }))
   expect(api.transactions.move).toHaveBeenLastCalledWith(21, 1)
+})
+
+test('o "Desfazer" aparece antes da releitura terminar (excluir)', async () => {
+  api.transactions.remove.mockResolvedValue({ ok: true, value: pagamento })
+  renderDetail()
+  const pagamentos = await screen.findByRole('region', { name: 'Pagamentos' })
+  // Daqui em diante a releitura das faturas não termina.
+  api.cards.invoices.mockImplementation(() => new Promise(() => {}))
+  await userEvent.click(within(pagamentos).getByRole('button', { name: /Excluir pagamento de R\$ 400,00/ }))
+  expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
 })

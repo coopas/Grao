@@ -29,6 +29,8 @@ interface TransactionRowProps {
   cards?: Map<number, Card>
   /** Faturas por id: a compra diz em que fatura está ("fatura de jan"). */
   invoices?: Map<number, Pick<Invoice, 'dueDate'>>
+  /** Selo quieto ao lado da parcela (ex.: "ainda não abate", num estorno com data futura). */
+  note?: string
 }
 
 /** Nome do cartão com a arte dele, pequena, onde estaria o nome da conta. */
@@ -45,7 +47,7 @@ function CardName({ card, prefix }: { card: Card | undefined; prefix?: string })
 const MAX_TAGS = 3
 
 /** Uma linha da lista. Leve de propósito: sem animação por linha, só CSS. */
-export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices }: TransactionRowProps) {
+export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices, note }: TransactionRowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const parent = category?.parentId == null ? undefined : categories.find((c) => c.id === category.parentId)
   const account = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
@@ -91,6 +93,7 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
               {tx.installment.number}/{tx.installment.count}
             </span>
           )}
+          {note && <span className={styles.badge}>{note}</span>}
           {tx.invoiceMoved && (
             <span className={styles.badge} title="Movida à mão para outra fatura">
               movida

@@ -47,35 +47,35 @@ export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId' | 'l
   dueCents: number
   /**
    * Tela: as compras que a regra conta hoje (nas fechadas e na aberta, sem as com data depois de hoje; nas
-   * futuras, todas). Sempre presente vindo da API (opcional no tipo só por ora).
+   * futuras, todas).
    */
-  countedPurchasesCents?: number
-  /** Tela: "Compras com data depois de hoje: R$ X" (parte de `purchasesCents` que ainda não conta). Sempre presente vindo da API. */
-  laterPurchasesCents?: number
+  countedPurchasesCents: number
+  /** Tela: "Compras com data depois de hoje: R$ X" (parte de `purchasesCents` que ainda não conta). */
+  laterPurchasesCents: number
   /**
    * Tela: de onde veio e para onde foi cada abatimento que toca esta fatura ("Estorno que abateu a fatura de
    * dezembro", "Pagamento da fatura de janeiro"). Inclui o abatimento usado na própria fatura (from === to).
-   * O mesmo movimento aparece igual na fatura de origem e na de destino. Sempre presente vindo da API.
+   * O mesmo movimento aparece igual na fatura de origem e na de destino.
    */
-  allocations?: CreditAllocation[]
+  allocations: CreditAllocation[]
   /**
    * Tela: "Paga em <data>" — só em fatura fechada: a data do abatimento (em ordem de data) com que as compras
    * contadas dela ficaram cobertas, mesmo que lançado em outra fatura. Null se ainda falta, se não teve
    * compras, ou se está aberta/futura (essas podem voltar a dever). Nunca muda por um lançamento de data
-   * posterior. Sempre presente vindo da API.
+   * posterior.
    */
-  settledOn?: ISODate | null
+  settledOn: ISODate | null
   /**
    * Tela: "Crédito de R$ X" nesta fatura — estornos e pagamentos lançados nela (até hoje) que a regra não usou
    * em fatura nenhuma (o crédito do cartão). Lançado até hoje = Σ `allocations` que saem dela + isto.
-   * Sempre presente vindo da API.
+   *
    */
-  unallocatedCents?: number
+  unallocatedCents: number
   /**
    * Tela: "Estorno (ou pagamento) com data depois de hoje: R$ X, ainda não abate" — lançados nesta fatura com
-   * data futura, que a regra ignora até o dia deles. Sempre presente vindo da API.
+   * data futura, que a regra ignora até o dia deles.
    */
-  laterCreditsCents?: number
+  laterCreditsCents: number
   /**
    * Tela: enquanto `settledOn` for null, "passou para a fatura de <rolledToMonth>" em vez de "falta pagar" (o
    * resto está na seguinte; nunca vencida). Com `settledOn`, mostra como paga, com a data — as duas marcas

@@ -31,13 +31,10 @@ function firstInvoice(invoices: InvoiceView[], openMonth: string): InvoiceView |
   return due ?? invoices.find((v) => v.closeMonth === openMonth) ?? invoices[invoices.length - 1]
 }
 
-/** Um "mover" que espera as faturas relidas para dizer o que mudou no destino. */
+/** Um "mover" para uma fatura que estava paga: espera as faturas relidas para dizer quanto ela voltou a dever. */
 interface PendingMove {
   tx: Transaction
-  direction: -1 | 1
   rows: Transaction[]
-  /** O destino estava pago antes de mover. */
-  wasPaid: boolean
 }
 
 type Confirm = { tx: Transaction; closed: boolean }
@@ -131,19 +128,20 @@ export function CardInvoices({ card, focusId }: CardInvoicesProps) {
         if (scope === 'esta-e-proximas') {
           const result = await callApi(() => grao.transactions.removeGroup(tx.id))
           if (!result.ok) return void (await failed(result))
-          await invalidateAll()
           const rows = result.value
           const plural = rows.length !== 1
+          // O "Desfazer" vem antes da releitura: uma gravação feita enquanto ela corre o tira do ar, e não
+          // o contrário (um "Desfazer" velho aparecendo depois de uma gravação nova).
           offerUndo(
             plural ? `${rows.length} parcelas de “${clamp(tx.description || 'Compra')}” excluídas` : `“${clamp(tx.description || 'Compra')}” foi excluída`,
             () => grao.transactions.restoreMany(rows),
             plural ? 'Parcelas restauradas' : 'Parcela restaurada'
           )
+          await invalidateAll()
           return
         }
         const result = await callApi(() => grao.transactions.remove(tx.id))
         if (!result.ok) return void (await failed(result))
-        await invalidateAll()
         const removed = result.value
         const payment = removed.destCardId !== null
         offerUndo(
@@ -153,6 +151,7 @@ export function CardInvoices({ card, focusId }: CardInvoicesProps) {
           () => grao.transactions.restore(removed),
           payment ? 'Pagamento restaurado' : 'Compra restaurada'
         )
+        await invalidateAll()
       }),
     [failed, mutate, offerUndo]
   )
@@ -165,30 +164,33 @@ export function CardInvoices({ card, focusId }: CardInvoicesProps) {
         const targetId = (result.value.find((r) => r.id === tx.id) ?? result.value[0])?.invoiceId
         const target = invoices?.find((v) => v.id === targetId)
         const wasPaid = !!target && invoices !== undefined && invoiceStatement(target, invoices, openMonth, today).result.kind === 'paga'
+        const where = target ? invoiceName(target, today) : direction === 1 ? 'fatura seguinte' : 'fatura anterior'
+        offerUndo(
+          result.value.length > 1 ? `Parcelas movidas para a ${where}` : `Movida para a ${where}`,
+          () => grao.transactions.move(tx.id, direction === 1 ? -1 : 1),
+          'Voltou para a fatura de antes'
+        )
         await invalidateAll()
-        // O aviso sai no próximo desenho, com as faturas já relidas pelo hook.
-        setPendingMove({ tx, direction, rows: result.value, wasPaid })
+        // Se o destino estava pago, um segundo aviso (sem ação: não tira o "Desfazer" do ar) diz quanto ele
+        // voltou a dever, com as faturas já relidas pelo hook.
+        if (wasPaid) setPendingMove({ tx, rows: result.value })
       }),
-    [failed, invoices, mutate, openMonth, today]
+    [failed, invoices, mutate, offerUndo, openMonth, today]
   )
 
   // Depois de mover, com as faturas relidas: o aviso diz para onde foi e se o destino voltou a dever.
   useEffect(() => {
     if (!pendingMove || !invoices) return
-    const { tx, direction, rows, wasPaid } = pendingMove
+    const { tx, rows } = pendingMove
     setPendingMove(null)
     const targetId = (rows.find((r) => r.id === tx.id) ?? rows[0])?.invoiceId
     const target = invoices.find((v) => v.id === targetId)
-    const where = target ? invoiceName(target, today) : direction === 1 ? 'fatura seguinte' : 'fatura anterior'
-    let message = rows.length > 1 ? `Parcelas movidas para a ${where}` : `Movida para a ${where}`
-    if (target && wasPaid) {
-      const after = invoiceStatement(target, invoices, openMonth, today).result
-      if (after.kind === 'falta') message += `. Ela voltou a ter ${formatBRL(after.cents)} a pagar`
-      else if (after.kind === 'passou') message += `. Ela voltou a ficar em aberto: ${formatBRL(after.cents)} entram na fatura a pagar`
-      else if (after.kind === 'ate-agora' || after.kind === 'previsto') message += `, que estava paga`
-    }
-    offerUndo(message, () => grao.transactions.move(tx.id, direction === 1 ? -1 : 1), 'Voltou para a fatura de antes')
-  }, [pendingMove, invoices, offerUndo, openMonth, today])
+    if (!target) return
+    const name = invoiceName(target, today).replace(/^f/, 'F')
+    const after = invoiceStatement(target, invoices, openMonth, today).result
+    if (after.kind === 'falta') toast.show(`${name} voltou a ter ${formatBRL(after.cents)} a pagar`)
+    else if (after.kind === 'passou') toast.show(`${name} voltou a ficar em aberto: ${formatBRL(after.cents)} entram na fatura a pagar`)
+  }, [pendingMove, invoices, openMonth, today, toast])
 
   const onPaid = useCallback(
     (payment: Transaction) => {
@@ -304,7 +306,6 @@ function SelectedInvoice({ invoice, invoices, openMonth, canPay, onPay, onSelect
       <InvoicePanel
         invoice={invoice}
         statement={statement}
-        payments={payments}
         empty={empty}
         canPay={canPay}
         otherDue={otherDue}

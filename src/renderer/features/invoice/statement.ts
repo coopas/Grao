@@ -1,59 +1,15 @@
 import type { ISODate } from '@shared/dates'
-import type { InvoiceView, MonthKey } from '@shared/types'
+import type { CreditAllocation, InvoiceView, MonthKey } from '@shared/types'
 import { invoiceName, invoiceRole, type InvoiceRole } from './invoiceText'
 
-// Extrato de uma fatura: linhas que somam à vista até o resultado, sem mostrar o mesmo dinheiro em duas
-// faturas sem explicar. A regra da API (pagamentos e estornos quitam primeiro a dívida mais antiga) vira
-// linhas: o abatimento lançado numa fatura e usado em outra aparece nas duas, com o nome da outra.
-
-/** Abatimento (pagamento ou estorno) lançado na fatura `from` e usado nas compras da fatura `to`. */
-export interface Flow {
-  from: number
-  to: number
-  cents: number
-}
-
-export interface Allocation {
-  /** O que falta das compras de cada fatura depois dos abatimentos (como `ownRemainingCents`). */
-  own: Map<number, number>
-  /** Abatimentos que saíram de uma fatura para outra (os usados na própria fatura não entram). */
-  flows: Flow[]
-  /** Abatimento que sobrou de cada fatura depois de quitar todas as compras (crédito). */
-  leftover: Map<number, number>
-}
-
-/**
- * Reparte os abatimentos como a API: da fatura mais antiga para a mais nova, cada uma é quitada pelo
- * que houver, primeiro o lançado nela, depois as sobras das anteriores, depois o das seguintes (da mais
- * próxima para a mais distante). O total quitado de cada fatura é o mesmo da API, que junta tudo num
- * monte só; aqui ele ganha a origem, para a tela dizer de onde veio.
- */
-export function allocate(all: InvoiceView[]): Allocation {
-  const avail = all.map((v) => Math.max(0, v.creditsCents + v.paymentsCents))
-  const own = new Map<number, number>()
-  const flows: Flow[] = []
-  all.forEach((inv, k) => {
-    let need = Math.max(0, inv.purchasesCents)
-    const order = [k, ...range(k - 1, -1, -1), ...range(k + 1, all.length, 1)]
-    for (const j of order) {
-      if (need === 0) break
-      const take = Math.min(need, avail[j])
-      if (take === 0) continue
-      avail[j] -= take
-      need -= take
-      if (j !== k) flows.push({ from: all[j].id, to: inv.id, cents: take })
-    }
-    own.set(inv.id, need)
-  })
-  const leftover = new Map(all.map((v, j) => [v.id, avail[j]]))
-  return { own, flows, leftover }
-}
-
-function range(from: number, to: number, step: 1 | -1): number[] {
-  const out: number[] = []
-  for (let i = from; step > 0 ? i < to : i > to; i += step) out.push(i)
-  return out
-}
+// Extrato de uma fatura montado só com os campos da API: a regra de quem quita o quê (dívida mais antiga
+// primeiro, abatimentos em ordem de data) vive no núcleo e chega pronta em `allocations`. Aqui nada é
+// recalculado; só se escolhe as palavras.
+//
+// Sinais: compras (o que aumenta a dívida) sem sinal; abatimentos (estornos e pagamentos) com "−", em
+// toda parte. O bloco "Estornos e pagamentos lançados nesta fatura" reparte um total de abatimentos
+// (com "−") pelos lugares onde cada parte foi usada: aqui, numa fatura mais antiga, numa seguinte ou
+// em nenhuma (crédito).
 
 export interface StatementLine {
   key: string
@@ -66,83 +22,141 @@ export type ResultKind = 'falta' | 'paga' | 'credito' | 'ate-agora' | 'previsto'
 
 export interface Statement {
   role: InvoiceRole
+  /** Compras que contam hoje e os abatimentos que entraram nelas (e, na fechada a pagar, o saldo das anteriores). */
   lines: StatementLine[]
   /** O resultado, igual à soma das linhas. */
-  result: { kind: ResultKind; label: string; cents: number }
-  /** Na aberta, enquanto a fechada ainda deve: ela se paga separada (com o atalho para ela). */
+  result: { kind: ResultKind; label: string; cents: number; date?: ISODate }
+  /** O que foi lançado nesta fatura como abatimento e para onde foi; só quando algo saiu dela ou sobrou. */
+  sent: { total: number; lines: StatementLine[] } | null
+  /** Compras com data depois de hoje (fora da soma: ainda não contam). */
+  laterPurchasesCents: number
+  /** Estornos e pagamentos com data depois de hoje (fora da soma: ainda não abatem). */
+  laterCreditsCents: number
+  /** Na aberta, enquanto a fechada ainda deve: ela é paga à parte (com o atalho para ela). */
   separate: { invoice: InvoiceView; cents: number } | null
 }
 
-const abatementWord = (inv: InvoiceView): string =>
-  inv.creditsCents > 0 && inv.paymentsCents > 0 ? 'Pagamento e estorno usados' : inv.creditsCents > 0 ? 'Estorno usado' : 'Pagamento usado'
+/** Soma por chave, mantendo a ordem em que cada chave apareceu (a da API: ordem de data). */
+function group(list: CreditAllocation[], key: (a: CreditAllocation) => string): { first: CreditAllocation; cents: number }[] {
+  const out = new Map<string, { first: CreditAllocation; cents: number }>()
+  for (const a of list) {
+    const k = key(a)
+    const g = out.get(k)
+    if (g) g.cents += a.cents
+    else out.set(k, { first: a, cents: a.cents })
+  }
+  return [...out.values()]
+}
+
+const joinNames = (names: string[]) =>
+  names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`
 
 /**
- * Linhas: compras, estornos e pagamentos lançados nesta fatura; o abatimento daqui usado em outra
- * ("Pagamento usado na fatura de dezembro", +) e o de outra usado aqui ("Crédito vindo da fatura de
- * janeiro", −); na fechada mais recente, o que faltou das anteriores ("Saldo que veio da fatura de
- * novembro"). O resultado vem da API (`dueCents` na fechada mais recente e na aberta, `ownRemainingCents`
- * nas outras); se a conta daqui der outro número (compras com data futura, que ainda não contam), a
- * diferença aparece como "Fica para depois", para as linhas sempre somarem.
+ * As duas contas que cada painel mostra e satisfaz:
+ * - compras que contam − abatimentos que entraram nesta fatura = `ownRemainingCents`;
+ * - estornos e pagamentos lançados nela = os que saíram dela (inclusive os usados nela) + `unallocatedCents`.
  */
 export function invoiceStatement(inv: InvoiceView, all: InvoiceView[], openMonth: MonthKey, today: ISODate): Statement {
   const role = invoiceRole(inv, all, openMonth)
-  const index = all.findIndex((v) => v.id === inv.id)
-  const byId = new Map(all.map((v) => [v.id, v]))
-  const name = (id: number) => invoiceName(byId.get(id)!, today)
-  const { own, flows, leftover } = allocate(all)
-  const lines: StatementLine[] = [{ key: 'compras', label: 'Compras desta fatura', cents: inv.purchasesCents }]
-  if (inv.creditsCents !== 0) lines.push({ key: 'estornos', label: 'Estornos e créditos', cents: -inv.creditsCents })
-  if (inv.paymentsCents !== 0) lines.push({ key: 'pagamentos', label: 'Pagamentos', cents: -inv.paymentsCents })
+  const byMonth = new Map(all.map((v) => [v.closeMonth, v]))
+  const name = (month: MonthKey) => {
+    const v = byMonth.get(month)
+    return v ? invoiceName(v, today) : 'outra fatura'
+  }
+  const self = inv.closeMonth
 
-  const sum = (pick: (f: Flow) => number | undefined, keep: (f: Flow) => boolean) => {
-    const totals = new Map<number, number>()
-    for (const f of flows) if (keep(f)) totals.set(pick(f)!, (totals.get(pick(f)!) ?? 0) + f.cents)
-    return totals
-  }
-  for (const [to, cents] of sum((f) => f.to, (f) => f.from === inv.id)) {
-    const older = byId.get(to)!.closeMonth < inv.closeMonth
-    lines.push(
-      older
-        ? { key: `usado-${to}`, label: `${abatementWord(inv)} na ${name(to)}`, sub: 'quita primeiro a fatura mais antiga', cents }
-        : { key: `usado-${to}`, label: `Sobra usada na ${name(to)}`, sub: 'o que passou do total desta fatura', cents }
-    )
-  }
-  for (const [from, cents] of sum((f) => f.from, (f) => f.to === inv.id)) {
-    const newer = byId.get(from)!.closeMonth > inv.closeMonth
-    lines.push({
-      key: `veio-${from}`,
-      label: `Crédito vindo da ${name(from)}`,
-      sub: newer ? 'um estorno ou pagamento lançado lá quita primeiro a fatura mais antiga' : 'sobra de um pagamento ou estorno de lá',
-      cents: -cents
-    })
-  }
-  if (role === 'fechada') {
-    const carried = all.slice(0, index).reduce((n, v) => n + (own.get(v.id) ?? 0), 0)
-    if (carried !== 0 && index > 0) {
-      lines.push({ key: 'veio-saldo', label: `Saldo que veio da ${name(all[index - 1].id)}`, sub: 'o que faltou pagar antes', cents: carried })
+  const lines: StatementLine[] = [{ key: 'compras', label: 'Compras desta fatura', cents: inv.countedPurchasesCents }]
+  for (const { first, cents } of group(inv.allocations.filter((a) => a.toMonth === self), (a) => `${a.fromMonth}|${a.kind}`)) {
+    const estorno = first.kind === 'estorno'
+    if (first.fromMonth === self) {
+      lines.push({ key: `aqui-${first.kind}`, label: estorno ? 'Estornos' : 'Pagamentos', cents: -cents })
+    } else {
+      const newer = first.fromMonth > self
+      lines.push({
+        key: `de-${first.fromMonth}-${first.kind}`,
+        label: estorno ? `Estorno da ${name(first.fromMonth)}` : `Pagamento feito na ${name(first.fromMonth)}`,
+        sub: newer ? 'estornos e pagamentos abatem primeiro a fatura mais antiga' : 'sobra que passou do total da fatura de lá',
+        cents: -cents
+      })
     }
   }
 
-  const credit = leftover.get(inv.id) ?? 0
-  const target = (role === 'fechada' || role === 'aberta' ? inv.dueCents : inv.ownRemainingCents) - credit
-  const diff = target - lines.reduce((n, l) => n + l.cents, 0)
-  if (diff !== 0) {
-    lines.push({ key: 'depois', label: 'Fica para depois', sub: 'compras com data depois de hoje contam quando a data chegar', cents: diff })
+  // Na fechada mais recente, o que falta pagar traz o que ficou das fechadas anteriores.
+  if (role === 'fechada') {
+    const older = all.filter((v) => v.closeMonth < self && v.ownRemainingCents > 0)
+    const carried = older.reduce((n, v) => n + v.ownRemainingCents, 0)
+    if (carried > 0) {
+      lines.push(
+        older.length === 1
+          ? { key: 'anteriores', label: `Saldo que veio da ${name(older[0].closeMonth)}`, sub: 'o que faltou pagar dela', cents: carried }
+          : {
+              key: 'anteriores',
+              label: 'Saldo das faturas anteriores',
+              sub: `o que faltou pagar das faturas de ${joinNames(older.map((v) => name(v.closeMonth).replace(/^fatura de /, '')))}`,
+              cents: carried
+            }
+      )
+    }
   }
+
+  // Para onde foi o que foi lançado aqui.
+  const outs = inv.allocations.filter((a) => a.fromMonth === self)
+  const leftHere = outs.some((a) => a.toMonth !== self) || inv.unallocatedCents > 0
+  const sentLines: StatementLine[] = []
+  for (const { first, cents } of group(outs, (a) => (a.toMonth === self ? 'aqui' : `${a.toMonth}|${a.kind}`))) {
+    if (first.toMonth === self) {
+      sentLines.push({ key: 'usado-aqui', label: 'Usados nesta fatura', cents: -cents })
+    } else if (first.toMonth < self) {
+      sentLines.push({
+        key: `para-${first.toMonth}-${first.kind}`,
+        label: `${first.kind === 'estorno' ? 'Estorno' : 'Pagamento'} que abateu a ${name(first.toMonth)}`,
+        sub: 'estornos e pagamentos abatem primeiro a fatura mais antiga',
+        cents: -cents
+      })
+    } else {
+      const future = invoiceRole(byMonth.get(first.toMonth) ?? inv, all, openMonth) === 'prevista'
+      sentLines.push({
+        key: `para-${first.toMonth}-${first.kind}`,
+        label: `Sobra que ${future ? 'já abate' : 'abateu'} a ${name(first.toMonth)}`,
+        sub: 'o pagamento passou do total desta fatura',
+        cents: -cents
+      })
+    }
+  }
+  if (inv.unallocatedCents > 0) {
+    sentLines.push({ key: 'credito', label: 'Crédito para as próximas compras', sub: 'ainda não abateu nada', cents: -inv.unallocatedCents })
+  }
+  const recorded = inv.creditsCents + inv.paymentsCents
+  const sent = leftHere ? { total: -recorded, lines: sentLines } : null
 
   const latest = all.find((v) => invoiceRole(v, all, openMonth) === 'fechada')
   const separate = role === 'aberta' && latest && latest.dueCents > 0 ? { invoice: latest, cents: latest.dueCents } : null
-  return { role, lines, separate, result: resultOf(role, target, inv, all, index, today) }
+
+  return {
+    role, lines, sent, separate,
+    laterPurchasesCents: inv.laterPurchasesCents,
+    laterCreditsCents: inv.laterCreditsCents,
+    result: resultOf(role, inv, all, today, lines.reduce((n, l) => n + l.cents, 0))
+  }
 }
 
-function resultOf(
-  role: InvoiceRole, target: number, inv: InvoiceView, all: InvoiceView[], index: number, today: ISODate
-): Statement['result'] {
-  if (target < 0) return { kind: 'credito', label: 'Crédito', cents: -target }
-  if (role === 'aberta') return { kind: 'ate-agora', label: 'Até agora', cents: target }
-  if (role === 'prevista') return { kind: 'previsto', label: 'Previsto até agora', cents: target }
-  if (target === 0) return { kind: 'paga', label: 'Paga', cents: 0 }
-  if (role === 'fechada') return { kind: 'falta', label: 'Falta pagar', cents: target }
-  const next = (inv.rolledToMonth ? all.find((v) => v.closeMonth === inv.rolledToMonth) : undefined) ?? all[index + 1]
-  return { kind: 'passou', label: next ? `Passou para a ${invoiceName(next, today)}` : 'Passou para a fatura seguinte', cents: target }
+function resultOf(role: InvoiceRole, inv: InvoiceView, all: InvoiceView[], today: ISODate, sum: number): Statement['result'] {
+  if (role === 'aberta') return { kind: 'ate-agora', label: 'Até agora', cents: inv.dueCents }
+  if (role === 'prevista') return { kind: 'previsto', label: 'Previsto até agora', cents: inv.ownRemainingCents }
+  // Fechadas: "Paga em" pela data em que as compras dela ficaram cobertas (mesmo com o resto passado adiante).
+  if (inv.settledOn) return { kind: 'paga', label: 'Paga', cents: 0, date: inv.settledOn }
+  if (role === 'fechada' && inv.dueCents > 0) return { kind: 'falta', label: 'Falta pagar', cents: inv.dueCents }
+  if (role === 'antiga' && inv.ownRemainingCents > 0) {
+    const next = (inv.rolledToMonth ? all.find((v) => v.closeMonth === inv.rolledToMonth) : undefined) ??
+      all.find((v) => v.closeMonth > inv.closeMonth)
+    return {
+      kind: 'passou',
+      label: next ? `Passou para a ${invoiceName(next, today)}` : 'Passou para a fatura seguinte',
+      cents: inv.ownRemainingCents
+    }
+  }
+  if (inv.countedPurchasesCents === 0 && inv.unallocatedCents > 0) {
+    return { kind: 'credito', label: 'Crédito', cents: inv.unallocatedCents }
+  }
+  return { kind: 'paga', label: 'Paga', cents: Math.max(0, sum) }
 }

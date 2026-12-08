@@ -1,7 +1,7 @@
 import { Check, ReceiptText, Wallet } from 'lucide-react'
 import { addDays } from '@shared/dates'
 import { formatBRL } from '@shared/money'
-import type { InvoiceView, Transaction } from '@shared/types'
+import type { InvoiceView } from '@shared/types'
 import { dueText } from '../../dueText'
 import { useToday } from '../../today'
 import { Button } from '../../ui/Button'
@@ -14,8 +14,6 @@ import styles from './InvoiceView.module.css'
 interface PanelProps {
   invoice: InvoiceView
   statement: Statement
-  /** Pagamentos lançados nesta fatura (para a data do último, numa fatura paga). */
-  payments: Transaction[]
   empty: boolean
   canPay: boolean
   /** Outra fatura deve agora (a fechada): o botão desta fica em segundo plano. */
@@ -25,12 +23,11 @@ interface PanelProps {
 }
 
 /** A fatura escolhida: título, estado, o número em destaque com a ação de pagar e o extrato. */
-export function InvoicePanel({ invoice, statement, payments, empty, canPay, otherDue, onPay, onSelect }: PanelProps) {
+export function InvoicePanel({ invoice, statement, empty, canPay, otherDue, onPay, onSelect }: PanelProps) {
   const today = useToday()
   const { result, role } = statement
   const state = stateLabel(invoice, statement)
   const due = dueText(invoice.dueDate, today)
-  const lastPayment = payments.reduce<string | null>((last, p) => (!last || p.date > last ? p.date : last), null)
 
   return (
     <section className={styles.panel} aria-label={invoiceTitle(invoice, today)}>
@@ -50,7 +47,7 @@ export function InvoicePanel({ invoice, statement, payments, empty, canPay, othe
             <p className={styles.paid}>
               <Check size={18} strokeWidth={2} aria-hidden />
               <span>
-                Paga{lastPayment && <small> em {dayMonth(lastPayment)}</small>}
+                Paga{result.date && <small> em {dayMonth(result.date)}</small>}
               </span>
             </p>
           ) : result.kind === 'passou' ? (
@@ -84,7 +81,7 @@ export function InvoicePanel({ invoice, statement, payments, empty, canPay, othe
 
       {statement.separate && (
         <p className={styles.separate}>
-          A {invoiceName(statement.separate.invoice, today)} ({formatBRL(statement.separate.cents)}) se paga separada.{' '}
+          A {invoiceName(statement.separate.invoice, today)} ({formatBRL(statement.separate.cents)}) é paga à parte.{' '}
           <button type="button" className={styles.link} onClick={() => onSelect(statement.separate!.invoice.id)}>
             Ver a fatura
           </button>
@@ -113,10 +110,47 @@ export function InvoicePanel({ invoice, statement, payments, empty, canPay, othe
                 <dd>{formatBRL(line.cents)}</dd>
               </div>
             ))}
-          <div className={styles.result} data-kind={result.kind}>
-            <dt>{result.kind === 'credito' ? 'Crédito para a próxima fatura' : result.label}</dt>
-            <dd>{formatBRL(result.cents)}</dd>
+          {result.kind !== 'credito' && (
+            <div className={styles.result} data-kind={result.kind}>
+              <dt>{result.label}</dt>
+              <dd>{formatBRL(result.cents)}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      {!empty && (statement.laterPurchasesCents > 0 || statement.laterCreditsCents > 0) && (
+        <ul className={styles.later}>
+          {statement.laterPurchasesCents > 0 && (
+            <li>
+              Compras com data depois de hoje · <span className={styles.amount}>{formatBRL(statement.laterPurchasesCents)}</span> · ainda não
+              contam
+            </li>
+          )}
+          {statement.laterCreditsCents > 0 && (
+            <li>
+              Estornos e pagamentos com data depois de hoje ·{' '}
+              <span className={styles.amount}>{formatBRL(-statement.laterCreditsCents)}</span> · ainda não abatem
+            </li>
+          )}
+        </ul>
+      )}
+
+      {!empty && statement.sent && (
+        <dl className={styles.sent} aria-label="Estornos e pagamentos lançados nesta fatura">
+          <div className={styles.sentHead}>
+            <dt>Estornos e pagamentos lançados nesta fatura</dt>
+            <dd>{formatBRL(statement.sent.total)}</dd>
           </div>
+          {statement.sent.lines.map((line) => (
+            <div key={line.key} className={styles.line} data-key={line.key}>
+              <dt>
+                {line.label}
+                {line.sub && <small>{line.sub}</small>}
+              </dt>
+              <dd>{formatBRL(line.cents)}</dd>
+            </div>
+          ))}
         </dl>
       )}
     </section>

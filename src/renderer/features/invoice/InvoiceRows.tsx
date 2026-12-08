@@ -43,7 +43,15 @@ export function InvoicePurchases({ invoiceId, future, actions }: { invoiceId: nu
           <h4 className={styles.day}>{dayLabel(group.date, localDate(today))}</h4>
           <ul className={styles.rows}>
             {group.rows.map((tx) => (
-              <TransactionRow key={tx.id} tx={tx} accounts={accountMap} categories={categories ?? []} actions={actions} cardName={null} />
+              <TransactionRow
+                key={tx.id}
+                tx={tx}
+                accounts={accountMap}
+                categories={categories ?? []}
+                actions={actions}
+                cardName={null}
+                note={tx.kind === 'receita' && tx.date > today ? 'ainda não abate' : undefined}
+              />
             ))}
           </ul>
         </div>

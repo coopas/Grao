@@ -359,6 +359,54 @@
   color: var(--positive);
 }
 
+/* Compras e abatimentos com data depois de hoje: fora da soma, em voz baixa. */
+.later {
+  list-style: none;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.later li + li {
+  margin-top: var(--s-1);
+}
+
+/* Para onde foi o que foi lançado nesta fatura: um total de abatimentos repartido. */
+.sent {
+  display: flex;
+  flex-direction: column;
+  margin: var(--s-4) 0 0;
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+}
+
+.sentHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.sentHead dt {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--ink-soft);
+}
+
+.sentHead dd {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* Fatura vazia: calma, dentro da área da fatura. */
 .calm {
   display: flex;

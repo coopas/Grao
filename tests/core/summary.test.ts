@@ -122,7 +122,8 @@ test('sem cartões, patrimônio e saldo total são os de antes', () => {
 const fatura = (over: Partial<InvoiceView>): InvoiceView & { cardName: string } => ({
   id: 1, cardId: 1, cardName: 'Nubank', closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20',
   purchasesCents: 20_000, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 20_000, remainingCents: 20_000,
-  ownRemainingCents: 20_000, dueCents: 20_000, rolledOver: false, rolledToMonth: null, state: 'vencida', ...over
+  ownRemainingCents: 20_000, dueCents: 20_000, rolledOver: false, rolledToMonth: null, state: 'vencida',
+  countedPurchasesCents: 20_000, laterPurchasesCents: 0, allocations: [], settledOn: null, unallocatedCents: 0, laterCreditsCents: 0, ...over
 })
 test('agenda e "a pagar" ignoram a fatura passada adiante e contam só a mais recente', () => {
   const invoices = [

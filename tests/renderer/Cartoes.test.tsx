@@ -35,6 +35,8 @@ function invoice(over: Partial<InvoiceView>): InvoiceView {
     id: 11, cardId: 1, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20',
     purchasesCents: 0, creditsCents: 0, paymentsCents: 0, previousCents: 0, totalCents: 0, remainingCents: 0, state: 'aberta',
     rolledOver: false, rolledToMonth: null, ownRemainingCents: 0, dueCents: 0,
+    countedPurchasesCents: over.purchasesCents ?? 0, laterPurchasesCents: 0, allocations: [], settledOn: null,
+    unallocatedCents: 0, laterCreditsCents: 0,
     ...over
   }
 }
