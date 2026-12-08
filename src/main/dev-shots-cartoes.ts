@@ -109,6 +109,12 @@ const SEED = `(async () => {
   must(await g.cards.pay({ cardId: laranja.id, invoiceId: velha.invoiceId, accountId: reserva, amountCents: 10000, date: on(1, 4) }), 'pagamento parcial de novembro')
   await buy(laranja.id, on(1, 9), 21900, 'Combustível', 'Posto')
   await buy(laranja.id, on(1, 22), 6450, 'Transporte', 'Uber')
+  // Azul (o exemplo do revisor): na aberta, 300,00 de compras, 100,00 delas com data depois de hoje; um
+  // pagamento adiantado de 250,00 nela; na seguinte, 200,00 (a 2ª parcela). A sobra de 50,00 abate a seguinte.
+  const azul = must(await g.cards.create({ name: 'Azul', limitCents: 400000, closingDay: 3, dueDay: 15, payAccountId: nubank, artKey: null }), 'azul')
+  const geladeira = await buy(azul.id, on(0, Math.min(5, d.getDate())), 40000, 'Compras', 'Geladeira', 2)
+  await buy(azul.id, on(0, d.getDate() + 10), 10000, 'Viagem', 'Passagem')
+  must(await g.cards.pay({ cardId: azul.id, invoiceId: geladeira.invoiceId, accountId: nubank, amountCents: 25000, date: today }), 'pagamento adiantado')
   return (await g.cards.list()).map((c) => [c.name, c.position, c.current && c.current.state, c.due && [c.due.dueDate, c.due.state, c.due.remainingCents]])
 })().catch((e) => ({ error: String(e && e.message || e) }))`
 
@@ -332,6 +338,16 @@ async function faturaScreen(win: BrowserWindow, dir: string): Promise<void> {
     await top()
     log('laranjinha anterior:', JSON.stringify(await text()))
     await shot(`c-11-levada-${w}`, 600)
+    await back()
+
+    await wait(6500) // o aviso de "Pagamento desfeito" some antes da captura
+    await open('Azul')
+    log('azul (abre em):', JSON.stringify(await text()))
+    await shot(`c-11-adiantado-${w}`, 800)
+    await strip('Próxima fatura')
+    await wait(800)
+    log('azul seguinte:', JSON.stringify(await text()))
+    await shot(`c-11-adiantado-fev-${w}`, 600)
     await back()
   })
 }
