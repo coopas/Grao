@@ -50,7 +50,13 @@ describe('texto (como o JavaScript vê)', () => {
   test('lower, trim e length', () => {
     const emojis = Array.from({ length: 60 }, (_, i) => String.fromCodePoint(0x1f600 + i))
     const samples = ['ÁGUA', 'İ', 'ΣΑΣ', 'ẞ', ' ﻿x ', '\u0085x', '😀', 'Ímã', 'Mês', 'ÇÃO', '\t x \n', ' a　', '', ...emojis,
-      emojis.join(''), `${emojis[0]}${emojis[1]} Açaí`]
+      emojis.join(''), `${emojis[0]}${emojis[1]} Açaí`,
+      // Cada espaço do `trim()` do JS (WhiteSpace e LineTerminator) e os que ele NÃO tira (U+0085, U+180E, U+200B, U+001C a U+001F).
+      '\u00a0x\u00a0', '\u1680x\u2000', '\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200ax', '\u2028x\u2029', '\u202fx\u205f',
+      '\u000bx\u000c', '\r\nx\r\n', '\u0085', '\ufeff', '\u180ex\u180e', '\u200bx\u200b', '\u001cx\u001f',
+      // Minúsculas: sigma final e no meio, letras com forma de título, de compatibilidade e fora do plano básico.
+      '\u03a3', '\u0391\u03a3', '\u0391\u03a3.', '\u0391\u03a3\u0391', '\u0391 \u03a3', "\u0391'\u03a3", '\u0391\u03a3\u0301', 'ΟΔΟΣ ΣΟΦΙΑΣ',
+      '\u01c5', '\u01c4', '\u216b', '\u24b6', '\u{10400}', 'I', 'İSTANBUL', '\u2126', '\u212a', '\u212b', 'E\u0301', 'ÀÉÎÕÜ']
     for (const s of samples) {
       pushVector({ fn: 'text.lower', args: [s], result: s.toLocaleLowerCase('pt-BR') })
       pushVector({ fn: 'text.trim', args: [s], result: s.trim() })
@@ -98,6 +104,18 @@ describe('datas', () => {
     for (const d of ['2026-12-08', '2028-02-29']) for (const n of [-36_500, -366, -365, 365, 366, 36_500, 1_200, -1_200]) {
       dates.addDays(d, n)
       dates.addMonths(d, n)
+    }
+  })
+  test('texto fora do formato (os pedaços saem de Number(slice), e NaN se espalha)', () => {
+    const odd = ['', 'lixo', '2026-02-30', '2026-13-01', '2026-00-00', '0000-00-00', ' 2026-12-01', '2026-1-01', '+202-12-01', '0x1F-12-01',
+      '1e3 -12-01', '2026-12-1x', '２０２６-12-01', '2026-12-08T10:00']
+    for (const d of odd) {
+      for (const n of [-1, 0, 1, 31]) {
+        dates.addDays(d, n)
+        dates.addMonths(d, n)
+      }
+      for (const k of ['dia', 'semana', 'mes'] as const) dates.periodRange(k, d)
+      dates.monthKey(d)
     }
   })
 })
