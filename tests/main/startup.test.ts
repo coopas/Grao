@@ -212,7 +212,8 @@ describe('falhas', () => {
   test('migração que falha várias vezes guarda uma cópia só', () => {
     seedGraoFile(live)
     const bad: Migration = { version: SCHEMA_VERSION + 1, up: () => { throw new Error('quebrou') } }
-    for (let i = 0; i < 3; i++) expect(run([...MIGRATIONS, bad])).toMatchObject({ ok: false, reason: 'migracao' })
+    // Hora de verdade a cada abertura: uma cópia com hora depois de `now` nunca é reaproveitada.
+    for (let i = 0; i < 3; i++) expect(run([...MIGRATIONS, bad], new Date())).toMatchObject({ ok: false, reason: 'migracao' })
     expect(preCopies()).toHaveLength(1)
     expect(basename(preCopies()[0])).toMatch(new RegExp(`^pre-migracao-v${SCHEMA_VERSION}-\\d{8}-\\d{6}\\.db$`))
   })
@@ -236,6 +237,48 @@ describe('falhas', () => {
     const bad: Migration = { version: SCHEMA_VERSION + 1, up: () => { throw new Error('quebrou') } }
     expect(run([...MIGRATIONS, bad])).toMatchObject({ ok: false, reason: 'migracao' })
     expect(preCopies()).toEqual([old])
+  })
+  describe('cópia pré-migração com hora suspeita', () => {
+    const bad: Migration = { version: SCHEMA_VERSION + 1, up: () => { throw new Error('quebrou') } }
+    /** Cópia do banco com esse nome, banco mudado em 06/12 00:00 e a cópia com a hora dada. */
+    function keptCopy(name: string, mtime: Date): string {
+      seedGraoFile(live)
+      const path = join(dir, 'backups', name)
+      copyFileSync(live, path)
+      utimesSync(live, new Date(2026, 11, 6), new Date(2026, 11, 6))
+      utimesSync(path, mtime, mtime)
+      return path
+    }
+    test('hora do arquivo depois de agora (relógio estava adiantado): cópia nova', () => {
+      keptCopy(`pre-migracao-v${SCHEMA_VERSION}-20261206-120000.db`, new Date(2026, 11, 9))
+      run([...MIGRATIONS, bad])
+      expect(preCopies().map((p) => basename(p))).toContain(`pre-migracao-v${SCHEMA_VERSION}-20261207-081500.db`)
+      expect(preCopies()).toHaveLength(2)
+    })
+    test('hora do nome antes da última mudança do banco, mesmo com o arquivo mais novo: cópia nova', () => {
+      keptCopy(`pre-migracao-v${SCHEMA_VERSION}-20261205-120000.db`, new Date(2026, 11, 6, 12))
+      run([...MIGRATIONS, bad])
+      expect(preCopies()).toHaveLength(2)
+    })
+    test('hora do nome depois de agora: cópia nova', () => {
+      keptCopy(`pre-migracao-v${SCHEMA_VERSION}-20300101-120000.db`, new Date(2026, 11, 6, 12))
+      run([...MIGRATIONS, bad])
+      expect(preCopies()).toHaveLength(2)
+    })
+    test('nome e arquivo depois da última mudança e até agora: reaproveitada', () => {
+      const path = keptCopy(`pre-migracao-v${SCHEMA_VERSION}-20261206-120000.db`, new Date(2026, 11, 6, 12, 0, 1))
+      run([...MIGRATIONS, bad])
+      expect(preCopies()).toEqual([path])
+    })
+  })
+  test('lista de migrações inválida: migracao, nenhuma cópia e o banco intacto', () => {
+    seedGraoFile(live)
+    const before = hash(live)
+    const m = (version: number): Migration => ({ version, up: () => {} })
+    expect(run([m(1), m(1), m(SCHEMA_VERSION + 1)])).toMatchObject({ ok: false, reason: 'migracao' })
+    expect(run([...MIGRATIONS, m(SCHEMA_VERSION + 2)])).toMatchObject({ ok: false, reason: 'migracao' })
+    expect(readdirSync(join(dir, 'backups'))).toEqual([])
+    expect(hash(live)).toBe(before)
   })
   test('arquivo vazio (zero bytes) vira banco novo', () => {
     writeFileSync(live, '')

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { openDb, type Db } from './db/connection'
-import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, migrate, type Migration } from './db/migrate'
+import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, assertMigrationList, migrate, type Migration } from './db/migrate'
 import { runAutoBackup } from './backup/auto'
 import { cleanTemp, freePath, stamp } from './backup/files'
 import { copyLive } from './backup/import'
@@ -106,28 +106,44 @@ function mtimeMs(path: string): number {
   }
 }
 
+/** `AAAAMMDD-HHMMSS` (hora local) em milissegundos. */
+const stampMs = (s: string) =>
+  new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(9, 11), +s.slice(11, 13), +s.slice(13, 15)).getTime()
+
 /**
  * Caminho da cópia antes de migrar da `version`: reaproveita a mais nova dessa versão só se ela é
  * mais nova que a última mudança do banco (mtime de grao.db e de grao.db-wal); senão um nome novo.
  * Uma migração que falha a cada abertura não gera uma cópia por vez, e uma cópia velha (o banco mudou
  * depois dela) nunca passa por cópia de agora. Reconhece também o nome antigo `pre-migracao-v<N>.db`.
+ *
+ * Na dúvida, cópia nova (uma a mais custa disco; uma velha custa dados): a cópia com hora depois de
+ * `now` (relógio adiantado quando foi feita) nunca é reaproveitada, e no nome novo a hora do nome,
+ * que é o registro de quando a cópia foi feita, também não pode ser depois de `now` nem antes da
+ * última mudança do banco (comparada em segundos, a precisão do nome).
  */
 export function preMigrationCopy(backupsDir: string, livePath: string, version: number, now: Date): { path: string; reuse: boolean } {
-  const ofVersion = new RegExp(`^pre-migracao-v${version}(-\\d{8}-\\d{6})?(-\\d+)?\\.db$`)
+  const ofVersion = new RegExp(`^pre-migracao-v${version}(?:-(\\d{8}-\\d{6}))?(-\\d+)?\\.db$`)
+  let newest: { path: string; at: number; named: number | null } | null = null
   let names: string[] = []
   try {
-    names = readdirSync(backupsDir).filter((n) => ofVersion.test(n))
+    names = readdirSync(backupsDir)
   } catch {
     // sem a pasta: nenhuma cópia ainda
   }
-  let newest: { path: string; at: number } | null = null
   for (const name of names) {
+    const m = ofVersion.exec(name)
+    if (!m) continue
     const path = join(backupsDir, name)
     const at = mtimeMs(path)
-    if (!newest || at > newest.at) newest = { path, at }
+    if (!newest || at > newest.at) newest = { path, at, named: m[1] ? stampMs(m[1]) : null }
   }
   const changed = Math.max(mtimeMs(livePath), mtimeMs(`${livePath}-wal`))
-  if (newest && newest.at > changed) return { path: newest.path, reuse: true }
+  const reusable =
+    newest !== null &&
+    newest.at > changed &&
+    newest.at <= now.getTime() &&
+    (newest.named === null || (newest.named <= now.getTime() && newest.named >= Math.floor(changed / 1000) * 1000))
+  if (reusable) return { path: newest!.path, reuse: true }
   return { path: freePath(backupsDir, `pre-migracao-v${version}-${stamp(now)}`), reuse: false }
 }
 
@@ -148,12 +164,19 @@ export interface StartupOptions {
  */
 export function startup(userDataDir: string, now: Date, options: StartupOptions = {}): Startup {
   const migrations = options.migrations ?? MIGRATIONS
-  mkdirSync(userDataDir, { recursive: true })
-  const livePath = join(userDataDir, DB_FILE)
-  const backupsDir = join(userDataDir, BACKUPS_DIR)
   const fail = (reason: StartupFailure, detail: string, newerVersion?: boolean): Startup => ({
     ok: false, reason, detail, ...(newerVersion ? { newerVersion } : {})
   })
+  // Lista de migrações inválida: recusada antes de escrever qualquer arquivo (nem a cópia de segurança).
+  try {
+    assertMigrationList(migrations)
+  } catch (e) {
+    console.error('abertura:', e)
+    return fail('migracao', DETAIL.migration)
+  }
+  mkdirSync(userDataDir, { recursive: true })
+  const livePath = join(userDataDir, DB_FILE)
+  const backupsDir = join(userDataDir, BACKUPS_DIR)
 
   // Restos de uma importação ou cópia interrompida no meio.
   for (const dir of [userDataDir, backupsDir]) {

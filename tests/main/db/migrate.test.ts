@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { openDb } from '../../../src/main/db/connection'
 import { APP_ID, ForeignDatabaseError, MIGRATIONS, MigrationError, NewerDatabaseError, SCHEMA_VERSION, assertMigrationList, migrate } from '../../../src/main/db/migrate'
 import type { Migration } from '../../../src/main/db/migrate'
+import { migration001 } from '../../../src/main/db/migrations/001-init'
 
 test('banco novo chega à versão atual com categorias padrão', () => {
   const db = openDb(':memory:')
@@ -61,6 +62,26 @@ test('lista com versão repetida, buraco ou sem a 1 é recusada antes de tocar o
 test('MIGRATIONS é válida', () => expect(() => assertMigrationList(MIGRATIONS)).not.toThrow())
 test('a migração 1 tem a própria lista de categorias', () => {
   expect(readFileSync('src/main/db/migrations/001-init.ts', 'utf8')).not.toMatch(/from '\.\.\/seed'/)
+})
+test('a migração 1 cria exatamente as 32 categorias da v1', () => {
+  const db = openDb(':memory:')
+  migrate(db, [migration001])
+  expect(db.get<{ user_version: number }>('PRAGMA user_version')!.user_version).toBe(1)
+  const d = (name: string, art: string) => [name, 'despesa', `categorias/${art}`]
+  const r = (name: string, art: string) => [name, 'receita', `categorias/${art}`]
+  expect(db.all<{ name: string; kind: string; art_key: string }>('SELECT name, kind, art_key FROM categories ORDER BY id').map((c) => [c.name, c.kind, c.art_key])).toEqual([
+    d('Mercado', 'mercado'), d('Restaurante', 'restaurante'), d('Delivery', 'delivery'),
+    d('Transporte', 'transporte'), d('Combustível', 'combustivel'), d('Carro', 'carro'),
+    d('Moradia', 'moradia'), d('Aluguel', 'aluguel'), d('Contas de casa', 'contas-de-casa'),
+    d('Internet e telefone', 'internet-telefone'), d('Saúde', 'saude'), d('Farmácia', 'farmacia'),
+    d('Educação', 'educacao'), d('Lazer', 'lazer'), d('Viagem', 'viagem'),
+    d('Assinaturas', 'assinaturas'), d('Compras', 'compras'), d('Roupas', 'roupas'),
+    d('Pets', 'pets'), d('Presentes', 'presentes'), d('Cuidados pessoais', 'cuidados-pessoais'),
+    d('Academia', 'academia'), d('Impostos e taxas', 'impostos-taxas'), d('Outros', 'outros-despesa'),
+    r('Salário', 'salario'), r('Freelance', 'freelance'), r('Rendimentos', 'rendimentos'),
+    r('Presente recebido', 'presente-recebido'), r('Reembolso', 'reembolso'), r('Venda', 'venda'),
+    r('Aluguel recebido', 'aluguel-recebido'), r('Outros', 'outros-receita')
+  ])
 })
 test('banco do Grão já atualizado: migrar não escreve nada', () => {
   const db = openDb(':memory:'); migrate(db)
