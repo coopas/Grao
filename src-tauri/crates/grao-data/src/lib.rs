@@ -3,6 +3,7 @@
 pub mod clock;
 pub mod core;
 pub mod db;
+pub mod repo;
 pub mod shared;
 
 /// Versão do pacote, a mesma do app.

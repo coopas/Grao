@@ -154,6 +154,57 @@ pub fn assert_dump_eq(got: &Value, expected: &Value, context: &str) {
     panic!("{context}: retratos diferentes");
 }
 
+/// A primeira diferença entre dois retratos (pela regra do README), em uma linha; `None` se são iguais. Para quem
+/// junta divergências em vez de parar na primeira (o executor dos roteiros).
+pub fn dump_difference(got: &Value, expected: &Value) -> Option<String> {
+    if json_eq(got, expected) {
+        return None;
+    }
+    for key in ["userVersion", "applicationId"] {
+        if !json_eq(&got[key], &expected[key]) {
+            return Some(format!(
+                "{key}: obtido {} esperado {}",
+                got[key], expected[key]
+            ));
+        }
+    }
+    let empty = serde_json::Map::new();
+    let got_t = got["tables"].as_object().unwrap_or(&empty);
+    let exp_t = expected["tables"].as_object().unwrap_or(&empty);
+    let got_names: Vec<&String> = got_t.keys().collect();
+    let exp_names: Vec<&String> = exp_t.keys().collect();
+    if got_names != exp_names {
+        return Some(format!(
+            "tabelas: obtido {got_names:?} esperado {exp_names:?}"
+        ));
+    }
+    for (name, exp) in exp_t {
+        let g = &got_t[name];
+        if !json_eq(&g["columns"], &exp["columns"]) {
+            return Some(format!(
+                "colunas de {name}: obtido {} esperado {}",
+                g["columns"], exp["columns"]
+            ));
+        }
+        let none = Vec::new();
+        let gr = g["rows"].as_array().unwrap_or(&none);
+        let er = exp["rows"].as_array().unwrap_or(&none);
+        for (i, (a, b)) in gr.iter().zip(er).enumerate() {
+            if !json_eq(a, b) {
+                return Some(format!("{name} linha {i}: obtido {a} esperado {b}"));
+            }
+        }
+        if gr.len() != er.len() {
+            return Some(format!(
+                "{name}: {} linhas, esperado {}",
+                gr.len(),
+                er.len()
+            ));
+        }
+    }
+    Some("retratos diferentes".to_string())
+}
+
 /// Uma pasta nova no temporário do sistema, apagada (com o que tiver dentro) ao cair.
 pub struct TempDir(PathBuf);
 
