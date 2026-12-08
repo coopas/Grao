@@ -12,6 +12,7 @@
 //!   blob → `{"blob": "<hex em minúsculas>"}`.
 
 use crate::db::connection::{error_message, Db};
+use crate::db::read::{js_string, template_at};
 use crate::db::schema::js_cmp;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::Connection;
@@ -53,7 +54,7 @@ fn cell(v: ValueRef<'_>) -> Value {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(i) => Value::from(i),
         ValueRef::Real(f) => js_number(f),
-        ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).into_owned()),
+        ValueRef::Text(_) => Value::String(js_string(v).unwrap_or_default()),
         ValueRef::Blob(b) => json!({ "blob": hex(b) }),
     }
 }
@@ -66,7 +67,9 @@ fn pragma(c: &Connection, name: &str) -> rusqlite::Result<i64> {
 pub fn dump(c: &Connection, mask_volatile: bool) -> rusqlite::Result<Value> {
     let mut names: Vec<String> = {
         let mut stmt = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        // Como o `String(r.name)` do TS: texto que não é UTF-8 vira U+FFFD (e a tabela, que então não acha pelo
+        // nome, falha adiante com o mesmo "no such table" do TS).
+        let rows = stmt.query_map([], |r| template_at(r, 0))?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
     names.retain(|n| !n.starts_with("sqlite_"));
@@ -78,8 +81,9 @@ pub fn dump(c: &Connection, mask_volatile: bool) -> rusqlite::Result<Value> {
         let info = stmt
             .query_map([], |r| {
                 Ok((
-                    r.get::<_, String>("name")?,
-                    r.get::<_, String>("type")?,
+                    template_at(r, "name")?,
+                    template_at(r, "type")?,
+                    // Os números do PRAGMA são sempre inteiros.
                     r.get::<_, i64>("pk")?,
                     r.get::<_, i64>("hidden")?,
                 ))
@@ -173,7 +177,10 @@ fn unhex(h: &str) -> Result<Vec<u8>, String> {
 /// O passo `load` do replay: `PRAGMA foreign_keys = OFF`, `DELETE FROM` cada tabela do retrato, as linhas com as
 /// colunas dele (`rowid` inclusive) e `PRAGMA foreign_keys = ON` (mesmo se falhar). `dump` é o retrato inteiro
 /// (`{userVersion, applicationId, tables}`, o campo `tables` do passo); `userVersion` e `applicationId` não são
-/// gravados. Tudo numa transação: se uma linha falha, nada do retrato fica.
+/// gravados.
+///
+/// Diferença consciente do `load` do replay TS: aqui tudo vai numa transação. Com sucesso o resultado é o
+/// mesmo; se uma linha falha, nada do retrato fica (o TS deixaria a carga pela metade).
 pub fn load(db: &Db, dump: &Value) -> Result<(), String> {
     let tables = dump
         .get("tables")

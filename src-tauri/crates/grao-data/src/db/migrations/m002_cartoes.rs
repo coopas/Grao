@@ -15,6 +15,7 @@
 
 use crate::db::connection::{error_message, Db};
 use crate::db::migrate::Migration;
+use crate::db::read::template_at;
 
 /// Os comandos da migração 2, em ordem.
 pub const STEPS: [&str; 20] = [
@@ -165,17 +166,12 @@ fn up(db: &Db) -> Result<(), String> {
     Ok(())
 }
 
-/// `PRAGMA foreign_key_check`: (tabela, rowid, tabela-pai). O rowid sai como o JS o escreveria (`null` numa
-/// tabela WITHOUT ROWID, que as migrações não criam).
+/// `PRAGMA foreign_key_check`: (tabela, rowid, tabela-pai), cada um como o `${…}` do TS o escreve (`null`
+/// para o rowid de uma tabela WITHOUT ROWID; nome que não é UTF-8 com U+FFFD).
 fn foreign_key_check(db: &Db) -> rusqlite::Result<Vec<(String, String, String)>> {
     let mut stmt = db.conn().prepare("PRAGMA foreign_key_check")?;
     let rows = stmt.query_map([], |r| {
-        let rowid: Option<i64> = r.get(1)?;
-        Ok((
-            r.get::<_, String>(0)?,
-            rowid.map_or_else(|| "null".to_string(), |n| n.to_string()),
-            r.get::<_, String>(2)?,
-        ))
+        Ok((template_at(r, 0)?, template_at(r, 1)?, template_at(r, 2)?))
     })?;
     rows.collect()
 }

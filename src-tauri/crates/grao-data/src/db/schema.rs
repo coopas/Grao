@@ -16,6 +16,7 @@
 
 use crate::db::connection::Db;
 use crate::db::migrate::{migrate, migrations, MigrateError, Migration};
+use crate::db::read::{template_at, text_at};
 use crate::shared::text::{is_js_space, js_slice, js_trim};
 use rusqlite::Connection;
 use std::cmp::Ordering;
@@ -39,11 +40,12 @@ fn master(c: &Connection) -> rusqlite::Result<Vec<MasterRow>> {
     let mut stmt =
         c.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name")?;
     let rows = stmt.query_map([], |r| {
+        // Lidos como o node:sqlite: texto que não é UTF-8 vira U+FFFD em vez de erro.
         Ok(MasterRow {
-            kind: r.get(0)?,
-            name: r.get(1)?,
-            tbl_name: r.get(2)?,
-            sql: r.get(3)?,
+            kind: template_at(r, 0)?,
+            name: template_at(r, 1)?,
+            tbl_name: template_at(r, 2)?,
+            sql: text_at(r, 3)?,
         })
     })?;
     let mut out = Vec::new();
@@ -177,8 +179,9 @@ pub fn structure_of(c: &Connection) -> rusqlite::Result<Vec<String>> {
         if r.kind == "table" {
             let mut stmt = c.prepare(&format!("PRAGMA table_xinfo({})", ident(&r.name)))?;
             let cols = stmt.query_map([], |row| {
-                let name: String = row.get("name")?;
-                let kind: String = row.get("type")?;
+                let name = template_at(row, "name")?;
+                let kind = text_at(row, "type")?.unwrap_or_default();
+                // Os números dos PRAGMAs são sempre inteiros.
                 let notnull: i64 = row.get("notnull")?;
                 let pk: i64 = row.get("pk")?;
                 let hidden: i64 = row.get("hidden")?;
@@ -200,7 +203,7 @@ pub fn structure_of(c: &Connection) -> rusqlite::Result<Vec<String>> {
             let mut stmt = c.prepare(&format!("PRAGMA index_list({})", ident(&r.tbl_name)))?;
             let list = stmt.query_map([], |row| {
                 Ok((
-                    row.get::<_, String>("name")?,
+                    text_at(row, "name")?,
                     row.get::<_, i64>("unique")?,
                     row.get::<_, i64>("partial")?,
                 ))
@@ -208,7 +211,7 @@ pub fn structure_of(c: &Connection) -> rusqlite::Result<Vec<String>> {
             let mut info = None;
             for item in list {
                 let item = item?;
-                if item.0 == r.name {
+                if item.0.as_deref() == Some(r.name.as_str()) {
                     info = Some(item);
                     break;
                 }
@@ -216,7 +219,7 @@ pub fn structure_of(c: &Connection) -> rusqlite::Result<Vec<String>> {
             let mut stmt = c.prepare(&format!("PRAGMA index_xinfo({})", ident(&r.name)))?;
             let cols = stmt.query_map([], |row| {
                 Ok((
-                    row.get::<_, Option<String>>("name")?,
+                    text_at(row, "name")?,
                     row.get::<_, i64>("desc")?,
                     row.get::<_, i64>("key")?,
                 ))
@@ -264,14 +267,11 @@ struct Reference {
     structure: Vec<String>,
 }
 
-fn build_reference(list: &[Migration]) -> rusqlite::Result<Reference> {
+/// A referência de uma lista: um `:memory:` migrado por ela. Falha como o `migrate` (lista inválida, migração
+/// que falha) ou com o erro do SQLite.
+fn build_reference(list: &[Migration]) -> Result<Reference, MigrateError> {
     let mem = Db::open_memory()?;
-    // Uma lista inválida ou uma migração que falha num banco vazio também é falha da referência: o erro vai
-    // embrulhado, com a frase dele.
-    migrate(&mem, list).map_err(|e| match e {
-        MigrateError::Sqlite(e) => e,
-        other => rusqlite::Error::ToSqlConversionFailure(Box::new(other)),
-    })?;
+    migrate(&mem, list)?;
     let reference = Reference {
         text: schema_of(mem.conn())?,
         structure: structure_of(mem.conn())?,
@@ -284,7 +284,7 @@ fn build_reference(list: &[Migration]) -> rusqlite::Result<Reference> {
 static REFERENCE: OnceLock<Reference> = OnceLock::new();
 
 /// A referência das migrações do app, feita uma vez.
-fn app_reference() -> rusqlite::Result<&'static Reference> {
+fn app_reference() -> Result<&'static Reference, MigrateError> {
     if let Some(r) = REFERENCE.get() {
         return Ok(r);
     }
@@ -347,12 +347,17 @@ fn compare(expected_list: &[String], actual_list: &[String]) -> Option<String> {
 }
 
 /// O texto do esquema difere da referência do app? Em texto para o log; `None` se igual.
-pub fn schema_problem(c: &Connection) -> rusqlite::Result<Option<String>> {
+/// `Err` só se a referência não puder ser feita (`MigrateError`) ou se ler o banco falhar (`MigrateError::Sqlite`).
+pub fn schema_problem(c: &Connection) -> Result<Option<String>, MigrateError> {
     Ok(compare(&app_reference()?.text, &schema_of(c)?))
 }
 
 /// A estrutura difere da referência da lista dada (tabela, coluna, índice, gatilho ou visão)? `None` se igual.
-pub fn structure_problem(c: &Connection, list: &[Migration]) -> rusqlite::Result<Option<String>> {
+/// `Err` se a lista não migra um banco vazio (`InvalidList`, `Failed`) ou se ler o banco falhar (`Sqlite`).
+pub fn structure_problem(
+    c: &Connection,
+    list: &[Migration],
+) -> Result<Option<String>, MigrateError> {
     let actual = structure_of(c)?;
     if std::ptr::eq(list, migrations()) {
         return Ok(compare(&app_reference()?.structure, &actual));

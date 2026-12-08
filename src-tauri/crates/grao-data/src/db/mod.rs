@@ -4,4 +4,5 @@ pub mod connection;
 pub mod dump;
 pub mod migrate;
 pub mod migrations;
+pub mod read;
 pub mod schema;
