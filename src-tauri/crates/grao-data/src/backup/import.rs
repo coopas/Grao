@@ -251,6 +251,35 @@ pub fn clear_side_files(live: &Path, now: &LocalNow, prefix: &str) -> io::Result
     Ok(())
 }
 
+/// Antes de trocar o banco (fechado pelo app): um `-wal` com conteúdo ao lado dele quer dizer que o último fechamento
+/// não levou os dados do WAL para o arquivo (outro programa com o banco aberto, ou uma falha no fechamento). Tenta
+/// levar agora (`wal_checkpoint(TRUNCATE)` numa conexão curta); `false` se o WAL continua com conteúdo, e então quem
+/// chama recusa a troca antes de mexer em qualquer coisa (sem isso, a troca guardaria o WAL de lado e os últimos
+/// dados gravados não entrariam em nenhum arquivo aberto depois). Um banco que nem abre (estragado, não é banco) não
+/// tem como ser levado: segue como antes (o WAL é guardado de lado com o arquivo), `true`. É um endurecimento a mais
+/// que o 0.2 (que trocava mesmo assim); no caminho normal (fechamento limpo) o WAL já não existe e nada muda.
+pub fn wal_settled(live: &Path) -> bool {
+    let wal = &side_files(live)[0];
+    let pending = |p: &Path| fs::metadata(p).is_ok_and(|m| m.len() > 0);
+    if !pending(wal) {
+        return true;
+    }
+    let checked = (|| -> rusqlite::Result<i64> {
+        let c = Db::open_plain(live)?;
+        let busy: i64 = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        c.close().map_err(|(_, e)| e)?;
+        Ok(busy)
+    })();
+    match checked {
+        Ok(_) => !pending(wal),
+        Err(e) if crate::startup::is_damage(&e) => true,
+        Err(e) => {
+            eprintln!("troca: o WAL do banco não pôde ser levado ao arquivo: {e}");
+            false
+        }
+    }
+}
+
 /// Um pânico dentro de um passo que o TS guarda num `try`/`catch` vira erro ali mesmo, para seguir o mesmo caminho
 /// de uma exceção do TS (apagar os temporários, voltar a cópia de segurança ou devolver o arquivo guardado de lado)
 /// em vez de pular essa volta e subir até o `Api::call`.

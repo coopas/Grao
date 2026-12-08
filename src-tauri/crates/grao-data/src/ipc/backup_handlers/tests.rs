@@ -756,3 +756,60 @@ fn valor_que_os_leitores_recusam_vai_para_a_recuperacao_e_a_copia_volta() {
             .is_some());
     }
 }
+
+/// Endurecimento do fechamento: com outro programa lendo o banco, o fechamento do app não leva o WAL para o
+/// arquivo; a importação recusa antes de mexer em qualquer coisa (nem a cópia de segurança é feita). Solto o
+/// outro programa, a mesma importação passa.
+#[test]
+fn wal_com_conteudo_preso_por_outro_programa_recusa_a_troca_sem_mexer_em_nada() {
+    let a = app("wal-preso");
+    let live = a.s.join("grao.db");
+    let other = rusqlite::Connection::open(&live).unwrap();
+    other
+        .execute_batch("BEGIN; SELECT COUNT(*) FROM transactions;")
+        .unwrap();
+    // Uma gravação do app depois que o outro começou a ler: fica no WAL, que o outro segura.
+    a.call(
+        "grao:accounts.create",
+        &[json!({"name": "Nova", "type": "corrente", "initialBalanceCents": 0})],
+    );
+    a.pick(&a.file);
+    let before = names(&a.s.join("backups"));
+    let r = a.call("grao:backup.import", &[arg(&a.file)]);
+    assert_eq!(r["ok"], json!(false), "{r}");
+    assert_eq!(r["error"], json!(WAL_HELD), "{r}");
+    assert_eq!(names(&a.s.join("backups")), before, "nenhuma cópia nova");
+    assert!(
+        a.status().is_none(),
+        "o banco reabriu (aberto nos dados antigos, não na recuperação)"
+    );
+    // Restaurar uma cópia automática com o banco aberto segue o mesmo caminho.
+    let auto = a.call("grao:backup.listAuto", &[])[0]["path"].clone();
+    let r = a.call("grao:backup.restoreAuto", &[auto]);
+    assert_eq!(r["error"], json!(WAL_HELD), "{r}");
+    assert_eq!(names(&a.s.join("backups")), before);
+    assert!(a.status().is_none());
+    assert_eq!(a.count(), 2);
+    assert_eq!(a.ui.reloads(), 0);
+    // Solto: a importação passa (o arquivo escolhido é pedido de novo).
+    other.execute_batch("COMMIT;").unwrap();
+    drop(other);
+    a.pick(&a.file);
+    assert_eq!(
+        a.call("grao:backup.import", &[arg(&a.file)]),
+        json!({"ok": true})
+    );
+    assert_eq!(a.count(), 3);
+}
+
+/// Sem WAL pendente, ou com um banco que nem abre (estragado), a conferência não segura a troca.
+#[test]
+fn wal_assentado_ou_banco_estragado_seguem() {
+    use crate::backup::import::wal_settled;
+    let s = Scratch::new("wal-livre");
+    let live = s.join("grao.db");
+    assert!(wal_settled(&live), "sem banco e sem WAL");
+    fs::write(&live, "isto não é um banco").unwrap();
+    fs::write(s.join("grao.db-wal"), vec![1u8; 4096]).unwrap();
+    assert!(wal_settled(&live), "não abre: o WAL vai de lado como antes");
+}

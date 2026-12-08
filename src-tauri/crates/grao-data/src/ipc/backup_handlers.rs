@@ -11,7 +11,7 @@ use crate::backup::export::export_backup;
 use crate::backup::files::{
     is_inside, remove_with_side_files, rename_retrying, temp_beside, touches_live,
 };
-use crate::backup::import::{assert_importable, import_backup, win32_strips_name};
+use crate::backup::import::{assert_importable, import_backup, wal_settled, win32_strips_name};
 use crate::backup::inspect::inspect_backup;
 use crate::backup::kept::count_kept_copies;
 use crate::backup::recover::{recover_from_backup, start_fresh};
@@ -201,6 +201,13 @@ fn replace_data(
 fn import_open(api: &Api, host: &mut DataHost, now: &LocalNow, path: &Path) -> Res<()> {
     let (live, backups) = (host.live_path(), host.backups_dir());
     let r = replace_data(api, host, now, false, || {
+        // Com a conexão do app já fechada (dentro do `swap`) e antes de qualquer arquivo mudar: um banco que estava
+        // aberto e sadio tem de ter o WAL levado ao arquivo, senão a troca deixaria os últimos dados só no WAL
+        // guardado de lado. Na recuperação (banco que não abre) isso não vale: o WAL é do arquivo estragado e vai
+        // de lado com ele, como sempre.
+        if !wal_settled(&live) {
+            return Err(guard(WAL_HELD));
+        }
         import_backup(&live, path, &backups, now).map(|_| ())
     });
     match r {
@@ -244,6 +251,11 @@ fn take_chosen(api: &Api, arg: Option<&Value>) -> Res<PathBuf> {
     *picked = None;
     Ok(PathBuf::from(path))
 }
+
+/// A recusa da troca com o banco aberto quando outro programa segura o WAL ([`wal_settled`]). Frase nova (o 0.2 trocava
+/// mesmo assim, então não há frase do TS para isto): diz que nada mudou e o que fazer, sem o "Tentar de novo" da
+/// recuperação, que esta tela não tem.
+const WAL_HELD: &str = "Outro programa está com o arquivo de dados aberto, e o Grão não conseguiu gravar nele tudo o que estava pendente. A troca não foi feita e os seus dados continuam como estavam. Feche o outro programa e tente de novo.";
 
 fn in_use(action: &str) -> AppError {
     AppError::Guard(format!(
