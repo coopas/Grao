@@ -93,22 +93,16 @@ export function byAgendaOrder<T extends { type: string; date: ISODate }>(today: 
     overdue(a) - overdue(b) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || order(a) - order(b) || key(a) - key(b)
 }
 
-/**
- * Fatura de cartão ativo com algo a pagar: a fechada mais recente com `dueCents` > 0 (`isDue`) e a aberta com
- * compras ainda não quitadas (`dueCents` > 0, só a parte dela, sem o saldo que veio da fechada). As duas
- * juntas somam o devido do cartão; a aberta entra mesmo vencendo depois da janela, para a soma bater.
- */
-const invoiceToPay = (v: InvoiceView): boolean => isDue(v) || (v.state === 'aberta' && v.dueCents > 0)
-
 /** Pendente que aparece como "a pagar": não é de uma conta arquivada (`hidden`). */
 export const pendingShown = (t: Transaction, hidden?: ReadonlySet<number>): boolean =>
   t.status === 'pendente' && !(t.accountId !== null && hidden?.has(t.accountId))
 
 /**
  * "Próximas contas": pendentes até hoje + `days` (vencidos inclusive), ocorrências previstas das recorrências
- * ativas de amanhã até hoje + `days` e faturas a pagar (`invoices` só de cartões ativos): por cartão, no
- * máximo a fechada a pagar e a aberta, cada uma com o seu `dueCents` (somam o devido). Pendentes de contas arquivadas (`hiddenAccounts`) ficam de fora. Vencidos
- * primeiro, depois por data; no máximo `limit`.
+ * ativas de amanhã até hoje + `days` e a fatura fechada a pagar de cada cartão ativo (`isDue`, com o seu
+ * `dueCents`; vencida inclusive). A fatura aberta não é conta a vencer (ainda recebe compras; o devido dela está
+ * no cartão) e nunca entra: fica de fora antes do limite, para não tomar o lugar de uma conta. Pendentes de
+ * contas arquivadas (`hiddenAccounts`) ficam de fora. Vencidos primeiro, depois por data; no máximo `limit`.
  */
 export function agenda(input: {
   txs: Transaction[]; recurrences: RecurrenceView[]; invoices: (InvoiceView & { cardName: string })[]
@@ -120,7 +114,7 @@ export function agenda(input: {
   for (const t of txs) if (pendingShown(t, input.hiddenAccounts) && t.date <= end) items.push({ type: 'lancamento', date: t.date, tx: t, amountCents: t.amountCents })
   items.push(...forecast(input.recurrences, takenOccurrences(txs), addDays(today, 1), end))
   for (const v of input.invoices) {
-    if (!invoiceToPay(v)) continue
+    if (!isDue(v)) continue
     items.push({
       type: 'fatura', date: v.dueDate, cardId: v.cardId, cardName: v.cardName, invoiceId: v.id, amountCents: v.dueCents,
       state: v.state

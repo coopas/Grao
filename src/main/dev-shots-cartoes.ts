@@ -594,7 +594,7 @@ async function lancarScreen(win: BrowserWindow, dir: string): Promise<void> {
 export async function runCartoesShots(win: BrowserWindow, dir: string, flow: string): Promise<void> {
   try {
     mkdirSync(dir, { recursive: true })
-    if (flow === 'cartoes-inicio' || flow === 'cartoes-inicio-vazio') {
+    if (flow === 'cartoes-inicio' || flow === 'cartoes-inicio-vazio' || flow === 'cartoes-inicio-sem-cartoes') {
       await wait(1500)
       await inicioCartoesScreen(win, dir, flow)
       return

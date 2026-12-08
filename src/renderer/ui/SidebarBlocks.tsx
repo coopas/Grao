@@ -58,7 +58,13 @@ export function AccountsBlock({ fit = SHOW_ALL }: { fit?: SidebarFit }) {
   const active = accounts?.filter((a) => !a.archived) ?? []
   const activeCards = cards?.filter((c) => !c.archived) ?? []
   const shownCards = activeCards.slice(0, fit.cards)
-  const showCards = shownCards.length > 0 || (fit.cardsMore && activeCards.length > 0)
+  const showCards = shownCards.length > 0
+  // Sem lugar para nenhuma linha de cartão: uma só, com o devido de hoje de todos (o do painel).
+  const owedAll = useMonthDashboard().data?.cardsOwedCents
+  const openCards = () => {
+    closeCard()
+    go('cartoes')
+  }
 
   return (
     <section className={styles.accounts} aria-label="Suas contas">
@@ -105,17 +111,20 @@ export function AccountsBlock({ fit = SHOW_ALL }: { fit?: SidebarFit }) {
             <li className={styles.group}>
               <span>Cartões</span>
               {fit.cardsMore && (
-                <button
-                  type="button"
-                  className={styles.more}
-                  onClick={() => {
-                    closeCard()
-                    go('cartoes')
-                  }}
-                >
+                <button type="button" className={styles.more} onClick={openCards}>
                   ver todos ({activeCards.length})
                 </button>
               )}
+            </li>
+          )}
+          {fit.cardsLine && activeCards.length > 0 && (
+            <li className={styles.group}>
+              <button type="button" className={styles.cardsLine} onClick={openCards}>
+                <span>Cartões</span>
+                <span className={styles.cardsOwed} data-negative={(owedAll ?? 0) > 0 || undefined}>
+                  {owedAll === undefined ? '' : `${formatBRL(Math.max(0, owedAll))} devido hoje`}
+                </span>
+              </button>
             </li>
           )}
           {showCards &&

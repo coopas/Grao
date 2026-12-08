@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight, ChevronRight, CreditCard, Wallet } from 'lucide-react'
+import { ArrowDown, ArrowLeftRight, ChevronRight, CreditCard, Wallet } from 'lucide-react'
 import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
 import type { CardSummary, Dashboard } from '@shared/api'
 import { localDate, periodRange, type ISODate, type PeriodKind } from '@shared/dates'
@@ -11,7 +11,7 @@ import { cardArt } from '../features/card-form/cardArt'
 import { CardsOwed } from '../features/home/CardsOwed'
 import { blockState, HomeBlock, MoreLink, type BlockState } from '../features/home/HomeBlock'
 import { MonthBlock } from '../features/home/MonthBlock'
-import { UpcomingBills } from '../features/home/UpcomingBills'
+import { AGENDA_ID, nextBillLine, UpcomingBills } from '../features/home/UpcomingBills'
 import { openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { CATEGORY_ICON, categoryArt, isPayment } from '../features/transaction-form/options'
 import { amountText } from '../features/transaction-list/amount'
@@ -26,6 +26,7 @@ import { AreaChart } from '../ui/charts/AreaChart'
 import { BarChart, type BarDatum } from '../ui/charts/BarChart'
 import { RollingNumber } from '../ui/RollingNumber'
 import { Segmented } from '../ui/Segmented'
+import { useReducedMotion } from '../ui/motion'
 import { useToday } from '../today'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Inicio.module.css'
@@ -132,23 +133,40 @@ function TxRow({ tx, meta, accounts, cards, categories }: RowProps) {
 
 /**
  * O dinheiro de hoje: contas menos o devido nos cartões (a API já desconta), com as duas partes à vista quando
- * há cartão e o que as parcelas futuras já comprometem.
+ * há cartão no total, o que as parcelas futuras já comprometem e, embaixo, a próxima conta da agenda.
+ * `withCards`: o total tem cartão (pelos números do próprio painel, ou se os cartões não carregaram).
+ * `advanceCents`: o adiantado dos cartões, que o número dos cartões já desconta.
  */
-function Saldo({ data, state, hasCards, className }: { data: Dashboard | undefined; state: BlockState; hasCards: boolean; className?: string }) {
+function Saldo(props: {
+  data: Dashboard | undefined; state: BlockState; withCards: boolean; advanceCents: number; next: string | null; className?: string
+}) {
+  const { data, state, withCards, advanceCents, next, className } = props
+  const reduced = useReducedMotion()
   return (
-    <HomeBlock title="Saldo total" hint={hasCards ? 'hoje, contas menos cartões' : 'hoje, em todas as contas'} className={className} state={state}>
+    <HomeBlock title="Saldo total" hint={withCards ? 'hoje, contas menos cartões' : 'hoje, em todas as contas'} className={className} state={state}>
       {data && (
         <div className={styles.saldo}>
           <div className={styles.figureBox} style={{ '--fit-em': fitEm(data.totalCents) } as React.CSSProperties}>
             <RollingNumber cents={data.totalCents} className={`${styles.figure} ${data.totalCents < 0 ? styles.negative : ''}`} />
           </div>
-          {hasCards && (
+          {withCards && (
             <div className={styles.parts}>
               <p>
                 Contas {formatBRL(data.accountsCents)} · Cartões {formatBRL(-data.cardsOwedCents)}
+                {advanceCents > 0 && <span className={styles.partNote}> (já com {formatBRL(advanceCents)} adiantados)</span>}
               </p>
               {data.cardsCommittedCents > 0 && <p>Comprometido em parcelas futuras: {formatBRL(data.cardsCommittedCents)}</p>}
             </div>
+          )}
+          {next && (
+            <button
+              type="button"
+              className={styles.next}
+              onClick={() => document.getElementById(AGENDA_ID)?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })}
+            >
+              {next}
+              <ArrowDown size={14} strokeWidth={1.75} aria-hidden />
+            </button>
           )}
         </div>
       )}
@@ -170,7 +188,9 @@ export function Inicio() {
   const dashboard = useDashboard(period, today, saved.isFetched && !!accounts && !noAccounts)
   const data = dashboard.data
   // O painel só é pedido depois do período guardado: até lá, o bloco espera (sem pular).
+  // Uma falha do painel, um aviso: o "Tentar de novo" fica no Saldo total; os outros blocos dele só dizem que não carregaram.
   const dashState: BlockState = { ...blockState(dashboard), pending: !data && !dashboard.isError }
+  const dashQuiet: BlockState = { ...dashState, retry: undefined }
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
   const cards = cardsQuery.data
@@ -209,6 +229,15 @@ export function Inicio() {
   const worth = (data?.netWorth ?? []).map((p) => ({ label: shortMonth(localDate(`${p.month}-01`)), value: p.cents }))
   const worthEmpty = worth.every((p) => p.value === 0)
   const cardsFailed = cardsQuery.isError && !cards
+  // O total tem cartão: pelos números do próprio painel (mesmo se a lista dos cartões falhou).
+  const withCards = hasCards || cardsFailed || (!!data && (data.cardsOwedCents !== 0 || data.cardsCommittedCents !== 0))
+  const advanceCents = activeCards.reduce((n, c) => n + c.advanceCents, 0)
+  const names = useMemo(
+    () => ({ accounts: new Map((accounts ?? []).map((a) => [a.id, a.name])), cards: new Map((cards ?? []).map((c) => [c.id, c.name])) }),
+    [accounts, cards]
+  )
+  const first = data?.agenda[0]
+  const next = first ? nextBillLine(first, today, names) : null
 
   return (
     <>
@@ -254,21 +283,21 @@ export function Inicio() {
       {settled && !noAccounts && (
         <div className={styles.page}>
           <div className={styles.grid} data-cards={hasCards || cardsFailed || undefined}>
-            <Saldo data={data} state={dashState} hasCards={hasCards} className={styles.saldoArea} />
+            <Saldo data={data} state={dashState} withCards={withCards} advanceCents={advanceCents} next={next} className={styles.saldoArea} />
             {(hasCards || cardsFailed) && (
               <CardsOwed cards={activeCards} state={blockState(cardsQuery)} className={styles.cardsArea} />
             )}
             <UpcomingBills
               agenda={data?.agenda}
-              state={dashState}
+              state={dashQuiet}
               cards={cards ?? []}
               accounts={accounts ?? []}
               categories={categories}
               className={styles.agendaArea}
             />
-            <MonthBlock data={data} state={dashState} hint={hint} className={styles.monthArea} />
+            <MonthBlock data={data} state={dashQuiet} hint={hint} className={styles.monthArea} />
 
-            <HomeBlock title="Gastos por categoria" hint={hint} state={dashState} className={`${styles.chartCard} ${styles.spendArea}`}>
+            <HomeBlock title="Gastos por categoria" hint={hint} state={dashQuiet} className={`${styles.chartCard} ${styles.spendArea}`}>
               {bars.length > 0 ? (
                 <BarChart
                   data={bars}
@@ -288,7 +317,7 @@ export function Inicio() {
               )}
             </HomeBlock>
 
-            <HomeBlock title="Patrimônio" hint="últimos 6 meses" state={dashState} className={`${styles.chartCard} ${styles.worthArea}`}>
+            <HomeBlock title="Patrimônio" hint="últimos 6 meses" state={dashQuiet} className={`${styles.chartCard} ${styles.worthArea}`}>
               {worthEmpty ? (
                 <p className={styles.nothing}>Nada neste período</p>
               ) : (
@@ -298,7 +327,7 @@ export function Inicio() {
 
             <HomeBlock
               title="Últimos lançamentos"
-              state={dashState}
+              state={dashQuiet}
               className={`${styles.listCard} ${styles.recentArea}`}
               action={<MoreLink onClick={() => go('lancamentos')}>Ver todos</MoreLink>}
             >

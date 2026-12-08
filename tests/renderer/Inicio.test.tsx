@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { AgendaItem, CardSummary, Dashboard, GraoApi, RecurrenceSummary } from '../../src/shared/api'
@@ -103,10 +103,9 @@ const AGENDA: AgendaItem[] = [
   fatura('2026-12-05', laranja, 31, 20_000, 'vencida'),
   fatura('2026-12-15', roxinho, 21, 42_230, 'fechada'),
   lanc(luz),
-  celular,
-  // A aberta não é conta a vencer: fica no bloco dos cartões.
-  fatura('2027-01-15', roxinho, 22, 28_990, 'aberta')
+  celular
 ]
+// A API não manda a fatura aberta na agenda (não é conta a vencer: o devido dela está no cartão).
 
 function dashboard(over: Partial<Dashboard> = {}): Dashboard {
   return {
@@ -275,7 +274,7 @@ test('cartões que não carregaram: o bloco avisa e tenta de novo; o resto da te
 
 // ---- próximas contas ----
 
-test('próximas contas: vencidas primeiro e em vermelho, cada uma com a sua ação; a fatura aberta fica de fora', async () => {
+test('próximas contas: vencidas primeiro e em vermelho, cada uma com a sua ação', async () => {
   api.cards.list.mockResolvedValue([roxinho, laranja])
   api.dashboard.get.mockResolvedValue(dashboard({ agenda: AGENDA }))
   renderInicio()
@@ -340,12 +339,95 @@ test('marcar como pago pela Início pede data e conta; "Desfazer" volta como est
   )
 })
 
-test('próximas contas vazias: "Nada a pagar nos próximos 30 dias"', async () => {
-  // Só a aberta na agenda: ela não conta como conta a vencer.
+test('próximas contas vazias: "Nada a pagar nem a receber nos próximos 30 dias"', async () => {
   api.cards.list.mockResolvedValue([roxinho])
-  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [AGENDA[5]] }))
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [] }))
   renderInicio()
-  expect(within(await block('Próximas contas')).getByText('Nada a pagar nos próximos 30 dias.')).toBeInTheDocument()
+  expect(within(await block('Próximas contas')).getByText('Nada a pagar nem a receber nos próximos 30 dias.')).toBeInTheDocument()
+  // Sem nada na agenda, o saldo não tem a linha da próxima.
+  expect(within(card$('Saldo total')).queryByText(/^Próxima:/)).toBeNull()
+})
+
+test('receita pendente: "a receber", valor com sinal, "Marcar como recebido" no botão e no modal', async () => {
+  const freela = tx({ id: 50, kind: 'receita', date: '2026-12-29', amountCents: 150_000, description: 'Freela', categoryId: null })
+  const atrasada = tx({ id: 51, kind: 'receita', date: '2026-12-10', amountCents: 30_000, description: 'Reembolso', categoryId: null })
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: [lanc(atrasada), lanc(freela)] }))
+  renderInicio()
+  const agenda = await block('Próximas contas')
+  const row = within(agenda).getByRole('listitem', { name: /^Freela/ })
+  expect(row).toHaveAccessibleName('Freela · a receber em 14 dias · Nubank · + R$ 1.500,00')
+  expect(within(agenda).getByRole('listitem', { name: /^Reembolso/ })).toHaveAccessibleName('Reembolso · a receber desde 10 de dezembro · Nubank · + R$ 300,00')
+  // Receita atrasada não é dívida: nada de vermelho.
+  expect(within(agenda).getByRole('listitem', { name: /^Reembolso/ })).not.toHaveAttribute('data-overdue')
+  await userEvent.click(within(row).getByRole('button', { name: 'Marcar como recebido' }))
+  const modal = await screen.findByRole('dialog', { name: 'Marcar como recebido' })
+  await userEvent.click(within(modal).getByRole('button', { name: 'Confirmar' }))
+  expect(await screen.findByText('Marcado como recebido')).toBeInTheDocument()
+})
+
+test('a próxima da agenda aparece no saldo, em uma linha, e leva ao bloco', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: AGENDA }))
+  renderInicio()
+  const saldo = await block('Saldo total')
+  const next = within(saldo).getByRole('button', { name: /^Próxima:/ })
+  expect(next).toHaveTextContent('Próxima: Internet · venceu há 39 dias · R$ 99,90')
+  const scroll = vi.fn()
+  ;(document.getElementById('inicio-proximas-contas') as HTMLElement).scrollIntoView = scroll
+  await userEvent.click(next)
+  expect(scroll).toHaveBeenCalled()
+})
+
+test('sem cartão, "Próximas contas" vem antes do mês (logo depois do saldo)', async () => {
+  renderInicio()
+  await block('Saldo total')
+  const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+  expect(titles.slice(0, 3)).toEqual(['Saldo total', 'Próximas contas', 'Entradas e saídas'])
+  const grid = card$('Saldo total').parentElement as HTMLElement
+  expect(grid).not.toHaveAttribute('data-cards')
+})
+
+test('cada ação das próximas contas se alcança pelo teclado, na ordem das linhas', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja])
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: AGENDA }))
+  renderInicio()
+  const list = within(await block('Próximas contas')).getByRole('list')
+  await within(list).findAllByRole('button', { name: 'Pagar fatura' })
+  const actions = within(list).getAllByRole('button')
+  expect(actions.map((b) => b.textContent)).toEqual(['Marcar como pago', 'Pagar fatura', 'Pagar fatura', 'Marcar como pago', 'Ver conta fixa'])
+  actions[0].focus()
+  for (const next of actions.slice(1)) {
+    await userEvent.tab()
+    expect(next).toHaveFocus()
+  }
+})
+
+test('o "Desfazer" do pagamento pela Início aparece antes de a releitura terminar', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja])
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: AGENDA }))
+  renderInicio()
+  const row = within(await block('Próximas contas')).getByRole('listitem', { name: /^Fatura Roxinho/ })
+  await userEvent.click(await within(row).findByRole('button', { name: 'Pagar fatura' }))
+  const pay = await screen.findByRole('dialog', { name: 'Pagar fatura de dezembro' })
+  // Daqui em diante a releitura nunca termina.
+  api.dashboard.get.mockImplementation(() => new Promise(() => {}))
+  api.cards.list.mockImplementation(() => new Promise(() => {}))
+  api.accounts.list.mockImplementation(() => new Promise(() => {}))
+  await userEvent.click(within(pay).getByRole('button', { name: 'Pagar' }))
+  expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeInTheDocument()
+})
+
+test('a fatura do pagamento aberto pela Início deixou de se pagar: o modal fecha com um aviso', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja])
+  api.dashboard.get.mockResolvedValue(dashboard({ agenda: AGENDA }))
+  renderInicio()
+  const row = within(await block('Próximas contas')).getByRole('listitem', { name: /^Fatura Roxinho/ })
+  await userEvent.click(await within(row).findByRole('button', { name: 'Pagar fatura' }))
+  await screen.findByRole('dialog', { name: 'Pagar fatura de dezembro' })
+  const paga = { ...roxDez, paymentsCents: 42_230, remainingCents: 0, ownRemainingCents: 0, dueCents: 0, state: 'paga' as const }
+  api.cards.invoices.mockImplementation(async (id: number) => ok(id === 2 ? [paga, roxJan] : INVOICES[id] ?? []))
+  await act(async () => queryClient.invalidateQueries({ queryKey: ['invoices'] }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Pagar fatura de dezembro' })).toBeNull())
+  expect(await screen.findByText('A fatura de dezembro não tem mais o que pagar')).toBeInTheDocument()
 })
 
 // ---- o mês ----
@@ -388,14 +470,36 @@ test('a nota da parte de antes do mês: a mesma frase do calendário', () => {
   expect(beforeMonthNote(0, 'dezembro', 'pagar')).toBeNull()
 })
 
-test('o painel que não carregou: aviso com "Tentar de novo", sem apagar os cartões', async () => {
+test('o painel que não carregou: um aviso e um "Tentar de novo" só, no saldo, sem apagar os cartões', async () => {
   api.cards.list.mockResolvedValue([roxinho])
   api.dashboard.get.mockRejectedValueOnce(new Error('falhou'))
   renderInicio()
   expect(await block('Cartões')).toBeInTheDocument()
   const saldo = await block('Saldo total')
+  // Os seis blocos do painel falharam juntos: um botão só.
+  expect(screen.getAllByRole('button', { name: 'Tentar de novo' })).toHaveLength(1)
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  expect(within(card$('Próximas contas')).getByText(/Não carregou/)).toBeInTheDocument()
   await userEvent.click(within(saldo).getByRole('button', { name: 'Tentar de novo' }))
   expect(await within(saldo).findByText('R$ 12.480,00')).toBeInTheDocument()
+  expect(within(card$('Próximas contas')).queryByText(/Não carregou/)).toBeNull()
+})
+
+test('cartões que não carregaram: o saldo diz que desconta os cartões (o número do painel desconta)', async () => {
+  api.cards.list.mockRejectedValue(new Error('falhou'))
+  api.dashboard.get.mockResolvedValue(dashboard({ totalCents: 66_666, accountsCents: 100_000, cardsOwedCents: 33_334 }))
+  renderInicio()
+  const saldo = await block('Saldo total')
+  expect(within(saldo).getByText('hoje, contas menos cartões')).toBeInTheDocument()
+  expect(within(saldo).getByText('Contas R$ 1.000,00 · Cartões − R$ 333,34')).toBeInTheDocument()
+})
+
+test('o número dos cartões no saldo já desconta o adiantado: o saldo diz quanto, baixinho', async () => {
+  api.cards.list.mockResolvedValue([roxinho, laranja, azul])
+  api.dashboard.get.mockResolvedValue(dashboard({ totalCents: 1_000_000, accountsCents: 1_084_554, cardsOwedCents: 84_554 }))
+  renderInicio()
+  const parts = within(await block('Saldo total')).getByText('Contas R$ 10.845,54 · Cartões − R$ 845,54')
+  expect(parts).toHaveTextContent('(já com R$ 66,66 adiantados)')
 })
 
 // ---- período e gráficos (como antes) ----

@@ -211,8 +211,11 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
   // Pago a mais: o devido fica em zero e o que passou vai para "Adiantado" e "Crédito no cartão" (da API).
   const notes = cardBalanceNotes(card)
   const open = card.current
-  const used = Math.max(0, owedCents) + Math.max(0, committedCents)
+  // Usado = o que falta do limite (a API já desconta devido, comprometido e o pago a mais): com crédito, o
+  // disponível passa do limite e nada está usado.
+  const used = availableCents === null ? 0 : Math.min(card.limitCents, Math.max(0, card.limitCents - availableCents))
   const over = availableCents !== null && availableCents < 0
+  const beyond = availableCents !== null && availableCents > card.limitCents
   // Só `due` diz o que está a pagar; uma fatura com o saldo levado adiante nunca é cobrada.
   const due = payableDue(card)
   const dueSoon = due ? dueText(due.dueDate, today) : null
@@ -296,6 +299,11 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
                     Passou <span className={styles.amount}>{formatBRL(-availableCents)}</span> do limite de{' '}
                     {formatBRL(card.limitCents)}
                   </>
+                ) : beyond ? (
+                  <>
+                    Disponível <span className={styles.amount}>{formatBRL(availableCents)}</span> (limite{' '}
+                    {formatBRL(card.limitCents)} + crédito {formatBRL(availableCents - card.limitCents)})
+                  </>
                 ) : (
                   <>
                     Disponível <span className={styles.amount}>{formatBRL(availableCents)}</span> de{' '}
@@ -309,10 +317,10 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
                 aria-label="Limite usado"
                 aria-valuemin={0}
                 aria-valuemax={card.limitCents}
-                aria-valuenow={Math.min(used, card.limitCents)}
-                aria-valuetext={`${Math.round((Math.min(used, card.limitCents) / card.limitCents) * 100)}% do limite usado`}
+                aria-valuenow={used}
+                aria-valuetext={`${Math.round((used / card.limitCents) * 100)}% do limite usado`}
               >
-                <span style={{ width: `${Math.min(100, (used / card.limitCents) * 100)}%` }} />
+                <span style={{ width: `${(used / card.limitCents) * 100}%` }} />
               </span>
             </>
           )}

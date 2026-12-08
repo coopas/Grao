@@ -259,7 +259,7 @@ function renderBlock(node: React.ReactNode) {
 
 test('contas que não cabem: só as linhas inteiras que cabem e "ver todas (N)", que abre Contas', async () => {
   api.cards.list.mockResolvedValue([cardSummary({})])
-  renderBlock(<AccountsBlock fit={{ month: 'compact', block: true, accounts: 1, accountsMore: true, cards: 0, cardsMore: false }} />)
+  renderBlock(<AccountsBlock fit={{ month: 'compact', block: true, accounts: 1, accountsMore: true, cards: 0, cardsMore: false, cardsLine: false }} />)
   const block = await screen.findByRole('region', { name: 'Suas contas' })
   expect(await within(block).findByRole('button', { name: /^Nubank/ })).toBeInTheDocument()
   expect(within(block).queryByRole('button', { name: /^Carteira/ })).toBeNull()
@@ -271,7 +271,7 @@ test('contas que não cabem: só as linhas inteiras que cabem e "ver todas (N)",
 
 test('cartões que não cabem: "ver todos (N)" abre Cartões', async () => {
   api.cards.list.mockResolvedValue([cardSummary({}), cardSummary({ id: 8, name: 'Azul' })])
-  renderBlock(<AccountsBlock fit={{ month: 'full', block: true, accounts: 2, accountsMore: false, cards: 1, cardsMore: true }} />)
+  renderBlock(<AccountsBlock fit={{ month: 'full', block: true, accounts: 2, accountsMore: false, cards: 1, cardsMore: true, cardsLine: false }} />)
   const block = await screen.findByRole('region', { name: 'Suas contas' })
   expect(await within(block).findByRole('button', { name: /^Roxinho/ })).toBeInTheDocument()
   expect(within(block).queryByRole('button', { name: /^Azul/ })).toBeNull()
@@ -288,4 +288,18 @@ test('"Este mês" compacto: o que sobrou e o que falta pagar, sem entradas e sa�
   expect(within(card).getByText('A pagar').closest('div')).toHaveTextContent('R$ 255,80')
   expect(within(card).queryByText('Entradas')).toBeNull()
   expect(within(card).queryByText('Saídas')).toBeNull()
+})
+
+test('sem lugar para nenhuma linha de cartão: uma linha só com o devido de hoje de todos, que abre Cartões', async () => {
+  api.cards.list.mockResolvedValue([cardSummary({}), cardSummary({ id: 8, name: 'Azul' })])
+  api.dashboard.get.mockResolvedValue(dashboard({ cardsOwedCents: 73_120 }))
+  renderBlock(<AccountsBlock fit={{ month: 'compact', block: true, accounts: 1, accountsMore: true, cards: 0, cardsMore: false, cardsLine: true }} />)
+  const block = await screen.findByRole('region', { name: 'Suas contas' })
+  const line = await within(block).findByRole('button', { name: /^Cartões/ })
+  await waitFor(() => expect(line).toHaveTextContent('R$ 731,20 devido hoje'))
+  expect(within(block).queryByRole('button', { name: /^Roxinho/ })).toBeNull()
+  // "ver todas" das contas continua no cabeçalho.
+  expect(within(block).getByRole('button', { name: 'ver todas (2)' })).toBeInTheDocument()
+  await userEvent.click(line)
+  expect(screen.getByTestId('screen')).toHaveTextContent('cartoes')
 })

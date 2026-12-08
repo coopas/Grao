@@ -8,7 +8,11 @@ import styles from './Home.module.css'
 export interface BlockState {
   pending: boolean
   failed: boolean
-  retry(): void
+  /**
+   * "Tentar de novo". Sem ele, o bloco só diz que não carregou: os blocos que leem a mesma consulta mostram
+   * um aviso com o botão só no primeiro (uma falha, um botão).
+   */
+  retry?: () => void
 }
 
 /** De uma consulta do React Query: falhou sem dado nenhum para mostrar. */
@@ -39,6 +43,7 @@ export function MoreLink({ children, onClick }: { children: ReactNode; onClick()
 
 interface HomeBlockProps {
   title: string
+  id?: string
   hint?: string
   action?: ReactNode
   className?: string
@@ -50,17 +55,23 @@ interface HomeBlockProps {
  * Um bloco do Início: o cabeçalho e o conteúdo. Enquanto carrega, o lugar fica guardado (a altura mínima do
  * bloco, sem pulo quando chega); se falhou, o aviso com "Tentar de novo" no lugar do conteúdo.
  */
-export function HomeBlock({ title, hint, action, className, state, children }: HomeBlockProps) {
+export function HomeBlock({ title, id, hint, action, className, state, children }: HomeBlockProps) {
   return (
-    <Card className={[styles.block, className].filter(Boolean).join(' ')} aria-busy={state.pending || undefined}>
+    <Card id={id} className={[styles.block, className].filter(Boolean).join(' ')} aria-busy={state.pending || undefined}>
       <BlockHead title={title} hint={hint} action={state.failed || state.pending ? undefined : action} />
       {state.failed ? (
-        <div className={styles.failed} role="alert">
-          <p>Não foi possível carregar.</p>
-          <Button variant="secondary" className={styles.retry} onClick={state.retry}>
-            Tentar de novo
-          </Button>
-        </div>
+        state.retry ? (
+          <div className={styles.failed} role="alert">
+            <p>Não foi possível carregar.</p>
+            <Button variant="secondary" className={styles.retry} onClick={state.retry}>
+              Tentar de novo
+            </Button>
+          </div>
+        ) : (
+          <div className={styles.failed}>
+            <p>Não carregou (o “Tentar de novo” está em Saldo total).</p>
+          </div>
+        )
       ) : state.pending ? (
         <div className={styles.pending} aria-hidden />
       ) : (

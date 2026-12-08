@@ -3,27 +3,20 @@ import type { ArtKey } from '@shared/art-manifest'
 import type { AgendaItem, CardSummary } from '@shared/api'
 import { formatBRL } from '@shared/money'
 import type { Account, Category } from '@shared/types'
-import { dueText } from '../../dueText'
+import { dueText, relativeDay } from '../../dueText'
 import { go } from '../../nav'
 import { useToday } from '../../today'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
-import { useCardInvoices, useDayActions } from '../calendar/useDayActions'
+import { markPaidLabel, useCardInvoices, useDayActions } from '../agenda/useDayActions'
 import { cardArt } from '../card-form/cardArt'
+import { dayMonth } from '../invoice/invoiceText'
 import { modeWords } from '../recurrence-form/billInfo'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
 import { HomeBlock, MoreLink, type BlockState } from './HomeBlock'
 import styles from './Home.module.css'
 
 type Fatura = Extract<AgendaItem, { type: 'fatura' }>
-
-/**
- * Contas a vencer na agenda do painel: tudo menos a fatura aberta de um cartão (ela ainda recebe compras; o
- * devido dela está no bloco dos cartões). A ordem é a da API: vencidos primeiro, depois por data.
- */
-export function billsDue(agenda: AgendaItem[]): AgendaItem[] {
-  return agenda.filter((i) => !(i.type === 'fatura' && (i.state === 'aberta' || i.state === 'paga')))
-}
 
 interface Props {
   agenda: AgendaItem[] | undefined
@@ -35,20 +28,22 @@ interface Props {
 }
 
 /**
- * "Próximas contas": o que vence nos próximos 30 dias (e o que já venceu), cada um com uma ação direta pelos
- * fluxos de sempre: pagar a fatura, marcar o pendente como pago, abrir a conta fixa prevista.
+ * "Próximas contas": a agenda do painel (o que vence ou entra nos próximos 30 dias, e o que já venceu; a API
+ * já deixa de fora a fatura aberta), cada um com uma ação direta pelos fluxos de sempre: pagar a fatura,
+ * marcar o pendente como pago (ou recebido), abrir a conta fixa prevista.
  */
 export function UpcomingBills({ agenda, state, cards, accounts, categories, className }: Props) {
   const today = useToday()
   const invoices = useCardInvoices(cards)
   const { actions, dialogs } = useDayActions({ cards, accounts, invoices, closePanel: () => {} })
-  const items = billsDue(agenda ?? [])
+  const items = agenda ?? []
   const names = { accounts: new Map(accounts.map((a) => [a.id, a.name])), cards: new Map(cards.map((c) => [c.id, c.name])) }
 
   return (
     <>
       <HomeBlock
         title="Próximas contas"
+        id={AGENDA_ID}
         className={className}
         state={state}
         action={<MoreLink onClick={() => go('calendario')}>Ver no calendário</MoreLink>}
@@ -72,7 +67,7 @@ export function UpcomingBills({ agenda, state, cards, accounts, categories, clas
                   </span>
                   <span className={styles.billSide}>
                     <span className={styles.amount} data-income={text.income || undefined}>
-                      {text.income ? formatBRL(text.cents, { sign: true }) : formatBRL(text.cents)}
+                      {text.money}
                     </span>
                     <BillAction item={item} actions={actions} invoicesLoaded={item.type === 'fatura' && invoices.byCard.has(item.cardId)} />
                   </span>
@@ -81,7 +76,7 @@ export function UpcomingBills({ agenda, state, cards, accounts, categories, clas
             })}
           </ul>
         ) : (
-          <p className={styles.quiet}>Nada a pagar nos próximos 30 dias.</p>
+          <p className={styles.quiet}>Nada a pagar nem a receber nos próximos 30 dias.</p>
         )}
       </HomeBlock>
       {dialogs}
@@ -89,7 +84,7 @@ export function UpcomingBills({ agenda, state, cards, accounts, categories, clas
   )
 }
 
-interface Names {
+export interface Names {
   accounts: ReadonlyMap<number, string>
   cards: ReadonlyMap<number, string>
 }
@@ -106,6 +101,8 @@ interface BillText {
   seal: string | null
   cents: number
   income: boolean
+  /** O valor como aparece ("R$ 99,90", "+ R$ 1.500,00"). */
+  money: string
   /** Tudo junto, com o valor: o nome acessível da linha. */
   sentence: string
 }
@@ -114,36 +111,52 @@ const join = (parts: (string | null | undefined | false)[]) => parts.filter(Bool
 const txName = (description: string, kind: string) =>
   description || (kind === 'transferencia' ? 'Transferência' : kind === 'receita' ? 'Receita' : 'Despesa')
 
-function describe(item: AgendaItem, today: string, names: Names): BillText {
-  const when = dueText(item.date, today)
+/** O id do bloco, para a linha "Próxima" do saldo levar até ele. */
+export const AGENDA_ID = 'inicio-proximas-contas'
+
+/** Quando: "vence em 5 dias", "venceu há 3 dias" (`dueText`); numa receita, "a receber em 14 dias" ou "a receber desde 5 de dezembro". */
+function when(item: AgendaItem, income: boolean, today: string): { text: string; overdue: boolean } {
+  if (!income) return dueText(item.date, today)
+  return { text: item.date < today ? `a receber desde ${dayMonth(item.date)}` : `a receber ${relativeDay(item.date, today)}`, overdue: false }
+}
+
+const isIncome = (item: AgendaItem): boolean =>
+  item.type === 'lancamento' ? item.tx.kind === 'receita' : item.type === 'previsto' ? item.kind === 'receita' : false
+
+/** "Próxima: Internet · venceu há 18 dias · R$ 99,90" — o primeiro da agenda (vencidos primeiro), em uma linha. */
+export function nextBillLine(item: AgendaItem, today: string, names: Names): string {
+  const text = describe(item, today, names)
+  return `Próxima: ${[text.title, text.due, text.money].join(' · ')}`
+}
+
+export function describe(item: AgendaItem, today: string, names: Names): BillText {
+  const income = isIncome(item)
+  const due = when(item, income, today)
   const cents = item.amountCents
   let key: string
   let title: string
   let details: string[] = []
   let seal: string | null = null
-  let income = false
   if (item.type === 'lancamento') {
     const { tx } = item
     key = `t${tx.id}`
     title = txName(tx.description, tx.kind)
     const where = tx.cardId !== null ? names.cards.get(tx.cardId) : tx.accountId !== null ? names.accounts.get(tx.accountId) : undefined
     details = [where, tx.recurrence ? 'conta fixa' : null].filter((d): d is string => !!d)
-    income = tx.kind === 'receita'
   } else if (item.type === 'previsto') {
     key = `r${item.recurrenceId}-${item.date}`
     title = txName(item.description, item.kind)
     const where = item.cardId !== null ? names.cards.get(item.cardId) : item.accountId !== null ? names.accounts.get(item.accountId) : undefined
     details = where ? [where] : []
     seal = modeWords(item)
-    income = item.kind === 'receita'
   } else {
     key = `f${item.invoiceId}`
     title = `Fatura ${item.cardName}`
   }
   const money = income ? formatBRL(cents, { sign: true }) : formatBRL(cents)
   return {
-    key, title, due: when.text, overdue: when.overdue, details, seal, cents, income,
-    sentence: join([title, when.text, ...details, seal, money])
+    key, title, due: due.text, overdue: due.overdue, details, seal, cents, income, money,
+    sentence: join([title, due.text, ...details, seal, money])
   }
 }
 
@@ -172,7 +185,7 @@ function BillAction({ item, actions, invoicesLoaded }: { item: AgendaItem; actio
   if (item.type === 'lancamento') {
     return (
       <Button variant="secondary" className={styles.action} onClick={() => actions.markPaid(item)}>
-        Marcar como pago
+        {markPaidLabel(item.tx.kind)}
       </Button>
     )
   }

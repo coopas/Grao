@@ -3,7 +3,7 @@ import { useQueries } from '@tanstack/react-query'
 import type { CalendarItem, CardSummary } from '@shared/api'
 import type { ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
-import type { Account, InvoiceView, Transaction, TransactionInput } from '@shared/types'
+import type { Account, InvoiceView, Transaction, TransactionInput, TxKind } from '@shared/types'
 import { callApi, grao } from '../../api'
 import { useFailureToast, useUndoToast } from '../../feedback'
 import { go, openBill, openCard } from '../../nav'
@@ -15,7 +15,6 @@ import { PayInvoice } from '../invoice/PayInvoice'
 import { useStalePayGuard } from '../invoice/useStalePayGuard'
 import { openQuickEntry, openTransactionEditor } from '../transaction-form/QuickEntry'
 import { MarkPaid, type PayableItem, type Payment } from '../transaction-list/MarkPaid'
-import type { DayActions } from './DayPanel'
 
 type Payable = Extract<CalendarItem, { type: 'lancamento' | 'previsto' }>
 
@@ -29,9 +28,32 @@ const payableOf = (item: Payable): PayableItem =>
         destAccountId: item.destAccountId, description: item.description
       }
 
+/** "Marcar como pago", ou "Marcar como recebido" numa receita pendente: o botão e o título do modal. */
+export const markPaidLabel = (kind: TxKind): string => (kind === 'receita' ? 'Marcar como recebido' : 'Marcar como pago')
+
 /** O título do modal é a ação que a pessoa escolheu. */
 const markTitle = (item: Payable): string =>
-  item.type === 'lancamento' ? 'Marcar como pago' : item.kind === 'receita' ? 'Receber agora' : 'Pagar agora'
+  item.type === 'lancamento' ? markPaidLabel(item.tx.kind) : item.kind === 'receita' ? 'Receber agora' : 'Pagar agora'
+
+// O que se faz com um item da agenda (o painel do dia do Calendário e as Próximas contas do Início), pelos
+// fluxos de sempre. Fica fora das duas telas porque as duas usam.
+
+/** O que a pessoa pode fazer com um item da agenda; cada tela decide como (os fluxos de sempre). */
+export interface DayActions {
+  /** A fatura pode ser paga daqui (a fechada que deve ou a aberta). */
+  canPay(item: Extract<CalendarItem, { type: 'fatura' }>): boolean
+  /** As faturas do cartão não carregaram: sem elas não dá para pagar daqui. */
+  invoicesFailed(cardId: number): boolean
+  retryInvoices(): void
+  payInvoice(item: Extract<CalendarItem, { type: 'fatura' }>): void
+  markPaid(item: Extract<CalendarItem, { type: 'lancamento' }>): void
+  payEarly(item: Extract<CalendarItem, { type: 'previsto' }>): void
+  openTransaction(tx: Transaction): void
+  openInvoice(cardId: number, invoiceId: number): void
+  /** A conta fixa (ou, sem ela, a tela de contas fixas). */
+  openBill(recurrenceId: number | null): void
+  newEntry(date: ISODate): void
+}
 
 /** Faturas de cada cartão ativo: para saber quais se pagam daqui e para o modal de pagar. */
 export function useCardInvoices(cards: CardSummary[]) {
@@ -99,7 +121,7 @@ export function useDayActions({ cards, accounts, invoices, closePanel }: Options
         setMarking(null)
         if (!result.ok) return void (await failed(result))
         offerUndo(
-          'Marcado como pago',
+          tx.kind === 'receita' ? 'Marcado como recebido' : 'Marcado como pago',
           () => grao.transactions.update(tx.id, { ...toInput(result.value), status: tx.status, date: tx.date, accountId: tx.accountId }),
           'Voltou a ficar pendente'
         )

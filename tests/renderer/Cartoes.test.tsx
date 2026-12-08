@@ -203,6 +203,20 @@ test('crédito no cartão só com sobra que não abateu nada; com adiantado junt
   expect(within(tile).getByText('Adiantado').closest('p')).toHaveTextContent('R$ 66,66')
 })
 
+test('com crédito, o disponível passa do limite: dito com a conta, e o medidor em 0% usado', async () => {
+  api.cards.list.mockResolvedValue([
+    card({
+      limitCents: 400_000,
+      position: { owedCents: -45_000, committedCents: 20_000, availableCents: 425_000, openMonth: '2026-12' },
+      current: invoice({}), advanceCents: 20_000, unallocatedCents: 25_000
+    })
+  ])
+  renderCartoes()
+  const tile = (await screen.findByRole('button', { name: 'Roxinho' })).closest('section') as HTMLElement
+  expect(tile).toHaveTextContent('Disponível R$ 4.250,00 (limite R$ 4.000,00 + crédito R$ 250,00)')
+  expect(within(tile).getByRole('meter', { name: 'Limite usado' })).toHaveAttribute('aria-valuetext', '0% do limite usado')
+})
+
 test('textos do saldo do cartão: um só lugar para o Início e o cartão', () => {
   expect(cardBalanceNotes({ advanceCents: 0, unallocatedCents: 0 })).toEqual([])
   expect(cardBalanceNotes({ advanceCents: 6_666, unallocatedCents: 5_000 })).toEqual([

@@ -65,10 +65,10 @@
   box-shadow: var(--focus-ring);
 }
 
-/* Carregando: o lugar guardado (a altura mínima de cada bloco vem da tela). */
+/* Carregando: o lugar guardado, perto da altura do bloco carregado (cada área diz a sua, `--block-reserve`). */
 .pending {
   flex: 1;
-  min-height: 96px;
+  min-height: var(--block-reserve, var(--home-reserve));
 }
 
 /* Falhou: o aviso e "Tentar de novo" no lugar do conteúdo. */
@@ -79,7 +79,7 @@
   align-items: flex-start;
   justify-content: center;
   gap: var(--s-3);
-  min-height: 96px;
+  min-height: var(--home-reserve);
   font-size: var(--fs-body);
   color: var(--muted);
 }
@@ -123,8 +123,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--row-art);
+  height: var(--row-art);
   border-radius: 50%;
   background: var(--chip);
   color: var(--ink-soft);
@@ -147,10 +147,10 @@
    limite (com o que foi pago a mais). */
 .cardRow {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: var(--row-art) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--s-3);
-  row-gap: 2px;
+  row-gap: var(--hair-gap);
   width: 100%;
   padding: var(--s-3);
   border: 0;
@@ -235,7 +235,7 @@
 .bill {
   position: relative;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: var(--row-art) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--s-3);
   padding: var(--s-3);
@@ -249,7 +249,7 @@
   left: 0;
   top: var(--s-3);
   bottom: var(--s-3);
-  width: 3px;
+  width: var(--mark-w);
   border-radius: var(--r-full);
   background: var(--negative);
 }
@@ -257,7 +257,7 @@
 .billMain {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--hair-gap);
   min-width: 0;
 }
 

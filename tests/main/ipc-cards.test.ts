@@ -97,21 +97,22 @@ describe('painel com cartões', () => {
       byCategory: before.byCategory, pendingCount: before.pendingCount, accountsCents: 70_000, cardsOwedCents: 3_334
     })
     expect(after.expenseCents).toBe(3_334) // a compra de 20/11 conta em novembro; em dezembro, só a 1ª parcela
-    // Dezembro está pago; sobra só a parte da aberta (a 1ª parcela), que é o devido.
-    expect(after.agenda.filter((i: AgendaItem) => i.type === 'fatura').map((i: any) => [i.date, i.amountCents])).toEqual([['2027-01-20', 3_334]])
+    // Dezembro está pago; sobra só a parte da aberta (a 1ª parcela), que é o devido — mas a aberta não é conta a
+    // vencer: a agenda fica sem fatura.
+    expect(after.agenda.filter((i: AgendaItem) => i.type === 'fatura')).toEqual([])
     const [card] = await call('grao:cards.list')
     expect(card.position).toMatchObject({ owedCents: 3_334, committedCents: 6_666, availableCents: 500_000 - 10_000 })
   })
 
-  test('agenda: vencido primeiro, previsto da conta fixa e a fatura a vencer', async () => {
+  test('agenda: vencido primeiro, previsto da conta fixa e a fatura a vencer (a aberta fica de fora)', async () => {
     await seed()
     await ok('grao:transactions.create', { ...env.despesa, status: 'pendente', date: '2026-12-10', amountCents: 5_000 })
     await ok('grao:recurrences.create', conta)
     const d = await call('grao:dashboard.get', 'mes', '2026-12-15')
     expect(d.agenda.map((i: AgendaItem) => [i.type, i.date])).toEqual([
-      ['lancamento', '2026-12-10'], ['fatura', '2026-12-20'], ['previsto', '2027-01-05'], ['fatura', '2027-01-20']
+      ['lancamento', '2026-12-10'], ['fatura', '2026-12-20'], ['previsto', '2027-01-05']
     ])
-    expect(d.agenda[3]).toMatchObject({ amountCents: 3_334, state: 'aberta' }) // só a parte da aberta: 30.000 + 3.334 = devido
+    expect(d.agenda.some((i: AgendaItem) => i.type === 'fatura' && i.state === 'aberta')).toBe(false)
     expect(d.agenda[1]).toMatchObject({ cardName: 'Nubank', amountCents: 30_000, state: 'fechada' })
     expect(d.agenda[2]).toMatchObject({ recurrenceId: expect.any(Number), amountCents: 9_990, auto: true, accountId: contaId, cardId: null })
     // A pagar no mês: o pendente de 10/12 + a fatura de dezembro (a conta fixa só começa em janeiro).
@@ -673,6 +674,36 @@ describe('o que pagar no cartão soma o devido (pelos canais)', () => {
     const [y, m, d] = today.split('-').map(Number)
     return buildHandlers(() => env.db, () => new Date(y, m - 1, d, 12))
   }
+  test('agenda: faturas abertas com data antes das contas nunca tomam um dos 6 lugares', async () => {
+    await seed() // dezembro fechada (vence 20/12) e janeiro aberta (vence 20/01)
+    // Outro cartão, que fecha dia 1 e vence dia 5: a aberta (com uma compra) vence em 05/01, antes das contas.
+    const outro = await ok('grao:cards.create', { name: 'Outro', limitCents: 100_000, closingDay: 1, dueDay: 5, payAccountId: contaId, artKey: null })
+    await ok('grao:transactions.create', { ...compra, cardId: outro.id, date: '2026-12-12', amountCents: 2_000 })
+    for (let d = 6; d <= 12; d++) {
+      await ok('grao:transactions.create', { ...env.despesa, status: 'pendente', date: `2027-01-${String(d).padStart(2, '0')}`, amountCents: 1_000 + d })
+    }
+    const d = await call('grao:dashboard.get', 'mes', '2026-12-15')
+    expect(d.agenda).toHaveLength(6)
+    expect(d.agenda.map((i: AgendaItem) => [i.type, i.date])).toEqual([
+      ['fatura', '2026-12-20'], ['lancamento', '2027-01-06'], ['lancamento', '2027-01-07'], ['lancamento', '2027-01-08'],
+      ['lancamento', '2027-01-09'], ['lancamento', '2027-01-10']
+    ])
+    // O devido dos dois cartões continua inteiro (as abertas contam no cartão, não na agenda).
+    expect(d.cardsOwedCents).toBe(30_000 + 3_334 + 2_000)
+  })
+
+  test('agenda: a fechada a pagar fica mesmo vencida há dias, antes de todas', async () => {
+    await seed()
+    for (let d = 10; d <= 16; d++) {
+      await ok('grao:transactions.create', { ...env.despesa, status: 'pendente', date: `2027-01-${d}`, amountCents: 500 })
+    }
+    const later = buildHandlers(() => env.db, () => new Date(2027, 0, 9, 12))
+    const d = (await later['grao:dashboard.get']('mes', '2027-01-09')) as any
+    expect(d.agenda[0]).toMatchObject({ type: 'fatura', date: '2026-12-20', state: 'vencida', amountCents: 30_000 })
+    expect(d.agenda).toHaveLength(6)
+    expect(d.agenda.some((i: AgendaItem) => i.type === 'fatura' && i.state === 'aberta')).toBe(false)
+  })
+
   const facts = async (today: string) => {
     const h = at(today)
     const d = (await h['grao:dashboard.get']('mes', today)) as any
@@ -685,7 +716,7 @@ describe('o que pagar no cartão soma o devido (pelos canais)', () => {
   const payOn = (date: string, month: string, cents: number) =>
     payInvoice(env.db, { cardId, invoiceId: ensureInvoice(env.db, cardId, month).id, accountId: contaId, amountCents: cents, date }, date)
 
-  test('passeio mês a mês: soma dos itens = devido, a pagar no mês e fatura padrão', async () => {
+  test('passeio mês a mês: só a fechada a pagar na agenda, a pagar no mês e fatura padrão', async () => {
     const events: [string, () => unknown][] = [
       ['2026-11-05', () => buy('2026-11-05', 40_000)],
       ['2026-12-12', () => buy('2026-12-12', 6_000)],
@@ -696,11 +727,11 @@ describe('o que pagar no cartão soma o devido (pelos canais)', () => {
     const walk: [string, number, [string, number][], number, [string, number] | null, string][] = [
       ['2026-12-09', 40_000, [['2026-11-20', 40_000]], 40_000, ['2026-11', 40_000], '2026-11'],
       ['2026-12-10', 40_000, [['2026-12-20', 40_000]], 40_000, ['2026-12', 40_000], '2026-12'],
-      ['2026-12-21', 46_000, [['2026-12-20', 40_000], ['2027-01-20', 6_000]], 40_000, ['2026-12', 40_000], '2026-12'],
-      ['2027-01-09', 46_000, [['2026-12-20', 40_000], ['2027-01-20', 6_000]], 46_000, ['2026-12', 40_000], '2026-12'],
+      ['2026-12-21', 46_000, [['2026-12-20', 40_000]], 40_000, ['2026-12', 40_000], '2026-12'],
+      ['2027-01-09', 46_000, [['2026-12-20', 40_000]], 46_000, ['2026-12', 40_000], '2026-12'],
       ['2027-01-10', 46_000, [['2027-01-20', 46_000]], 46_000, ['2027-01', 46_000], '2027-01'],
-      ['2027-01-21', 49_000, [['2027-01-20', 46_000], ['2027-02-20', 3_000]], 46_000, ['2027-01', 46_000], '2027-01'],
-      ['2027-02-01', 29_000, [['2027-01-20', 26_000], ['2027-02-20', 3_000]], 29_000, ['2027-01', 26_000], '2027-01'],
+      ['2027-01-21', 49_000, [['2027-01-20', 46_000]], 46_000, ['2027-01', 46_000], '2027-01'],
+      ['2027-02-01', 29_000, [['2027-01-20', 26_000]], 29_000, ['2027-01', 26_000], '2027-01'],
       ['2027-02-10', 29_000, [['2027-02-20', 29_000]], 29_000, ['2027-02', 29_000], '2027-02'],
       ['2027-03-15', 0, [], 0, null, '2027-04']
     ]

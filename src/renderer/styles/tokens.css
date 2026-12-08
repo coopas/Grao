@@ -188,6 +188,20 @@
   --month-name-w: 156px;
   --calendar-note-w: 360px;
 
+  /* Início: a arte das linhas das listas, o fio entre linhas de texto, a marca de vencida na borda de uma
+     linha e o lugar que cada bloco guarda enquanto carrega (perto da altura dele carregado, sem pulo). */
+  --row-art: 36px;
+  --hair-gap: 2px;
+  --mark-w: 3px;
+  --home-reserve: 96px;
+  --home-reserve-saldo: 200px;
+  --home-reserve-cards: 220px;
+  --home-reserve-agenda: 360px;
+  --home-reserve-month: 240px;
+  --home-reserve-chart: 240px;
+  --home-reserve-recent: 320px;
+  --home-chart-min: 300px;
+
   /* Foco */
   --focus-ring: 0 0 0 2px var(--grey-50), 0 0 0 4px var(--accent);
 }

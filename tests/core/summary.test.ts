@@ -165,7 +165,9 @@ function card(events: Ev[], today: string) {
   const closed = views.filter((v) => today >= v.closingDate)
   const latest = closed[closed.length - 1]
   const payDefault = latest && latest.dueCents > 0 ? latest.closeMonth : views.find((v) => today < v.closingDate)!.closeMonth
-  return { views, plainViews, owed, items, toPay, payDefault, sums }
+  // A aberta não entra na agenda (não é conta a vencer); a parte dela completa o devido.
+  const openDue = views.filter((v) => v.state === 'aberta' && v.dueCents > 0).reduce((n, v) => n + v.dueCents, 0)
+  return { views, plainViews, owed, items, toPay, payDefault, sums, openDue }
 }
 
 describe('passeio de um cartão mês a mês', () => {
@@ -176,15 +178,16 @@ describe('passeio de um cartão mês a mês', () => {
     { kind: 'pagamento', date: '2027-02-01', month: '2027-01', cents: 20_000 },
     { kind: 'pagamento', date: '2027-03-01', month: '2027-02', cents: 29_000 }
   ]
-  // dia, devido, itens [vencimento, valor], a pagar no mês, fatura padrão do pagamento
+  // dia, devido, itens [vencimento, valor] (só a fechada a pagar: a aberta não é conta a vencer), a pagar no
+  // mês, fatura padrão do pagamento
   const walk: [string, number, [string, number][], number, string][] = [
     ['2026-12-09', 40_000, [['2026-11-20', 40_000]], 40_000, '2026-11'],
     ['2026-12-10', 40_000, [['2026-12-20', 40_000]], 40_000, '2026-12'],
-    ['2026-12-21', 46_000, [['2026-12-20', 40_000], ['2027-01-20', 6_000]], 40_000, '2026-12'],
-    ['2027-01-09', 46_000, [['2026-12-20', 40_000], ['2027-01-20', 6_000]], 46_000, '2026-12'],
+    ['2026-12-21', 46_000, [['2026-12-20', 40_000]], 40_000, '2026-12'],
+    ['2027-01-09', 46_000, [['2026-12-20', 40_000]], 46_000, '2026-12'],
     ['2027-01-10', 46_000, [['2027-01-20', 46_000]], 46_000, '2027-01'],
-    ['2027-01-21', 49_000, [['2027-01-20', 46_000], ['2027-02-20', 3_000]], 46_000, '2027-01'],
-    ['2027-02-01', 29_000, [['2027-01-20', 26_000], ['2027-02-20', 3_000]], 29_000, '2027-01'],
+    ['2027-01-21', 49_000, [['2027-01-20', 46_000]], 46_000, '2027-01'],
+    ['2027-02-01', 29_000, [['2027-01-20', 26_000]], 29_000, '2027-01'],
     ['2027-02-10', 29_000, [['2027-02-20', 29_000]], 29_000, '2027-02'],
     ['2027-03-15', 0, [], 0, '2027-04']
   ]
@@ -192,7 +195,8 @@ describe('passeio de um cartão mês a mês', () => {
     const c = card(events, today)
     expect(c.owed).toBe(owed)
     expect(c.items.map((i) => [i.date, i.amountCents])).toEqual(items)
-    expect(c.items.reduce((n, i) => n + i.amountCents, 0)).toBe(owed)
+    expect(c.items.reduce((n, i) => n + i.amountCents, 0) + c.openDue).toBe(owed)
+    expect(c.items.every((i) => i.state !== 'aberta')).toBe(true)
     expect(c.toPay).toBe(toPay)
     expect(c.payDefault).toBe(payDefault)
     expect(c.views.filter(isDue).length).toBeLessThanOrEqual(1)
@@ -266,7 +270,7 @@ test('sequências aleatórias: o que pagar soma o devido, nada negativo, no máx
         const today = day(m, d)
         const c = card(events, today)
         const sum = c.items.reduce((n, i) => n + i.amountCents, 0)
-        if (sum !== Math.max(0, c.owed) || c.items.some((i) => i.amountCents <= 0) || c.views.filter(isDue).length > 1) {
+        if (sum + c.openDue !== Math.max(0, c.owed) || c.items.some((i) => i.state === 'aberta') || c.items.some((i) => i.amountCents <= 0) || c.views.filter(isDue).length > 1) {
           throw new Error(`run ${run}, ${today}: soma ${sum}, devido ${c.owed}, itens ${JSON.stringify(c.items.map((i) => [i.date, i.amountCents]))}`)
         }
         // Crédito do cartão e adiantado: juntos são o devido negativo (e zero quando há o que pagar).

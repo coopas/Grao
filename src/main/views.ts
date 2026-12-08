@@ -63,10 +63,10 @@ export function cardSummaries(db: Db, today: ISODate): CardSummary[] {
       ...card, position,
       current: views.find((v) => v.closeMonth === position.openMonth) ?? null,
       due: views.find(isDue) ?? null,
-      unallocatedCents: views.reduce((n, v) => n + (v.unallocatedCents ?? 0), 0),
+      unallocatedCents: views.reduce((n, v) => n + v.unallocatedCents, 0),
       // Abatimentos que a regra já pôs em faturas depois da aberta (as futuras).
       advanceCents: views.filter((v) => v.closeMonth > position.openMonth)
-        .reduce((n, v) => n + (v.allocations ?? []).filter((m) => m.toMonth === v.closeMonth).reduce((k, m) => k + m.cents, 0), 0)
+        .reduce((n, v) => n + v.allocations.filter((m) => m.toMonth === v.closeMonth).reduce((k, m) => k + m.cents, 0), 0)
     }
   })
 }

@@ -1,7 +1,6 @@
 import type { Dashboard } from '@shared/api'
 import { formatBRL } from '@shared/money'
-import { monthOf } from '../calendar/grid'
-import { monthWords } from '../calendar/useMonthSummary'
+import { monthWords } from '../agenda/monthWords'
 import { beforeMonthNote } from '../../monthNote'
 import { useToday } from '../../today'
 import { Button } from '../../ui/Button'
@@ -24,7 +23,7 @@ interface Props {
  */
 export function MonthBlock({ data, state, hint, className }: Props) {
   const today = useToday()
-  const words = monthWords(monthOf(today), today)
+  const words = monthWords(today.slice(0, 7), today)
   const fixed = useFixedMonth()
   return (
     <HomeBlock title="Entradas e saídas" hint={hint} className={className} state={state}>

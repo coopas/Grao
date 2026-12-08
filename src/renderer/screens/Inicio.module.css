@@ -1,5 +1,6 @@
 /* Os blocos se reorganizam pela largura do conteúdo (o menu aberto ou fechado muda isso). Ordem de peso:
-   o dinheiro de hoje, o que os cartões devem, o que vence, como vai o mês; depois os gráficos e a lista. */
+   o dinheiro de hoje, o que os cartões devem, o que vence, como vai o mês; depois os gráficos e a lista.
+   Sem cartão, o saldo ocupa a linha toda e "Próximas contas" vem logo embaixo, à esquerda (antes do mês). */
 .page {
   container: inicio / inline-size;
 }
@@ -8,9 +9,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   grid-template-areas:
-    'saldo month'
-    'agenda recent'
-    'spend worth';
+    'saldo saldo'
+    'agenda month'
+    'spend worth'
+    'recent recent';
   gap: var(--s-4);
 }
 
@@ -24,30 +26,37 @@
 
 .saldoArea {
   grid-area: saldo;
+  --block-reserve: var(--home-reserve-saldo);
 }
 
 .cardsArea {
   grid-area: cards;
+  --block-reserve: var(--home-reserve-cards);
 }
 
 .agendaArea {
   grid-area: agenda;
+  --block-reserve: var(--home-reserve-agenda);
 }
 
 .monthArea {
   grid-area: month;
+  --block-reserve: var(--home-reserve-month);
 }
 
 .spendArea {
   grid-area: spend;
+  --block-reserve: var(--home-reserve-chart);
 }
 
 .worthArea {
   grid-area: worth;
+  --block-reserve: var(--home-reserve-chart);
 }
 
 .recentArea {
   grid-area: recent;
+  --block-reserve: var(--home-reserve-recent);
 }
 
 @container inicio (max-width: 780px) {
@@ -73,18 +82,42 @@
   white-space: nowrap;
 }
 
-/* Saldo total: o maior número da tela, que encolhe para caber no bloco, no meio da altura que sobra; as
-   partes (contas, cartões, comprometido) embaixo, separadas por um fio. */
+/* Saldo total: o maior número da tela, que encolhe para caber no bloco; logo embaixo as partes (contas,
+   cartões, comprometido); no pé, a próxima conta da agenda (leva até ela). Nada flutua no meio do bloco. */
 .saldo {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: var(--s-4);
+  gap: var(--s-3);
 }
 
-.saldo .figureBox {
-  margin: auto 0;
+.partNote {
+  display: block;
+  color: var(--muted);
+}
+
+.next {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
+  text-align: left;
+  cursor: pointer;
+}
+
+.next:hover {
+  color: var(--ink);
+}
+
+.next:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .figureBox {
@@ -102,9 +135,7 @@
 .parts {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-top: var(--s-3);
-  border-top: 1px solid var(--line);
+  gap: var(--hair-gap);
   font-size: var(--fs-label);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -112,7 +143,7 @@
 
 /* Gráficos */
 .chartCard {
-  min-height: 300px;
+  min-height: var(--home-chart-min);
 }
 
 .nothing {

@@ -12,6 +12,7 @@ import { Drawer } from '../../ui/Drawer'
 import { cardArt } from '../card-form/cardArt'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
 import { TransactionRow, type RowActions } from '../transaction-list/TransactionRow'
+import { markPaidLabel, type DayActions } from '../agenda/useDayActions'
 import { describeItem, inDayTotal, itemCents, type ItemContext } from './items'
 import styles from './DayPanel.module.css'
 
@@ -23,23 +24,6 @@ export function dayWords(date: ISODate, today: ISODate): string {
   const local = localDate(date)
   const year = date.slice(0, 4) === today.slice(0, 4) ? '' : ` de ${date.slice(0, 4)}`
   return `${WEEKDAYS[local.getDay()]}, ${DAY_MONTH.format(local)}${year}`
-}
-
-/** O que a pessoa pode fazer com um item do painel; cada tela decide como (os fluxos de sempre). */
-export interface DayActions {
-  /** A fatura pode ser paga daqui (a fechada que deve ou a aberta). */
-  canPay(item: Extract<CalendarItem, { type: 'fatura' }>): boolean
-  /** As faturas do cartão não carregaram: sem elas não dá para pagar daqui. */
-  invoicesFailed(cardId: number): boolean
-  retryInvoices(): void
-  payInvoice(item: Extract<CalendarItem, { type: 'fatura' }>): void
-  markPaid(item: Extract<CalendarItem, { type: 'lancamento' }>): void
-  payEarly(item: Extract<CalendarItem, { type: 'previsto' }>): void
-  openTransaction(tx: Transaction): void
-  openInvoice(cardId: number, invoiceId: number): void
-  /** A conta fixa (ou, sem ela, a tela de contas fixas). */
-  openBill(recurrenceId: number | null): void
-  newEntry(date: ISODate): void
 }
 
 interface DayPanelProps {
@@ -274,7 +258,7 @@ function ItemActions({ item, actions }: { item: CalendarItem; actions: DayAction
       <div className={styles.actions}>
         {item.tx.status === 'pendente' && (
           <Button variant="secondary" className={styles.action} onClick={() => actions.markPaid(item)}>
-            Marcar como pago
+            {markPaidLabel(item.tx.kind)}
           </Button>
         )}
         <button type="button" className={styles.link} onClick={() => actions.openTransaction(item.tx)}>

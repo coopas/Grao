@@ -9,9 +9,11 @@ import { DayCell, useShortWindow } from '../features/calendar/DayCell'
 import { DayPanel } from '../features/calendar/DayPanel'
 import { firstOfMonth, monthOf, shiftMonth, shownDays } from '../features/calendar/grid'
 import { inMonth, paidEarly, type ItemContext } from '../features/calendar/items'
-import { useCardInvoices, useDayActions } from '../features/calendar/useDayActions'
-import { monthWords, useMonthSummary, type SummaryFigure } from '../features/calendar/useMonthSummary'
+import { monthWords } from '../features/agenda/monthWords'
+import { useCardInvoices, useDayActions } from '../features/agenda/useDayActions'
+import { useMonthSummary, type SummaryFigure } from '../features/calendar/useMonthSummary'
 import { openQuickEntry } from '../features/transaction-form/QuickEntry'
+import { beforeMonthNote } from '../monthNote'
 import { monthLabel } from '../features/transaction-list/days'
 import { useAccounts, useCalendar, useCards, useCategories } from '../queries'
 import { useToday } from '../today'
@@ -186,8 +188,8 @@ export function Calendario() {
         </Button>
 
         <section className={styles.summary} aria-label={`Resumo de ${words}`}>
-          <Figure label="A pagar no mês" figure={summary.toPay} before={`vencido antes de ${words}`} onRetry={summary.retry} />
-          <Figure label="A receber" figure={summary.toReceive} before={`de antes de ${words}`} onRetry={summary.retry} />
+          <Figure label="A pagar no mês" figure={summary.toPay} note={beforeMonthNote(summary.toPay.beforeCents, words, 'pagar')} onRetry={summary.retry} />
+          <Figure label="A receber" figure={summary.toReceive} note={beforeMonthNote(summary.toReceive.beforeCents, words, 'receber')} onRetry={summary.retry} />
         </section>
       </div>
 
@@ -280,7 +282,7 @@ export function Calendario() {
  * Um número do resumo, com a parte de antes do mês quando há ("inclui R$ 99,90 vencido antes de dezembro");
  * enquanto carrega, o lugar fica guardado (sem pulo); se falhou, "Tentar de novo".
  */
-function Figure({ label, figure, before, onRetry }: { label: string; figure: SummaryFigure; before: string; onRetry(): void }) {
+function Figure({ label, figure, note, onRetry }: { label: string; figure: SummaryFigure; note: string | null; onRetry(): void }) {
   return (
     <div className={styles.figure}>
       <span className={styles.figureLabel}>{label}</span>
@@ -296,10 +298,8 @@ function Figure({ label, figure, before, onRetry }: { label: string; figure: Sum
         <span className={styles.figureValue}>{formatBRL(figure.cents)}</span>
       )}
       {/* A linha da nota fica sempre reservada: a grade não pula entre meses com e sem ela. */}
-      {figure.beforeCents > 0 ? (
-        <span className={styles.figureNote}>
-          inclui {formatBRL(figure.beforeCents)} {before}
-        </span>
+      {note ? (
+        <span className={styles.figureNote}>{note}</span>
       ) : (
         <span className={styles.figureNote} aria-hidden>
           {'\u00a0'}

@@ -15,6 +15,7 @@ import { tools } from './dev-shots-cartoes'
 // (Contas, Cartões, Contas fixas, Calendário). Grava as medidas do menu (`c-15-medidas.json`) e o que a api
 // leu (`c-15-verificacao.json`).
 // `cartoes-inicio-vazio`, numa pasta nova: o Início de um banco vazio (a primeira abertura).
+// `cartoes-inicio-sem-cartoes`, numa pasta nova: o Início de quem não tem cartão.
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -67,6 +68,36 @@ const SEED = `(async () => {
   await fixed({ description: 'Internet', amountCents: 9990, categoryId: cat('Internet e telefone'), startDate: on(-1, 20) })
   await fixed({ description: 'Academia', amountCents: 11900, categoryId: cat('Academia'), startDate: on(-1, 5), auto: true })
   await fixed({ description: 'Streaming', amountCents: 5590, accountId: null, cardId: roxinho, categoryId: cat('Assinaturas'), startDate: on(0, 18), auto: true })
+  return 'ok'
+})().catch((e) => ({ error: String(e && e.message || e) }))`
+
+/** Sem cartão nenhum: duas contas, pendentes (um vencido), uma receita a receber e duas contas fixas. */
+const SEED_NO_CARDS = `(async () => {
+  const g = window.grao
+  if ((await g.accounts.list()).length > 0) return 'já semeado'
+  const must = (r, what) => { if (!r || !r.ok) throw new Error(what + ': ' + JSON.stringify(r)); return r.value }
+  const pad = (n) => String(n).padStart(2, '0')
+  const d = new Date()
+  const on = (months, day) => { const x = new Date(d.getFullYear(), d.getMonth() + months, day); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()) }
+  const cats = await g.categories.list()
+  const cat = (name, kind = 'despesa') => (cats.find((c) => c.name === name && c.kind === kind) || cats.find((c) => c.kind === kind)).id
+  const nubank = must(await g.accounts.create({ name: 'Nubank', type: 'corrente', initialBalanceCents: 742000 }), 'nubank').id
+  const reserva = must(await g.accounts.create({ name: 'Reserva', type: 'poupanca', initialBalanceCents: 1850000 }), 'reserva').id
+  const tx = async (over) => must(await g.transactions.create({
+    kind: 'despesa', status: 'pago', amountCents: 0, accountId: nubank, cardId: null, destAccountId: null, categoryId: null,
+    description: '', notes: '', tags: [], ...over
+  }), over.description)
+  await tx({ kind: 'receita', date: on(0, Math.min(5, d.getDate())), amountCents: 620000, categoryId: cat('Salário', 'receita'), description: 'Salário' })
+  await tx({ date: on(0, Math.min(2, d.getDate())), amountCents: 35680, categoryId: cat('Mercado'), description: 'Feira e mercado' })
+  await tx({ date: on(-1, 28), status: 'pendente', amountCents: 8900, categoryId: cat('Contas de casa'), description: 'Água' })
+  await tx({ date: on(0, 10), status: 'pendente', amountCents: 180000, categoryId: cat('Moradia'), description: 'Aluguel' })
+  await tx({ kind: 'receita', date: on(0, 22), status: 'pendente', amountCents: 150000, accountId: reserva, categoryId: cat('Outros', 'receita'), description: 'Freela do site' })
+  const fixed = async (over) => must(await g.recurrences.create({
+    kind: 'despesa', accountId: nubank, cardId: null, destAccountId: null, categoryId: null, notes: '', unit: 'mes', every: 1,
+    endDate: null, auto: false, ...over
+  }), over.description)
+  await fixed({ description: 'Internet', amountCents: 9990, categoryId: cat('Internet e telefone'), startDate: on(0, 20) })
+  await fixed({ description: 'Academia', amountCents: 11900, categoryId: cat('Academia'), startDate: on(-1, 5), auto: true })
   return 'ok'
 })().catch((e) => ({ error: String(e && e.message || e) }))`
 
@@ -168,6 +199,19 @@ export async function inicioCartoesScreen(win: BrowserWindow, dir: string, flow:
     log(name, 'ok')
   }
   const reduced = () => js(`window.grao.settings.set('reduzirMovimento', 'false')`)
+
+  if (flow === 'cartoes-inicio-sem-cartoes') {
+    await reduced()
+    log('dados:', JSON.stringify(await js(SEED_NO_CARDS, 30000)))
+    await sidebar('open')
+    for (const [w, h] of [[1280, 820], [1040, 680]] as const) {
+      size(w, h)
+      await wait(500)
+      await home()
+      await shot(`c-15-inicio-sem-cartoes-${w}`, 900)
+    }
+    return
+  }
 
   if (flow === 'cartoes-inicio-vazio') {
     await reduced()

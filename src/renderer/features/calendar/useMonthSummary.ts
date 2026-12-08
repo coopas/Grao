@@ -1,18 +1,12 @@
 import { calendarMonthTotals } from '@core/summary'
 import type { CalendarEntry, CalendarItem } from '@shared/api'
-import { localDate, type ISODate } from '@shared/dates'
+import type { ISODate } from '@shared/dates'
 import type { MonthKey } from '@shared/types'
 import { useDashboard } from '../../queries'
-import { firstOfMonth, monthOf } from './grid'
+import { monthWords } from '../agenda/monthWords'
+import { monthOf } from './grid'
 import { inMonth, isToPay, nextToPay, nextToPayText } from './items'
 
-const MONTH_LONG = new Intl.DateTimeFormat('pt-BR', { month: 'long' })
-
-/** "dezembro", ou "janeiro de 2027" fora do ano de hoje. */
-export function monthWords(month: MonthKey, today: ISODate): string {
-  const name = MONTH_LONG.format(localDate(firstOfMonth(month)))
-  return month.slice(0, 4) === today.slice(0, 4) ? name : `${name} de ${month.slice(0, 4)}`
-}
 
 /** Um número do resumo: o valor (`null` enquanto carrega), a parte de antes do mês e a falha com o "tentar de novo". */
 export interface SummaryFigure {
