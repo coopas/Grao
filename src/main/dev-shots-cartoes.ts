@@ -102,13 +102,12 @@ const SEED = `(async () => {
   await buy(roxinho.id, on(0, 4), 8990, 'Delivery', 'Pizza')
   await buy(roxinho.id, on(0, 6), 120000, 'Roupas', 'Casaco', 6)
   await refund(roxinho.id, on(0, 7), 3000, 'Estorno da loja')
-  // Laranjinha: a fatura de novembro paga em parte (o resto foi levado para a de dezembro); a que fechou
-  // dia 1 e venceu dia 5, paga em parte e vencida.
+  // Laranjinha: a fatura de novembro paga em parte (o resto passou para a de dezembro); a que fechou
+  // dia 1 e venceu dia 5, sem pagamento e vencida.
   const velha = await buy(laranja.id, on(2, 18), 15990, 'Farmácia', 'Farmácia')
   must(await g.cards.pay({ cardId: laranja.id, invoiceId: velha.invoiceId, accountId: reserva, amountCents: 10000, date: on(1, 4) }), 'pagamento parcial de novembro')
-  const posto = await buy(laranja.id, on(1, 9), 21900, 'Combustível', 'Posto')
+  await buy(laranja.id, on(1, 9), 21900, 'Combustível', 'Posto')
   await buy(laranja.id, on(1, 22), 6450, 'Transporte', 'Uber')
-  must(await g.cards.pay({ cardId: laranja.id, invoiceId: posto.invoiceId, accountId: reserva, amountCents: 10000, date: on(0, Math.min(6, d.getDate())) }), 'pagamento parcial de dezembro')
   return (await g.cards.list()).map((c) => [c.name, c.position, c.current && c.current.state, c.due && [c.due.dueDate, c.due.state, c.due.remainingCents]])
 })().catch((e) => ({ error: String(e && e.message || e) }))`
 
@@ -314,25 +313,24 @@ async function faturaScreen(win: BrowserWindow, dir: string): Promise<void> {
     await open('Laranjinha')
     log('laranjinha (abre em):', JSON.stringify(await text()))
     await shot(`c-11-vencida-${w}`, 800)
-    await strip('Fatura anterior')
-    await wait(800)
-    await top()
-    log('laranjinha anterior:', JSON.stringify(await text()))
-    await shot(`c-11-levada-${w}`, 600)
-    await strip('Próxima fatura')
-    await wait(800)
+    // Paga sem tocar na faixa: a tela tem de ficar na fatura paga (não pular para a aberta).
     await clickText('main section button', 'Pagar fatura')
     await shot(`c-11-pagar-${w}`, 900)
     await fill('[role="dialog"] input[inputmode="decimal"]', '500,00')
     await shot(`c-11-pagar-mais-${w}`, 500)
-    await fill('[role="dialog"] input[inputmode="decimal"]', '243,40')
+    await fill('[role="dialog"] input[inputmode="decimal"]', '343,40')
     await clickText('[role="dialog"] button[type="submit"]', 'Pagar')
-    await wait(900)
+    await wait(1200)
     log('laranjinha paga:', JSON.stringify(await text()))
     await shot(`c-11-pago-${w}`, 700)
     await clickText('button', 'Desfazer')
     await wait(1200)
     log('laranjinha desfeito:', JSON.stringify(await text()))
+    await strip('Fatura anterior')
+    await wait(800)
+    await top()
+    log('laranjinha anterior:', JSON.stringify(await text()))
+    await shot(`c-11-levada-${w}`, 600)
     await back()
   })
 }
