@@ -1,0 +1,201 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.label {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.text {
+  height: 48px;
+  padding: 0 var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--field);
+  border: 1px solid var(--line);
+  box-shadow: var(--inset-field);
+  font-size: var(--fs-lead);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.text::placeholder {
+  color: var(--placeholder);
+}
+
+.text:focus-visible {
+  background: var(--field-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.text[aria-invalid] {
+  border-color: var(--negative);
+}
+
+.error {
+  font-size: var(--fs-label);
+  color: var(--negative);
+}
+
+.help {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+/* Fechamento e vencimento lado a lado. */
+.days {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-3);
+}
+
+.dayField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  align-items: center;
+  height: 48px;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-md);
+  background: var(--field);
+  border: 1px solid var(--line);
+  box-shadow: var(--inset-field);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.stepper:focus-within {
+  background: var(--field-focus);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.stepper[data-invalid] {
+  border-color: var(--negative);
+}
+
+.stepButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.stepButton:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.dayInput {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-amount-list);
+  font-variant-numeric: tabular-nums;
+}
+
+.dayInput:focus-visible {
+  box-shadow: none;
+}
+
+.dayInput::placeholder {
+  color: var(--placeholder);
+}
+
+.explain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+/* O que muda nas faturas ao trocar os dias de um cartão que já existe. */
+.change {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--s-2);
+  align-items: start;
+  margin-top: var(--s-1);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.change svg {
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.arts {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--s-2);
+}
+
+.art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--field);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.art:hover {
+  background: var(--field-focus);
+}
+
+.art[data-selected] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}

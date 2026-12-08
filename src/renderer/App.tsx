@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { SavedMotionPref } from './features/settings/motionPref'
 import { QuickEntry } from './features/transaction-form/QuickEntry'
 import { useNav, type Screen } from './nav'
+import { Cartoes } from './screens/Cartoes'
 import { Configuracoes } from './screens/Configuracoes'
 import { Contas } from './screens/Contas'
 import { Inicio } from './screens/Inicio'
@@ -18,6 +19,7 @@ const SCREENS: Record<Screen, () => React.JSX.Element> = {
   inicio: Inicio,
   lancamentos: Lancamentos,
   contas: Contas,
+  cartoes: Cartoes,
   configuracoes: Configuracoes
 }
 

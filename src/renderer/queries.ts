@@ -19,7 +19,27 @@ export const keys = {
   transactions: (filter: Omit<TxFilter, 'limit' | 'offset'>) => ['transactions', filter] as const,
   tags: ['tags'] as const,
   tagsUsage: ['tags', 'usage'] as const,
-  ultimaConta: ['settings', 'ultimaConta'] as const
+  ultimaConta: ['settings', 'ultimaConta'] as const,
+  cards: ['cards'] as const,
+  invoices: (cardId: number) => ['invoices', cardId] as const
+}
+
+/** Todos os cartões, arquivados inclusive, com a posição de hoje (devido, comprometido, disponível). */
+export function useCards() {
+  return useQuery({ queryKey: keys.cards, queryFn: () => grao.cards.list() })
+}
+
+/** Faturas do cartão em ordem de fechamento. Uma recusa da ponte vira estado de erro. */
+export function useInvoices(cardId: number | null) {
+  return useQuery({
+    queryKey: keys.invoices(cardId ?? -1),
+    queryFn: async () => {
+      const result = await grao.cards.invoices(cardId as number)
+      if (!result.ok) throw new Error(result.error)
+      return result.value
+    },
+    enabled: cardId !== null
+  })
 }
 
 /** Todas as contas, arquivadas inclusive, cada uma com o saldo de hoje. */

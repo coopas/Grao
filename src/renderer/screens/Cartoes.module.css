@@ -1,0 +1,375 @@
+.grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: var(--s-4);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--s-5) var(--s-6) var(--s-5);
+}
+
+.top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: var(--s-4);
+}
+
+/* Ferramentas acima do botão que cobre o cartão inteiro. */
+.tools {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: var(--s-1);
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.tool:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.name {
+  font-size: var(--fs-lead);
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+/* O nome abre o cartão; o clique vale no cartão todo. */
+.open {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-lg);
+}
+
+.open:focus-visible {
+  box-shadow: none;
+}
+
+.open:focus-visible::after {
+  box-shadow: var(--focus-ring);
+}
+
+
+.owed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+}
+
+.owedLabel {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.figure {
+  font-size: 34px;
+}
+
+.positive {
+  color: var(--positive);
+}
+
+.due {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.due[data-overdue] {
+  color: var(--negative);
+}
+
+.due svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: var(--s-5) 0 0;
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
+}
+
+.fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.fact dt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
+}
+
+.fact dt small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.fact dd,
+.amount {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.limit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.limitText {
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+/* Uso do limite: devido + comprometido, até 100%. */
+.bar {
+  display: block;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--chip);
+  box-shadow: var(--inset-field);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--accent);
+}
+
+.notice {
+  color: var(--muted);
+  font-size: var(--fs-body);
+}
+
+.archived {
+  margin-top: var(--s-7);
+}
+
+.archivedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-size: var(--fs-label);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.archivedToggle:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.archivedToggle svg {
+  transition: transform 0.25s;
+  transform: rotate(-90deg);
+}
+
+.archivedToggle svg[data-open] {
+  transform: none;
+}
+
+.archivedList {
+  list-style: none;
+  margin: var(--s-2) 0 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.archivedRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-2);
+}
+
+.archivedRow + .archivedRow {
+  border-top: 1px solid var(--line);
+}
+
+.archivedText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+.archivedText small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.modalText {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+
+.modalAmount {
+  font-weight: var(--fw-amount-list);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+}
+
+/* Detalhe do cartão (provisório) */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin: calc(-1 * var(--s-3)) 0 var(--s-3) calc(-1 * var(--s-2));
+  padding: var(--s-1) var(--s-3) var(--s-1) var(--s-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-size: var(--fs-label);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.back:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.invoices {
+  padding-bottom: var(--s-3);
+}
+
+.invoiceList {
+  list-style: none;
+  margin: 0 calc(-1 * var(--s-3));
+  padding: 0;
+}
+
+.invoiceRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto var(--amount-w);
+  align-items: center;
+  column-gap: var(--s-4);
+  min-height: 56px;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+}
+
+.invoiceRow + .invoiceRow {
+  border-top: 1px solid var(--line);
+}
+
+.invoiceRow[data-selected] {
+  background: var(--highlight);
+}
+
+.invoiceRow .amount {
+  text-align: right;
+}
+
+.invoiceText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.invoiceTitle {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+}
+
+.invoiceText small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.state {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--chip);
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
+}
+
+.state[data-state='vencida'] {
+  background: var(--negative-soft);
+  color: var(--negative);
+}
+
+.state[data-state='paga'] {
+  background: var(--positive-soft);
+  color: var(--positive);
+}

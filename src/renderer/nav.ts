@@ -1,19 +1,20 @@
 import { useSyncExternalStore } from 'react'
-import { House, ArrowLeftRight, Wallet, Settings, type LucideIcon } from 'lucide-react'
+import { House, ArrowLeftRight, Wallet, CreditCard, Settings, type LucideIcon } from 'lucide-react'
 
-export type Screen = 'inicio' | 'lancamentos' | 'contas' | 'configuracoes'
+export type Screen = 'inicio' | 'lancamentos' | 'contas' | 'cartoes' | 'configuracoes'
 
 export const SCREEN_INFO: Record<Screen, { label: string; icon: LucideIcon }> = {
   inicio: { label: 'Início', icon: House },
   lancamentos: { label: 'Lançamentos', icon: ArrowLeftRight },
   contas: { label: 'Contas', icon: Wallet },
+  cartoes: { label: 'Cartões', icon: CreditCard },
   configuracoes: { label: 'Configurações', icon: Settings }
 }
 
 /** Seções do menu lateral. Só entram telas que já existem. */
 export const MENU_SECTIONS: { label: string; screens: Screen[] }[] = [
   { label: 'Visão', screens: ['inicio', 'lancamentos'] },
-  { label: 'Dinheiro', screens: ['contas'] }
+  { label: 'Dinheiro', screens: ['contas', 'cartoes'] }
 ]
 
 let current: Screen = 'inicio'
@@ -34,4 +35,39 @@ export function go(screen: Screen): void {
 export function useNav(): { screen: Screen; go(s: Screen): void } {
   const screen = useSyncExternalStore(subscribe, () => current)
   return { screen, go }
+}
+
+/** Cartão aberto em Cartões (e, se dada, a fatura); `null` mostra a lista de cartões. */
+export interface CardFocus {
+  cardId: number
+  invoiceId?: number
+}
+
+let cardFocus: CardFocus | null = null
+const focusListeners = new Set<() => void>()
+
+function setCardFocus(next: CardFocus | null): void {
+  cardFocus = next
+  focusListeners.forEach((l) => l())
+}
+
+/** Abre Cartões já num cartão e, se dado, numa fatura. */
+export function openCard(cardId: number, invoiceId?: number): void {
+  setCardFocus(invoiceId === undefined ? { cardId } : { cardId, invoiceId })
+  go('cartoes')
+}
+
+/** Volta de um cartão para a lista de cartões. */
+export function closeCard(): void {
+  setCardFocus(null)
+}
+
+export function useCardFocus(): CardFocus | null {
+  return useSyncExternalStore(
+    (l) => {
+      focusListeners.add(l)
+      return () => focusListeners.delete(l)
+    },
+    () => cardFocus
+  )
 }
