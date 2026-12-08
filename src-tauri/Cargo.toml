@@ -35,6 +35,12 @@ publish = false
 name = "grao_lib"
 crate-type = ["rlib"]
 
+# Só para as capturas de tela do README (`npm run capturas`): o backend numa pasta descartável, pela entrada e saída
+# padrão. Exemplo, não binário: o `tauri build` não o constrói nem o empacota.
+[[example]]
+name = "capturas"
+path = "../tools/capturas/servidor.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

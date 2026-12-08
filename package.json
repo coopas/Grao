@@ -18,6 +18,7 @@
     "dev": "node scripts/with-cargo.mjs tauri dev",
     "build": "node scripts/with-cargo.mjs tauri build --no-bundle",
     "build:web": "vite build",
+    "capturas": "node tools/capturas/capturar.mjs",
     "dev:web": "vite",
     "test": "vitest run",
     "test:rust": "node scripts/with-cargo.mjs cargo test --workspace",

@@ -1,0 +1,171 @@
+// Os dados de demonstração das capturas: inventados, gravados pelos canais de verdade (os mesmos que a tela usa),
+// num banco descartável. Três contas, dois cartões (um com a fatura paga e outro com uma fechada a pagar, os dois com
+// a fatura aberta), uma compra parcelada, quatro contas fixas e uns quarenta lançamentos dos dois últimos meses.
+// Nenhuma pessoa de verdade; lugares genéricos ("Mercado", "Farmácia").
+//
+// As datas são relativas ao "agora" parado das capturas: `dia(-2, 7)` é o dia 7 de dois meses antes.
+
+/** `call(canal, ...args)` responde o que a promessa da ponte resolveria (ou lança com a mensagem da rejeição). */
+export async function seed(call, now) {
+  const [year, month, today] = now.slice(0, 10).split('-').map(Number)
+  const pad = (n) => String(n).padStart(2, '0')
+  /** O dia `d` do mês `offset` meses antes (ou depois) do mês de hoje. */
+  const dia = (offset, d) => {
+    const m = new Date(Date.UTC(year, month - 1 + offset, 1))
+    return `${m.getUTCFullYear()}-${pad(m.getUTCMonth() + 1)}-${pad(d)}`
+  }
+  const reais = (v) => Math.round(v * 100)
+
+  /** Os canais com envelope: o valor, ou erro com a mensagem. */
+  const ok = async (channel, ...args) => {
+    const r = await call(channel, ...args)
+    if (!r || r.ok !== true) throw new Error(`${channel}: ${r?.error ?? JSON.stringify(r)}`)
+    return r.value
+  }
+
+  // ---- Categorias (as que o app cria) ----
+  const categories = await call('grao:categories.list')
+  const cat = (name, kind = 'despesa') => {
+    const c = categories.find((x) => x.name === name && x.kind === kind)
+    if (!c) throw new Error(`categoria ${name} (${kind}) não existe`)
+    return c.id
+  }
+
+  // ---- Contas ----
+  const account = async (input) => ({ account: (await ok('grao:accounts.create', input)).id })
+  const card = async (input) => ({ card: (await ok('grao:cards.create', input)).id })
+  const corrente = await account({ name: 'Conta corrente', type: 'corrente', initialBalanceCents: reais(1280) })
+  const poupanca = await account({ name: 'Poupança', type: 'poupanca', initialBalanceCents: reais(8000) })
+  const carteira = await account({ name: 'Carteira', type: 'carteira', initialBalanceCents: reais(120) })
+
+  // ---- Cartões ----
+  // Azul: fecha dia 25, vence dia 5 (as fechadas já pagas; a aberta acumula as compras do mês).
+  // Verde: fecha dia 3, vence dia 12 (a última fechada ainda a pagar, as anteriores pagas).
+  const azul = await card({
+    name: 'Cartão Azul', limitCents: reais(8000), closingDay: 25, dueDay: 5, payAccountId: corrente.account, artKey: 'contas/corrente'
+  })
+  const verde = await card({
+    name: 'Cartão Verde', limitCents: reais(3500), closingDay: 3, dueDay: 12, payAccountId: corrente.account, artKey: 'contas/carteira'
+  })
+
+  // ---- Lançamentos ----
+  /** `where`: `{ account: id }` ou `{ card: id }` (contas e cartões têm ids próprios, que se repetem). */
+  const tx = (date, description, value, where, category, tags = [], extra = {}) =>
+    ok('grao:transactions.create', {
+      kind: extra.kind ?? 'despesa',
+      status: extra.status ?? 'pago',
+      date,
+      amountCents: reais(value),
+      accountId: where.account ?? null,
+      cardId: where.card ?? null,
+      destAccountId: null,
+      categoryId: category,
+      description,
+      notes: '',
+      tags,
+      ...(extra.installments ? { installments: extra.installments } : {})
+    })
+  const receita = (date, description, value, category, tags = []) =>
+    tx(date, description, value, corrente, cat(category, 'receita'), tags, { kind: 'receita' })
+  const transfer = (date, description, value, from, to) =>
+    ok('grao:transactions.create', {
+      kind: 'transferencia', status: 'pago', date, amountCents: reais(value), accountId: from.account, cardId: null,
+      destAccountId: to.account, categoryId: null, description, notes: '', tags: []
+    })
+
+  const list = [
+    // Dois meses atrás
+    () => receita(dia(-2, 5), 'Salário', 5400, 'Salário'),
+    () => transfer(dia(-2, 5), 'Guardar do mês', 2000, corrente, poupanca),
+    () => tx(dia(-2, 7), 'Mercado', 389.4, azul, cat('Mercado'), ['casa']),
+    () => tx(dia(-2, 9), 'Padaria', 18.5, carteira, cat('Mercado')),
+    () => tx(dia(-2, 11), 'Posto de combustível', 220, verde, cat('Combustível')),
+    () => tx(dia(-2, 14), 'Farmácia', 64.9, corrente, cat('Farmácia'), ['saúde']),
+    () => tx(dia(-2, 17), 'Restaurante', 132, azul, cat('Restaurante'), ['fim de semana']),
+    () => tx(dia(-2, 19), 'Corrida de app', 27.8, verde, cat('Transporte')),
+    () => tx(dia(-2, 22), 'Mercado', 276.15, azul, cat('Mercado'), ['casa']),
+    () => tx(dia(-2, 24), 'Cinema', 58, verde, cat('Lazer'), ['fim de semana']),
+    () => tx(dia(-2, 27), 'Pedido de comida', 49.9, azul, cat('Delivery')),
+    () => tx(dia(-2, 30), 'Conta de luz', 187.42, corrente, cat('Contas de casa'), ['casa']),
+    // Mês passado
+    () => transfer(dia(-1, 1), 'Saque', 200, corrente, carteira),
+    () => tx(dia(-1, 2), 'Feira', 46, carteira, cat('Mercado'), ['casa']),
+    () => receita(dia(-1, 5), 'Salário', 5400, 'Salário'),
+    () => transfer(dia(-1, 5), 'Guardar do mês', 2000, corrente, poupanca),
+    () => tx(dia(-1, 6), 'Mercado', 431.82, azul, cat('Mercado'), ['casa']),
+    () => tx(dia(-1, 9), 'Posto de combustível', 210, verde, cat('Combustível')),
+    () => tx(dia(-1, 12), 'Geladeira', 3299, azul, cat('Compras'), ['casa'], { installments: 10 }),
+    () => tx(dia(-1, 13), 'Farmácia', 38.7, carteira, cat('Farmácia'), ['saúde']),
+    () => tx(dia(-1, 15), 'Restaurante', 96.5, verde, cat('Restaurante'), ['fim de semana']),
+    () => receita(dia(-1, 18), 'Projeto de design', 1200, 'Freelance', ['trabalho']),
+    () => tx(dia(-1, 19), 'Corrida de app', 31.4, verde, cat('Transporte')),
+    () => tx(dia(-1, 21), 'Mercado', 302.66, azul, cat('Mercado'), ['casa']),
+    () => tx(dia(-1, 23), 'Presente de aniversário', 150, azul, cat('Presentes'), ['presente']),
+    () => tx(dia(-1, 25), 'Conta de luz', 174.1, corrente, cat('Contas de casa'), ['casa']),
+    () => tx(dia(-1, 26), 'Pedido de comida', 62.3, azul, cat('Delivery')),
+    () => tx(dia(-1, 28), 'Livraria', 89.9, verde, cat('Educação')),
+    () => tx(dia(-1, 29), 'Cabeleireiro', 70, carteira, cat('Cuidados pessoais')),
+    // Este mês
+    () => tx(dia(0, 1), 'Feira', 52, carteira, cat('Mercado'), ['casa']),
+    () => tx(dia(0, 2), 'Posto de combustível', 230, verde, cat('Combustível')),
+    () => tx(dia(0, 4), 'Mercado', 458.19, azul, cat('Mercado'), ['casa']),
+    () => receita(dia(0, 5), 'Salário', 5400, 'Salário'),
+    () => transfer(dia(0, 5), 'Guardar do mês', 2000, corrente, poupanca),
+    () => tx(dia(0, 6), 'Restaurante', 148, azul, cat('Restaurante'), ['fim de semana']),
+    () => tx(dia(0, 7), 'Farmácia', 72.35, corrente, cat('Farmácia'), ['saúde']),
+    () => tx(dia(0, 8), 'Corrida de app', 24.6, verde, cat('Transporte')),
+    () => tx(dia(0, 9), 'Padaria', 21.3, carteira, cat('Mercado')),
+    () => tx(dia(0, Math.min(today, 28)), 'Café', 12, carteira, cat('Restaurante')),
+    // Ainda a pagar
+    () => tx(dia(0, 18), 'Dentista', 250, corrente, cat('Saúde'), ['saúde'], { status: 'pendente' })
+  ]
+  for (const [i, make] of list.entries()) {
+    try {
+      await make()
+    } catch (error) {
+      throw new Error(`lançamento ${i + 1} da lista: ${error.message}`)
+    }
+  }
+
+  // ---- Contas fixas (começaram dois meses atrás) ----
+  const fixed = (description, value, day, where, category, auto) =>
+    ok('grao:recurrences.create', {
+      kind: 'despesa', accountId: where.account ?? null, cardId: where.card ?? null, destAccountId: null,
+      categoryId: cat(category), description, notes: '', unit: 'mes', every: 1, startDate: dia(-2, day), endDate: null,
+      auto, amountCents: reais(value)
+    })
+  const aluguel = await fixed('Aluguel', 1850, 5, corrente, 'Aluguel', false)
+  await fixed('Internet', 119.9, 15, corrente, 'Internet e telefone', true)
+  const academia = await fixed('Academia', 99.9, Math.min(today, 28), corrente, 'Academia', false)
+  await fixed('Streaming', 44.9, 20, azul, 'Assinaturas', true)
+
+  // As cobranças que já venceram foram pagas na data; a da academia de hoje fica pendente.
+  const { rows: pending } = await call('grao:transactions.list', { status: 'pendente', limit: 100 })
+  for (const t of pending) {
+    if (t.recurrence?.id !== aluguel.id && t.recurrence?.id !== academia.id) continue
+    if (t.recurrence.id === academia.id && t.date === dia(0, Math.min(today, 28))) continue
+    await ok('grao:transactions.update', t.id, {
+      kind: t.kind, status: 'pago', date: t.date, amountCents: t.amountCents, accountId: t.accountId, cardId: t.cardId,
+      destAccountId: t.destAccountId, categoryId: t.categoryId, description: t.description, notes: t.notes, tags: t.tags
+    })
+  }
+
+  // ---- Faturas pagas (a fechada mais antiga primeiro, alguns dias antes do vencimento) ----
+  const payClosed = async (cardId, keepLastDue) => {
+    const invoices = await ok('grao:cards.invoices', cardId)
+    const closed = invoices.filter((i) => i.state !== 'aberta' && i.closingDate < now.slice(0, 10) && i.purchasesCents > 0)
+    const toPay = keepLastDue ? closed.slice(0, -1) : closed
+    for (const inv of toPay) {
+      const fresh = (await ok('grao:cards.invoices', cardId)).find((i) => i.id === inv.id)
+      if (fresh.remainingCents <= 0) continue
+      const due = new Date(`${fresh.dueDate}T12:00:00Z`)
+      due.setUTCDate(due.getUTCDate() - 1)
+      const date = due.toISOString().slice(0, 10)
+      await ok('grao:cards.pay', { cardId, invoiceId: fresh.id, accountId: corrente.account, amountCents: fresh.remainingCents, date })
+    }
+  }
+  await payClosed(azul.card, false)
+  await payClosed(verde.card, true)
+
+  return { accounts: [corrente.account, poupanca.account, carteira.account], cards: [azul.card, verde.card] }
+}
