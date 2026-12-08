@@ -5,3 +5,5 @@ dist
 .impeccable/
 *.mp4
 /build
+src-tauri/target/
+src-tauri/gen/

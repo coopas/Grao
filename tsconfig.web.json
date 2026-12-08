@@ -15,5 +15,5 @@
       "@core/*": ["./src/core/*"]
     }
   },
-  "include": ["src/renderer/**/*", "src/shared/**/*", "src/core/**/*", "tests/renderer/**/*"]
+  "include": ["src/renderer/**/*", "src/bridge/**/*", "src/shared/**/*", "src/core/**/*", "tests/renderer/**/*", "tests/bridge/**/*"]
 }

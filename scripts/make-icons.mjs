@@ -2,9 +2,11 @@
 // assets/art/logo/app-icon.png:
 //   build/icon.ico  Windows, com 16, 24, 32, 48, 64, 128 e 256 px
 //   build/icon.png  Mac e Linux, 512 px
+//   build/icon-1024.png  fonte do `tauri icon`, que gera src-tauri/icons/ (essa pasta vai para o git)
 // Usa o centro da arte, com cantos arredondados (como os ícones do Windows 11); a arte original não muda.
 // Sem a arte, avisa e sai sem erro: o electron-builder usa o ícone padrão do Electron.
 
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +22,7 @@ if (!existsSync(source)) {
   // Ícones velhos de um build anterior não podem ficar valendo.
   rmSync(join(outDir, 'icon.ico'), { force: true })
   rmSync(join(outDir, 'icon.png'), { force: true })
+  rmSync(join(outDir, 'icon-1024.png'), { force: true })
   console.warn('make-icons: assets/art/logo/app-icon.png não existe; o pacote vai usar o ícone padrão do Electron.')
   process.exit(0)
 }
@@ -48,4 +51,18 @@ mkdirSync(outDir, { recursive: true })
 const icoImages = await Promise.all(ICO_SIZES.map(rounded))
 writeFileSync(join(outDir, 'icon.ico'), await pngToIco(icoImages))
 writeFileSync(join(outDir, 'icon.png'), await rounded(512))
-console.log(`make-icons: build/icon.ico (${ICO_SIZES.join(', ')} px) e build/icon.png (512 px)`)
+writeFileSync(join(outDir, 'icon-1024.png'), await rounded(1024))
+console.log(`make-icons: build/icon.ico (${ICO_SIZES.join(', ')} px), build/icon.png (512 px) e build/icon-1024.png`)
+
+// Os ícones do Tauri saem do PNG de 1024 (mesmo recorte e cantos). Os de Android e iOS não são usados.
+const iconsDir = join(root, 'src-tauri', 'icons')
+const tauriIcon = spawnSync(process.execPath, [join(root, 'scripts', 'with-cargo.mjs'), 'tauri', 'icon', join(outDir, 'icon-1024.png'), '-o', iconsDir], {
+  stdio: 'inherit'
+})
+if (tauriIcon.status !== 0) {
+  console.error('make-icons: o tauri icon falhou.')
+  process.exit(tauriIcon.status ?? 1)
+}
+rmSync(join(iconsDir, 'android'), { recursive: true, force: true })
+rmSync(join(iconsDir, 'ios'), { recursive: true, force: true })
+console.log('make-icons: src-tauri/icons/')

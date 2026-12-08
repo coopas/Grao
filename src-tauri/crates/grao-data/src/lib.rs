@@ -1,0 +1,14 @@
+//! Camada de dados do Grão: tudo o que tem regra, sem Tauri (as próximas tarefas a preenchem).
+
+/// Versão do pacote, a mesma do app.
+pub fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn version_e_a_do_app() {
+        assert_eq!(super::version(), "0.3.0");
+    }
+}

@@ -1,0 +1,23 @@
+[workspace]
+members = ["crates/grao-data"]
+resolver = "2"
+
+[package]
+name = "grao"
+version = "0.3.0"
+description = "Grão: finanças pessoais, local e offline"
+edition = "2021"
+publish = false
+
+# O nome da biblioteca difere do executável `grao` (no Windows os dois gerariam o mesmo .pdb).
+[lib]
+name = "grao_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1"
+grao-data = { path = "crates/grao-data" }

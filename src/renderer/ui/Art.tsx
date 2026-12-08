@@ -13,7 +13,7 @@ function pastelFor(name: string): string {
 }
 
 export function artUrl(name: ArtKey): string {
-  return `grao-art://art/${ART[name]}`
+  return `/art/${ART[name]}`
 }
 
 interface ArtProps {

@@ -10,10 +10,10 @@ test('Art mostra o substituto quando a imagem falha', () => {
   expect(screen.queryByRole('img')).toBeNull()
 })
 
-test('Art carrega a imagem pelo protocolo grao-art com o tamanho pedido', () => {
+test('Art carrega a imagem de /art com o tamanho pedido', () => {
   render(<Art name="categorias/mercado" size={34} fallbackIcon={ShoppingCart} label="Mercado" />)
   const img = screen.getByRole('img', { name: 'Mercado' })
-  expect(img).toHaveAttribute('src', 'grao-art://art/categorias/mercado.png')
+  expect(img).toHaveAttribute('src', '/art/categorias/mercado.png')
   expect(img).toHaveStyle({ width: '34px', height: '34px' })
 })
 

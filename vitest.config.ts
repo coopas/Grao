@@ -22,7 +22,7 @@ export default defineConfig({
           name: 'node',
           environment: 'node',
           include: ['tests/**/*.test.{ts,tsx}'],
-          exclude: ['tests/renderer/**']
+          exclude: ['tests/renderer/**', 'tests/bridge/**']
         }
       },
       {
@@ -31,7 +31,7 @@ export default defineConfig({
         test: {
           name: 'renderer',
           environment: 'jsdom',
-          include: ['tests/renderer/**/*.test.{ts,tsx}'],
+          include: ['tests/renderer/**/*.test.{ts,tsx}', 'tests/bridge/**/*.test.ts'],
           setupFiles: ['tests/renderer/setup.ts']
         }
       }

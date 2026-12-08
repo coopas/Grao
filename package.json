@@ -13,17 +13,25 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "icons": "node scripts/make-icons.mjs",
     "dist": "npm run build && npm run icons && electron-builder --win",
-    "dist:dir": "npm run build && npm run icons && electron-builder --win --dir"
+    "dist:dir": "npm run build && npm run icons && electron-builder --win --dir",
+    "dev:web": "vite",
+    "build:web": "vite build",
+    "cargo": "node scripts/with-cargo.mjs cargo",
+    "tauri": "node scripts/with-cargo.mjs tauri",
+    "test:rust": "npm run cargo -- test --workspace",
+    "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",
     "@tanstack/react-query": "^5.108.6",
+    "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^1.88.0",
     "motion": "^15.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
