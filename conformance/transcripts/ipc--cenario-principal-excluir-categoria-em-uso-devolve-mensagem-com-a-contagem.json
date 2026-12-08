@@ -9,7 +9,7 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2001-02-03 04:05:06","2001-02-03 04:05:06",null,null,null,0,null,null,null,null,null]]}
 }}},
 {"op":"call","channel":"grao:categories.remove","args":[1],"now":"2026-12-07T12:00:00","result":{"ok":false,"error":"Esta categoria tem 1 lançamento. Escolha outra categoria para receber os itens."}},
 {"op":"dump","tables":{"userVersion":2,"applicationId":1196573007,"tables":{
@@ -22,6 +22,6 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-01",1500,1,null,1,"Padaria do bairro","","2001-02-03 04:05:06","2001-02-03 04:05:06",null,null,null,0,null,null,null,null,null]]}
 }}}
 ]}

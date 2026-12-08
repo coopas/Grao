@@ -9,7 +9,7 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-03",8640,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-03",8640,1,null,1,"Padaria do bairro","","2001-02-03 04:05:06","2001-02-03 04:05:06",null,null,null,0,null,null,null,null,null]]}
 }}},
 {"op":"call","channel":"grao:dashboard.get","args":["mes","2026-12-07"],"now":"2026-12-07T12:00:00","result":{"totalCents":-8640,"accountsCents":-8640,"cardsOwedCents":0,"cardsCommittedCents":0,"incomeCents":0,"expenseCents":8640,"byCategory":[{"categoryId":1,"name":"Mercado","artKey":"categorias/mercado","cents":8640}],"netWorth":[{"month":"2026-07","cents":0},{"month":"2026-08","cents":0},{"month":"2026-09","cents":0},{"month":"2026-10","cents":0},{"month":"2026-11","cents":0},{"month":"2026-12","cents":-8640}],"recent":[{"id":1,"kind":"despesa","status":"pago","date":"2026-12-03","amountCents":8640,"accountId":1,"cardId":null,"destAccountId":null,"destCardId":null,"invoiceId":null,"invoiceMoved":false,"installment":null,"recurrence":null,"categoryId":1,"description":"Padaria do bairro","notes":"","tags":[]}],"pendingCount":0,"agenda":[],"monthToPayCents":0,"overdueBeforeMonthCents":0,"monthToReceiveCents":0,"receiveOverdueBeforeMonthCents":0}},
 {"op":"dump","tables":{"userVersion":2,"applicationId":1196573007,"tables":{
@@ -22,6 +22,6 @@
 "settings":{"columns":["rowid","key","value"],"rows":[]},
 "tags":{"columns":["id","name"],"rows":[]},
 "transaction_tags":{"columns":["rowid","transaction_id","tag_id"],"rows":[]},
-"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-03",8640,1,null,1,"Padaria do bairro","","2026-12-08 12:00:00","2026-12-08 12:00:00",null,null,null,0,null,null,null,null,null]]}
+"transactions":{"columns":["id","kind","status","date","amount_cents","account_id","dest_account_id","category_id","description","notes","created_at","updated_at","card_id","dest_card_id","invoice_id","invoice_moved","installment_group","installment_number","installment_count","recurrence_id","recurrence_date"],"rows":[[1,"despesa","pago","2026-12-03",8640,1,null,1,"Padaria do bairro","","2001-02-03 04:05:06","2001-02-03 04:05:06",null,null,null,0,null,null,null,null,null]]}
 }}}
 ]}

@@ -18,7 +18,36 @@
     "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > v2-rico, cortado, v3-do-futuro e os mexidos a partir dele"
   },
   {
+    "file": "named/inteiro-2a53-menos-1.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"named/inteiro-2a53-menos-1.dump.json"},
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > v2-rico, cortado, v3-do-futuro e os mexidos a partir dele"
+  },
+  {
+    "file": "named/inteiro-2a53.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > v2-rico, cortado, v3-do-futuro e os mexidos a partir dele"
+  },
+  {
     "file": "named/inteiro-gigante.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > v2-rico, cortado, v3-do-futuro e os mexidos a partir dele"
+  },
+  {
+    "file": "named/inteiro-menos-2a53.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -115,51 +144,7 @@
     "source": "tests/conformance/files.gen.test.ts > arquivos nomeados > v2-rico, cortado, v3-do-futuro e os mexidos a partir dele"
   },
   {
-    "file": "rec/057f59f8e2ef.grao",
-    "sidecars": [],
-    "inspect": {"ok":false,"reason":"versao-mais-nova"},
-    "import": {
-      "ok": false,
-      "error": "Este backup foi feito numa versão mais nova do Grão. Atualize o app para abrir.",
-      "codes": ["versao-mais-nova"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup feito numa versão mais nova (um v2 de verdade carimbado como 3): mensagem clara, nada muda"
-  },
-  {
-    "file": "rec/065a13acf4a8.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > limite negativo num cartão: recusado com a mensagem"
-  },
-  {
-    "file": "rec/0763ce2ab19a.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (categoria arquivada = 2): recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/0b7849346529.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
-      "codes": ["nao-e-grao"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com uma tabela a mais é recusado e os dados atuais ficam iguais"
-  },
-  {
-    "file": "rec/0ee9e97f2d6d.grao",
+    "file": "rec/01acfc4f37a8.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -170,22 +155,29 @@
     "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (arquivada = 7): recusado com a mensagem, nada muda"
   },
   {
-    "file": "rec/107b40e47716.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/107b40e47716.dump.json"},
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (1) ON DELETE SET NULL trocado por CASCADE: volta SET NULL; excluir a conta fixa guarda as cobranças pagas"
-  },
-  {
-    "file": "rec/1502c7e077c6.grao",
+    "file": "rec/0945af2286f0.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
       "ok": false,
-      "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
-      "codes": ["nao-e-grao"]
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com uma tabela do Grão faltando é recusado e os dados atuais ficam iguais"
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (bytes na descrição): recusado com a mensagem, nada muda"
+  },
+  {
+    "file": "rec/09890336af29.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"rec/09890336af29.dump.json"},
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (3) etiquetas sem COLLATE NOCASE: volta NOCASE; com duas que só diferem na caixa, recusado"
+  },
+  {
+    "file": "rec/0e65cf46062a.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"rec/0e65cf46062a.dump.json"},
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (2) CHECK tirado e só linhas válidas: importa e o banco volta a ter o CHECK"
   },
   {
     "file": "rec/1e96c5862d7a.grao",
@@ -195,102 +187,7 @@
     "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > arquivo que não é um backup do Grão (texto, outro SQLite): recusado, nada muda"
   },
   {
-    "file": "rec/26d1cd129a40.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (preferências). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (valor de preferência em bytes): recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/2a51cde1a384.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (etiquetas). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (3) etiquetas sem COLLATE NOCASE: volta NOCASE; com duas que só diferem na caixa, recusado"
-  },
-  {
-    "file": "rec/2b370b0ce33f.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"zzz"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (data que não é data): recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/2cf897843da7.grao",
-    "sidecars": ["rec/2cf897843da7.grao-wal"],
-    "inspect": {"ok":false,"reason":"incompleto"},
-    "import": {
-      "ok": false,
-      "error": "Este arquivo é uma cópia direta do banco de outro computador, feita com o Grão aberto, e pode estar sem as últimas mudanças. No outro computador, use Configurações › Backup › Exportar backup e importe o arquivo .grao.",
-      "codes": ["incompleto"]
-    },
-    "source": "tests/main/backup/backup.test.ts > arquivos de outras origens > cópia crua de um banco aberto (com -wal ao lado) é recusada como incompleta; o .grao exportado não"
-  },
-  {
-    "file": "rec/2e1eb92fde3c.grao",
-    "sidecars": [],
-    "inspect": {"ok":false,"reason":"corrompido"},
-    "import": {"ok":false,"error":"Este backup está danificado e não pode ser usado. Tente outra cópia.","codes":["corrompido"]},
-    "source": "tests/main/backup/backup.test.ts > exportar e importar > backup danificado é recusado como corrompido"
-  },
-  {
-    "file": "rec/3996ec21e1b2.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > arquivo estragado com lançamento com conta e cartão ao mesmo tempo (o esquema dele não recusa mais): recusado com a mensagem"
-  },
-  {
-    "file": "rec/3b9bafa2ea40.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (três níveis de categoria): recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/3e0e9e66c86a.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > inteiro além de 2^53 (o JavaScript não lê como número): recusado como dado ilegível, não como falha de disco"
-  },
-  {
-    "file": "rec/3eb8c66f96f1.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (2) CHECK tirado e uma linha que ele recusava: recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/3f8d1480d52a.grao",
+    "file": "rec/2354218520a5.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -301,11 +198,76 @@
     "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com um índice a mais é recusado e os dados atuais ficam iguais"
   },
   {
+    "file": "rec/28c90c99be4a.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"rec/28c90c99be4a.dump.json"},
+    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup v2 de verdade e backup v1 migrado têm a mesma forma do app"
+  },
+  {
+    "file": "rec/2c165e58f1c1.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"zzz"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (data que não é data): recusado com a mensagem, nada muda"
+  },
+  {
+    "file": "rec/2dcae991b23f.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > inteiro além de 2^53 (o JavaScript não lê como número): recusado como dado ilegível, não como falha de disco"
+  },
+  {
+    "file": "rec/34a33d98da13.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > arquivo estragado com data que não existe (o esquema dele não recusa mais): recusado com a mensagem"
+  },
+  {
+    "file": "rec/39c74b8ed9e1.grao",
+    "sidecars": [],
+    "inspect": {"ok":false,"reason":"corrompido"},
+    "import": {"ok":false,"error":"Este backup está danificado e não pode ser usado. Tente outra cópia.","codes":["corrompido"]},
+    "source": "tests/main/backup/backup.test.ts > exportar e importar > backup danificado é recusado como corrompido"
+  },
+  {
+    "file": "rec/3aac92eb4065.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
+      "codes": ["nao-e-grao"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com uma tabela a mais é recusado e os dados atuais ficam iguais"
+  },
+  {
     "file": "rec/42bdc57953b4.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":0,"accounts":0,"firstDate":null,"lastDate":null}},
     "import": {"ok":true,"dump":"rec/42bdc57953b4.dump.json"},
     "source": "tests/main/backup/backup.test.ts > exportar e importar > inspecionar não deixa -wal/-shm ao lado do backup nem muda os bytes"
+  },
+  {
+    "file": "rec/439df321b6fc.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"rec/439df321b6fc.dump.json"},
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (1) ON DELETE SET NULL trocado por CASCADE: volta SET NULL; excluir a conta fixa guarda as cobranças pagas"
   },
   {
     "file": "rec/4446e6f335c1.grao",
@@ -319,32 +281,33 @@
     "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com só uma tabela estranha (sem nenhuma do Grão) é recusado e os dados atuais ficam iguais"
   },
   {
-    "file": "rec/444b2ef17035.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":3,"accounts":1,"firstDate":"2026-12-01","lastDate":"2027-02-01"}},
-    "import": {"ok":true,"dump":"rec/444b2ef17035.dump.json"},
-    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > banco feito por uma versão de desenvolvimento com outro texto na migração 2 (cf61eab) > o backup dessa versão é importado e sai com as restrições de hoje (o esquema do app, texto igual)"
-  },
-  {
-    "file": "rec/465b0820ab47.grao",
-    "sidecars": [],
-    "inspect": {"ok":false,"reason":"corrompido"},
-    "import": {"ok":false,"error":"Este backup está danificado e não pode ser usado. Tente outra cópia.","codes":["corrompido"]},
-    "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup cortado no meio (cópia que não terminou): recusado, nada muda"
-  },
-  {
-    "file": "rec/489ab6358f10.grao",
+    "file": "rec/44a71a4ee29b.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/489ab6358f10.dump.json"},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (etiquetas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
     "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (3) etiquetas sem COLLATE NOCASE: volta NOCASE; com duas que só diferem na caixa, recusado"
   },
   {
-    "file": "rec/4f115efe59f4.grao",
+    "file": "rec/4546bbda6101.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/4f115efe59f4.dump.json"},
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (4) padrão mudado: volta o padrão do app"
+    "import": {
+      "ok": false,
+      "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
+      "codes": ["nao-e-grao"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > tabela desconhecida a mais ou coluna a mais: recusado (um backup do Grão não tem nenhuma)"
+  },
+  {
+    "file": "rec/4926d6256746.grao",
+    "sidecars": [],
+    "inspect": {"ok":false,"reason":"corrompido"},
+    "import": {"ok":false,"error":"Este backup está danificado e não pode ser usado. Tente outra cópia.","codes":["corrompido"]},
+    "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup com páginas estragadas: corrompido, nada muda"
   },
   {
     "file": "rec/524f6d6862a6.grao",
@@ -354,43 +317,18 @@
     "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup cortado no meio (cópia que não terminou): recusado, nada muda"
   },
   {
-    "file": "rec/57065ad89c58.grao",
+    "file": "rec/53d19a333bb8.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
       "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
+      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
       "codes": ["dados-ilegiveis"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (categoria mãe de si mesma): recusado com a mensagem, nada muda"
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (saldo inicial em texto): recusado com a mensagem, nada muda"
   },
   {
-    "file": "rec/5a5b0b251c1c.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (valor em texto): recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/60794877f141.grao",
-    "sidecars": [],
-    "inspect": {"ok":false,"reason":"corrompido"},
-    "import": {"ok":false,"error":"Este backup está danificado e não pode ser usado. Tente outra cópia.","codes":["corrompido"]},
-    "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup com páginas estragadas: corrompido, nada muda"
-  },
-  {
-    "file": "rec/64e5f0233b6d.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/64e5f0233b6d.dump.json"},
-    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > diferença só de espaços ou comentário no texto do esquema: abre e importa"
-  },
-  {
-    "file": "rec/659c3b6723bf.grao",
+    "file": "rec/58aea42a8630.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -398,7 +336,14 @@
       "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
       "codes": ["nao-e-grao"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > gatilho com nome \"sqlite_\" posto pelo writable_schema: o backup é recusado e os dados atuais ficam iguais"
+    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com uma tabela do Grão faltando é recusado e os dados atuais ficam iguais"
+  },
+  {
+    "file": "rec/5e3c6a4a5371.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"rec/5e3c6a4a5371.dump.json"},
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (5) contas refeita com UNIQUE a mais e sem o CHECK do tipo: sai do jeito do app"
   },
   {
     "file": "rec/683394396c05.grao",
@@ -412,18 +357,7 @@
     "source": "tests/main/backup/backup.test.ts > exportar e importar > arquivo de texto qualquer é recusado como ilegível"
   },
   {
-    "file": "rec/6b8825b5fac7.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (contas). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (saldo inicial em texto): recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/77e60d98cadf.grao",
+    "file": "rec/68bdca8632bf.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -431,10 +365,10 @@
       "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
       "codes": ["dados-ilegiveis"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > arquivo estragado com parcela 30 de 99 (o esquema dele não recusa mais): recusado com a mensagem"
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (fatura movida = 3): recusado com a mensagem, nada muda"
   },
   {
-    "file": "rec/7e5c852b40e6.grao",
+    "file": "rec/6a2ca789a3e6.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -442,21 +376,21 @@
       "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
       "codes": ["nao-e-grao"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > tabela desconhecida a mais ou coluna a mais: recusado (um backup do Grão não tem nenhuma)"
+    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com uma coluna faltando é recusado e os dados atuais ficam iguais"
   },
   {
-    "file": "rec/8020849328df.grao",
+    "file": "rec/6d682d99af50.grao",
     "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-02-30","lastDate":"2027-01-20"}},
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
       "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
       "codes": ["dados-ilegiveis"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (data que não existe no calendário): recusado com a mensagem, nada muda"
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (categoria arquivada = 2): recusado com a mensagem, nada muda"
   },
   {
-    "file": "rec/81add116525e.grao",
+    "file": "rec/7c577276f630.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -474,14 +408,159 @@
     "source": "tests/main/backup/backup-v1.test.ts > backup da versão 1 no app de hoje > backup da versão 1 com etiquetas importa e chega à 2 sem perder nada"
   },
   {
-    "file": "rec/836709d35962.grao",
+    "file": "rec/8245a8a8b90a.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/836709d35962.dump.json"},
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (5) contas refeita com UNIQUE a mais e sem o CHECK do tipo: sai do jeito do app"
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (valor quebrado): recusado com a mensagem, nada muda"
   },
   {
-    "file": "rec/866070366afe.grao",
+    "file": "rec/86f1cabce5e4.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (preferências). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (valor de preferência em bytes): recusado com a mensagem, nada muda"
+  },
+  {
+    "file": "rec/88e991499248.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (bytes no nome da conta fixa): recusado com a mensagem, nada muda"
+  },
+  {
+    "file": "rec/8c1b50462b8d.grao",
+    "sidecars": ["rec/8c1b50462b8d.grao-wal"],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":3,"accounts":1,"firstDate":"2026-11-28","lastDate":"2026-12-05"}},
+    "import": {"ok":true,"dump":"rec/8c1b50462b8d.dump.json"},
+    "source": "tests/main/backup/backup.test.ts > arquivos de outras origens > cópia crua de um banco aberto (com -wal ao lado) é recusada como incompleta; o .grao exportado não"
+  },
+  {
+    "file": "rec/8cf9859b15ef.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > arquivo estragado com lançamento com conta e cartão ao mesmo tempo (o esquema dele não recusa mais): recusado com a mensagem"
+  },
+  {
+    "file": "rec/8d7e1fcceed4.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":38,"accounts":4,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"rec/8d7e1fcceed4.dump.json"},
+    "source": "tests/main/backup/backup.test.ts > backup da versão 2 (cartões, parcelas e contas fixas) > backup mexido com os dois contadores para trás: compra e conta fixa novas não reaproveitam número que existe"
+  },
+  {
+    "file": "rec/8dbf70696e82.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"rec/8dbf70696e82.dump.json"},
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (4) padrão mudado: volta o padrão do app"
+  },
+  {
+    "file": "rec/8e8c775e61d4.grao",
+    "sidecars": [],
+    "inspect": {"ok":false,"reason":"nao-e-grao"},
+    "import": {"ok":false,"error":"Este arquivo é um banco de dados, mas não foi feito pelo Grão.","codes":["nao-e-grao"]},
+    "source": "tests/main/backup/backup.test.ts > exportar e importar > sqlite de outro programa é recusado"
+  },
+  {
+    "file": "rec/8f564488bf9c.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (valor em texto): recusado com a mensagem, nada muda"
+  },
+  {
+    "file": "rec/8f6993249d56.grao",
+    "sidecars": [],
+    "inspect": {"ok":false,"reason":"corrompido"},
+    "import": {"ok":false,"error":"Este backup está danificado e não pode ser usado. Tente outra cópia.","codes":["corrompido"]},
+    "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup cortado no meio (cópia que não terminou): recusado, nada muda"
+  },
+  {
+    "file": "rec/921f73d9bcc1.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
+      "codes": ["nao-e-grao"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > tabela desconhecida a mais ou coluna a mais: recusado (um backup do Grão não tem nenhuma)"
+  },
+  {
+    "file": "rec/93e2b292347f.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":1,"transactions":12,"accounts":3,"firstDate":"2026-10-01","lastDate":"2026-12-26"}},
+    "import": {
+      "ok": false,
+      "error": "Não foi possível atualizar este backup para esta versão do Grão. Os seus dados atuais não foram alterados.",
+      "codes": ["migracao"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup v1 cuja migração falha no meio: os dados atuais ficam iguais e a cópia de antes de importar existe"
+  },
+  {
+    "file": "rec/981eb7a3016f.grao",
+    "sidecars": [],
+    "inspect": {"ok":false,"reason":"versao-mais-nova"},
+    "import": {
+      "ok": false,
+      "error": "Este backup foi feito numa versão mais nova do Grão. Atualize o app para abrir.",
+      "codes": ["versao-mais-nova"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup feito numa versão mais nova (um v2 de verdade carimbado como 3): mensagem clara, nada muda"
+  },
+  {
+    "file": "rec/9bbef9c76cc0.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":38,"accounts":4,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {"ok":true,"dump":"rec/9bbef9c76cc0.dump.json"},
+    "source": "tests/main/backup/backup.test.ts > backup da versão 2 (cartões, parcelas e contas fixas) > o backup leva a versão do esquema"
+  },
+  {
+    "file": "rec/a41404efe53c.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-02-30","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (data que não existe no calendário): recusado com a mensagem, nada muda"
+  },
+  {
+    "file": "rec/a55b176e401c.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > arquivo estragado com parcela 30 de 99 (o esquema dele não recusa mais): recusado com a mensagem"
+  },
+  {
+    "file": "rec/a9f18ae70df2.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -492,25 +571,7 @@
     "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com um gatilho a mais é recusado e os dados atuais ficam iguais"
   },
   {
-    "file": "rec/8e8c775e61d4.grao",
-    "sidecars": [],
-    "inspect": {"ok":false,"reason":"nao-e-grao"},
-    "import": {"ok":false,"error":"Este arquivo é um banco de dados, mas não foi feito pelo Grão.","codes":["nao-e-grao"]},
-    "source": "tests/main/backup/backup.test.ts > exportar e importar > sqlite de outro programa é recusado"
-  },
-  {
-    "file": "rec/959f530daa9d.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > arquivo estragado com cobrança pendente no cartão (o esquema dele não recusa mais): recusado com a mensagem"
-  },
-  {
-    "file": "rec/9a67d3b37a3c.grao",
+    "file": "rec/aaef9785dc2c.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -518,36 +579,14 @@
       "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
       "codes": ["nao-e-grao"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com uma coluna faltando é recusado e os dados atuais ficam iguais"
+    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com uma visão a mais é recusado e os dados atuais ficam iguais"
   },
   {
-    "file": "rec/aafce8be6d80.grao",
+    "file": "rec/ac2d7f6647b5.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (bytes na descrição): recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/ab18e6e11df1.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":38,"accounts":4,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/ab18e6e11df1.dump.json"},
-    "source": "tests/main/backup/backup.test.ts > backup da versão 2 (cartões, parcelas e contas fixas) > o backup leva a versão do esquema"
-  },
-  {
-    "file": "rec/ad445e6a84b1.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (bytes no nome da conta fixa): recusado com a mensagem, nada muda"
+    "import": {"ok":true,"dump":"rec/ac2d7f6647b5.dump.json"},
+    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > diferença só de espaços ou comentário no texto do esquema: abre e importa"
   },
   {
     "file": "rec/b444f0904bc6.grao",
@@ -561,6 +600,17 @@
     "source": "tests/main/backup/backup.test.ts > exportar e importar > falha depois da cópia de segurança (arquivo não passa na verificação) deixa os dados atuais como estavam"
   },
   {
+    "file": "rec/b5c3da435d74.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > arquivo estragado com cobrança pendente no cartão (o esquema dele não recusa mais): recusado com a mensagem"
+  },
+  {
     "file": "rec/b649dd5059e2.grao",
     "sidecars": [],
     "inspect": {"ok":false,"reason":"versao-mais-nova"},
@@ -570,31 +620,6 @@
       "codes": ["versao-mais-nova"]
     },
     "source": "tests/main/backup/backup.test.ts > exportar e importar > backup de versão mais nova é recusado"
-  },
-  {
-    "file": "rec/b753a3045731.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/b753a3045731.dump.json"},
-    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup v2 de verdade e backup v1 migrado têm a mesma forma do app"
-  },
-  {
-    "file": "rec/b7bf1276696d.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (contas fixas). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > arquivo estragado com data que não existe (o esquema dele não recusa mais): recusado com a mensagem"
-  },
-  {
-    "file": "rec/b91e001edf15.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/b91e001edf15.dump.json"},
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (2) CHECK tirado e só linhas válidas: importa e o banco volta a ter o CHECK"
   },
   {
     "file": "rec/c7a7142bc965.grao",
@@ -615,26 +640,33 @@
     "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > arquivo que não é um backup do Grão (texto, outro SQLite): recusado, nada muda"
   },
   {
-    "file": "rec/cd277fa8e09b.grao",
+    "file": "rec/cceb8484bf1b.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":3,"accounts":1,"firstDate":"2026-12-01","lastDate":"2027-02-01"}},
+    "import": {"ok":true,"dump":"rec/cceb8484bf1b.dump.json"},
+    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > banco feito por uma versão de desenvolvimento com outro texto na migração 2 (cf61eab) > o backup dessa versão é importado e sai com as restrições de hoje (o esquema do app, texto igual)"
+  },
+  {
+    "file": "rec/d42a607826df.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
       "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
       "codes": ["dados-ilegiveis"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (valor quebrado): recusado com a mensagem, nada muda"
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > limite negativo num cartão: recusado com a mensagem"
   },
   {
-    "file": "rec/ce6539cf02da.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":1,"transactions":12,"accounts":3,"firstDate":"2026-10-01","lastDate":"2026-12-26"}},
+    "file": "rec/d78bfe45f367.grao",
+    "sidecars": ["rec/d78bfe45f367.grao-wal"],
+    "inspect": {"ok":false,"reason":"incompleto"},
     "import": {
       "ok": false,
-      "error": "Não foi possível atualizar este backup para esta versão do Grão. Os seus dados atuais não foram alterados.",
-      "codes": ["migracao"]
+      "error": "Este arquivo é uma cópia direta do banco de outro computador, feita com o Grão aberto, e pode estar sem as últimas mudanças. No outro computador, use Configurações › Backup › Exportar backup e importe o arquivo .grao.",
+      "codes": ["incompleto"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > arquivos que não podem entrar: recusados sem tocar nos dados atuais > backup v1 cuja migração falha no meio: os dados atuais ficam iguais e a cópia de antes de importar existe"
+    "source": "tests/main/backup/backup.test.ts > arquivos de outras origens > cópia crua de um banco aberto (com -wal ao lado) é recusada como incompleta; o .grao exportado não"
   },
   {
     "file": "rec/d8b49c309f2e.grao",
@@ -644,26 +676,11 @@
     "source": "tests/main/backup/backup.test.ts > exportar e importar > importar guarda cópia de segurança do estado anterior"
   },
   {
-    "file": "rec/da281697c3d6.grao",
+    "file": "rec/de1f50505492.grao",
     "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este backup tem dados que o Grão não consegue ler (lançamentos). Os seus dados atuais não foram alterados.",
-      "codes": ["dados-ilegiveis"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (fatura movida = 3): recusado com a mensagem, nada muda"
-  },
-  {
-    "file": "rec/e7256356b8af.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {
-      "ok": false,
-      "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
-      "codes": ["nao-e-grao"]
-    },
-    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > tabela desconhecida a mais ou coluna a mais: recusado (um backup do Grão não tem nenhuma)"
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":3,"accounts":1,"firstDate":"2026-11-28","lastDate":"2026-12-05"}},
+    "import": {"ok":true,"dump":"rec/de1f50505492.dump.json"},
+    "source": "tests/main/backup/backup.test.ts > exportar e importar > ida e volta: exportar, importar em banco vazio, dados iguais"
   },
   {
     "file": "rec/e772d394d414.grao",
@@ -673,28 +690,7 @@
     "source": "tests/main/backup/backup.test.ts > exportar e importar > backup de versão antiga é migrado ao importar"
   },
   {
-    "file": "rec/e997eb4112c7.grao",
-    "sidecars": ["rec/e997eb4112c7.grao-wal"],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":3,"accounts":1,"firstDate":"2026-11-28","lastDate":"2026-12-05"}},
-    "import": {"ok":true,"dump":"rec/e997eb4112c7.dump.json"},
-    "source": "tests/main/backup/backup.test.ts > arquivos de outras origens > cópia crua de um banco aberto (com -wal ao lado) é recusada como incompleta; o .grao exportado não"
-  },
-  {
-    "file": "rec/f29365dc5293.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":38,"accounts":4,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
-    "import": {"ok":true,"dump":"rec/f29365dc5293.dump.json"},
-    "source": "tests/main/backup/backup.test.ts > backup da versão 2 (cartões, parcelas e contas fixas) > backup mexido com os dois contadores para trás: compra e conta fixa novas não reaproveitam número que existe"
-  },
-  {
-    "file": "rec/f6f1a4539c12.grao",
-    "sidecars": [],
-    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":3,"accounts":1,"firstDate":"2026-11-28","lastDate":"2026-12-05"}},
-    "import": {"ok":true,"dump":"rec/f6f1a4539c12.dump.json"},
-    "source": "tests/main/backup/backup.test.ts > exportar e importar > ida e volta: exportar, importar em banco vazio, dados iguais"
-  },
-  {
-    "file": "rec/fc0d2d2ba46b.grao",
+    "file": "rec/ec0a7e2422c3.grao",
     "sidecars": [],
     "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
     "import": {
@@ -702,6 +698,39 @@
       "error": "Este arquivo não é um backup válido do Grão: ele tem o carimbo do Grão, mas não a forma dos dados que o Grão grava. Os seus dados atuais não foram alterados.",
       "codes": ["nao-e-grao"]
     },
-    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > backup com uma visão a mais é recusado e os dados atuais ficam iguais"
+    "source": "tests/main/backup/backup-v1.test.ts > forma do banco: carimbo e versão do Grão não bastam > gatilho com nome \"sqlite_\" posto pelo writable_schema: o backup é recusado e os dados atuais ficam iguais"
+  },
+  {
+    "file": "rec/ec5437e7dc17.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (três níveis de categoria): recusado com a mensagem, nada muda"
+  },
+  {
+    "file": "rec/ef36c229cce5.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (categorias). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > coluna fora do tipo declarado (categoria mãe de si mesma): recusado com a mensagem, nada muda"
+  },
+  {
+    "file": "rec/f820f932d000.grao",
+    "sidecars": [],
+    "inspect": {"ok":true,"info":{"schemaVersion":2,"transactions":35,"accounts":3,"firstDate":"2026-09-01","lastDate":"2027-01-20"}},
+    "import": {
+      "ok": false,
+      "error": "Este backup tem dados que o Grão não consegue ler (cartões). Os seus dados atuais não foram alterados.",
+      "codes": ["dados-ilegiveis"]
+    },
+    "source": "tests/main/backup/backup-v1.test.ts > importar os dados, não o esquema: o arquivo mexido sai com as regras de hoje > (2) CHECK tirado e uma linha que ele recusava: recusado com a mensagem, nada muda"
   }
 ]
