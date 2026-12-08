@@ -75,8 +75,8 @@ const SEED = `(async () => {
   must(await g.cards.pay({ cardId: azul, invoiceId: geladeira.invoiceId, accountId: inter, amountCents: 50000, date: today }), 'pagamento adiantado')
   // Verde: só um estorno na aberta (nenhuma compra): a fatura aberta mostra "Crédito de R$ 120,00".
   const verde = await card('Verde', 200000, 10, 20, nubank, null)
-  const cats2 = cats.find((c) => c.kind === 'receita')
-  await tx({ kind: 'receita', date: today, amountCents: 12000, cardId: verde, categoryId: cats2 ? cats2.id : null, description: 'Estorno da loja' })
+  // Estorno no cartão leva a categoria do gasto que ele abate.
+  await tx({ kind: 'receita', date: today, amountCents: 12000, cardId: verde, categoryId: cat('Compras'), description: 'Estorno da loja' })
   // Hoje: uma transferência (o painel do dia mostra o grupo das transferências e pagamentos de fatura).
   await tx({ kind: 'transferencia', date: today, amountCents: 30000, accountId: nubank, destAccountId: reserva, description: 'Guardar para a viagem' })
   // Pendentes: vencido, de hoje, futuros e uma receita.
@@ -98,6 +98,9 @@ const SEED = `(async () => {
   const curso = await fixed({ description: 'Curso de inglês', amountCents: 32000, categoryId: cat('Educação'), startDate: on(-3, 8), auto: true })
   must(await g.recurrences.end(curso.id, on(0, Math.max(1, d.getDate() - 1))), 'encerrar')
   await fixed({ kind: 'receita', description: 'Aluguel do quarto', amountCents: 90000, categoryId: cat('Aluguel recebido', 'receita'), startDate: on(-1, 28) })
+  // Uma transferência que se repete (todo mês, sozinha) e uma conta semanal (para "mudar o dia" de uma que não é mensal).
+  await fixed({ kind: 'transferencia', description: 'Guardar todo mês', amountCents: 40000, destAccountId: reserva, startDate: on(-1, 15), auto: true })
+  await fixed({ description: 'Diarista', amountCents: 15000, categoryId: cat('Casa'), unit: 'semana', startDate: on(-1, 3), auto: true })
   return 'ok: ' + (n + 30) + ' lançamentos'
 })().catch((e) => ({ error: String(e && e.message || e) }))`
 
@@ -149,7 +152,10 @@ const AUDIT2 = `(() => {
     }
     if (hidden) continue
     // A caixa visível: o texto recortado por todo pai que corta (o próprio elemento com reticências inclusive).
+    // Reticências só aparecem num bloco: num flex ou grid (um "onde" com a arte e o nome) o texto é cortado seco.
     const v = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+    const flexBox = /flex|grid/.test(cs.display)
+    const ellipsis = cs.textOverflow === 'ellipsis' && !flexBox
     let cutBy = null
     for (let a = el; a && a !== document.body; a = a.parentElement) {
       const s = getComputedStyle(a)
@@ -159,14 +165,14 @@ const AUDIT2 = `(() => {
       if (!clipX && !clipY) continue
       const b = a.getBoundingClientRect()
       const cut = (clipX && (v.left < b.left - 1 || v.right > b.right + 1)) || (clipY && (v.top < b.top - 1 || v.bottom > b.bottom + 1))
-      if (cut && !cutBy && a !== el && cs.textOverflow !== 'ellipsis') {
+      if (cut && !cutBy && !ellipsis && (a !== el || flexBox)) {
         const outsideAll = v.right <= b.left || v.left >= b.right || v.bottom <= b.top || v.top >= b.bottom
         if (!outsideAll) cutBy = a
       }
       if (clipX) { v.left = Math.max(v.left, b.left); v.right = Math.min(v.right, b.right) }
       if (clipY) { v.top = Math.max(v.top, b.top); v.bottom = Math.min(v.bottom, b.bottom) }
     }
-    if (cutBy) out.push('vazando da borda: ' + text.slice(0, 50))
+    if (cutBy) out.push((cutBy === el ? 'cortado sem reticências (flex): ' : 'vazando da borda: ') + text.slice(0, 50))
     // A área que rola em que o texto está: texto rolado por baixo de um rodapé fixo (gaveta, modal) não é defeito.
     let scroller = null
     for (let a = el.parentElement; a; a = a.parentElement) {
@@ -328,7 +334,7 @@ async function allScreens(win: BrowserWindow, dir: string, data: 'cheio' | 'vazi
     await wait(800)
     await t.fill('[role="dialog"] input[inputmode="decimal"]', '3.000,00')
     await wait(500)
-    await expect('frase do pagamento a mais', `[...document.querySelectorAll('[role="dialog"] p')].some((p) => p.textContent.includes('já abate'))`)
+    await expect('frase do pagamento a mais', `[...document.querySelectorAll('[role="dialog"] p')].some((p) => p.textContent.includes('abate as parcelas'))`)
     await shot(name('cartao-pagar-mais'), 500)
     await escape()
     await clickText('main button', 'Cartões')
@@ -342,8 +348,19 @@ async function allScreens(win: BrowserWindow, dir: string, data: 'cheio' | 'vazi
     await shot(name('cartao-verde'), 1200)
     await nav('Contas fixas')
     await shot(name('recorrentes'), 1200)
+    await expect('transferência na lista', `(() => {
+      const el = document.querySelector('main section[aria-label="Entradas e transferências"]')
+      if (!el || !el.textContent.includes('Guardar todo mês') || !el.textContent.includes('Nubank → Reserva')) return false
+      el.scrollIntoView({ block: 'center' })
+      return true
+    })()`)
+    await shot(name('recorrentes-transferencias'), 600)
+    await js(`document.querySelector('main')?.closest('[class*="scroll"]')?.scrollTo(0, 0)`)
     await clickText('main button', 'Nova conta fixa')
     await shot(name('recorrentes-form'), 800)
+    await clickText('[role="dialog"] [role="radio"]', 'Transferência')
+    await expect('formulário da transferência', `[...document.querySelectorAll('[role="dialog"] span')].some((e) => e.textContent.trim() === 'Para a conta')`)
+    await shot(name('recorrentes-form-transferencia'), 600)
     await escape()
     await js(`[...document.querySelectorAll('main li button')].find((b) => b.textContent.trim() === 'Internet')?.click()`)
     await shot(name('recorrentes-detalhe'), 900)
@@ -363,6 +380,8 @@ async function allScreens(win: BrowserWindow, dir: string, data: 'cheio' | 'vazi
     await each((w) => pass(state === 'open' ? '' : '-fechado', w))
   }
   if (data === 'cheio') {
+    await moveSentences(win, dir, t, audit)
+    await refundFigures(win, dir, t, audit)
     await js(`window.grao.settings.set('reduzirMovimento', 'true')`)
     await sidebar('open')
     await each((w) => pass('-reduzido', w))
@@ -379,6 +398,120 @@ async function allScreens(win: BrowserWindow, dir: string, data: 'cheio' | 'vazi
   writeFileSync(join(dir, `c-16-${data}-auditoria.json`), JSON.stringify({ repeated, problems: Object.fromEntries(problems) }, null, 2))
   log(`auditoria: ${hashes.size} capturas, ${repeated.length} grupos repetidos, ${problems.length} com achados`)
   if (repeated.length > 0) throw new Error(`capturas idênticas de telas diferentes: ${JSON.stringify(repeated)}`)
+}
+
+type Tools = ReturnType<typeof tools>
+
+/**
+ * "Mudar o dia": em cada caso que os dados semeados permitem com a data de hoje, abre o formulário, escolhe o dia
+ * (e a opção, quando há), lê a frase do que salvar vai fazer e captura (a 1280). As frases vão para
+ * `c-16-mudar-o-dia.json`. Nada é salvo.
+ */
+async function moveSentences(win: BrowserWindow, dir: string, t: Tools, audit: Record<string, string[]>): Promise<void> {
+  const { js, log, key, fillLabel, fill } = t
+  const { clickText, expect } = strict(js)
+  t.size(1280, 820)
+  await wait(400)
+  const out: Record<string, unknown> = {}
+  const read = () => js<{ note: string | null; radios: string[] }>(`(() => {
+    const d = document.querySelector('[role="dialog"]')
+    return { note: d?.querySelector('[role="note"]')?.textContent ?? null, radios: [...(d?.querySelectorAll('[role="radio"][aria-checked]') ?? [])].filter((r) => r.closest('[role="radiogroup"][aria-label^="Cobrança"]')).map((r) => r.textContent) }
+  })()`)
+  const branch = async (id: string, bill: string, day: string, after?: () => Promise<void>) => {
+    await js(`[...document.querySelectorAll('[aria-label="Contas fixas"]')][0]?.click()`)
+    await wait(900)
+    await expect(`abrir ${bill}`, `(() => { const b = [...document.querySelectorAll('main li button')].find((x) => x.textContent.trim() === ${JSON.stringify(bill)}); if (!b) return false; b.click(); return true })()`)
+    await wait(700)
+    await expect(`mudar o dia de ${bill}`, `(() => { const b = [...document.querySelectorAll('[role="dialog"] ul[aria-label="Ações"] button')].find((x) => x.textContent.trim().startsWith('Mudar o dia')); if (!b) return false; b.click(); return true })()`)
+    await wait(700)
+    if (bill === 'Diarista') await clickText('[role="dialog"] [role="radio"]', 'Mensal')
+    await fillLabel('Dia da cobrança', day)
+    await wait(400)
+    if (after) await after()
+    await wait(400)
+    const r = await read()
+    out[id] = { conta: bill, dia: day, ...r }
+    const name = `c-16-mudar-o-dia-${id}-1280`
+    await t.shot(name, 300)
+    audit[name] = (await js<string[]>(AUDIT2, 10000)) ?? ['auditoria falhou']
+    log(id, JSON.stringify(r))
+    key('Escape')
+    await wait(500)
+    key('Escape')
+    await wait(500)
+  }
+  // Internet (dia 20, pendente para confirmar): dia 25 cabe no mês que ela ainda ia cobrar.
+  await branch('mensal-normal', 'Internet', '25')
+  // Dia 5 já passou em dezembro: a pergunta do mês; cobrar dezembro (padrão) e começar no mês seguinte.
+  await branch('mes-passado-cobrar', 'Internet', '5')
+  await branch('mes-passado-depois', 'Internet', '5', () => clickText('[role="dialog"] [role="radio"]', 'Começar em'))
+  // Academia (dia 5, automática, valor novo marcado): a mudança de valor passa para a nova.
+  await branch('valor-marcado', 'Academia', '20')
+  // Escolhida à mão no mês que a antiga já cobrou: aviso do mês com duas cobranças.
+  await branch('mesmo-mes-duas-vezes', 'Academia', '20', async () => {
+    const d = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    await fill('[role="dialog"] input[type="date"]', `${d.getFullYear()}-${pad(d.getMonth() + 1)}-20`)
+  })
+  // No cartão, numa fatura que já fechou: "esta cobrança".
+  await branch('cartao-fatura-fechada', 'Streaming', '2')
+  // Semanal para todo mês: a antiga cobra até hoje, a nova começa depois de hoje.
+  await branch('semanal-para-mensal', 'Diarista', '5')
+  writeFileSync(join(dir, 'c-16-mudar-o-dia.json'), JSON.stringify(out, null, 2))
+}
+
+/**
+ * Estorno no cartão: os números do mês antes e depois de uma compra de R$ 100,00 e o estorno dela no mesmo dia
+ * (Entradas, Saídas, a categoria, "Sobrou" e o total do dia), em `c-16-estorno.json`, com a captura do Início e do
+ * dia no calendário depois.
+ */
+async function refundFigures(win: BrowserWindow, dir: string, t: Tools, audit: Record<string, string[]>): Promise<void> {
+  const { js, log } = t
+  t.size(1280, 820)
+  await wait(400)
+  const figures = `(async () => {
+    const pad = (n) => String(n).padStart(2, '0')
+    const d = new Date()
+    const today = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+    const dash = await window.grao.dashboard.get('mes', today)
+    const cats = await window.grao.categories.list()
+    const mercado = cats.find((c) => c.name === 'Mercado' && c.kind === 'despesa')
+    const days = (await window.grao.calendar.get(today, today, { days: true })).filter((i) => i.type === 'dia')
+    return {
+      entradas: dash.incomeCents, saidas: dash.expenseCents, sobrou: dash.incomeCents - dash.expenseCents,
+      mercado: (dash.byCategory.find((c) => c.categoryId === (mercado.parentId ?? mercado.id)) || {}).cents ?? 0,
+      saldoTotal: dash.totalCents, devido: dash.cardsOwedCents, dia: days[0] ?? null
+    }
+  })()`
+  const before = await js(figures, 30000)
+  const made = await js(`(async () => {
+    const g = window.grao
+    const must = (r, what) => { if (!r || !r.ok) throw new Error(what + ': ' + JSON.stringify(r)); return r.value }
+    const pad = (n) => String(n).padStart(2, '0')
+    const d = new Date()
+    const today = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+    const cards = await g.cards.list()
+    const roxinho = cards.find((c) => c.name === 'Roxinho').id
+    const mercado = (await g.categories.list()).find((c) => c.name === 'Mercado' && c.kind === 'despesa').id
+    const base = { status: 'pago', date: today, amountCents: 10000, accountId: null, cardId: roxinho, destAccountId: null, categoryId: mercado, notes: '', tags: [] }
+    must(await g.transactions.create({ ...base, kind: 'despesa', description: 'Compra devolvida' }), 'compra')
+    must(await g.transactions.create({ ...base, kind: 'receita', description: 'Estorno da compra devolvida' }), 'estorno')
+    return 'ok'
+  })().catch((e) => ({ error: String(e && e.message || e) }))`, 30000)
+  const after = await js(figures, 30000)
+  writeFileSync(join(dir, 'c-16-estorno.json'), JSON.stringify({ before, made, after }, null, 2))
+  log('estorno:', JSON.stringify({ before, after }))
+  await js(`document.querySelector('[aria-label="Início"]')?.click()`)
+  await wait(1400)
+  await t.shot('c-16-estorno-inicio-1280', 600)
+  audit['c-16-estorno-inicio-1280'] = (await js<string[]>(AUDIT2, 10000)) ?? ['auditoria falhou']
+  await js(`document.querySelector('[aria-label="Calendário"]')?.click()`)
+  await wait(1000)
+  await js(`(() => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); document.querySelector('[role="grid"] [data-date="' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '"]')?.click() })()`)
+  await t.shot('c-16-estorno-dia-1280', 900)
+  audit['c-16-estorno-dia-1280'] = (await js<string[]>(AUDIT2, 10000)) ?? ['auditoria falhou']
+  t.key('Escape')
+  await wait(500)
 }
 
 /**
@@ -452,15 +585,16 @@ async function reducedMotionCheck(win: BrowserWindow, dir: string): Promise<void
   // Aviso (marcar como pago e desfazer): sem deslizar.
   await clickLabel('Lançamentos')
   await wait(800)
+  // Passo obrigatório: sem um pendente para marcar, o roteiro para (nunca passa sem conferir o aviso).
   const toast = await js<boolean>(`(() => { const b = document.querySelector('main button[aria-label="Marcar como pago"]'); if (!b) return false; b.click(); return true })()`)
-  if (toast) {
-    await wait(500)
-    await js(`[...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent.trim() === 'Confirmar')?.click()`)
-    await wait(30)
-    report.toast = await twice('[role="status"] > *')
-    await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Desfazer')?.click()`)
-    await wait(600)
-  }
+  if (toast !== true) throw new Error('movimento reduzido: nenhum "Marcar como pago" na lista para conferir o aviso')
+  await wait(500)
+  const confirmed = await js<boolean>(`(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent.trim() === 'Confirmar'); if (!b) return false; b.click(); return true })()`)
+  if (confirmed !== true) throw new Error('movimento reduzido: o diálogo de marcar como pago não abriu')
+  await wait(30)
+  report.toast = await twice('[role="status"] > *')
+  await js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Desfazer')?.click()`)
+  await wait(600)
   const pair = (x: unknown): [Sample, Sample] => {
     const p = x as { first: Sample; later: Sample } | undefined
     return [p?.first, p?.later]
@@ -471,7 +605,7 @@ async function reducedMotionCheck(win: BrowserWindow, dir: string): Promise<void
     modal: still(...pair(report.modal)),
     month: still(...pair(report.month)),
     sidebar: w1 === w2 && w1 !== w0,
-    toast: !toast || still(...pair(report.toast))
+    toast: still(...pair(report.toast))
   }
   writeFileSync(join(dir, 'c-16-movimento-reduzido.json'), JSON.stringify({ ok, report }, null, 2))
   log('movimento reduzido:', JSON.stringify(ok))
