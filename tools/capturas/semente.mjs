@@ -1,6 +1,7 @@
 // Os dados de demonstração das capturas: inventados, gravados pelos canais de verdade (os mesmos que a tela usa),
 // num banco descartável. Três contas, dois cartões (um com a fatura paga e outro com uma fechada a pagar, os dois com
-// a fatura aberta), uma compra parcelada, quatro contas fixas e uns quarenta lançamentos dos dois últimos meses.
+// a fatura aberta), uma compra parcelada, cinco contas fixas (uma delas um empréstimo em 3 vezes) e uns quarenta
+// lançamentos dos dois últimos meses.
 // Nenhuma pessoa de verdade; lugares genéricos ("Mercado", "Farmácia").
 //
 // As datas são relativas ao "agora" parado das capturas: `dia(-2, 7)` é o dia 7 de dois meses antes.
@@ -138,6 +139,15 @@ export async function seed(call, now) {
   await fixed('Internet', 119.9, 15, corrente, 'Internet e telefone', true)
   const academia = await fixed('Academia', 99.9, Math.min(today, 28), corrente, 'Academia', false)
   await fixed('Streaming', 44.9, 20, azul, 'Assinaturas', true)
+
+  // Um empréstimo em 3 vezes (conta fixa com prazo): a 1ª no mês passado (já paga), a 2ª neste mês, ainda pela
+  // frente, e a 3ª no mês que vem. A data final é a da 3ª, como o formulário manda ("Até quando" → 3 vezes).
+  const loanDay = Math.min(today + 12, 28)
+  await ok('grao:recurrences.create', {
+    kind: 'despesa', accountId: corrente.account, cardId: null, destAccountId: null, categoryId: cat('Outros'),
+    description: 'Empréstimo', notes: '', unit: 'mes', every: 1, startDate: dia(-1, loanDay), endDate: dia(1, loanDay),
+    auto: true, amountCents: reais(450)
+  })
 
   // As cobranças que já venceram foram pagas na data; a da academia de hoje fica pendente.
   const { rows: pending } = await call('grao:transactions.list', { status: 'pendente', limit: 100 })

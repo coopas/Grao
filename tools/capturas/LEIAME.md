@@ -11,7 +11,8 @@
 3. Uma pasta descartável `grao-capturas-*` na pasta temporária do sistema. O servidor recusa qualquer outra pasta
    (fora da temporária, com outro nome ou com algo dentro): a pasta de dados de verdade nunca é aberta.
 4. `semente.mjs` grava os dados de demonstração pelos canais de verdade (os mesmos que a tela usa): três contas,
-   dois cartões, uma compra parcelada, quatro contas fixas e uns quarenta lançamentos inventados.
+   dois cartões, uma compra parcelada, cinco contas fixas (uma delas um empréstimo em 3 vezes) e uns quarenta
+   lançamentos inventados.
 5. Um Chromium sem cabeça (`navegador.mjs`, protocolo de depuração por cano, sem janela em momento nenhum) abre a
    página com um `window.grao` de mesma forma que `src/bridge/tauri.ts` (gerado de `src/bridge/channels.json`), que
    repassa cada chamada ao servidor. Os cliques no menu são sintéticos, dentro da página: nada de teclado ou mouse
