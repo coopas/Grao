@@ -122,6 +122,25 @@ function Happened({ date, total, accounts, categories, cards, invoices, onOpen, 
   if (list.isSuccess && list.rows.length === 0) {
     return alone ? <p className={styles.quiet}>Nada foi lançado neste dia.</p> : null
   }
+  // Transferências e pagamentos de fatura não entram nos gastos nem no recebido do dia: ficam à parte.
+  const counted = list.rows.filter((tx) => tx.kind !== 'transferencia')
+  const moves = list.rows.filter((tx) => tx.kind === 'transferencia')
+  const rows = (txs: Transaction[]) => (
+    <ul className={styles.rows}>
+      {txs.map((tx) => (
+        <TransactionRow
+          key={tx.id}
+          tx={tx}
+          accounts={accountMap}
+          categories={categories}
+          actions={rowActions}
+          cards={cardMap}
+          invoices={invoiceMap}
+          note={tx.recurrence ? 'conta fixa' : undefined}
+        />
+      ))}
+    </ul>
+  )
   return (
     <section className={styles.happened} aria-label="O que aconteceu neste dia">
       <header className={styles.happenedHead}>
@@ -141,20 +160,15 @@ function Happened({ date, total, accounts, categories, cards, invoices, onOpen, 
           </button>
         </p>
       ) : (
-        <ul className={styles.rows}>
-          {list.rows.map((tx) => (
-            <TransactionRow
-              key={tx.id}
-              tx={tx}
-              accounts={accountMap}
-              categories={categories}
-              actions={rowActions}
-              cards={cardMap}
-              invoices={invoiceMap}
-              note={tx.recurrence ? 'conta fixa' : undefined}
-            />
-          ))}
-        </ul>
+        <>
+          {counted.length > 0 && rows(counted)}
+          {moves.length > 0 && (
+            <section className={styles.moves} aria-label="Transferências e pagamentos de fatura">
+              <h4 className={styles.movesTitle}>Transferências e pagamentos de fatura (não entram nos gastos)</h4>
+              {rows(moves)}
+            </section>
+          )}
+        </>
       )}
     </section>
   )

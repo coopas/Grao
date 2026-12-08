@@ -1,4 +1,5 @@
 import type { ISODate } from '@shared/dates'
+import { formatBRL } from '@shared/money'
 import type { CreditAllocation, InvoiceView, MonthKey } from '@shared/types'
 import { invoiceName, invoiceRole, type InvoiceRole } from './invoiceText'
 
@@ -46,6 +47,31 @@ function group(list: CreditAllocation[], key: (a: CreditAllocation) => string): 
     else out.set(k, { first: a, cents: a.cents })
   }
   return [...out.values()]
+}
+
+/** O verbo da sobra que já foi para uma fatura seguinte (no extrato e no modal de pagar). */
+const ABATES = 'já abate'
+
+/**
+ * Para onde vai um pagamento além do que vence agora, pela mesma regra das faturas (dívida mais antiga
+ * primeiro): as faturas depois da aberta, cada uma até o que ela ainda deve, e o resto vira crédito. Em
+ * palavras: ", que já abate a fatura de março", " de crédito para as próximas compras", ou a lista
+ * (": R$ 200,00 já abate a fatura de fevereiro e R$ 100,00 fica de crédito para as próximas compras").
+ */
+export function excessWords(extra: number, all: InvoiceView[], openMonth: MonthKey, today: ISODate): string {
+  let left = extra
+  const parts: { cents: number; text: string }[] = []
+  for (const v of [...all].sort((a, b) => (a.closeMonth < b.closeMonth ? -1 : 1))) {
+    if (left <= 0) break
+    if (v.closeMonth <= openMonth || v.ownRemainingCents <= 0) continue
+    const take = Math.min(left, v.ownRemainingCents)
+    parts.push({ cents: take, text: `${ABATES} a ${invoiceName(v, today)}` })
+    left -= take
+  }
+  if (parts.length === 0) return ' de crédito para as próximas compras'
+  if (left === 0 && parts.length === 1) return `, que ${parts[0].text}`
+  if (left > 0) parts.push({ cents: left, text: 'fica de crédito para as próximas compras' })
+  return `: ${joinNames(parts.map((p) => `${formatBRL(p.cents)} ${p.text}`))}`
 }
 
 const joinNames = (names: string[]) =>
@@ -117,8 +143,8 @@ export function invoiceStatement(inv: InvoiceView, all: InvoiceView[], openMonth
       const future = invoiceRole(byMonth.get(first.toMonth) ?? inv, all, openMonth) === 'prevista'
       sentLines.push({
         key: `para-${first.toMonth}-${first.kind}`,
-        label: `Sobra que ${future ? 'já abate' : 'abateu'} a ${name(first.toMonth)}`,
-        sub: 'o pagamento passou do total desta fatura',
+        label: `Sobra que ${future ? ABATES : 'abateu'} a ${name(first.toMonth)}`,
+        sub: 'o pagamento passou das compras que já contam nesta fatura',
         cents: -cents
       })
     }
@@ -141,11 +167,16 @@ export function invoiceStatement(inv: InvoiceView, all: InvoiceView[], openMonth
 }
 
 function resultOf(role: InvoiceRole, inv: InvoiceView, all: InvoiceView[], today: ISODate, sum: number): Statement['result'] {
+  // Aberta só com crédito (nada a pagar, sem compras que contam): o crédito, não "Até agora R$ 0,00".
+  if (role === 'aberta' && inv.dueCents === 0 && inv.countedPurchasesCents === 0 && inv.unallocatedCents > 0) {
+    return { kind: 'credito', label: 'Crédito', cents: inv.unallocatedCents }
+  }
   if (role === 'aberta') return { kind: 'ate-agora', label: 'Até agora', cents: inv.dueCents }
   if (role === 'prevista') return { kind: 'previsto', label: 'Previsto até agora', cents: inv.ownRemainingCents }
+  // A fechada a pagar que ainda deve (o saldo das anteriores) diz quanto falta, mesmo com as compras dela cobertas.
+  if (role === 'fechada' && inv.dueCents > 0) return { kind: 'falta', label: 'Falta pagar', cents: inv.dueCents }
   // Fechadas: "Paga em" pela data em que as compras dela ficaram cobertas (mesmo com o resto passado adiante).
   if (inv.settledOn) return { kind: 'paga', label: 'Paga', cents: 0, date: inv.settledOn }
-  if (role === 'fechada' && inv.dueCents > 0) return { kind: 'falta', label: 'Falta pagar', cents: inv.dueCents }
   if (role === 'antiga' && inv.ownRemainingCents > 0) {
     const next = (inv.rolledToMonth ? all.find((v) => v.closeMonth === inv.rolledToMonth) : undefined) ??
       all.find((v) => v.closeMonth > inv.closeMonth)

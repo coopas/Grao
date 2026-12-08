@@ -420,6 +420,30 @@ test('dia que passou: "O que aconteceu neste dia" com o total da API e as linhas
   expect(entry.openTransactionEditor).toHaveBeenCalledWith(academia)
 })
 
+test('dia que passou com transferência e pagamento de fatura: à parte, sob um título que diz que não entram nos gastos', async () => {
+  const reserva = tx({ id: 46, kind: 'transferencia', status: 'pago', date: '2026-12-15', amountCents: 50_000, destAccountId: 2, description: 'Reserva' })
+  const pagou = tx({
+    id: 47, kind: 'transferencia', status: 'pago', date: '2026-12-15', amountCents: 20_000, destCardId: 2, invoiceId: 21,
+    description: 'Pagamento da fatura · Roxinho'
+  })
+  PAID.push(reserva, pagou)
+  try {
+    renderScreen()
+    await userEvent.click(await day('15 de dezembro'))
+    const panel = await screen.findByRole('dialog', { name: 'Terça, 15 de dezembro' })
+    const happened = await within(panel).findByRole('region', { name: 'O que aconteceu neste dia' })
+    expect(happened).toHaveTextContent('Gastos R$ 119,00')
+    const moves = await within(happened).findByRole('region', { name: 'Transferências e pagamentos de fatura' })
+    expect(within(moves).getByRole('heading')).toHaveTextContent('Transferências e pagamentos de fatura (não entram nos gastos)')
+    expect(within(moves).getByText('Reserva')).toBeInTheDocument()
+    expect(within(moves).getByText('Pagamento da fatura · Roxinho')).toBeInTheDocument()
+    expect(within(moves).queryByText('Academia')).toBeNull()
+    expect(within(happened).getByText('Academia').closest('section')).not.toBe(moves)
+  } finally {
+    PAID.splice(PAID.indexOf(reserva), 2)
+  }
+})
+
 test('dia vazio: no passado "Nada foi lançado", no futuro "Nada marcado"', async () => {
   renderScreen()
   await userEvent.click(await day('9 de dezembro'))

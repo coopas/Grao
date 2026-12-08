@@ -15,6 +15,7 @@ import { useToast } from '../../ui/Toast'
 import { DateField } from '../transaction-form/DateField'
 import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
 import { dayMonth, invoiceName, invoiceRole, payableInvoices } from './invoiceText'
+import { excessWords } from './statement'
 import styles from './PayInvoice.module.css'
 
 type Field = 'conta' | 'valor' | 'data'
@@ -142,13 +143,15 @@ export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone,
   // Pagando a fechada além do que ela deve: o excedente abate primeiro as compras da aberta (até hoje).
   const absorbed = role === 'fechada' && cents && open ? Math.min(cents, dueNow) - due : 0
   const openName = open ? invoiceName(open, today) : ''
+  // A sobra além do que vence agora segue a regra das faturas: abate as parcelas das seguintes, e só o resto é crédito.
+  const where = extra > 0 ? excessWords(extra, invoices, openMonth, today) : ''
   const overpay =
     absorbed > 0 && extra > 0
-      ? `${formatBRL(absorbed)} abate também as compras da ${openName}, e sobram ${formatBRL(extra)} de crédito para a próxima fatura.`
+      ? `${formatBRL(absorbed)} abate também as compras da ${openName}, e sobram ${formatBRL(extra)}${where}.`
       : absorbed > 0
         ? `${formatBRL(absorbed)} abate também as compras da ${openName}.`
         : extra > 0
-          ? `Vai sobrar ${formatBRL(extra)} de crédito para a próxima fatura.`
+          ? `Vai sobrar ${formatBRL(extra)}${where}.`
           : null
 
   return (

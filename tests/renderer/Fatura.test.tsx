@@ -201,7 +201,7 @@ test('o exemplo do revisor: compra com data futura à parte e a sobra do pagamen
   const sent = j.querySelector('[aria-label="Estornos e pagamentos lançados nesta fatura"]') as HTMLElement
   expect(sent).toHaveTextContent('Estornos e pagamentos lançados nesta fatura− R$ 250,00')
   expect(sent).toHaveTextContent('Usados nesta fatura− R$ 200,00')
-  expect(sent).toHaveTextContent('Sobra que já abate a fatura de fevereiro de 2027o pagamento passou do total desta fatura− R$ 50,00')
+  expect(sent).toHaveTextContent('Sobra que já abate a fatura de fevereiro de 2027o pagamento passou das compras que já contam nesta fatura− R$ 50,00')
   expect(j).not.toHaveTextContent('Fica para depois')
   expect(j).not.toHaveTextContent('Crédito')
   await pick('Fatura de fevereiro de 2027, prevista')
@@ -469,17 +469,46 @@ test('pagar a mais: o excedente abate primeiro as compras da aberta', async () =
   expect(within(dialog).getByText('R$ 100,00 abate também as compras da fatura de janeiro de 2027.')).toBeInTheDocument()
   await typeAmount(dialog, '700,00')
   expect(
-    within(dialog).getByText('R$ 289,90 abate também as compras da fatura de janeiro de 2027, e sobram R$ 110,10 de crédito para a próxima fatura.')
+    within(dialog).getByText('R$ 289,90 abate também as compras da fatura de janeiro de 2027, e sobram R$ 110,10, que já abate a fatura de fevereiro de 2027.')
   ).toBeInTheDocument()
   await typeAmount(dialog, '300,00')
   expect(within(dialog).queryByText(/abate também|crédito/)).toBeNull()
 })
 
-test('pagar a mais sem compras na aberta: o excedente vira crédito', async () => {
+test('pagar a mais sem compras na aberta: o excedente abate as parcelas da prevista e o resto vira crédito', async () => {
   invoices = [{ ...dez, remainingCents: 30_000, dueCents: 30_000 }, { ...jan, purchasesCents: 0, ownRemainingCents: 0, dueCents: 0 }, fev]
   const dialog = await openPay()
   await typeAmount(dialog, '400,00')
-  expect(within(dialog).getByText('Vai sobrar R$ 100,00 de crédito para a próxima fatura.')).toBeInTheDocument()
+  // Fevereiro ainda deve R$ 200,00 em parcelas: o excedente vai para ela (a regra das faturas), não vira crédito.
+  expect(within(dialog).getByText('Vai sobrar R$ 100,00, que já abate a fatura de fevereiro de 2027.')).toBeInTheDocument()
+  await typeAmount(dialog, '600,00')
+  expect(
+    within(dialog).getByText('Vai sobrar R$ 300,00: R$ 200,00 já abate a fatura de fevereiro de 2027 e R$ 100,00 fica de crédito para as próximas compras.')
+  ).toBeInTheDocument()
+})
+
+test('pagar a mais sem nenhuma fatura depois: o excedente vira crédito', async () => {
+  invoices = [{ ...dez, remainingCents: 30_000, dueCents: 30_000 }, { ...jan, purchasesCents: 0, ownRemainingCents: 0, dueCents: 0 }]
+  const dialog = await openPay()
+  await typeAmount(dialog, '400,00')
+  expect(within(dialog).getByText('Vai sobrar R$ 100,00 de crédito para as próximas compras.')).toBeInTheDocument()
+})
+
+test('fechada com o saldo passado e quitado depois, mas ainda devendo: "Falta pagar" vem antes de "Paga em"', () => {
+  const all = [{ ...dez, settledOn: '2026-12-11', dueCents: 10_000, ownRemainingCents: 0 }, jan, fev]
+  expect(invoiceStatement(all[0], all, '2027-01', '2026-12-15').result).toEqual({ kind: 'falta', label: 'Falta pagar', cents: 10_000 })
+})
+
+test('aberta só com crédito: "Crédito de", não "Até agora R$ 0,00"', async () => {
+  const aberta = { ...jan, purchasesCents: 0, countedPurchasesCents: 0, ownRemainingCents: 0, dueCents: 0, paymentsCents: 5_000, unallocatedCents: 5_000,
+    previousCents: 0, totalCents: 0, remainingCents: -5_000 }
+  invoices = [pagaDez, aberta]
+  expect(invoiceStatement(aberta, invoices, '2027-01', '2026-12-15').result).toEqual({ kind: 'credito', label: 'Crédito', cents: 5_000 })
+  rows = []
+  renderDetail(card({ current: aberta, due: null }))
+  const j = await panel('Fatura de janeiro de 2027')
+  expect(j).toHaveTextContent('Crédito deR$ 50,00')
+  expect(j).not.toHaveTextContent('Até agora')
 })
 
 test('conta que fica negativa: a frase diz com quanto', async () => {

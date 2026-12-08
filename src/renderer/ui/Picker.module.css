@@ -7,7 +7,7 @@
   align-items: center;
   gap: var(--s-3);
   width: 100%;
-  height: 48px;
+  height: var(--field-h);
   padding: 0 var(--s-3) 0 var(--s-3);
   border-radius: var(--r-md);
   background: var(--field);
@@ -67,11 +67,11 @@
   transform: rotate(180deg);
 }
 
-/* Lista do campo: abre no fluxo, logo abaixo, empurrando o resto da gaveta.
-   A margem de rolagem deixa a lista inteira acima do rodapé fixo da gaveta. */
+/* Lista do campo: abre no fluxo, logo abaixo, empurrando o resto da gaveta. O corpo da gaveta rola
+   sozinho, acima do rodapé (que não o cobre): a margem de rolagem só deixa um respiro embaixo da lista. */
 .panel {
   margin-top: var(--s-2);
-  scroll-margin-bottom: 104px;
+  scroll-margin-bottom: var(--s-4);
   border-radius: var(--r-md);
   background: var(--pill-solid);
   border: 1px solid var(--card-edge);
