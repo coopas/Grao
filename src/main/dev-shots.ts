@@ -5,6 +5,7 @@ import { runBackupShots } from './dev-shots-backup'
 import { runConfiguracoesShots } from './dev-shots-configuracoes'
 import { runContasShots } from './dev-shots-contas'
 import { runFinalShots } from './dev-shots-final'
+import { runFixShots } from './dev-shots-fix'
 import { runInicioShots } from './dev-shots-inicio'
 import { runLancamentosShots } from './dev-shots-lancamentos'
 
@@ -22,6 +23,7 @@ function within<T>(promise: Promise<T>, ms = 5000): Promise<T | undefined> {
 
 /** Escolhe o roteiro pelo GRAO_SHOTS_FLOW; sem ele, o passeio pela casca. */
 export function runShotFlow(win: BrowserWindow, dir: string, flow: string | undefined): Promise<void> {
+  if (flow === 'tf') return runFixShots(win, dir)
   if (flow === 'configuracoes') return runConfiguracoesShots(win, dir)
   if (flow?.startsWith('backup') || flow?.startsWith('recuperacao')) return runBackupShots(win, dir, flow)
   if (flow?.startsWith('contas')) return runContasShots(win, dir, flow)
