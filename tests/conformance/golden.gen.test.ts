@@ -441,6 +441,116 @@ describe('resumo', () => {
       pushVector({ fn: 'summary.byAgendaOrder', args: [today, items], result: sorted })
     }
   })
+
+  test('empates: spendingByCategory (ordem da primeira aparição) e agenda (tipos no mesmo dia)', () => {
+    const dec = { from: '2026-12-01', to: '2026-12-31' }
+    const spend = (list: [number | null, number][], over: Partial<Transaction> = {}) =>
+      list.map(([categoryId, amountCents], k) => t({ date: `2026-12-${pad(k + 1)}`, categoryId, amountCents, ...over }))
+    // Empate de três, nas seis ordens (Mercado, Lazer e Moradia).
+    const three: [number, number][] = [[3, 1_000], [4, 1_000], [1, 1_000]]
+    for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+      summary.spendingByCategory(spend(order.map((i) => three[i])), cats, dec)
+    }
+    // Mãe que soma a filha empatando com outra: a filha aparece antes da mãe, a mãe antes, a outra antes.
+    summary.spendingByCategory(spend([[2, 600], [1, 400], [3, 1_000]]), cats, dec)
+    summary.spendingByCategory(spend([[3, 1_000], [2, 1_000]]), cats, dec)
+    summary.spendingByCategory(spend([[2, 500], [3, 1_000], [1, 500]]), cats, dec)
+    summary.spendingByCategory(spend([[4, 1_000], [2, 1_000]]), cats, dec)
+    summary.spendingByCategory(spend([[1, 1_000], [2, 1_000], [3, 2_000]]), cats, dec)
+    // Filha órfã (mãe ausente), "Sem categoria" e uma comum, empatadas; e um empate que só aparece depois de somar.
+    summary.spendingByCategory(spend([[99, 700], [6, 700], [3, 700]]), cats, dec)
+    summary.spendingByCategory(spend([[6, 700], [null, 700], [99, 700]]), cats, dec)
+    summary.spendingByCategory(spend([[3, 500], [4, 1_000], [3, 500]]), cats, dec)
+    summary.spendingByCategory(spend([[4, 300], [3, 1_000], [4, 700], [1, 1_000]]), cats, dec)
+    // Só estornos no cartão, empatados abaixo de zero.
+    summary.spendingByCategory(spend([[3, 500], [4, 500], [1, 500]], { kind: 'receita', accountId: null, cardId: 1, invoiceId: 1 }), cats, dec)
+
+    // Agenda: no mesmo dia, lançamentos, faturas e previstas (e dentro de cada tipo, pela chave), em qualquer ordem de entrada.
+    const invoiceOf = (id: number, cardId: number, cardName: string) => cards.invoiceViews(
+      [{ id, cardId, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20' },
+        { id: id + 100, cardId, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-20' }],
+      [{ invoiceId: id, purchasesCents: 5_000, creditsCents: 0, paymentsCents: 0 }], '2026-12-12', []
+    ).map((v) => ({ ...v, cardName }))
+    const faturas = [...invoiceOf(7, 2, 'Visa'), ...invoiceOf(5, 1, 'Nubank')]
+    const pend = [t({ status: 'pendente', date: '2026-12-20', amountCents: 1_100 }), t({ status: 'pendente', date: '2026-12-20', amountCents: 1_200 })]
+    const prev = [
+      view({ id: 12, description: 'Mesmo dia B', startDate: '2026-11-20', generatedThrough: '2026-12-08', amounts: [{ fromDate: '2026-11-20', amountCents: 2_200 }] }),
+      view({ id: 11, description: 'Mesmo dia A', startDate: '2026-11-20', generatedThrough: '2026-12-08', amounts: [{ fromDate: '2026-11-20', amountCents: 2_100 }] })
+    ]
+    for (const today of ['2026-12-12', '2026-12-20', '2026-12-21']) {
+      for (const flip of [false, true]) {
+        const order = <T,>(xs: T[]) => (flip ? [...xs].reverse() : xs)
+        for (const limit of [1, 2, 3, 4, 5, 6, 100]) {
+          summary.agenda({ txs: order(pend), recurrences: order(prev), invoices: order(faturas), today, days: 30, limit })
+        }
+      }
+    }
+  })
+})
+
+describe('faturas: empates de abatimento e ids repetidos', () => {
+  const nov: Invoice = { id: 10, cardId: 1, closeMonth: '2026-11', closingDate: '2026-11-10', dueDate: '2026-11-20' }
+  const decInv: Invoice = { id: 11, cardId: 1, closeMonth: '2026-12', closingDate: '2026-12-10', dueDate: '2026-12-20' }
+  const jan: Invoice = { id: 12, cardId: 1, closeMonth: '2027-01', closingDate: '2027-01-10', dueDate: '2027-01-20' }
+  const card: Card = { id: 1, name: 'Cartão', limitCents: 50_000, closingDay: 10, dueDay: 20, payAccountId: null, artKey: null, archived: false }
+  const today = '2026-12-12'
+
+  test('abatimento sem id no mesmo dia que o pagamento da prévia, e ids que faltam entre ids', () => {
+    const invoices = [nov, decInv, jan]
+    const sums: InvoiceSums[] = [
+      { invoiceId: 10, purchasesCents: 1_000, creditsCents: 300, paymentsCents: 600 },
+      { invoiceId: 11, purchasesCents: 2_000, creditsCents: 0, paymentsCents: 900 }
+    ]
+    const pay = (invoiceId: number, cents: number, id?: number): InvoiceCredit =>
+      ({ invoiceId, kind: 'pagamento', date: '2026-12-11', cents, ...(id === undefined ? {} : { id }) })
+    const est = (invoiceId: number, cents: number, id?: number): InvoiceCredit =>
+      ({ invoiceId, kind: 'estorno', date: '2026-12-11', cents, ...(id === undefined ? {} : { id }) })
+    const lists: InvoiceCredit[][] = [
+      [pay(10, 600)], [pay(10, 600, 0)], [pay(10, 600, Number.MAX_SAFE_INTEGER)], [pay(10, 600, 5)],
+      [pay(11, 900, 7), pay(11, 900), pay(11, 900, 3)].map((c, k) => ({ ...c, cents: 300 * (k + 1) })),
+      [pay(10, 600, 9), pay(11, 900)], [pay(11, 900), pay(10, 600, 9)],
+      [est(10, 300), pay(10, 600)], [pay(10, 600), est(10, 300, 4)],
+      [pay(10, 200, 2), pay(10, 200), pay(10, 200, 1), pay(11, 900), est(10, 300)]
+    ]
+    for (const credits of lists) {
+      cards.invoiceViews(invoices, sums, today, credits)
+      for (const invoiceId of [10, 11, 12]) for (const cents of [100, 600, 5_000]) {
+        cards.previewPayment(invoices, sums, today, credits, { invoiceId, date: '2026-12-11', cents })
+      }
+      cards.previewPayment(invoices, sums, today, credits, { invoiceId: 10, date: '2026-12-10', cents: 600 })
+    }
+  })
+
+  test('ids repetidos nas somas e nas faturas (vale o último, como num Map feito da lista)', () => {
+    const sumsDup: InvoiceSums[] = [
+      { invoiceId: 10, purchasesCents: 1_000, creditsCents: 0, paymentsCents: 0, laterCreditsCents: 50 },
+      { invoiceId: 11, purchasesCents: 2_000, creditsCents: 0, paymentsCents: 500 },
+      { invoiceId: 10, purchasesCents: 3_000, creditsCents: 100, paymentsCents: 200, laterPurchasesCents: 0, laterCreditsCents: 70 }
+    ]
+    const credits: InvoiceCredit[] = [
+      { invoiceId: 10, kind: 'pagamento', date: '2026-12-01', cents: 200, id: 1 },
+      { invoiceId: 11, kind: 'pagamento', date: '2026-12-02', cents: 500, id: 2 },
+      { invoiceId: 10, kind: 'estorno', date: '2026-12-03', cents: 100, id: 3 }
+    ]
+    const invoicesDup: Invoice[][] = [
+      [nov, decInv, { ...jan, id: 10 }],
+      [{ ...decInv, id: 10 }, nov, jan],
+      [nov, nov, decInv],
+      [jan, decInv, nov, { ...nov }]
+    ]
+    for (const invoices of [[nov, decInv, jan], ...invoicesDup]) {
+      cards.invoiceViews(invoices, sumsDup, today, credits)
+      cards.invoiceViews(invoices, sumsDup, today)
+      cards.invoiceViews(invoices, [...sumsDup].reverse(), today, credits)
+      for (const invoiceId of [10, 11, 12]) cards.previewPayment(invoices, sumsDup, today, credits, { invoiceId, date: today, cents: 1_500 })
+      const flows = [
+        { cardId: 1, closeMonth: '2026-11', upToAsOf: true, cents: 1_000 }, { cardId: 1, closeMonth: '2026-11', upToAsOf: true, cents: 500 },
+        { cardId: 1, closeMonth: '2026-12', upToAsOf: true, cents: -300 }, { cardId: 1, closeMonth: '2027-01', upToAsOf: false, cents: 2_000 }
+      ]
+      cards.cardPosition(card, invoices, flows, today)
+      cards.cardsOwed([card, { ...card, limitCents: 0 }], invoices, flows, today)
+    }
+  })
 })
 
 describe('validação', () => {

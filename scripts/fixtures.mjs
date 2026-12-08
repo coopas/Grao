@@ -26,7 +26,9 @@ const run = (args, extra = {}) => {
 run(['--project', 'record'])
 // Os fluxos de backup copiam os arquivos nomeados que a primeira passada gravou.
 run(['--project', 'record'], { GRAO_FIXTURES_STAGE: 'flows' })
-run(['--project', 'record-coverage'])
+// A conferência de cobertura junta os pedaços (e grava files/manifest.json) antes do replay, que lê o manifesto.
+run(['--project', 'record-coverage', 'tests/conformance/coverage.gen.test.ts'])
+run(['--project', 'record-coverage', 'tests/conformance/replay.gen.test.ts'])
 
 if (process.argv.includes('--check')) {
   const diff = spawnSync('git', ['diff', '--exit-code', '--stat', '--', 'conformance'], { cwd: root, stdio: 'inherit' })

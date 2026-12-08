@@ -217,9 +217,12 @@ describe('cobertura das fixtures', () => {
       UNEXPECTED_DETAIL: 'erro: falha que ninguém previu na abertura',
       GENERIC_ERROR: 'erro inesperado num canal (falha de disco simulada nas suítes; essas chamadas não viram passo)',
       'ipc.STILL_FAILING': 'a cópia entra no lugar e mesmo assim o banco não abre: só com falha injetada depois da troca',
-      'ipc.registerIpc.origem': 'origem da chamada: é da casca (Tarefa 13), não de um canal',
       'ipc.REPLACE_UNKNOWN': 'erro sem diagnóstico durante uma troca (as causas conhecidas têm frase própria)',
       'import.preparo': 'o backup passa na inspeção e falha ao ser copiado (disco cheio, leitura interrompida)'
+    }
+    // Textos da casca (src/main/index.ts; a Tarefa 13 cobre): nenhum canal os envia, nem com falha injetada.
+    const SHELL_ONLY: Record<string, string> = {
+      'ipc.registerIpc.origem': 'origem da chamada recusada pela casca (rótulo da janela ou URL da página), antes de qualquer canal'
     }
     // Textos que nenhum caminho dos canais alcança (motivo de cada um); valem os vetores e messages.json.
     const UNREACHABLE: Record<string, string> = {
@@ -227,9 +230,9 @@ describe('cobertura das fixtures', () => {
       'CODE_TEXT.arquivado': 'a guarda de cardPatch (bool) recusa antes de updateCard',
       'CODE_TEXT.valor-data': 'valor-data sempre chega como AmountDateError, que tem frase própria (ipc.failure.valor-data)'
     }
-    const unseen = [...texts].filter(([k, v]) => !INJECTION_ONLY[k] && !UNREACHABLE[k] && !corpus.includes(v)).map(([k]) => k)
+    const unseen = [...texts].filter(([k, v]) => !INJECTION_ONLY[k] && !SHELL_ONLY[k] && !UNREACHABLE[k] && !corpus.includes(v)).map(([k]) => k)
     expect(unseen).toEqual([])
-    expect([...Object.keys(INJECTION_ONLY), ...Object.keys(UNREACHABLE)].filter((k) => !texts.has(k))).toEqual([])
+    expect([...Object.keys(INJECTION_ONLY), ...Object.keys(SHELL_ONLY), ...Object.keys(UNREACHABLE)].filter((k) => !texts.has(k))).toEqual([])
     expect(texts.size).toBeGreaterThan(75)
   })
 

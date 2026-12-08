@@ -14,7 +14,7 @@
 //   { op: 'fs', list: dir, result }     nomes da pasta, em ordem
 //   { op: 'fs', touch: [paths], at }    a hora de modificação dos arquivos que o passo anterior criou passa a ser `at`
 //                                       (a hora das cópias aparece em `at` da lista de cópias; sem isto viria do relógio real)
-//   { op: 'dump', tables }              o banco aberto mudou (retrato com as colunas voláteis mascaradas)
+//   { op: 'dump', tables }              o banco aberto mudou (retrato sem máscara)
 // No passo `call`, além de `result`/`threw`: `saveAsked` ({ kind, name } pedido ao diálogo de salvar), `openAsked`
 // (o diálogo de abrir foi aberto), `opened` (pasta mostrada) e `reloaded` (a janela recarregou).
 // Caminhos: {{DATA}} (pasta dos dados), {{OUT}} (fora dela: exportados e arquivos escolhidos), {{FILES}}

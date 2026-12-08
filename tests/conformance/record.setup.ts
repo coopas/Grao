@@ -16,6 +16,24 @@ import * as tagsRepo from '../../src/main/repo/tags'
 import * as transactionsRepo from '../../src/main/repo/transactions'
 import * as views from '../../src/main/views'
 import * as guards from '../../src/main/ipc-guards'
+import * as balances from '../../src/core/balances'
+import * as coreCards from '../../src/core/cards'
+import * as cycle from '../../src/core/cycle'
+import * as installments from '../../src/core/installments'
+import * as recurrence from '../../src/core/recurrence'
+import * as summary from '../../src/core/summary'
+import * as dates from '../../src/shared/dates'
+import * as validate from '../../src/shared/validate'
+import * as sharedBackup from '../../src/shared/backup'
+import * as backupAuto from '../../src/main/backup/auto'
+import * as backupColumns from '../../src/main/backup/columns'
+import * as backupCsv from '../../src/main/backup/csv'
+import * as backupExport from '../../src/main/backup/export'
+import * as backupFiles from '../../src/main/backup/files'
+import * as backupImport from '../../src/main/backup/import'
+import * as backupKept from '../../src/main/backup/kept'
+import * as backupRebuild from '../../src/main/backup/rebuild'
+import * as backupRecover from '../../src/main/backup/recover'
 import { openDb } from '../../src/main/db/connection'
 import { migrate } from '../../src/main/db/migrate'
 
@@ -49,9 +67,6 @@ vi.mock('../../src/main/backup/import', async (importOriginal) => {
   const { openDb: open } = await import('../../src/main/db/connection')
   const { migrate: up } = await import('../../src/main/db/migrate')
   const { ExpectedError } = await import('../../src/main/repo/errors')
-  // `failure()` de ipc.ts (linhas 61-93) para o que a importação lança; o resto é a frase do canal de importar.
-  const REPLACE_UNKNOWN =
-    'Algo deu errado durante a troca dos dados. Antes de trocar, o Grão guarda uma cópia na pasta backups; abra a pasta dos dados para conferir antes de continuar.'
   rec.setFileTools({
     inspectBackup: actual.inspectBackup,
     importBackup: actual.importBackup,
@@ -60,13 +75,8 @@ vi.mock('../../src/main/backup/import', async (importOriginal) => {
       up(db)
       db.close()
     },
-    failure: (e) => {
-      if (e instanceof actual.BackupRefusedError) return { ok: false, error: e.message, codes: [e.reason] }
-      if (e instanceof actual.DataAtRiskError) return { ok: false, error: e.message, codes: ['dados-em-risco'] }
-      if (e instanceof actual.ReplaceUndoneError) return { ok: false, error: e.message, codes: ['desfeito'] }
-      if (e instanceof ExpectedError) return { ok: false, error: e.message, codes: e.codes }
-      return { ok: false, error: REPLACE_UNKNOWN }
-    }
+    // `failure()` de ipc.ts para o que a importação lança (o mesmo que o replay do manifesto usa).
+    failure: rec.importFailure({ ...actual, ExpectedError })
   })
   /**
    * Só o que a suíte chama direto vira fixture: as cópias automáticas que `listAutoBackups` e `listKeptCopies`
@@ -104,8 +114,13 @@ vi.mock('../../src/main/backup/csv', async (importOriginal) => {
   return { ...actual, transactionsCsv }
 })
 
-// Um teste que espione uma função destes módulos (o que os canais chamam) faz a gravação falhar em voz alta.
-watchModules({ accountsRepo, cardsRepo, categoriesRepo, recurrencesRepo, settingsRepo, tagsRepo, transactionsRepo, views, guards })
+// Um teste que espione uma função destes módulos (o que os canais chamam: repositórios, visões, guardas, as
+// regras de src/core e de shared, e os módulos de backup) faz a gravação falhar em voz alta.
+watchModules({
+  accountsRepo, cardsRepo, categoriesRepo, recurrencesRepo, settingsRepo, tagsRepo, transactionsRepo, views, guards,
+  balances, coreCards, cycle, installments, recurrence, summary, dates, validate, sharedBackup,
+  backupAuto, backupColumns, backupCsv, backupExport, backupFiles, backupImport, backupKept, backupRebuild, backupRecover
+})
 
 setFreshFactory(() => {
   const db = openDb(':memory:')

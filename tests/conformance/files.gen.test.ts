@@ -7,6 +7,7 @@ import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { dumpFile, formatDump, normalizeWal, OUT, writeText } from './canon'
 import { captureFile, dumpDb, sourceOf } from './record'
+import { setSqlClock } from './clock'
 import { openDb, type Db } from '../../src/main/db/connection'
 import { APP_ID, migrate } from '../../src/main/db/migrate'
 import { migration001 } from '../../src/main/db/migrations/001-init'
@@ -117,6 +118,21 @@ describe('arquivos nomeados', () => {
     raw(join(dir, 'inteiro-gigante.grao'), 'UPDATE transactions SET amount_cents = 1152921504606846976 WHERE id = (SELECT MIN(id) FROM transactions)')
     named('inteiro-gigante.grao')
 
+    // A fronteira do inteiro que o Grão lê: ±(2^53−1) entram; 2^53 e −2^53 são dados ilegíveis (lançamentos). Em
+    // installment_group, uma coluna `int?` sem outro limite (as de centavos param antes, em MAX_CENTS) e sem CHECK
+    // de sinal (um negativo não cai no integrity_check).
+    const group = (sql: string) => `UPDATE transactions SET installment_group = ${sql} WHERE installment_group = `
+    copyFileSync(rico, join(dir, 'inteiro-2a53-menos-1.grao'))
+    raw(join(dir, 'inteiro-2a53-menos-1.grao'), `${group('9007199254740991')}(SELECT MIN(installment_group) FROM transactions);
+      ${group('-9007199254740991')}(SELECT MAX(installment_group) FROM transactions WHERE installment_group > 0);`)
+    expect(named('inteiro-2a53-menos-1.grao').import.ok).toBe(true)
+    copyFileSync(rico, join(dir, 'inteiro-2a53.grao'))
+    raw(join(dir, 'inteiro-2a53.grao'), `${group('9007199254740992')}(SELECT MIN(installment_group) FROM transactions)`)
+    expect(named('inteiro-2a53.grao').import).toMatchObject({ ok: false, codes: ['dados-ilegiveis'] })
+    copyFileSync(rico, join(dir, 'inteiro-menos-2a53.grao'))
+    raw(join(dir, 'inteiro-menos-2a53.grao'), `${group('-9007199254740992')}(SELECT MIN(installment_group) FROM transactions)`)
+    expect(named('inteiro-menos-2a53.grao').import).toMatchObject({ ok: false, codes: ['dados-ilegiveis'] })
+
     // Um limit_cents gravado como REAL (1000.0): a afinidade INTEGER converteria, então o tipo sai e volta pelo
     // writable_schema (sem o CHECK de typeof, que o integrity_check cobraria).
     const real = join(dir, 'real-inteiro.grao')
@@ -196,7 +212,14 @@ describe('pasta de dados do 0.2', () => {
     mkdirSync(join(again, 'backups'), { recursive: true })
     for (const f of ['grao.db', 'grao.db-wal', 'grao.db-shm']) copyFileSync(join(out, f), join(again, f))
     copyFileSync(join(out, 'backups', 'auto-2026-12-07.db'), join(again, 'backups', 'auto-2026-12-07.db'))
-    const opened = startup(again, new Date(2026, 11, 8, 12, 0, 0))
+    // A abertura é um passo: o relógio do SQLite vale a hora dela (a montagem acima ficou no de fora de passo).
+    setSqlClock('2026-12-08 12:00:00')
+    let opened: ReturnType<typeof startup>
+    try {
+      opened = startup(again, new Date(2026, 11, 8, 12, 0, 0))
+    } finally {
+      setSqlClock(null)
+    }
     if (!opened.ok) throw new Error(opened.detail)
     expect(existsSync(join(again, 'backups', 'auto-2026-12-08.db'))).toBe(true)
     writeText(join(OUT, 'files', 'datadir-0.2.dump.json'), `${formatDump(dumpDb(opened.db))}\n`)

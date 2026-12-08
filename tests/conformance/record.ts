@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from 'vitest'
 import {
-  bridgeArgs, dumpFile, dumpWith, format, formatDump, formatTranscript, normalizeWal, OUT, PARTS, repoRelative, sha12, slug, stampOf, viaJson,
+  bridgeArgs, dumpFile, dumpWith, format, formatDump, formatTranscript, normalizeWal, OUT, parseLocal, PARTS, repoRelative, sha12, slug, stampOf, viaJson,
   writeText, type Dump
 } from './canon'
 import type { Db } from '../../src/main/db/connection'
-import { setSqlClock, sqlClockOf } from './clock'
+import { IMPORT_STAMP, setSqlClock, sqlClockOf, sqlClockOfStamp } from './clock'
 
 // ---------------------------------------------------------------------------------------------------------
 // Conexões: os métodos originais de cada `Db`, guardados ao abrir. O retrato usa estes, nunca os da conexão:
@@ -343,8 +343,32 @@ export interface FileTools {
 let tools: FileTools | null = null
 export function setFileTools(t: FileTools): void { tools = t }
 
-/** Agora fixo das importações de conferência (só nomeia a cópia de segurança, que não entra em nada). */
-const IMPORT_NOW = new Date(2026, 11, 8, 12, 0, 0)
+/**
+ * Agora fixo das importações de conferência (nomeia a cópia de segurança, que não entra em nada); o relógio do
+ * SQLite vale o mesmo texto durante a importação (clock.ts, `IMPORT_STAMP`).
+ */
+export const IMPORT_NOW = parseLocal(IMPORT_STAMP)
+
+/** As classes de erro que `importBackup` lança (as de src/main/backup/import e o `ExpectedError` dos repositórios). */
+export interface ImportErrors {
+  BackupRefusedError: abstract new (...a: never[]) => Error & { reason: string }
+  DataAtRiskError: abstract new (...a: never[]) => Error
+  ReplaceUndoneError: abstract new (...a: never[]) => Error
+  ExpectedError: abstract new (...a: never[]) => Error & { codes: string[] }
+}
+
+/** A frase do `failure()` de ipc.ts para um erro sem diagnóstico durante a troca. */
+const REPLACE_UNKNOWN =
+  'Algo deu errado durante a troca dos dados. Antes de trocar, o Grão guarda uma cópia na pasta backups; abra a pasta dos dados para conferir antes de continuar.'
+
+/** `failure()` de ipc.ts (linhas 61-93) para o que a importação lança: o desfecho de uma entrada do manifesto. */
+export const importFailure = (k: ImportErrors) => (e: unknown): { ok: false; error: string; codes?: string[] } => {
+  if (e instanceof k.BackupRefusedError) return { ok: false, error: e.message, codes: [e.reason] }
+  if (e instanceof k.DataAtRiskError) return { ok: false, error: e.message, codes: ['dados-em-risco'] }
+  if (e instanceof k.ReplaceUndoneError) return { ok: false, error: e.message, codes: ['desfeito'] }
+  if (e instanceof k.ExpectedError) return { ok: false, error: e.message, codes: e.codes }
+  return { ok: false, error: REPLACE_UNKNOWN }
+}
 
 /**
  * Copia `path` (e o `-wal` ao lado, com o salt fixo) para `files/<dir>/<nome>`, inspeciona e importa a cópia
@@ -381,10 +405,13 @@ function importOutcome(target: string, file: string): ManifestEntry['import'] {
   console.error = () => {}
   try {
     tools!.freshLive(livePath)
+    setSqlClock(sqlClockOfStamp(IMPORT_STAMP))
     try {
       tools!.importBackup({ livePath, backupPath: target, backupsDir: join(box, 'backups'), now: IMPORT_NOW })
     } catch (e) {
       return tools!.failure(e)
+    } finally {
+      setSqlClock(null)
     }
     const dump = file.replace(/\.(grao|db)$/, '') + '.dump.json'
     writeText(join(OUT, 'files', dump), `${formatDump(dumpFile(livePath))}\n`)

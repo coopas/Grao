@@ -1,12 +1,16 @@
-// Autoconferência do gerador: refaz em TypeScript cada roteiro gravado, do jeito que um replay conforme faz
-// (conformance/README.md, "Replay"), e confere todo resultado e todo retrato. Roda no `npm run fixtures` e no
+// Autoconferência do gerador: refaz em TypeScript cada roteiro gravado e cada entrada do manifesto dos arquivos,
+// do jeito que um replay conforme faz (conformance/README.md, "Replay conforme" e "Replay do manifesto"), e confere
+// todo resultado e todo retrato. Roda no `npm run fixtures` e no
 // `fixtures:check`: um retrato velho ou errado nunca chega a ser commitado.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { dumpWith, OUT, parseLocal, readJson, viaJson, type Dump } from './canon'
-import { setSqlClock, sqlClockOfStamp } from './clock'
+import { basename, join } from 'node:path'
+import { dumpFile, dumpWith, OUT, parseLocal, readJson, viaJson, type Dump } from './canon'
+import { IMPORT_STAMP, setSqlClock, sqlClockOfStamp } from './clock'
+import { IMPORT_NOW, importFailure, type ManifestEntry } from './record'
+import { BackupRefusedError, DataAtRiskError, importBackup, inspectBackup, ReplaceUndoneError } from '../../src/main/backup/import'
+import { ExpectedError } from '../../src/main/repo/errors'
 import { openDb, type Db } from '../../src/main/db/connection'
 import { migrate } from '../../src/main/db/migrate'
 import { buildBackupHandlers, buildHandlers, type BackupUi } from '../../src/main/ipc'
@@ -224,5 +228,52 @@ describe('replay em TypeScript de cada roteiro gravado', () => {
   test.each(transcripts.map((t) => [t.name, t] as const))('%s', async (_name, t) => {
     const problems = t.source === 'fluxo de backup' ? await replayFlow(t) : t.source === 'casca' ? replayTitleBar(t) : await replayData(t)
     expect(problems).toEqual([])
+  })
+})
+
+/**
+ * Uma entrada do manifesto: o arquivo (e os anexos) copiados para uma pasta nova com o mesmo nome; `inspectBackup`
+ * igual a `inspect`; um banco vazio migrado como dados atuais; `importBackup` com agora e relógio do SQLite em
+ * `IMPORT_STAMP`; o desfecho (como o `failure()` de ipc.ts) igual a `import` e, se deu certo, o retrato igual ao
+ * `dump` gravado.
+ */
+function replayManifestEntry(e: ManifestEntry): string[] {
+  const problems: string[] = []
+  const box = mkdtempSync(join(tmpdir(), 'grao-manifesto-'))
+  try {
+    const src = join(box, 'origem')
+    mkdirSync(src)
+    const target = join(src, basename(e.file))
+    for (const f of [e.file, ...e.sidecars]) copyFileSync(join(FILES, f), join(src, basename(f)))
+    const inspected = viaJson(inspectBackup(target))
+    if (!same(inspected, e.inspect)) problems.push(`${e.file} inspect: esperado ${JSON.stringify(e.inspect)}, veio ${JSON.stringify(inspected)}`)
+    const livePath = join(box, 'grao.db')
+    const fresh = openDb(livePath)
+    migrate(fresh)
+    fresh.close()
+    let outcome: unknown
+    setSqlClock(sqlClockOfStamp(IMPORT_STAMP))
+    try {
+      importBackup({ livePath, backupPath: target, backupsDir: join(box, 'backups'), now: IMPORT_NOW })
+      outcome = { ok: true, dump: e.import.ok ? e.import.dump : '(nenhum)' }
+      if (e.import.ok && !same(dumpFile(livePath), readJson(join(FILES, e.import.dump)))) problems.push(`${e.file}: retrato da importação diferente`)
+    } catch (err) {
+      outcome = importFailure({ BackupRefusedError, DataAtRiskError, ReplaceUndoneError, ExpectedError })(err)
+    } finally {
+      setSqlClock(null)
+    }
+    if (!same(viaJson(outcome), e.import)) problems.push(`${e.file} import: esperado ${JSON.stringify(e.import).slice(0, 300)}, veio ${JSON.stringify(outcome).slice(0, 300)}`)
+  } finally {
+    rmSync(box, { recursive: true, force: true })
+  }
+  return problems
+}
+
+const manifest = readJson<ManifestEntry[]>(join(FILES, 'manifest.json'))
+
+describe('replay em TypeScript de cada entrada do manifesto dos arquivos', () => {
+  test('há entradas', () => expect(manifest.length).toBeGreaterThan(50))
+  test.each(manifest.map((e) => [e.file, e] as const))('%s', (_file, e) => {
+    expect(replayManifestEntry(e)).toEqual([])
   })
 })

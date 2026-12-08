@@ -20,7 +20,7 @@ deve ser editado.
 | `files/named/` | Os arquivos de backup nomeados, mais o retrato (`.dump.json`) de cada um que importa. |
 | `files/rec/<sha12>.grao` | Arquivos gravados das suítes de backup. O nome é o sha256 dos bytes (e do `-wal`, se houver), em 12 dígitos. |
 | `files/csv/` | Planilhas (`transactionsCsv`), byte a byte: BOM, `;` e CRLF. |
-| `files/datadir-0.2/` e `files/datadir-0.2.dump.json` | Uma pasta de dados como o 0.2 deixa, e o retrato que se vê dela ao abrir em 2026-12-08 12:00. |
+| `files/datadir-0.2/` e `files/datadir-0.2.dump.json` | Uma pasta de dados como o 0.2 deixa, e o retrato que se vê dela ao abrir (`startup`) em 2026-12-08 12:00, com o relógio do SQLite em `2026-12-08 12:00:00`. |
 | `coverage.json` | Quantas vezes cada canal deu certo e falhou, quantas vezes cada código apareceu e quantos vetores cada função tem. |
 
 ## Retrato (`Dump`)
@@ -52,11 +52,26 @@ SQLite. Ela vale para `DEFAULT CURRENT_TIMESTAMP` e para `updated_at = CURRENT_T
 - **Dentro de um passo** (`call`, `sql`, e `start`/`restart` dos fluxos): ela devolve a hora de parede local do
   `now` daquele passo, no formato `AAAA-MM-DD HH:MM:SS` — o `now` com espaço no lugar do `T`. O SQLite de verdade
   usaria UTC; aqui é a hora local de propósito, para ser um texto só, sem fuso.
-- **Fora de passo** (a montagem dos bancos das suítes e dos arquivos): `2026-12-08 12:00:00`. Esses valores só
-  chegam ao replay pelos retratos `load` e pelos bytes dos arquivos, nunca por uma conta.
+- **Fora de passo** (a montagem dos bancos das suítes e dos arquivos): `2001-02-03 04:05:06`, um valor que nenhum
+  passo, nenhuma importação e nenhum arquivo escrito à mão usa. Esses valores só chegam ao replay pelos retratos
+  `load` e pelos bytes dos arquivos, nunca por uma conta: o replay não precisa dele.
+- **Importação do manifesto** (veja "Replay do manifesto"): `2031-07-19 21:43:17`, diferente de toda hora guardada
+  nos arquivos. Uma importação que regravasse `created_at`/`updated_at` muda o retrato.
 
 O replay registra a mesma função na conexão de teste (`rusqlite`: `create_scalar_function("current_timestamp", 0,
-…)`). O SQL de produção não muda: em produção vale o `CURRENT_TIMESTAMP` do SQLite.
+FunctionFlags::SQLITE_UTF8, …)`). Duas regras:
+- **Sem `SQLITE_DIRECTONLY`:** a função é usada pelo `DEFAULT CURRENT_TIMESTAMP` do esquema, e uma função
+  "só direta" é recusada ali ("unsafe use of current_timestamp()"). O registro do gravador (`node:sqlite`,
+  `db.function('current_timestamp', fn)`) também não é determinístico nem só direto.
+- **Só `CURRENT_TIMESTAMP`:** o SQL do app não usa `datetime('now')`, `CURRENT_DATE` nem `CURRENT_TIME`, e as
+  fixtures não cobrem essas formas (elas continuariam lendo a hora real).
+
+O SQL de produção não muda: em produção vale o `CURRENT_TIMESTAMP` do SQLite.
+
+**Fuso:** a gravação roda com `TZ=America/Sao_Paulo` (o `vitest.config.ts`), mas nada nas fixtures depende dele:
+todo `now` e todo `at` é hora de parede local, lida e escrita como hora local, e o relógio do SQLite é esse mesmo
+texto. O replay pode rodar em qualquer fuso: um replay independente deu os mesmos resultados em UTC,
+`Asia/Tokyo` e `America/New_York` (nenhum `now` gravado cai numa hora que a troca de horário de verão pule).
 
 ## Roteiros
 
@@ -70,7 +85,10 @@ O replay registra a mesma função na conexão de teste (`rusqlite`: `create_sca
 - `"tests/main/<suíte>.test.ts > <describe> > <teste>"`: gravado das suítes `ipc` e `ipc-cards`, um por teste. Os
   `csv-<sha12>` vêm de `tests/main/backup/*` e só têm `load` + `csv`.
 - `"fluxo de backup"`: os `backup-*.json` (Tarefa 12).
-- `"casca"`: `casca-titlebar.json` (o canal `grao:window.titleBar`).
+- `"casca"`: `casca-titlebar.json` (o canal `grao:window.titleBar`). Não é refeito pelo crate de dados: quem refaz
+  é a casca (Tarefa 13). Cada passo `call` tem `args: [state]`; o replay passa `state` pela guarda
+  `titleBarState` e, se ela aceitar, aplica numa janela falsa: `result: null`. Se a guarda recusar, `threw` é a
+  mensagem dela ("Dados inválidos: …"). O roteiro não tem `dump`.
 
 Passos dos roteiros de dados:
 - `{ "op": "call", "channel", "args", "now", "result" }` ou o mesmo com `"threw": "<mensagem>"` no lugar de
@@ -113,7 +131,10 @@ Para cada roteiro de dados:
 
 Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra no lugar de `{{OUT}}` e de
 `conformance/files` no lugar de `{{FILES}}` (com o separador do sistema). Os passos a mais:
-- `{ "op": "start", "now" }`: cria o dono da conexão na pasta `{{DATA}}` e abre (a partida do app).
+- `{ "op": "start", "now" }`: a partida do app. Cria o dono da conexão (`createDataHost({{DATA}}, relógio)`), os
+  canais de dados e os de backup e recuperação sobre ele (com a mesma BackupUi falsa) e abre (`start()`: a
+  abertura de `startup` — pasta, temporários, cópia de antes de migrar, migração, conferências e a cópia
+  automática do dia), com o relógio do canal e o do SQLite no `now` do passo.
 - `{ "op": "restart", "now" }`: fecha e faz o mesmo. Os canais de backup são novos, então o arquivo escolhido no
   diálogo é esquecido.
 - `{ "op": "stop" }`: fecha.
@@ -124,11 +145,19 @@ Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra n
   - `write` grava `text` no arquivo;
   - `remove` apaga, se existir;
   - `exists` compara com `result`;
-  - `list` compara os nomes da pasta, em ordem, com `result`;
+  - `list` compara os nomes da pasta com `result`: só os nomes (sem subpastas), em ordem de unidade de código
+    UTF-16 (o `sort()` do JavaScript); pasta que não existe dá `[]`;
   - `touch: [paths]` põe a hora de modificação dos arquivos em `at`, hora local. Sem isso, o `at` das cópias viria
     do relógio real.
-- Num `call` de fluxo, além de `result`/`threw`, vêm o que a BackupUi falsa viu: `saveAsked { kind, name }`,
-  `openAsked`, `opened` (a pasta mostrada) e `reloaded`. Comparar tudo isso.
+- Num `call` de fluxo, além de `result`/`threw`, vêm o que a BackupUi falsa viu durante aquela chamada. Cada chave
+  só aparece se aconteceu (o registro é zerado no começo de cada `call`), e o valor é sempre este:
+  - `saveAsked: { "kind": "backup" | "csv", "name": "<nome sugerido>" }` (o diálogo de salvar foi aberto);
+  - `openAsked: true` (o diálogo de abrir foi aberto);
+  - `opened: "<pasta>"` (a pasta mostrada, com marcadores e `/`);
+  - `reloaded: true` (a janela recarregou).
+
+  Comparar `result`/`threw` e essas chaves, com a regra de comparação do retrato (chave ausente ≠ presente). As
+  respostas dos diálogos (`ui`) valem até o próximo `ui`, inclusive depois de `restart`.
 - `dump`: o retrato do banco aberto.
 - Caminhos dentro de resultados e mensagens vêm com os marcadores e com `/`.
 
@@ -160,18 +189,44 @@ Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra n
 ## Arquivos de backup
 
 - **`inspect`:** o `InspectResult` de `inspectBackup`.
-- **`import`:** o desfecho de `importBackup` numa pasta **nova**, com banco vazio migrado e agora fixo em
-  2026-12-08 12:00.
+- **`import`:** o desfecho de `importBackup` numa pasta **nova**, com banco vazio migrado, agora fixo em
+  2031-07-19 21:43:17 (hora local) e o relógio do SQLite em `2031-07-19 21:43:17`.
   - Se deu certo: `{ "ok": true, "dump": "<caminho do retrato>" }`, um retrato sem máscara.
   - Se recusou: `{ "ok": false, "error", "codes"? }`, como o `failure()` de `src/main/ipc.ts` montaria.
   - O complemento " Os dados que estão em uso continuam abrindo." é do canal de importar e não do manifesto.
 - **`-wal`:** o salt do cabeçalho é fixo e as somas de conferência foram refeitas (o SQLite sorteia o salt). O
   conteúdo das páginas é o original; o que vem depois do último quadro válido está zerado.
 - **`-shm` de `datadir-0.2`:** vai zerado, com o mesmo tamanho. O SQLite refaz o índice na abertura.
+- **Inteiros:** um backup só é lido com inteiros de −(2^53−1) a 2^53−1 (os inteiros seguros do JavaScript). Um
+  valor inteiro fora disso em qualquer coluna é recusado como `dados-ilegiveis`, com a tabela na frase, mesmo
+  cabendo num `i64`: um leitor em Rust tem de recusar `|v| > 9007199254740991`. As colunas de centavos param antes,
+  em `MAX_CENTS` (99 999 999 999; `src/main/backup/columns.ts`). Fixtures, todas em
+  `transactions.installment_group` (coluna `int?` sem outro limite) menos a última:
+  `named/inteiro-2a53-menos-1` (um grupo 2^53−1 e outro −(2^53−1): importa), `named/inteiro-2a53` (2^53) e
+  `named/inteiro-menos-2a53` (−2^53): recusados; `named/inteiro-gigante` (2^60 em `transactions.amount_cents`):
+  recusado.
 - **Texto que não é UTF-8:** entra com perda. Cada sequência inválida vira U+FFFD, sem recusar
   (`named/texto-nao-utf8`).
 - **`.gitattributes`:** `files/**` não passa por conversão de fim de linha (`-text`). O CRLF das planilhas é parte
   da fixture.
+
+## Replay do manifesto
+
+Para cada entrada de `files/manifest.json`:
+
+1. Copiar `file` e cada um dos `sidecars` (todos relativos a `conformance/files`) para uma pasta nova, com o mesmo
+   nome de arquivo (o `-wal` fica ao lado do principal).
+2. `inspect`: o `InspectResult` de inspecionar a cópia tem de ser igual a `inspect`.
+3. Numa outra pasta nova, criar `grao.db` vazio e migrado (os dados atuais) e uma pasta `backups` ao lado (pode
+   não existir ainda).
+4. Importar a cópia (`importBackup`) com o agora em 2031-07-19 21:43:17 local e o relógio do SQLite em
+   `2031-07-19 21:43:17` durante toda a importação.
+5. Se deu certo: `import` tem de ser `{ "ok": true, "dump": … }` e o retrato do `grao.db` depois da importação
+   tem de ser igual ao arquivo `dump` (regra de comparação do retrato). Se recusou: o erro, montado como o
+   `failure()` de `ipc.ts` (`BackupRefusedError` → `codes: [motivo]`; erro esperado → os códigos dele; sem
+   diagnóstico → `REPLACE_UNKNOWN` sem `codes`), tem de ser igual a `import`.
+
+O replay em TypeScript (`replay.gen.test.ts`) faz exatamente isto para todas as entradas.
 
 ## Fora das fixtures
 
@@ -184,3 +239,6 @@ Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra n
     diagnóstico.
 
   As Tarefas 12 e 13 cobrem esses casos com pontos de falha. A lista nomeada fica em `coverage.gen.test.ts`.
+- **Só da casca:** "Origem não autorizada." (a casca recusa a chamada pelo rótulo da janela ou pela URL da
+  página, antes de qualquer canal). A Tarefa 13 cobre. A lista nomeada (`SHELL_ONLY`) fica em
+  `coverage.gen.test.ts`.
