@@ -1,12 +1,11 @@
 //! Porta de `src/main/repo/accounts.ts`.
 
 use super::errors::{AppError, Res};
-use super::is_one;
+use super::JsValue;
 use crate::db::connection::Db;
 use crate::shared::text::js_trim;
 use crate::shared::types::{Account, AccountType};
 use crate::shared::validate::validate_account;
-use rusqlite::types::Value;
 use rusqlite::{params, OptionalExtension, Row};
 
 /// `Omit<Account, 'id' | 'archived'>`. O saldo chega como número qualquer (a guarda aceita quebrado; a
@@ -47,14 +46,14 @@ fn parse_type(s: &str) -> Option<AccountType> {
     ACCOUNT_TYPES.iter().find(|(_, t)| *t == s).map(|(k, _)| *k)
 }
 
-/// A linha como o SQLite a devolve (o `AccountRow` do TS): o tipo e o saldo gravados ainda sem conferir, para a
-/// edição os validar como o TS faz.
+/// A linha como o `node:sqlite` a devolve (o `AccountRow` do TS). `type` tem CHECK (só os cinco textos); nome,
+/// saldo e `archived` não têm CHECK de tipo e são lidos como o JS os vê ([`JsValue`]).
 struct AccountRow {
     id: i64,
-    name: String,
-    type_: String,
-    initial_balance_cents: Value,
-    archived: Value,
+    name: JsValue,
+    type_: JsValue,
+    initial_balance_cents: JsValue,
+    archived: JsValue,
 }
 
 const COLUMNS: &str = "id, name, type, initial_balance_cents, archived";
@@ -62,41 +61,32 @@ const COLUMNS: &str = "id, name, type, initial_balance_cents, archived";
 fn read_row(r: &Row) -> rusqlite::Result<AccountRow> {
     Ok(AccountRow {
         id: r.get(0)?,
-        name: r.get(1)?,
-        type_: r.get(2)?,
-        initial_balance_cents: r.get(3)?,
-        archived: r.get(4)?,
+        name: JsValue::at(r, 1)?,
+        type_: JsValue::at(r, 2)?,
+        initial_balance_cents: JsValue::at(r, 3)?,
+        archived: JsValue::at(r, 4)?,
     })
 }
 
-/// `toAccount`. Uma linha que o TS devolveria mas o tipo `Account` não representa (tipo fora da lista, saldo
-/// que não é inteiro: só gravada com as CHECKs desligadas) vira erro.
+fn row_type(r: &AccountRow) -> Option<AccountType> {
+    r.type_.text().and_then(parse_type)
+}
+
+/// `toAccount`. O que o TS devolveria mas o tipo `Account` não guarda (saldo quebrado, em texto ou em blob; nome
+/// em blob; tipo fora da lista, que só entra com as CHECKs desligadas) vira `Internal`.
 fn to_account(r: AccountRow) -> Res<Account> {
-    let kind = parse_type(&r.type_).ok_or_else(|| {
-        AppError::Internal(format!("conta {}: tipo desconhecido “{}”", r.id, r.type_))
-    })?;
-    let Value::Integer(initial_balance_cents) = r.initial_balance_cents else {
-        return Err(AppError::Internal(format!(
-            "conta {}: saldo inicial não é inteiro",
-            r.id
-        )));
-    };
+    let what = format!("conta {}", r.id);
+    let kind =
+        row_type(&r).ok_or_else(|| AppError::Internal(format!("{what}: tipo fora da lista")))?;
     Ok(Account {
         id: r.id,
-        name: r.name,
         kind,
-        initial_balance_cents,
-        archived: is_one(&r.archived),
+        initial_balance_cents: r
+            .initial_balance_cents
+            .to_int(&format!("{what}: saldo inicial"))?,
+        archived: r.archived.is_one(),
+        name: r.name.into_text(&format!("{what}: nome"))?,
     })
-}
-
-/// O saldo gravado como o JS o veria na validação (`Number.isInteger` recusa texto e `null`: aqui NaN).
-fn balance_number(v: &Value) -> f64 {
-    match v {
-        Value::Integer(i) => *i as f64,
-        Value::Real(r) => *r,
-        _ => f64::NAN,
-    }
 }
 
 pub fn list_accounts(db: &Db) -> Res<Vec<Account>> {
@@ -105,6 +95,27 @@ pub fn list_accounts(db: &Db) -> Res<Vec<Account>> {
         .prepare(&format!("SELECT {COLUMNS} FROM accounts ORDER BY id"))?;
     let rows = st.query_map([], read_row)?;
     rows.map(|r| to_account(r?)).collect()
+}
+
+/// As contas como `validateCard`/`validateTransaction` as consultam: só `id` e `archived` importam ali, e o TS
+/// as lê mesmo com um saldo ou um nome que o tipo `Account` não guarda (o `listAccounts` do TS não falha). Esses
+/// campos vêm zerados aqui; o resto é o de [`list_accounts`].
+pub(crate) fn accounts_for_validation(db: &Db) -> Res<Vec<Account>> {
+    let mut st = db
+        .conn()
+        .prepare(&format!("SELECT {COLUMNS} FROM accounts ORDER BY id"))?;
+    let rows = st.query_map([], read_row)?;
+    rows.map(|r| {
+        let r = r?;
+        Ok(Account {
+            id: r.id,
+            name: r.name.text().unwrap_or("").to_string(),
+            kind: row_type(&r).unwrap_or(AccountType::Corrente),
+            initial_balance_cents: r.initial_balance_cents.to_int("").unwrap_or(0),
+            archived: r.archived.is_one(),
+        })
+    })
+    .collect()
 }
 
 fn get_row(db: &Db, id: i64) -> Res<AccountRow> {
@@ -143,21 +154,26 @@ pub fn create_account(db: &Db, i: &AccountInput) -> Res<Account> {
 /// saldo gravados: uma linha fora das regras é recusada com `tipo`/`saldo`, como no TS).
 pub fn update_account(db: &Db, id: i64, p: &AccountPatch) -> Res<Account> {
     let current = get_row(db, id)?;
-    let name = p.name.clone().unwrap_or(current.name);
+    // Um nome gravado que não é texto (blob) não passa no `isName` do TS: aqui vale como vazio, e dá `nome`.
+    let name = match &p.name {
+        Some(n) => n.clone(),
+        None => current.name.text().unwrap_or("").to_string(),
+    };
     let type_ = match p.type_ {
-        Some(t) => type_text(t).to_string(),
-        None => current.type_,
+        Some(t) => Some(t),
+        None => row_type(&current),
     };
     let balance = p
         .initial_balance_cents
-        .unwrap_or_else(|| balance_number(&current.initial_balance_cents));
-    let archived = p.archived.unwrap_or_else(|| is_one(&current.archived));
+        .unwrap_or_else(|| current.initial_balance_cents.number());
+    let archived = p.archived.unwrap_or_else(|| current.archived.is_one());
     // `validateAccount`: nome, tipo, saldo (o `validate_account` do Rust não tem o tipo: o enum já barra).
     let mut errors = validate_account(&name, balance);
-    if parse_type(&type_).is_none() {
+    let Some(type_) = type_ else {
         let at = usize::from(errors.first() == Some(&"nome"));
         errors.insert(at, "tipo");
-    }
+        return Err(AppError::validation(&errors));
+    };
     if !errors.is_empty() {
         return Err(AppError::validation(&errors));
     }
@@ -165,7 +181,7 @@ pub fn update_account(db: &Db, id: i64, p: &AccountPatch) -> Res<Account> {
         "UPDATE accounts SET name = ?, type = ?, initial_balance_cents = ?, archived = ? WHERE id = ?",
         params![
             js_trim(&name),
-            type_,
+            type_text(type_),
             balance as i64,
             i64::from(archived),
             id
@@ -340,6 +356,99 @@ mod tests {
         assert_eq!(
             (a.kind, a.initial_balance_cents, a.archived),
             (AccountType::Dinheiro, 10, false)
+        );
+    }
+    /// Uma linha gravada como num arquivo mexido à mão (sem chaves estrangeiras nem CHECKs).
+    fn raw(db: &Db, sql: &str) {
+        db.exec(&format!(
+            "PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON; {sql}; PRAGMA ignore_check_constraints = OFF; PRAGMA foreign_keys = ON"
+        ))
+        .unwrap();
+    }
+
+    // Os esperados destes testes saíram do TS (`src/main/repo/accounts.ts` rodado sobre as mesmas linhas).
+
+    #[test]
+    fn saldo_que_nao_e_inteiro_le_como_no_ts() {
+        for value in ["10.5", "'abc'", "X'35'"] {
+            let db = mem();
+            raw(&db, &format!("INSERT INTO accounts (id, name, type, initial_balance_cents) VALUES (1, 'A', 'corrente', {value})"));
+            // TS: a lista devolve 10.5 / "abc" / Uint8Array; o `Account` (centavos i64) não guarda.
+            assert!(
+                matches!(list_accounts(&db), Err(AppError::Internal(_))),
+                "{value}"
+            );
+            // Para validar um cartão, a conta continua valendo (só `id` e `archived` importam).
+            let v = accounts_for_validation(&db).unwrap();
+            assert_eq!((v[0].id, v[0].archived), (1, false));
+            // TS: `updateAccount(1, {})` → ValidationError(['saldo']); com saldo novo, grava.
+            assert_eq!(
+                codes(update_account(&db, 1, &AccountPatch::default())),
+                ["saldo"],
+                "{value}"
+            );
+            let p = AccountPatch {
+                initial_balance_cents: Some(10.0),
+                ..Default::default()
+            };
+            assert_eq!(
+                update_account(&db, 1, &p).unwrap().initial_balance_cents,
+                10
+            );
+        }
+    }
+
+    #[test]
+    fn arquivada_e_so_o_numero_1_como_no_ts() {
+        for (value, archived) in [
+            ("0.5", false),
+            ("'x'", false),
+            ("X'01'", false),
+            ("2", false),
+            ("'1'", true),
+        ] {
+            let db = mem();
+            raw(&db, &format!("INSERT INTO accounts (id, name, type, archived) VALUES (1, 'A', 'corrente', {value})"));
+            assert_eq!(list_accounts(&db).unwrap()[0].archived, archived, "{value}");
+            // TS: `updateAccount(1, {})` regrava `archived` como 0 ou 1 (inteiro).
+            assert_eq!(
+                update_account(&db, 1, &AccountPatch::default())
+                    .unwrap()
+                    .archived,
+                archived
+            );
+            assert_eq!(
+                one::<String>(&db, "SELECT typeof(archived) || archived FROM accounts"),
+                format!("integer{}", i64::from(archived))
+            );
+        }
+    }
+
+    #[test]
+    fn nome_que_nao_e_utf8_ou_e_blob_le_como_no_ts() {
+        let db = mem();
+        raw(&db, "INSERT INTO accounts (id, name, type) VALUES (1, CAST(X'2041FF42' AS TEXT), 'corrente')");
+        // TS: " A\u{FFFD}B" na lista; a edição sem mudanças grava o texto decodificado e aparado.
+        assert_eq!(list_accounts(&db).unwrap()[0].name, " A\u{FFFD}B");
+        assert_eq!(
+            update_account(&db, 1, &AccountPatch::default())
+                .unwrap()
+                .name,
+            "A\u{FFFD}B"
+        );
+        assert_eq!(
+            one::<String>(&db, "SELECT hex(name) FROM accounts"),
+            "41EFBFBD42"
+        );
+        // Nome em blob: o TS lista um Uint8Array (o tipo não guarda) e a edição recusa com `nome`.
+        raw(
+            &db,
+            "INSERT INTO accounts (id, name, type) VALUES (2, X'41', 'corrente')",
+        );
+        assert!(matches!(list_accounts(&db), Err(AppError::Internal(_))));
+        assert_eq!(
+            codes(update_account(&db, 2, &AccountPatch::default())),
+            ["nome"]
         );
     }
 }

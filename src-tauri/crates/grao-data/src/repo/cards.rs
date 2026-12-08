@@ -1,8 +1,8 @@
 //! Porta de `src/main/repo/cards.ts`.
 
-use super::accounts::list_accounts;
+use super::accounts::accounts_for_validation;
 use super::errors::{AppError, Res};
-use super::is_one;
+use super::JsValue;
 use crate::core::cycle::{closing_date, due_date, invoice_month_for, CardDays, StoredCycle};
 use crate::db::connection::Db;
 use crate::shared::text::{js_number, js_slice, js_trim};
@@ -10,24 +10,54 @@ use crate::shared::types::{
     Card, CardFlow, CardInput, CardPatch, CreditKind, Invoice, InvoiceCredit, InvoiceSums,
 };
 use crate::shared::validate::{is_month_key, validate_card};
-use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, OptionalExtension, Row};
 
 const CARD_COLUMNS: &str =
     "id, name, limit_cents, closing_day, due_day, pay_account_id, art_key, archived";
 const INVOICE_COLUMNS: &str = "id, card_id, close_month, closing_date, due_date";
 
-/// `toCard` sobre a linha (as colunas de número têm CHECK de inteiro; `archived` é `=== 1`).
-fn read_card(r: &Row) -> rusqlite::Result<Card> {
-    Ok(Card {
+/// A linha como o `node:sqlite` a devolve (o `CardRow` do TS). Limite, dias e `archived` têm CHECK que prende o
+/// tipo (inteiro; `archived` 0 ou 1); nome, conta que paga e arte não têm, e são lidos como o JS os vê
+/// ([`JsValue`]): a conta que paga só tem a chave estrangeira.
+struct CardRow {
+    id: i64,
+    name: JsValue,
+    limit_cents: i64,
+    closing_day: i64,
+    due_day: i64,
+    pay_account_id: JsValue,
+    art_key: JsValue,
+    archived: JsValue,
+}
+
+fn read_card(r: &Row) -> rusqlite::Result<CardRow> {
+    Ok(CardRow {
         id: r.get(0)?,
-        name: r.get(1)?,
+        name: JsValue::at(r, 1)?,
         limit_cents: r.get(2)?,
         closing_day: r.get(3)?,
         due_day: r.get(4)?,
-        pay_account_id: r.get(5)?,
-        art_key: r.get(6)?,
-        archived: is_one(&r.get::<_, Value>(7)?),
+        pay_account_id: JsValue::at(r, 5)?,
+        art_key: JsValue::at(r, 6)?,
+        archived: JsValue::at(r, 7)?,
+    })
+}
+
+/// `toCard`. O que o tipo `Card` não guarda (conta que paga quebrada, em texto ou em blob; nome ou arte em blob)
+/// vira `Internal`; o TS devolveria o valor cru.
+fn to_card(r: CardRow) -> Res<Card> {
+    let what = format!("cartão {}", r.id);
+    Ok(Card {
+        id: r.id,
+        limit_cents: r.limit_cents,
+        closing_day: r.closing_day,
+        due_day: r.due_day,
+        pay_account_id: r
+            .pay_account_id
+            .to_opt_int(&format!("{what}: conta que paga"))?,
+        archived: r.archived.is_one(),
+        name: r.name.into_text(&format!("{what}: nome"))?,
+        art_key: r.art_key.into_opt_text(&format!("{what}: arte"))?,
     })
 }
 
@@ -46,10 +76,11 @@ pub fn list_cards(db: &Db) -> Res<Vec<Card>> {
         .conn()
         .prepare(&format!("SELECT {CARD_COLUMNS} FROM cards ORDER BY id"))?;
     let rows = st.query_map([], read_card)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    rows.map(|r| to_card(r?)).collect()
 }
 
-pub fn get_card(db: &Db, id: i64) -> Res<Card> {
+/// O `getCard` do TS antes do `toCard`.
+fn get_row(db: &Db, id: i64) -> Res<CardRow> {
     db.conn()
         .query_row(
             &format!("SELECT {CARD_COLUMNS} FROM cards WHERE id = ?"),
@@ -60,8 +91,12 @@ pub fn get_card(db: &Db, id: i64) -> Res<Card> {
         .ok_or(AppError::NotFound("Cartão"))
 }
 
+pub fn get_card(db: &Db, id: i64) -> Res<Card> {
+    to_card(get_row(db, id)?)
+}
+
 pub fn create_card(db: &Db, i: &CardInput) -> Res<Card> {
-    let errors = validate_card(i, &list_accounts(db)?, None);
+    let errors = validate_card(i, &accounts_for_validation(db)?, None);
     if !errors.is_empty() {
         return Err(AppError::validation(&errors));
     }
@@ -85,17 +120,53 @@ pub fn create_card(db: &Db, i: &CardInput) -> Res<Card> {
 /// o tipo já é `bool`, e a guarda da ponte recusa antes.)
 pub fn update_card(db: &Db, id: i64, p: &CardPatch, today: &str) -> Res<Card> {
     db.transaction(|| {
-        let current = get_card(db, id)?;
+        // A linha crua, como no TS: uma conta que paga ou uma arte gravada fora do tipo entra na validação.
+        let current = get_row(db, id)?;
+        let name = match &p.name {
+            Some(n) => n.clone(),
+            // Um nome que não é texto (blob) não passa no `isName` do TS: vale como vazio, e dá `nome`.
+            None => current.name.text().unwrap_or("").to_string(),
+        };
+        let pay = match p.pay_account_id {
+            Some(Some(x)) => JsValue::Int(x),
+            Some(None) => JsValue::Null,
+            None => current.pay_account_id.clone(),
+        };
+        let art = match &p.art_key {
+            Some(Some(a)) => JsValue::Text(a.clone()),
+            Some(None) => JsValue::Null,
+            None => current.art_key.clone(),
+        };
         let next = CardInput {
-            name: p.name.clone().unwrap_or_else(|| current.name.clone()),
+            name,
             limit_cents: p.limit_cents.unwrap_or(current.limit_cents),
             closing_day: p.closing_day.unwrap_or(current.closing_day),
             due_day: p.due_day.unwrap_or(current.due_day),
-            pay_account_id: p.pay_account_id.unwrap_or(current.pay_account_id),
-            art_key: p.art_key.clone().unwrap_or_else(|| current.art_key.clone()),
+            // Um id que não é inteiro (quebrado, texto, blob) não acha conta nenhuma: o TS dá `conta` (abaixo).
+            pay_account_id: pay.to_opt_int("").ok().flatten(),
+            // Arte que não é texto não está na lista: o TS dá `arte` (o vazio aqui também não está).
+            art_key: match &art {
+                JsValue::Null => None,
+                a => Some(a.text().unwrap_or("").to_string()),
+            },
         };
-        let archived = p.archived.unwrap_or(current.archived);
-        let errors = validate_card(&next, &list_accounts(db)?, Some(&current));
+        let archived = p.archived.unwrap_or_else(|| current.archived.is_one());
+        // Do `stored` o `validateCard` só usa a conta que paga.
+        let stored = Card {
+            id: current.id,
+            name: String::new(),
+            limit_cents: current.limit_cents,
+            closing_day: current.closing_day,
+            due_day: current.due_day,
+            pay_account_id: current.pay_account_id.to_opt_int("").ok().flatten(),
+            art_key: None,
+            archived: false,
+        };
+        let mut errors = validate_card(&next, &accounts_for_validation(db)?, Some(&stored));
+        if pay != JsValue::Null && next.pay_account_id.is_none() {
+            let at = errors.iter().position(|c| *c == "arte").unwrap_or(errors.len());
+            errors.insert(at, "conta");
+        }
         if !errors.is_empty() {
             return Err(AppError::validation(&errors));
         }
@@ -107,8 +178,8 @@ pub fn update_card(db: &Db, id: i64, p: &CardPatch, today: &str) -> Res<Card> {
                 next.limit_cents,
                 next.closing_day,
                 next.due_day,
-                next.pay_account_id,
-                next.art_key,
+                pay,
+                art,
                 i64::from(archived),
                 id
             ],
@@ -177,7 +248,7 @@ fn redo_cycles(
 /// (com os fechamentos guardados). Parcelas e pagamentos ficam. A linha nunca vai para uma fatura já fechada.
 fn reallocate(db: &Db, card_id: i64, days: &CardDays, invoice_ids: &[i64], today: &str) -> Res<()> {
     let marks = vec!["?"; invoice_ids.len()].join(",");
-    let rows: Vec<(i64, String, i64)> = {
+    let rows: Vec<(i64, JsValue, i64)> = {
         let mut st = db.conn().prepare(&format!(
             "SELECT id, date, invoice_id FROM transactions
      WHERE card_id = ? AND invoice_id IN ({marks})
@@ -185,12 +256,14 @@ fn reallocate(db: &Db, card_id: i64, days: &CardDays, invoice_ids: &[i64], today
         ))?;
         let params = std::iter::once(card_id).chain(invoice_ids.iter().copied());
         let rows = st.query_map(params_from_iter(params), |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            Ok((r.get(0)?, JsValue::at(r, 1)?, r.get(2)?))
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     let mut stored = list_invoices(db, card_id)?;
     for (id, date, invoice_id) in rows {
+        // `date` não tem CHECK: texto que não é UTF-8 segue com U+FFFD, como no TS.
+        let date = date.into_text(&format!("lançamento {id}: data"))?;
         let cycles: Vec<StoredCycle> = stored.iter().map(StoredCycle::from).collect();
         let m = invoice_month_for(&date, days.closing_day, &cycles);
         let found = stored.iter().find(|s| s.close_month == m).cloned();
@@ -233,7 +306,8 @@ pub fn ensure_invoice(db: &Db, card_id: i64, close_month: &str) -> Res<Invoice> 
     if !is_month_key(close_month) {
         return Err(AppError::validation(&["fatura"]));
     }
-    let card = get_card(db, card_id)?;
+    // Só os dias importam: a linha crua basta (o TS também não converte nada que possa falhar).
+    let card = get_row(db, card_id)?;
     let find = || {
         db.conn()
             .query_row(
@@ -281,17 +355,24 @@ pub fn invoice_sums(db: &Db, card_id: i64, as_of: &str) -> Res<Vec<InvoiceSums>>
      GROUP BY t.invoice_id
      ORDER BY i.close_month",
     )?;
-    let rows = st.query_map(params![as_of, as_of, as_of, as_of, card_id], |r| {
-        Ok(InvoiceSums {
-            invoice_id: r.get(0)?,
-            purchases_cents: r.get(1)?,
-            later_purchases_cents: Some(r.get(2)?),
-            credits_cents: r.get(3)?,
-            payments_cents: r.get(4)?,
-            later_credits_cents: Some(r.get(5)?),
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    // `amount_cents` só tem `CHECK(amount_cents > 0)`, que não prende o tipo: um valor quebrado faz a soma sair
+    // quebrada (o TS a devolve), e os centavos `i64` não a guardam (`Internal`).
+    let mut rows = st.query(params![as_of, as_of, as_of, as_of, card_id])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let invoice_id: i64 = r.get(0)?;
+        let cents =
+            |i: usize| JsValue::at(r, i).map(|v| v.to_int(&format!("fatura {invoice_id}: soma")));
+        out.push(InvoiceSums {
+            invoice_id,
+            purchases_cents: cents(1)??,
+            later_purchases_cents: Some(cents(2)??),
+            credits_cents: cents(3)??,
+            payments_cents: cents(4)??,
+            later_credits_cents: Some(cents(5)??),
+        });
+    }
+    Ok(out)
 }
 
 /// Estornos e pagamentos do cartão com data até `as_of`, um por linha, com a fatura em que foram lançados.
@@ -303,21 +384,25 @@ pub fn invoice_credits(db: &Db, card_id: i64, as_of: &str) -> Res<Vec<InvoiceCre
      WHERE i.card_id = ? AND t.kind IN ('receita', 'transferencia') AND t.date <= ?
      ORDER BY i.close_month, t.date, t.id",
     )?;
-    let rows = st.query_map(params![card_id, as_of], |r| {
+    // `date` (sem CHECK) é lido como o JS o vê; `amount_cents` fora de inteiro o tipo não guarda (`Internal`).
+    let mut rows = st.query(params![card_id, as_of])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let id: i64 = r.get(0)?;
         let kind: String = r.get(2)?;
-        Ok(InvoiceCredit {
-            id: Some(r.get(0)?),
+        out.push(InvoiceCredit {
+            id: Some(id),
             invoice_id: r.get(1)?,
             kind: if kind == "estorno" {
                 CreditKind::Estorno
             } else {
                 CreditKind::Pagamento
             },
-            date: r.get(3)?,
-            cents: r.get(4)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+            date: JsValue::at(r, 3)?.into_text(&format!("lançamento {id}: data"))?,
+            cents: JsValue::at(r, 4)?.to_int(&format!("lançamento {id}: valor"))?,
+        });
+    }
+    Ok(out)
 }
 
 /// Por cartão não arquivado e fatura: compras (+) numa linha, estornos e pagamentos (−) em outra, cada uma separada
@@ -333,15 +418,19 @@ pub fn card_flows(db: &Db, as_of: &str) -> Res<Vec<CardFlow>> {
      GROUP BY i.card_id, i.close_month, upToAsOf, t.kind = 'despesa'
      ORDER BY i.card_id, i.close_month, upToAsOf DESC, t.kind = 'despesa' DESC",
     )?;
-    let rows = st.query_map([as_of], |r| {
-        Ok(CardFlow {
-            card_id: r.get(0)?,
+    let mut rows = st.query([as_of])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let card_id: i64 = r.get(0)?;
+        out.push(CardFlow {
+            card_id,
             close_month: r.get(1)?,
-            up_to_as_of: is_one(&r.get::<_, Value>(2)?),
-            cents: r.get(3)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+            up_to_as_of: JsValue::at(r, 2)?.is_one(),
+            // Soma quebrada (valor gravado quebrado): o tipo não guarda.
+            cents: JsValue::at(r, 3)?.to_int(&format!("cartão {card_id}: fluxo"))?,
+        });
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -942,5 +1031,194 @@ mod tests {
         update_card(&e.db, n.id, &p, "2026-12-15").unwrap();
         assert!(card_flows(&e.db, "2026-12-15").unwrap().is_empty());
         assert_eq!(invoice_sums(&e.db, n.id, "9999-12-31").unwrap().len(), 2);
+    }
+    #[test]
+    fn abatimentos_da_mesma_fatura_saem_por_data_e_nao_por_id() {
+        let e = env();
+        let n = e.nubank.clone();
+        // O id mais baixo tem a data mais tarde: a ordem é `close_month, date, id`.
+        let tarde = row(&e, &n, "2026-12", "2026-12-09", 1_000, Kind::Estorno, false);
+        let cedo = row(
+            &e,
+            &n,
+            "2026-12",
+            "2026-12-02",
+            2_000,
+            Kind::Pagamento,
+            false,
+        );
+        let ids: Vec<Option<i64>> = invoice_credits(&e.db, n.id, "2026-12-31")
+            .unwrap()
+            .iter()
+            .map(|c| c.id)
+            .collect();
+        assert!(tarde < cedo);
+        assert_eq!(ids, [Some(cedo), Some(tarde)]);
+    }
+
+    /// Uma linha gravada como num arquivo mexido à mão (sem chaves estrangeiras nem CHECKs).
+    fn raw(db: &Db, sql: &str) {
+        db.exec(&format!(
+            "PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON; {sql}; PRAGMA ignore_check_constraints = OFF; PRAGMA foreign_keys = ON"
+        ))
+        .unwrap();
+    }
+
+    // Os esperados destes testes saíram do TS (`src/main/repo/cards.ts` rodado sobre as mesmas linhas).
+
+    #[test]
+    fn conta_que_paga_gravada_fora_do_tipo_segue_como_no_ts() {
+        for value in ["1.5", "'abc'"] {
+            let db = mem();
+            create_account(
+                &db,
+                &AccountInput {
+                    name: "A".into(),
+                    type_: AccountType::Corrente,
+                    initial_balance_cents: 0.0,
+                },
+            )
+            .unwrap();
+            raw(&db, &format!("INSERT INTO cards (id, name, closing_day, due_day, pay_account_id) VALUES (1, 'C', 10, 20, {value})"));
+            // TS: a lista traz 1.5 / "abc"; `Card.pay_account_id` não guarda.
+            assert!(
+                matches!(list_cards(&db), Err(AppError::Internal(_))),
+                "{value}"
+            );
+            // TS: editar sem trocar a conta → ['conta']; trocando, grava.
+            let name = CardPatch {
+                name: Some("D".into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                codes(update_card(&db, 1, &name, "2026-12-08")),
+                ["conta"],
+                "{value}"
+            );
+            let pay = |p: Option<i64>| CardPatch {
+                pay_account_id: Some(p),
+                ..Default::default()
+            };
+            assert_eq!(
+                update_card(&db, 1, &pay(Some(1)), "2026-12-08")
+                    .unwrap()
+                    .pay_account_id,
+                Some(1)
+            );
+            raw(&db, &format!("UPDATE cards SET pay_account_id = {value}"));
+            assert_eq!(
+                update_card(&db, 1, &pay(None), "2026-12-08")
+                    .unwrap()
+                    .pay_account_id,
+                None
+            );
+            raw(&db, &format!("UPDATE cards SET pay_account_id = {value}"));
+            // TS: a fatura sai com os dias do cartão.
+            let inv = ensure_invoice(&db, 1, "2026-12").unwrap();
+            assert_eq!(
+                (inv.closing_date.as_str(), inv.due_date.as_str()),
+                ("2026-12-10", "2026-12-20")
+            );
+        }
+    }
+
+    #[test]
+    fn nome_e_arte_que_nao_sao_utf8_ou_sao_blob_leem_como_no_ts() {
+        let db = mem();
+        raw(&db, "INSERT INTO cards (id, name, closing_day, due_day, art_key) VALUES (1, CAST(X'2043FF' AS TEXT), 10, 20, CAST(X'63FF' AS TEXT))");
+        let c = get_card(&db, 1).unwrap();
+        assert_eq!(
+            (c.name.as_str(), c.art_key.as_deref()),
+            (" C\u{FFFD}", Some("c\u{FFFD}"))
+        );
+        // TS: a arte decodificada não está na lista → ['arte']; sem arte, grava o nome decodificado e aparado.
+        assert_eq!(
+            codes(update_card(&db, 1, &CardPatch::default(), "2026-12-08")),
+            ["arte"]
+        );
+        let no_art = CardPatch {
+            art_key: Some(None),
+            ..Default::default()
+        };
+        assert_eq!(
+            update_card(&db, 1, &no_art, "2026-12-08").unwrap().name,
+            "C\u{FFFD}"
+        );
+        assert_eq!(
+            one::<String>(&db, "SELECT hex(name) FROM cards"),
+            "43EFBFBD"
+        );
+        // Blob no nome e na arte: TS ['nome', 'arte']; trocando o nome, ['arte'].
+        raw(&db, "INSERT INTO cards (id, name, closing_day, due_day, art_key) VALUES (2, X'43', 10, 20, X'63')");
+        assert!(matches!(list_cards(&db), Err(AppError::Internal(_))));
+        assert_eq!(
+            codes(update_card(&db, 2, &CardPatch::default(), "2026-12-08")),
+            ["nome", "arte"]
+        );
+        let name = CardPatch {
+            name: Some("X".into()),
+            ..Default::default()
+        };
+        assert_eq!(codes(update_card(&db, 2, &name, "2026-12-08")), ["arte"]);
+    }
+
+    #[test]
+    fn conta_com_saldo_fora_do_tipo_ainda_paga_cartao_como_no_ts() {
+        for value in ["10.5", "'abc'", "X'35'"] {
+            let db = mem();
+            raw(&db, &format!("INSERT INTO accounts (id, name, type, initial_balance_cents) VALUES (1, 'A', 'corrente', {value})"));
+            // TS: criar e editar o cartão funcionam (o `validateCard` só olha id e arquivada).
+            let c = create_card(&db, &input("C", 10, 20)).unwrap();
+            let p = CardPatch {
+                name: Some("D".into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                update_card(&db, c.id, &p, "2026-12-08").unwrap().name,
+                "D",
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn lancamento_com_valor_ou_data_fora_do_tipo_nas_somas_como_no_ts() {
+        let e = env();
+        let n = e.nubank.clone();
+        let inv = ensure_invoice(&e.db, n.id, "2026-12").unwrap();
+        raw(&e.db, &format!(
+            "INSERT INTO transactions (id, kind, status, date, amount_cents, card_id, invoice_id, category_id) VALUES (20, 'receita', 'pago', CAST(X'323032362D31322D3032FF' AS TEXT), 300, {}, {}, {})",
+            n.id, inv.id, e.reembolso
+        ));
+        // TS: a data vem decodificada ("2026-12-02�").
+        let c = invoice_credits(&e.db, n.id, "9999-12-31").unwrap();
+        assert_eq!(
+            (c[0].date.as_str(), c[0].cents),
+            ("2026-12-02\u{FFFD}", 300)
+        );
+        // TS: 10.5 nas somas e nos fluxos e "abc" no abatimento; os centavos i64 não guardam.
+        raw(&e.db, &format!(
+            "INSERT INTO transactions (id, kind, status, date, amount_cents, card_id, invoice_id, category_id) VALUES (21, 'despesa', 'pago', '2026-12-01', 10.5, {}, {}, 1)",
+            n.id, inv.id
+        ));
+        assert!(matches!(
+            invoice_sums(&e.db, n.id, "2026-12-15"),
+            Err(AppError::Internal(_))
+        ));
+        assert!(matches!(
+            card_flows(&e.db, "2026-12-15"),
+            Err(AppError::Internal(_))
+        ));
+        raw(
+            &e.db,
+            "UPDATE transactions SET amount_cents = 'abc' WHERE id = 20",
+        );
+        assert!(matches!(
+            invoice_credits(&e.db, n.id, "9999-12-31"),
+            Err(AppError::Internal(_))
+        ));
+        // TS: trocar o fechamento realoca lendo essas linhas sem falhar.
+        update_card(&e.db, n.id, &patch_closing(25), "2026-11-01").unwrap();
+        assert_eq!(month_of(&e, 21), "2026-12");
     }
 }

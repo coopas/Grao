@@ -1,6 +1,7 @@
 //! Porta de `src/main/repo/tags.ts`.
 
 use super::errors::{AppError, Res};
+use super::JsValue;
 use crate::db::connection::Db;
 use crate::shared::limits::TAG_MAX;
 use crate::shared::text::{js_len, js_trim, lower};
@@ -19,15 +20,18 @@ struct TagRow {
 }
 
 /// A etiqueta pelo nome, sem diferenciar maiúsculas (inclusive acentuadas): `toLocaleLowerCase('pt-BR')` dos dois
-/// lados, em Rust e não no SQL (o `lower()` do SQLite só conhece ASCII). A primeira na ordem da consulta.
+/// lados, em Rust e não no SQL (o `lower()` do SQLite só conhece ASCII). A primeira na ordem da consulta. `name`
+/// não tem CHECK de tipo: texto que não é UTF-8 é lido com U+FFFD, como no TS; um blob faz o TS lançar
+/// (`toLocaleLowerCase` de um Uint8Array) quando a busca chega nele, e aqui dá `Internal` no mesmo ponto.
 fn find(db: &Db, name: &str) -> Res<Option<TagRow>> {
     let key = lower(js_trim(name));
     let mut st = db.conn().prepare("SELECT id, name FROM tags")?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
+        let id: i64 = r.get(0)?;
         let tag = TagRow {
-            id: r.get(0)?,
-            name: r.get(1)?,
+            id,
+            name: JsValue::at(r, 1)?.into_text(&format!("etiqueta {id}"))?,
         };
         if lower(&tag.name) == key {
             return Ok(Some(tag));
@@ -42,13 +46,15 @@ pub fn list_tags_with_usage(db: &Db) -> Res<Vec<TagUsage>> {
         "SELECT g.name, COUNT(*) AS count FROM tags g JOIN transaction_tags tt ON tt.tag_id = g.id
      GROUP BY g.id ORDER BY g.name COLLATE NOCASE",
     )?;
-    let rows = st.query_map([], |r| {
-        Ok(TagUsage {
-            name: r.get(0)?,
+    let mut rows = st.query([])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        out.push(TagUsage {
+            name: JsValue::at(r, 0)?.into_text("etiqueta")?,
             count: r.get(1)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+        });
+    }
+    Ok(out)
 }
 
 /// Renomeia em todos os lançamentos. Se o novo nome já é de outra etiqueta, só com `merge`: os lançamentos passam
@@ -232,5 +238,42 @@ mod tests {
         assert_eq!(tags_of(&db, t1), ["mês"]);
         assert!(tags_of(&db, t2).is_empty());
         assert_eq!(usage(&db), u(&[("mês", 1)]));
+    }
+
+    // Os esperados saíram do TS (`src/main/repo/tags.ts` rodado sobre as mesmas linhas).
+    #[test]
+    fn nome_que_nao_e_utf8_ou_e_blob_le_como_no_ts() {
+        let db = mem();
+        let tx = add(&db, &["b"]);
+        db.exec("INSERT INTO tags (id, name) VALUES (5, CAST(X'41FF' AS TEXT))")
+            .unwrap();
+        db.run("INSERT INTO transaction_tags VALUES (?, 5)", [tx])
+            .unwrap();
+        // TS: não acha → NotFoundError; a lista traz "A�".
+        assert!(matches!(
+            remove_tag(&db, "nada"),
+            Err(AppError::NotFound("Etiqueta"))
+        ));
+        assert_eq!(usage(&db), u(&[("A\u{FFFD}", 1), ("b", 1)]));
+        // TS: "a�" acha a etiqueta e renomeia.
+        assert!(!rename_tag(&db, "a\u{FFFD}", "Z", false).unwrap());
+        assert_eq!(
+            one::<String>(&db, "SELECT hex(name) FROM tags WHERE id = 5"),
+            "5A"
+        );
+        // Blob: o TS lança ao chegar nele (TypeError) e lista um Uint8Array; o que vem antes ainda é achado.
+        db.exec("INSERT INTO tags (id, name) VALUES (9, X'43')")
+            .unwrap();
+        db.run("INSERT INTO transaction_tags VALUES (?, 9)", [tx])
+            .unwrap();
+        assert_eq!(remove_tag(&db, "B").unwrap(), 1);
+        assert!(matches!(
+            remove_tag(&db, "nada"),
+            Err(AppError::Internal(_))
+        ));
+        assert!(matches!(
+            list_tags_with_usage(&db),
+            Err(AppError::Internal(_))
+        ));
     }
 }

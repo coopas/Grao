@@ -3,20 +3,29 @@
 //! voltar pelo "Desfazer": o id de linha não serve, porque o SQLite reaproveita ids depois de excluir.
 
 use super::errors::Res;
-use super::settings::{get_setting, set_setting};
+use super::settings::{set_setting, setting_value};
+use super::JsValue;
 use crate::db::connection::Db;
 use crate::shared::text::js_number;
 
 /// `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-/// Valor guardado, se for um inteiro válido (>= 1): `Number(texto)` do JS, inteiro seguro. Senão `None` (a chave
-/// ausente também: `Number(null)` é 0).
+/// Valor guardado, se for um inteiro válido (>= 1): `Number(getSetting(...))` do JS, inteiro seguro. Senão `None`
+/// (a chave ausente também: `Number(null)` é 0). Um blob guardado entra como no JS: `Number(Uint8Array)` lê os
+/// bytes em decimal separados por vírgula (`X'35'` vale 53; dois bytes já dão NaN).
 fn stored(db: &Db, key: &str) -> Res<Option<i64>> {
-    let Some(text) = get_setting(db, key)? else {
-        return Ok(None);
+    let n = match setting_value(db, key)? {
+        None | Some(JsValue::Null) => return Ok(None),
+        Some(JsValue::Text(t)) => js_number(&t),
+        Some(JsValue::Blob(b)) => js_number(
+            &b.iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+                .join(","),
+        ),
+        Some(v) => v.number(),
     };
-    let n = js_number(&text);
     let safe = n.is_finite() && n.trunc() == n && n.abs() <= MAX_SAFE_INTEGER;
     Ok(if safe && n >= 1.0 {
         Some(n as i64)
@@ -49,6 +58,7 @@ pub fn keep_sequence_above(db: &Db, key: &str, used: i64) -> Res<()> {
 mod tests {
     use super::*;
     use crate::repo::errors::AppError;
+    use crate::repo::settings::get_setting;
     use crate::repo::test_db::mem;
 
     const KEY: &str = "interno.teste";
@@ -123,5 +133,38 @@ mod tests {
         let r = next_in_sequence(&db, KEY, || Err(AppError::Internal("piso".into())));
         assert!(matches!(r, Err(AppError::Internal(m)) if m == "piso"));
         assert_eq!(stored(&db), None);
+    }
+
+    // Esperados do TS (`nextInSequence`/`keepSequenceAbove` sobre as mesmas linhas).
+    #[test]
+    fn valor_em_blob_ou_que_nao_e_utf8_conta_como_no_ts() {
+        for (value, next, after) in [
+            ("X'35'", 53, "54"),
+            ("X'3536'", 2, "3"),
+            ("CAST(X'35FF' AS TEXT)", 2, "3"),
+        ] {
+            let db = mem();
+            db.exec(&format!(
+                "INSERT INTO settings (key, value) VALUES ('{KEY}', {value})"
+            ))
+            .unwrap();
+            assert_eq!(
+                next_in_sequence(&db, KEY, || Ok(2)).unwrap(),
+                next,
+                "{value}"
+            );
+            assert_eq!(stored(&db).as_deref(), Some(after), "{value}");
+        }
+        // `keepSequenceAbove`: o blob X'39' vale 57 > 4, e fica como está.
+        let db = mem();
+        db.exec(&format!(
+            "INSERT INTO settings (key, value) VALUES ('{KEY}', X'39')"
+        ))
+        .unwrap();
+        keep_sequence_above(&db, KEY, 4).unwrap();
+        assert_eq!(
+            crate::repo::test_db::one::<String>(&db, "SELECT typeof(value) FROM settings"),
+            "blob"
+        );
     }
 }

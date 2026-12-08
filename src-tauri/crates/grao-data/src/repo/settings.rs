@@ -1,17 +1,27 @@
 //! Porta de `src/main/repo/settings.ts`.
 
 use super::errors::Res;
+use super::JsValue;
 use crate::db::connection::Db;
 use rusqlite::OptionalExtension;
 
-pub fn get_setting(db: &Db, key: &str) -> Res<Option<String>> {
-    let value = db
+/// O valor guardado como o `node:sqlite` o entrega (`value` é TEXT sem CHECK de tipo: um arquivo mexido pode ter
+/// um blob ali; texto que não é UTF-8 vem com U+FFFD).
+pub(crate) fn setting_value(db: &Db, key: &str) -> Res<Option<JsValue>> {
+    Ok(db
         .conn()
         .query_row("SELECT value FROM settings WHERE key = ?", [key], |r| {
-            r.get::<_, String>(0)
+            JsValue::at(r, 0)
         })
-        .optional()?;
-    Ok(value)
+        .optional()?)
+}
+
+/// Um blob guardado (o TS devolveria um Uint8Array) o tipo `String` não guarda: `Internal`.
+pub fn get_setting(db: &Db, key: &str) -> Res<Option<String>> {
+    match setting_value(db, key)? {
+        None => Ok(None),
+        Some(v) => v.into_opt_text(&format!("configuração {key}")),
+    }
 }
 
 pub fn set_setting(db: &Db, key: &str, value: &str) -> Res<()> {
@@ -25,7 +35,20 @@ pub fn set_setting(db: &Db, key: &str, value: &str) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::repo::errors::AppError;
     use crate::repo::test_db::{mem, one};
+
+    // Esperado do TS: `getSetting` devolve o texto com U+FFFD; um blob volta como Uint8Array, que o tipo não guarda.
+    #[test]
+    fn valor_que_nao_e_utf8_ou_e_blob_le_como_no_ts() {
+        let db = mem();
+        db.exec(
+            "INSERT INTO settings (key, value) VALUES ('a', CAST(X'35FF' AS TEXT)), ('b', X'35')",
+        )
+        .unwrap();
+        assert_eq!(get_setting(&db, "a").unwrap().as_deref(), Some("5\u{FFFD}"));
+        assert!(matches!(get_setting(&db, "b"), Err(AppError::Internal(_))));
+    }
 
     #[test]
     fn ausente_e_none_e_set_grava_e_sobrescreve() {
