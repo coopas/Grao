@@ -84,6 +84,13 @@ fn app(tag: &str) -> App {
     App { s, ui, api, file }
 }
 
+/// O `Api` fecha antes de a pasta ser apagada (com o banco aberto, o Windows não deixa apagar a pasta).
+impl Drop for App {
+    fn drop(&mut self) {
+        self.api.close();
+    }
+}
+
 impl App {
     fn call(&self, channel: &str, args: &[Value]) -> Value {
         self.api.call(channel, args).unwrap()
@@ -344,4 +351,63 @@ fn virada_do_dia_gera_so_com_o_banco_aberto() {
     assert_eq!(count(), base + 2);
     assert_eq!(api.on_day_tick(), None);
     api.close();
+}
+
+#[test]
+fn panico_no_meio_da_importacao_nao_deixa_o_app_sem_dados() {
+    let a = app("panico");
+    a.pick(&a.file);
+    failpoint::fail_times("swap-panic", 0, 1);
+    assert_eq!(
+        a.api.call("grao:backup.import", &[arg(&a.file)]),
+        Err(crate::ipc::envelope::GENERIC.to_string())
+    );
+    // A troca reabriu nos dados de antes: a recuperação diz que está aberto e os canais de dados respondem.
+    assert_eq!(a.call("grao:recovery.status", &[]), Value::Null);
+    assert_eq!(a.count(), 2);
+    assert!(a.call("grao:accounts.list", &[]).is_array());
+    assert_eq!(
+        a.api.call("grao:recovery.retry", &[]),
+        Err(ALREADY_OPEN.to_string())
+    );
+    // Um pânico com o `DataHost` travado envenena o `Mutex`; as chamadas seguintes continuam.
+    let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        a.api.with_host(|_| panic!("pânico com a trava"))
+    }));
+    assert!(poisoned.is_err());
+    assert!(a.call("grao:accounts.list", &[]).is_array());
+    // A importação de novo, sem a falha, dá certo.
+    a.pick(&a.file);
+    assert_eq!(
+        a.call("grao:backup.import", &[arg(&a.file)]),
+        json!({"ok": true})
+    );
+    assert_eq!(a.count(), 3);
+}
+
+#[test]
+fn salvar_em_pasta_funda_e_nome_com_ponto_como_o_node() {
+    let a = app("funda");
+    let fora = Scratch::new("funda-fora");
+    let mut deep = fora.path().to_path_buf();
+    while deep.as_os_str().len() < 300 {
+        let n = deep.as_os_str().len();
+        deep = deep.join(format!("pasta-bem-comprida-{n}"));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    // Planilha numa pasta com caminho de 300+ unidades: grava (o Node também).
+    *a.ui.save.lock().unwrap() = Some(deep.join("l.csv"));
+    assert_eq!(a.call("grao:backup.exportCsv", &[])["ok"], true);
+    assert!(deep.join("l.csv").exists());
+    // Backup na mesma pasta: o SQLite não abre caminho tão longo, no Node e aqui: a frase de salvar sem promessa.
+    *a.ui.save.lock().unwrap() = Some(deep.join("b.grao"));
+    assert_eq!(
+        a.call("grao:backup.export", &[]),
+        json!({"ok": false, "error": SAVE_UNKNOWN})
+    );
+    assert_eq!(names(&deep), ["l.csv"]);
+    // Nome terminado em ponto: fica com o ponto, como no `renameSync` do Node.
+    *a.ui.save.lock().unwrap() = Some(fora.path().join("p.csv."));
+    assert_eq!(a.call("grao:backup.exportCsv", &[])["ok"], true);
+    assert!(names(fora.path()).contains(&"p.csv.".to_string()));
 }

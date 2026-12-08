@@ -51,8 +51,10 @@ pub struct Api {
     day: Mutex<DayWatch>,
 }
 
-/// Trava um `Mutex`, mesmo envenenado por um pânico de outra chamada (o estado dentro continua coerente: cada
-/// passo destrutivo deixa o estado antigo ou o novo).
+/// Trava um `Mutex`, mesmo envenenado por um pânico de outra chamada. O estado dentro continua coerente: cada passo
+/// destrutivo deixa o estado antigo ou o novo, e um pânico no meio de uma troca reabre o banco antes de soltar a
+/// trava ([`DataHost::swap`] reabre ao cair, como o `finally` do TS). Recusar para sempre depois de um pânico (o
+/// padrão do `Mutex`) deixaria o app sem dados até reiniciar.
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }

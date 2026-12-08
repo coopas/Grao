@@ -282,6 +282,35 @@ pub fn win32_resolve(
     }
 }
 
+/// `path.win32.toNamespacedPath(path)` do Node 24 (o que o `fs` faz com o caminho antes de chamar o Windows), com
+/// `resolved` = `win32.resolve(path)` já feito por quem chama: vazio fica vazio; resolvido com até 2 unidades volta o
+/// caminho como veio; `\\servidor\…` vira `\\?\UNC\servidor\…`; `X:\…` vira `\\?\X:\…`; o resto (`\\?\…`, `\\.\…`)
+/// volta resolvido.
+pub fn win32_to_namespaced_path(path: &[u16], resolved: &[u16]) -> Vec<u16> {
+    if path.is_empty() {
+        return Vec::new();
+    }
+    if resolved.len() <= 2 {
+        return path.to_vec();
+    }
+    let back = u16::from(b'\\');
+    if resolved[0] == back {
+        if resolved[1] == back {
+            let code = resolved[2];
+            if code != u16::from(b'?') && code != DOT {
+                let mut out = units(r"\\?\UNC\");
+                out.extend_from_slice(&resolved[2..]);
+                return out;
+            }
+        }
+    } else if is_device_root(resolved[0]) && resolved[1] == u16::from(b':') && resolved[2] == back {
+        let mut out = units(r"\\?\");
+        out.extend_from_slice(resolved);
+        return out;
+    }
+    resolved.to_vec()
+}
+
 /// `path.posix.resolve(path)` com um argumento.
 pub fn posix_resolve(path: &[u16], cwd: &[u16]) -> Vec<u16> {
     if (path.is_empty() || path == [DOT]) && cwd.first() == Some(&SLASH) {

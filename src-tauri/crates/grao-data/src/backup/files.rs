@@ -472,8 +472,12 @@ fn os_rename(from: &Path, to: &Path) -> io::Result<()> {
         fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
     }
     const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    // O caminho vai como o `fs` do Node o entrega ao libuv: `path.toNamespacedPath` (resolvido e com `\\?\`). Sem
+    // isso, um caminho de 260 ou mais unidades falharia (o executável não declara `longPathAware`) e um nome
+    // terminado em ponto ou espaço perderia o ponto ou o espaço.
     let wide = |p: &Path| -> io::Result<Vec<u16>> {
-        let mut v: Vec<u16> = p.as_os_str().encode_wide().collect();
+        let raw: Vec<u16> = p.as_os_str().encode_wide().collect();
+        let mut v = js_path::win32_to_namespaced_path(&raw, &node_resolve(p));
         if v.contains(&0) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,

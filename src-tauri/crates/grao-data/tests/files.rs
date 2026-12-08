@@ -1318,3 +1318,233 @@ fn pasta_de_dados_do_0_2_abre_igual() {
         InspectResult::Ok(ref i) if i.transactions > 0
     ));
 }
+
+// --- Cada coluna fora do tipo, sem CHECK no arquivo (Tarefa 12, rodada 1) ----------------------------------------
+
+/// O texto de um `CREATE TABLE` sem as cláusulas `CHECK(...)` (de coluna e de tabela, com a vírgula de antes), sem
+/// tocar em texto entre aspas nem em comentários `-- …`.
+fn without_checks(sql: &str) -> String {
+    let b: Vec<char> = sql.chars().collect();
+    let mut out = String::new();
+    // A última vírgula fora de texto e de comentário, e se depois dela só vieram espaços e comentários.
+    let mut comma: Option<usize> = None;
+    let mut clean = false;
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == '\'' || c == '"' {
+            clean = false;
+            out.push(c);
+            i += 1;
+            while i < b.len() {
+                out.push(b[i]);
+                i += 1;
+                if b[i - 1] == c {
+                    break;
+                }
+            }
+            continue;
+        }
+        if c == '-' && b.get(i + 1) == Some(&'-') {
+            while i < b.len() && b[i] != '\n' {
+                out.push(b[i]);
+                i += 1;
+            }
+            continue;
+        }
+        let word: String = b[i..].iter().take(5).collect();
+        let boundary = i == 0 || !(b[i - 1].is_alphanumeric() || b[i - 1] == '_');
+        if boundary && word.eq_ignore_ascii_case("CHECK") {
+            let mut j = i + 5;
+            while j < b.len() && b[j].is_whitespace() {
+                j += 1;
+            }
+            if b.get(j) == Some(&'(') {
+                let mut depth = 0;
+                while j < b.len() {
+                    match b[j] {
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        '\'' => {
+                            j += 1;
+                            while j < b.len() && b[j] != '\'' {
+                                j += 1;
+                            }
+                        }
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                // Restrição de tabela: sai também a vírgula de antes.
+                if let (true, Some(k)) = (clean, comma) {
+                    out.remove(k);
+                    comma = None;
+                    clean = false;
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        if c == ',' {
+            comma = Some(out.len());
+            clean = true;
+        } else if !c.is_whitespace() {
+            clean = false;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+/// Um valor fora do tipo para cada tipo declarado (que a afinidade da coluna guarda como está).
+fn out_of_type(ty: grao_data::backup::columns::ColumnType) -> rusqlite::types::Value {
+    use grao_data::backup::columns::ColumnType::*;
+    use rusqlite::types::Value as V;
+    match ty {
+        Int | IntOpt => V::Text("x".into()),
+        Bool => V::Integer(2),
+        Day => V::Integer(32),
+        Text | TextOpt => V::Blob(vec![0xff]),
+        Date | DateOpt => V::Text("2026-02-30".into()),
+        Month => V::Text("2026-13".into()),
+        CentsPositive => V::Integer(0),
+        CentsZero => V::Integer(-1),
+        CentsSigned => V::Integer(grao_data::shared::money::MAX_CENTS + 1),
+        OneOf(_) => V::Text("zzz".into()),
+    }
+}
+
+/// `v2-rico` sem nenhum CHECK no esquema e com um valor fora do tipo na primeira linha de `table.column`. A
+/// conferência da estrutura compara nomes e tipos, não o texto: o arquivo passa por ela e o valor chega a
+/// `bad_column`. `None` para a chave inteira (`INTEGER PRIMARY KEY` não guarda outro tipo).
+fn column_case(
+    dir: &Path,
+    table: &str,
+    column: &str,
+    ty: grao_data::backup::columns::ColumnType,
+) -> Option<PathBuf> {
+    if column == "id" && table != "transaction_tags" {
+        return None;
+    }
+    let path = dir.join(format!("{table}.{column}.grao"));
+    fs::copy(files_dir().join("named/v2-rico.grao"), &path).unwrap();
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        let tables: Vec<(String, String)> = c
+            .prepare(
+                "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql LIKE '%CHECK%'",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        let v: i64 = c
+            .query_row("PRAGMA schema_version", [], |r| r.get(0))
+            .unwrap();
+        c.execute_batch("PRAGMA writable_schema = ON").unwrap();
+        for (name, sql) in &tables {
+            c.execute(
+                "UPDATE sqlite_master SET sql = ? WHERE type = 'table' AND name = ?",
+                [without_checks(sql), name.clone()],
+            )
+            .unwrap();
+        }
+        c.execute_batch(&format!(
+            "PRAGMA schema_version = {}; PRAGMA writable_schema = OFF",
+            v + 1
+        ))
+        .unwrap();
+    }
+    let c = rusqlite::Connection::open(&path).unwrap();
+    let left: i64 = c
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE sql LIKE '%CHECK%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0, "sobrou CHECK");
+    assert_eq!(
+        c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    c.execute(
+        &format!(
+            "UPDATE {table} SET \"{column}\" = ? WHERE rowid = (SELECT MIN(rowid) FROM {table})"
+        ),
+        [out_of_type(ty)],
+    )
+    .unwrap();
+    Some(path)
+}
+
+/// Os casos, gravados numa pasta (para o TS importar os mesmos arquivos): `GRAO_WRITE_COLUMN_CASES=<pasta>`.
+#[test]
+#[ignore]
+fn grava_os_casos_de_coluna_para_o_ts() {
+    let Ok(dir) = std::env::var("GRAO_WRITE_COLUMN_CASES") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    fs::create_dir_all(&dir).unwrap();
+    for (table, cols) in grao_data::backup::columns::COLUMN_SPEC {
+        for (column, ty) in *cols {
+            column_case(&dir, table, column, *ty);
+        }
+    }
+}
+
+#[test]
+fn cada_coluna_fora_do_tipo_recusa_nomeando_a_tabela() {
+    use grao_data::backup::columns::COLUMN_SPEC;
+    use grao_data::backup::import::import_backup;
+    // A frase de cada tabela; o desfecho do TS nos mesmos arquivos (importBackup, conferido à parte, ver o
+    // relatório da Tarefa 12) foi esta recusa em todos os 63 casos.
+    let words = [
+        ("accounts", "contas"),
+        ("categories", "categorias"),
+        ("tags", "etiquetas"),
+        ("transaction_tags", "etiquetas dos lançamentos"),
+        ("settings", "preferências"),
+        ("cards", "cartões"),
+        ("invoices", "faturas"),
+        ("recurrences", "contas fixas"),
+        ("recurrence_amounts", "valores das contas fixas"),
+        ("transactions", "lançamentos"),
+    ];
+    let src = TempDir::new("t12-colunas");
+    let mut problems = Vec::new();
+    let mut cases = 0;
+    for (table, cols) in COLUMN_SPEC {
+        for (column, ty) in *cols {
+            let Some(file) = column_case(src.path(), table, column, *ty) else {
+                continue;
+            };
+            cases += 1;
+            let (dir, live) = fresh_box("t12-coluna");
+            let before = fs::read(&live).unwrap();
+            let r = import_backup(&live, &file, &dir.path().join("backups"), &now(IMPORT_NOW));
+            let word = words.iter().find(|(t, _)| t == table).unwrap().1;
+            let want = json!({"ok": false, "error": format!("Este backup tem dados que o Grão não consegue ler ({word}). Os seus dados atuais não foram alterados."), "codes": ["dados-ilegiveis"]});
+            let got = import_outcome(&r, &Value::Null);
+            if got != want {
+                problems.push(format!("{table}.{column}: {got}"));
+            }
+            if fs::read(&live).unwrap() != before {
+                problems.push(format!("{table}.{column}: o banco vivo mudou"));
+            }
+        }
+    }
+    eprintln!("colunas: {cases} casos, {} divergências", problems.len());
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert_eq!(cases, 63);
+}

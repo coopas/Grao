@@ -150,10 +150,26 @@ impl DataHost {
         allow_fresh: bool,
         work: impl FnOnce() -> Res<()>,
     ) -> Res<()> {
+        /// O `finally` do TS: reabre ao cair, também quando `work` entra em pânico (senão o dono ficaria sem conexão
+        /// e sem motivo de falha: os canais de dados responderiam "manutenção" para sempre e a recuperação diria que
+        /// está tudo aberto).
+        struct Reopen<'a> {
+            host: &'a mut DataHost,
+            now: &'a LocalNow,
+            allow_fresh: bool,
+        }
+        impl Drop for Reopen<'_> {
+            fn drop(&mut self) {
+                self.host.open(self.now, self.allow_fresh);
+            }
+        }
         self.close();
-        let result = work();
-        self.open(now, allow_fresh);
-        result
+        let _reopen = Reopen {
+            host: self,
+            now,
+            allow_fresh,
+        };
+        work()
     }
 
     /// Cópia automática do dia, se ainda faltar e o banco tiver dados (relógio de hora em hora e saída do app).

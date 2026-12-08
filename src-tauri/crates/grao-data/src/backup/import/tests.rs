@@ -429,3 +429,64 @@ fn banco_vivo_segurado_por_outro_programa_nao_e_trocado() {
         assert_eq!(count(&b.safety()), 2);
     }
 }
+
+#[test]
+fn anexos_saem_do_caminho_antes_da_renomeacao() {
+    // A ordem importa: com o `-wal` velho ainda ao lado do arquivo novo, uma queda logo depois da renomeação faria o
+    // SQLite aplicar o `-wal` do banco antigo no novo. A renomeação da troca (a segunda; a primeira guarda o `-wal`)
+    // falha: o `-wal` já está guardado de lado e o banco vivo continua o antigo.
+    let s = Scratch::new("ordem");
+    let live = s.join("grao.db");
+    fs::write(&live, "banco antigo").unwrap();
+    fs::write(s.join("grao.db-wal"), "quadros pendentes").unwrap();
+    let temp = s.join(".grao-temp-novo.db");
+    fs::write(&temp, "banco novo").unwrap();
+    failpoint::fail_times("rename", 1, crate::backup::files::RENAME_ATTEMPTS);
+    assert!(swap_in(&temp, &live, &at(NOW)).is_err());
+    assert_eq!(fs::read_to_string(&live).unwrap(), "banco antigo");
+    assert_eq!(
+        names(s.path()),
+        [
+            ".grao-temp-novo.db",
+            "anterior-20261207-090000.db-wal",
+            "grao.db"
+        ]
+    );
+}
+
+#[test]
+fn importar_com_wal_pendente_no_banco_vivo() {
+    // Outra conexão segura o banco vivo com commits só no `-wal` (sem checkpoint): a cópia de segurança leva esses
+    // commits (o `VACUUM INTO` lê pelo WAL).
+    let b = setup("wal-vivo");
+    let other = rusqlite::Connection::open(&b.live).unwrap();
+    other
+        .execute_batch(
+            "PRAGMA wal_autocheckpoint = 0; INSERT INTO accounts (name, type) VALUES ('Só no wal', 'corrente');",
+        )
+        .unwrap();
+    assert!(fs::metadata(b.s.join("grao.db-wal")).unwrap().len() > 0);
+    let r = b.run();
+    let safety = b.safety();
+    let names_in = |p: &Path| -> Vec<String> {
+        let c = rusqlite::Connection::open(p).unwrap();
+        let v = c
+            .prepare("SELECT name FROM accounts ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        v
+    };
+    assert!(names_in(&safety).contains(&"Só no wal".to_string()));
+    // Com a outra conexão aberta, o Windows não deixa renomear por cima do banco vivo: a troca falha, a volta também,
+    // e os dados ficam em risco com a cópia que tem os commits do `-wal` (o mesmo desfecho do TS).
+    assert!(matches!(r, Err(AppError::DataAtRisk { .. })), "{r:?}");
+    drop(other);
+    // O `-wal` aberto pela outra conexão também não sai do lugar (a renomeação dele é recusada): nada foi guardado de
+    // lado e nada foi apagado; com a outra conexão fechada, o banco vivo tem os commits dela.
+    let left = names(b.s.path());
+    assert!(!left.iter().any(|n| n.starts_with("anterior-")), "{left:?}");
+    assert!(names_in(&b.live).contains(&"Só no wal".to_string()));
+}

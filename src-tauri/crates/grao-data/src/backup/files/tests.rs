@@ -267,6 +267,73 @@ fn renomear_por_cima_recusa_como_o_node() {
 }
 
 /// O que o TS chama de "tentar de novo": `EPERM`, `EBUSY` e `EACCES` do libuv. Em arquivos de verdade, pelo
+#[test]
+fn caminho_com_prefixo_como_o_to_namespaced_path_do_node() {
+    use js_path::{units, win32_resolve, win32_to_namespaced_path};
+    let cwd = units(r"C:\Users\x\AppData\Local\Temp\t11");
+    let none = |_: &[u16]| None;
+    let ns = |p: &str| {
+        let u = units(p);
+        String::from_utf16(&win32_to_namespaced_path(
+            &u,
+            &win32_resolve(&u, &cwd, &none),
+        ))
+        .unwrap()
+    };
+    // Gravado do `path.win32.toNamespacedPath` do Node 24.22.1 com esse cwd.
+    for (input, want) in [
+        ("", ""),
+        ("a.csv", r"\\?\C:\Users\x\AppData\Local\Temp\t11\a.csv"),
+        (r"C:\x\b.csv.", r"\\?\C:\x\b.csv."),
+        ("C:/x//y/../z.grao", r"\\?\C:\x\z.grao"),
+        (r"\\servidor\pasta\b.grao", r"\\?\UNC\servidor\pasta\b.grao"),
+        ("//servidor/pasta/b.grao", r"\\?\UNC\servidor\pasta\b.grao"),
+        (r"\\?\C:\x\y.grao", r"\\?\C:\x\y.grao"),
+        (r"\\.\pipe\x", r"\\.\pipe\x"),
+        (r"\\?\UNC\s\p\y", r"\\?\UNC\s\p\y"),
+        ("D:", r"\\?\D:\"),
+        (r"C:\x\dir\ ", r"\\?\C:\x\dir\ "),
+        (r"\sem-drive\a", r"\\?\C:\sem-drive\a"),
+        (r"c:\x", r"\\?\c:\x"),
+        (r"\\?", r"\\?\C:\?"),
+        (r"\\.", r"\\?\C:\"),
+    ] {
+        assert_eq!(ns(input), want, "{input:?}");
+    }
+}
+
+/// Caminho de 260 unidades ou mais e nome terminado em ponto ou espaço: o `renameSync` do Node (que passa pelo
+/// `toNamespacedPath`) renomeia e guarda o nome como foi dado (conferido no Node 24.22.1 nos mesmos nomes).
+#[cfg(windows)]
+#[test]
+fn renomear_caminho_longo_e_nome_com_ponto_como_o_node() {
+    let dir = Scratch::new("longo");
+    let mut deep = dir.path().to_path_buf();
+    while deep.as_os_str().len() < 300 {
+        let n = deep.as_os_str().len();
+        deep = deep.join(format!("pasta-bem-comprida-{n}"));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let short = dir.path().join("a");
+    fs::write(&short, "A").unwrap();
+    // Curto → longo, longo → longo, longo → curto.
+    rename_retrying(&short, &deep.join("b")).unwrap();
+    rename_retrying(&deep.join("b"), &deep.join("c")).unwrap();
+    assert_eq!(fs::read_to_string(deep.join("c")).unwrap(), "A");
+    rename_retrying(&deep.join("c"), &short).unwrap();
+    // Nome terminado em ponto e em espaço: ficam.
+    rename_retrying(&short, &dir.path().join("b.csv.")).unwrap();
+    fs::write(dir.path().join("e"), "E").unwrap();
+    rename_retrying(&dir.path().join("e"), &dir.path().join("c.csv ")).unwrap();
+    let names: Vec<String> = dir
+        .names()
+        .into_iter()
+        .filter(|n| !n.starts_with("pasta"))
+        .collect();
+    assert_eq!(names, ["b.csv.", "c.csv "]);
+    // O `remove_dir_all` do Rust apaga o que tem ponto no fim (ele usa os caminhos que lê da pasta).
+}
+
 /// `MoveFileExW`: destino somente leitura → 5 (acesso negado, o `EPERM`); destino aberto sem `FILE_SHARE_DELETE`
 /// → 5 também (o sistema não deixa substituir); origem aberta sem compartilhar → 32 (`EBUSY`). Nos três, cinco
 /// tentativas com as esperas entre elas, o erro da última (permissão negada ou arquivo em uso) e o destino intacto.

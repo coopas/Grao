@@ -136,3 +136,34 @@ fn aviso_de_risco_so_na_recuperacao_e_some_quando_abre() {
     );
     assert!(names(s.path()).contains(&"grao.db".to_string()));
 }
+
+#[test]
+fn panico_no_meio_da_troca_reabre_como_o_finally_do_ts() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let s = Scratch::new("host-panico");
+    let live = s.join("grao.db");
+    seed(&live);
+    let mut host = DataHost::new(s.path().to_path_buf());
+    host.start(&at(NOW));
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        host.swap(&at(NOW), false, || panic!("pânico no trabalho"))
+    }));
+    assert!(r.is_err());
+    // Reabriu nos dados de antes: conexão viva e a recuperação diz a verdade (nada a recuperar).
+    assert_eq!(count(host.db().unwrap()), 3);
+    assert!(host.status(&at(NOW)).is_none());
+    // Pânico depois de estragar o arquivo: a reabertura falha e o motivo fica guardado.
+    let l = live.clone();
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        host.swap(&at(NOW), false, move || {
+            fs::write(&l, "estragado").unwrap();
+            panic!("pânico depois de estragar")
+        })
+    }));
+    assert!(r.is_err());
+    assert!(host.db().is_none());
+    assert_eq!(
+        host.status(&at(NOW)).map(|s| s.reason),
+        Some(RecoveryReason::Corrompido)
+    );
+}

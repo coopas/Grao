@@ -217,6 +217,9 @@ pub fn swap_in(temp: &Path, live: &Path, now: &LocalNow) -> Res<()> {
     if failpoint::hit("swap") {
         return Err(io::Error::other("falha simulada: troca").into());
     }
+    if failpoint::hit("swap-panic") {
+        panic!("pânico simulado na troca");
+    }
     rename_retrying(temp, live)?;
     if failpoint::hit("swap-corrupt") {
         // A troca deu certo, mas o arquivo que ficou no lugar não abre (o `corrupt` dos testes do TS).
