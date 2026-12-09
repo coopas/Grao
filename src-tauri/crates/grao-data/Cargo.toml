@@ -23,6 +23,20 @@ rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]
-# Só nos testes: `create_scalar_function` para o `current_timestamp` do replay (tests/common) e `trace_v2` para
-# contar os comandos SQL nas guardas de volume (tests/perf.rs).
+# Só nos testes: `create_scalar_function` para o `current_timestamp` do replay (tests/comum) e `trace_v2` para
+# contar os comandos SQL nas guardas de volume (tests/desempenho).
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "functions", "trace"] }
+
+# Os testes de integração, um binário por assunto (o mapa de todos os testes do repositório está no tests/LEIAME.md da raiz). Cada
+# pasta tem um main.rs que declara os arquivos do assunto; o apoio comum (tests/comum) entra por `#[path]`.
+[[test]]
+name = "conformidade"
+path = "tests/conformidade/main.rs"
+
+[[test]]
+name = "banco"
+path = "tests/banco/main.rs"
+
+[[test]]
+name = "desempenho"
+path = "tests/desempenho/main.rs"

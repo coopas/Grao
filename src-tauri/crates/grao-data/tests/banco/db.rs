@@ -2,10 +2,10 @@
 //! fixtures gravadas do TypeScript (`conformance/schema.snapshot.txt`, `conformance/files/named/*` e os
 //! retratos dos roteiros).
 
-mod common;
+use crate::comum;
 
-use common::replay::{assert_dump_eq, fresh_db, steps, transcript, TempDir, IDLE_TIMESTAMP};
-use common::{conformance_dir, conformance_json};
+use comum::replay::{assert_dump_eq, fresh_db, steps, transcript, TempDir, IDLE_TIMESTAMP};
+use comum::{conformance_dir, conformance_json};
 use grao_data::db::connection::{error_message, sqlite_codes, Db};
 use grao_data::db::dump::{dump, load};
 use grao_data::db::migrate::{

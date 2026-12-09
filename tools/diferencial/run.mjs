@@ -3,8 +3,8 @@
 // 1. `git archive` do commit f2fb951 (o último com src/main em TypeScript) numa pasta temporária;
 // 2. `node_modules` do repositório ligado lá por uma junção (removida no fim, antes de apagar a pasta);
 // 3. o gerador (fuzz.gen.test.ts) grava N sequências aleatórias de chamadas aos canais de dados do TypeScript;
-// 4. o replay Rust (`tests/transcripts.rs`, `diferencial_da_pasta_grao_fuzz_dir`) refaz cada uma pelo `call_data`
-//    e lista as divergências.
+// 4. o replay Rust (`tests/conformidade/transcripts.rs`, `diferencial_da_pasta_grao_fuzz_dir`) refaz cada uma
+//    pelo `call_data` e lista as divergências.
 // Nunca grava na árvore do repositório (nem em conformance/, que é congelada): tudo fica na pasta temporária, que
 // sai no fim (com --keep, fica e o caminho é mostrado). Precisa do histórico do git (um clone raso não tem o
 // commit) e de um Node com `node:sqlite` (22.5 ou mais novo).
@@ -121,7 +121,7 @@ export default defineConfig({
   // 4. O replay Rust.
   const replay = spawnSync(
     process.execPath,
-    [join(root, 'scripts', 'with-cargo.mjs'), 'cargo', 'test', '-p', 'grao-data', '-j', '4', '--test', 'transcripts', 'diferencial_da_pasta_grao_fuzz_dir', '--', '--nocapture'],
+    [join(root, 'scripts', 'with-cargo.mjs'), 'cargo', 'test', '-p', 'grao-data', '-j', '4', '--test', 'conformidade', 'diferencial_da_pasta_grao_fuzz_dir', '--', '--nocapture'],
     { cwd: root, stdio: 'inherit', windowsHide: true, env: { ...process.env, GRAO_FUZZ_DIR: out } }
   )
   code = replay.status ?? 1

@@ -29,8 +29,9 @@ geração das contas fixas. Leva alguns minutos com 200 a 300 sequências.
 3. Roda `fuzz.gen.test.ts` (o gerador) com o Vitest dentro da cópia. Ele grava os roteiros no formato de
    `conformance/README.md` na pasta `conformance/transcripts/` **da cópia**. O cache do Vite também fica na
    pasta temporária.
-4. Roda o teste Rust `diferencial_da_pasta_grao_fuzz_dir` (`src-tauri/crates/grao-data/tests/transcripts.rs`)
-   com `GRAO_FUZZ_DIR` apontando para os roteiros gravados. Ele refaz cada chamada pelo `call_data` e mostra:
+4. Roda o teste Rust `diferencial_da_pasta_grao_fuzz_dir`
+   (`src-tauri/crates/grao-data/tests/conformidade/transcripts.rs`, no binário `--test conformidade`) com
+   `GRAO_FUZZ_DIR` apontando para os roteiros gravados. Ele refaz cada chamada pelo `call_data` e mostra:
    - as chamadas por canal (aceitas, recusadas, rejeitadas);
    - os retratos conferidos;
    - as divergências.

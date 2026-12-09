@@ -4,11 +4,11 @@
 //! Os testes com ponto de falha (renomear, `fsync`, destino que aparece no meio) ficam em
 //! `src/backup/files/tests.rs`: os pontos de falha só existem no teste da própria biblioteca.
 
-mod common;
+use crate::comum;
 
 use chrono::TimeZone;
-use common::json_eq;
-use common::replay::{steps, transcript, SqlClock, TempDir};
+use comum::json_eq;
+use comum::replay::{steps, transcript, SqlClock, TempDir};
 use grao_data::backup::auto::{list_auto_backups, prune_auto_backups, run_auto_backup, AUTO_KEEP};
 use grao_data::backup::export::export_backup;
 use grao_data::backup::files::{free_path, open_read_only, read_only_uri, TEMP_PREFIX};
@@ -27,7 +27,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn files_dir() -> PathBuf {
-    common::conformance_dir().join("files")
+    comum::conformance_dir().join("files")
 }
 
 fn now(s: &str) -> LocalNow {
@@ -89,7 +89,7 @@ fn empty_grao_file(path: &Path) {
     db.close().unwrap();
 }
 
-/// Refaz um roteiro de dados pelos canais de verdade num banco em arquivo (o replay de `tests/transcripts.rs`,
+/// Refaz um roteiro de dados pelos canais de verdade num banco em arquivo (o replay de `transcripts.rs`,
 /// sem as comparações: elas são daquele teste).
 fn replay_into(db: &Db, sql_clock: &SqlClock, name: &str) {
     let clock = FixedClock::at("2026-12-08T12:00:00").unwrap();
@@ -118,7 +118,7 @@ fn replay_into(db: &Db, sql_clock: &SqlClock, name: &str) {
 // --- Conferência (inspect) ----------------------------------------------------------------------------------
 
 fn manifest() -> Vec<Value> {
-    common::conformance_json("files/manifest.json")
+    comum::conformance_json("files/manifest.json")
         .as_array()
         .expect("manifesto")
         .clone()
@@ -346,7 +346,7 @@ fn exportado_pelo_rust_tem_o_mesmo_retrato_do_roteiro() {
     export_backup(&db, &file, &now("2026-12-08T12:00:00")).unwrap();
     db.close().unwrap();
     let c = open_read_only(&file).unwrap();
-    common::replay::assert_dump_eq(&dump(&c, false).unwrap(), &expected, "exportado");
+    comum::replay::assert_dump_eq(&dump(&c, false).unwrap(), &expected, "exportado");
     let integrity: String = c
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
@@ -380,8 +380,8 @@ fn exportado_pelo_rust_e_igual_ao_congelado() {
     };
     let (frozen_dump, frozen_inspect) = read(&frozen);
     let (mine_dump, mine_inspect) = read(&mine);
-    common::replay::assert_dump_eq(&frozen_dump, &final_dump("rico-v2"), "congelado");
-    common::replay::assert_dump_eq(&mine_dump, &frozen_dump, "exportado agora");
+    comum::replay::assert_dump_eq(&frozen_dump, &final_dump("rico-v2"), "congelado");
+    comum::replay::assert_dump_eq(&mine_dump, &frozen_dump, "exportado agora");
     assert!(
         matches!(inspect_backup(&frozen), InspectResult::Ok(_)),
         "{frozen_inspect}"
@@ -456,7 +456,7 @@ fn automatica_uma_por_dia_mantem_sete() {
     assert_eq!(list[0].path, backups.join(auto_name(9)).to_string_lossy());
     assert_eq!(list[0].future, None);
     let c = open_read_only(&backups.join(auto_name(9))).unwrap();
-    common::replay::assert_dump_eq(
+    comum::replay::assert_dump_eq(
         &dump(&c, false).unwrap(),
         &dump(db.conn(), false).unwrap(),
         "cópia",
@@ -1109,7 +1109,7 @@ fn replay_import(e: &Value) -> Vec<String> {
     let (dir, live) = fresh_box("t12-manifesto");
     let backups = dir.path().join("backups");
     let before = fs::read(&live).unwrap();
-    let r = common::replay::thread_clock_during(IMPORT_NOW, || {
+    let r = comum::replay::thread_clock_during(IMPORT_NOW, || {
         import_backup(&live, &target, &backups, &now(IMPORT_NOW))
     });
     let got = import_outcome(&r, &e["import"]["dump"]);
@@ -1123,11 +1123,11 @@ fn replay_import(e: &Value) -> Vec<String> {
         .collect();
     match &r {
         Ok(safety) => {
-            let expected = common::conformance_json(&format!(
+            let expected = comum::conformance_json(&format!(
                 "files/{}",
                 e["import"]["dump"].as_str().unwrap()
             ));
-            if let Some(d) = common::replay::dump_difference(&dump_file(&live), &expected) {
+            if let Some(d) = comum::replay::dump_difference(&dump_file(&live), &expected) {
                 problems.push(format!("{file}: retrato: {d}"));
             }
             let db = Db::open(&live).unwrap();
@@ -1231,7 +1231,7 @@ fn texto_com_bytes_invalidos_entra_com_o_caractere_de_substituicao() {
     let src = TempDir::new("t12-utf8");
     let target = copy_entry(&src, &e);
     let (dir, live) = fresh_box("t12-utf8-box");
-    common::replay::thread_clock_during(IMPORT_NOW, || {
+    comum::replay::thread_clock_during(IMPORT_NOW, || {
         import_backup(
             &live,
             &target,
@@ -1326,14 +1326,14 @@ fn pasta_de_dados_do_0_2_abre_igual() {
         fs::metadata(data.join("grao.db-wal")).unwrap().len() > 0,
         "o -wal pendente faz parte do caso"
     );
-    let s = common::replay::thread_clock_during("2026-12-08T12:00:00", || {
+    let s = comum::replay::thread_clock_during("2026-12-08T12:00:00", || {
         startup(&data, &now("2026-12-08T12:00:00"), false, migrations())
     });
     let Startup::Ok(db) = s else {
         panic!("não abriu: {s:?}");
     };
-    let expected = common::conformance_json("files/datadir-0.2.dump.json");
-    common::replay::assert_dump_eq(&dump(db.conn(), false).unwrap(), &expected, "datadir-0.2");
+    let expected = comum::conformance_json("files/datadir-0.2.dump.json");
+    comum::replay::assert_dump_eq(&dump(db.conn(), false).unwrap(), &expected, "datadir-0.2");
     db.close().unwrap();
     assert_eq!(
         names(&data.join("backups")),

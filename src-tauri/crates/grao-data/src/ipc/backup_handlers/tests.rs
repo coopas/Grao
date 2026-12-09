@@ -1,6 +1,6 @@
 //! Os canais de backup e de recuperação com falhas injetadas (`tests/main/backup/import-failure.test.ts`, os dois
 //! últimos, e `tests/main/ipc-backup.test.ts`): o que chega à pessoa, a recarga da janela, o estado em que o dono da
-//! conexão fica e os arquivos no disco. Os fluxos sem falha são o replay de `tests/backup_flow.rs`.
+//! conexão fica e os arquivos no disco. Os fluxos sem falha são o replay de `tests/conformidade/backup_flow.rs`.
 
 use super::*;
 use crate::backup::files::failpoint;

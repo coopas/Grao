@@ -3,11 +3,11 @@
 //! `{{DATA}}` e `{{OUT}}` (README das fixtures, "Replay conforme"). E a cobertura: todo canal de
 //! `src/bridge/tauri.ts` (a forma de `window.grao` de `src/shared/api.ts`), menos os da casca, é refeito em Rust.
 
-mod common;
+use crate::comum;
 
 use chrono::TimeZone;
-use common::json_eq;
-use common::replay::{dump_difference, steps, thread_clock_during, TempDir};
+use comum::json_eq;
+use comum::replay::{dump_difference, steps, thread_clock_during, TempDir};
 use grao_data::clock::{Clock, FixedClock};
 use grao_data::data_host::UNEXPECTED_DETAIL;
 use grao_data::db::dump::dump;
@@ -156,13 +156,13 @@ struct Report {
 }
 
 fn replay_flow(name: &str, report: &mut Report) {
-    let t = common::replay::transcript(name);
+    let t = comum::replay::transcript(name);
     assert_eq!(t["source"], "fluxo de backup", "{name}");
     let root = TempDir::new("t12-fluxo");
     let places = Places {
         data: root.path().join("dados"),
         out: root.path().join("fora"),
-        files: common::conformance_dir().join("files"),
+        files: comum::conformance_dir().join("files"),
     };
     fs::create_dir_all(&places.data).unwrap();
     fs::create_dir_all(&places.out).unwrap();
@@ -327,7 +327,7 @@ fn replay_flow(name: &str, report: &mut Report) {
 
 /// Os `backup-*.json`.
 fn flows() -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(common::conformance_dir().join("transcripts"))
+    let mut v: Vec<String> = fs::read_dir(comum::conformance_dir().join("transcripts"))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|n| n.starts_with("backup-") && n.ends_with(".json"))
@@ -382,7 +382,7 @@ fn todo_canal_de_backup_foi_exercitado() {
 /// `call('<grupo>.<método>'`.
 fn bridge_channels() -> Vec<String> {
     let bridge =
-        fs::read_to_string(common::conformance_dir().join("../src/bridge/tauri.ts")).unwrap();
+        fs::read_to_string(comum::conformance_dir().join("../src/bridge/tauri.ts")).unwrap();
     let mut out: Vec<String> = Vec::new();
     for piece in bridge.split("call('").skip(1) {
         if let Some(end) = piece.find('\'') {
@@ -398,7 +398,7 @@ fn bridge_channels() -> Vec<String> {
 
 #[test]
 fn todo_canal_da_api_menos_os_da_casca_e_refeito_em_rust() {
-    // Os de dados são refeitos em `tests/transcripts.rs` (que confere que todos os 46 foram); os de backup aqui.
+    // Os de dados são refeitos em `transcripts.rs` (que confere que todos os 46 foram); os de backup aqui.
     let mut rust: Vec<String> = DATA_CHANNELS
         .iter()
         .chain(BACKUP_CHANNELS.iter())
@@ -420,7 +420,7 @@ fn todo_canal_da_api_menos_os_da_casca_e_refeito_em_rust() {
 
 #[test]
 fn detalhes_da_recuperacao_iguais_aos_do_ts() {
-    let m = common::conformance_json("golden/messages.json");
+    let m = comum::conformance_json("golden/messages.json");
     let d = &m["DETAIL"];
     let pairs = [
         ("damaged", DETAIL.damaged),

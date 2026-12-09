@@ -13,7 +13,7 @@ do gerador (veja abaixo). Todo o resto sai do gerador e não deve ser editado.
 `rico-v2`, gravado em 2026-12-08 por um teste Rust que já saiu (`exporta_para_o_ts`, com
 `GRAO_WRITE_RUST_EXPORT=1`). Ele é versionado, e o gerador o mantinha intacto, byte a byte, ao regravar
 (era a única pasta de `files/` que ele não apagava). Hoje nenhum teste o regrava: o teste Rust
-`exportado_pelo_rust_e_igual_ao_congelado` (`tests/files.rs`) exporta o `rico-v2` de novo numa pasta temporária e
+`exportado_pelo_rust_e_igual_ao_congelado` (`tests/conformidade/files.rs`) exporta o `rico-v2` de novo numa pasta temporária e
 confere que o retrato e a conferência (`inspect`) são os deste arquivo. Quem o lia era `generator/rust-export.test.ts`: ele importava o
 arquivo no TypeScript e conferia que as linhas são as do último retrato de `rico-v2`. Era a conformidade no sentido
 contrário: o que o Rust grava, o TypeScript lê igual. Ela passou pela última vez no commit `f2fb951`; o sha256 do

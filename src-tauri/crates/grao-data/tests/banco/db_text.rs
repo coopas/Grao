@@ -2,7 +2,7 @@
 //! `node:sqlite` lê, o texto guardado da migração 1, a lista de chaves quebradas cortada em cinco, o `BEGIN`
 //! adiado e o carimbo de versão dentro da transação da migração.
 //!
-//! Sem `mod common`: os arquivos de teste são montados aqui mesmo, numa pasta temporária, a partir das fixtures.
+//! Sem `tests/comum`: os arquivos de teste são montados aqui mesmo, numa pasta temporária, a partir das fixtures.
 //! As frases esperadas foram tiradas do TypeScript rodando sobre arquivos montados do mesmo jeito.
 
 use grao_data::db::connection::{error_message, node_defaults, Db};

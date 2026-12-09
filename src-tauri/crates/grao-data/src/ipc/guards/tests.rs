@@ -181,7 +181,7 @@ fn numero_inteiro_e_o_que_o_js_chama_de_safe_integer() {
 
 #[test]
 fn vetores_que_o_tipo_rust_nao_representa_sao_recusados_pela_guarda() {
-    // Os 20 de `VALIDATE_SKIPPED` (tests/golden.rs) chegam à ponte assim; a guarda recusa antes.
+    // Os 20 de `VALIDATE_SKIPPED` (tests/conformidade/golden.rs) chegam à ponte assim; a guarda recusa antes.
     let t = |extra| refused(transaction_input(Some(&tx(extra))));
     assert_eq!(t(json!({ "amountCents": 1.5 })), "Dados inválidos: valor.");
     assert_eq!(

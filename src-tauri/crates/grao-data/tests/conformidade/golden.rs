@@ -1,8 +1,8 @@
 //! Vetores dourados gravados do TypeScript (`conformance/golden/`): texto, datas, validação e regras de backup.
 
-mod common;
+use crate::comum;
 
-use common::*;
+use comum::*;
 use grao_data::core::balances::{account_balance, total_balance};
 use grao_data::core::cards::{
     card_position, cards_owed, invoice_state, invoice_views, is_due, preview_payment, PaymentProbe,

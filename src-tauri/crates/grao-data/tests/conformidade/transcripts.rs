@@ -11,10 +11,10 @@
 //! cada `call` executado que não tem `dump` em seguida (o gravador só escreve `dump` quando o banco mudou), no fim
 //! de cada roteiro e antes de um `call` não executado: uma gravação a mais de um `call` aparece aí.
 
-mod common;
+use crate::comum;
 
-use common::json_eq;
-use common::replay::{dump_difference, fresh_db, SqlClock, TempDir};
+use comum::json_eq;
+use comum::replay::{dump_difference, fresh_db, SqlClock, TempDir};
 use grao_data::backup::csv::transactions_csv;
 use grao_data::clock::FixedClock;
 use grao_data::db::connection::{error_message, Db};
@@ -273,7 +273,7 @@ impl Replay {
                     // A planilha tem de dar os bytes de `files/csv/<file>` (BOM, `;`, CRLF).
                     r.csv += 1;
                     let file = text(s, "file", i)?;
-                    let path = common::conformance_dir().join("files/csv").join(file);
+                    let path = comum::conformance_dir().join("files/csv").join(file);
                     let want =
                         std::fs::read(&path).map_err(|e| format!("passo {i}: {file}: {e}"))?;
                     match transactions_csv(&self.db) {
@@ -362,7 +362,7 @@ const NOT_DATA_FILES: [&str; 7] = [
 ];
 
 fn all_transcripts() -> Vec<PathBuf> {
-    let dir = common::conformance_dir().join("transcripts");
+    let dir = comum::conformance_dir().join("transcripts");
     let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|e| e.unwrap().path())
@@ -471,7 +471,7 @@ fn todo_canal_de_dados_foi_exercitado() {
         .collect();
     assert_eq!(left, NOT_DATA_FILES.to_vec());
     for name in NOT_DATA_FILES {
-        let path = common::conformance_dir().join(format!("transcripts/{name}.json"));
+        let path = comum::conformance_dir().join(format!("transcripts/{name}.json"));
         assert!(Replay::run(&path).is_err(), "{name}");
     }
 }
@@ -604,7 +604,7 @@ fn canal_que_nao_e_de_dados_carrega_o_retrato_seguinte() {
 
 #[test]
 fn roteiro_que_nao_e_de_dados_e_recusado() {
-    let path = common::conformance_dir().join("transcripts/casca-titlebar.json");
+    let path = comum::conformance_dir().join("transcripts/casca-titlebar.json");
     assert!(Replay::run(&path).is_err());
 }
 
