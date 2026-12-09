@@ -121,7 +121,7 @@ fn variaveis_espalhadas_ou_relativas_sao_recusadas() {
         ),
         "GRAO_USER_DATA não é um caminho absoluto",
     );
-    // A pasta de dados do Electron (`%APPDATA%\grao`) nunca está na pasta da fumaça.
+    // A pasta de dados de verdade (`%APPDATA%\grao`) nunca está na pasta da fumaça.
     let appdata = std::env::var_os("APPDATA").map_or_else(
         || PathBuf::from("/home/x/.config/grao"),
         |d| PathBuf::from(d).join("grao"),

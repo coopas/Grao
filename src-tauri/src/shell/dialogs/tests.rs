@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn dialogos_com_os_textos_do_electron() {
+fn dialogos_com_os_textos_do_0_2() {
     assert_eq!(
         save_labels(SaveKind::Backup),
         ("Exportar backup", "Backup do Grão", "grao")
@@ -13,7 +13,7 @@ fn dialogos_com_os_textos_do_electron() {
 }
 
 #[test]
-fn dialogo_de_abrir_com_os_textos_do_electron() {
+fn dialogo_de_abrir_com_os_textos_do_0_2() {
     assert_eq!(
         open_labels(),
         (

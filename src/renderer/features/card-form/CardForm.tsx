@@ -102,7 +102,7 @@ export function CardForm({ card, onClose }: CardFormProps) {
     }
     const local: Partial<Record<CardError, string>> = Object.fromEntries(
       validateCard(input, { accounts, stored: card })
-        // Contas ainda não carregadas: quem confere a conta é o processo principal.
+        // Contas ainda não carregadas: quem confere a conta é o backend.
         .filter((code) => code !== 'conta' || accounts.length > 0)
         .map((code) => [code, FIELD_MESSAGES[code]])
     )

@@ -7,7 +7,7 @@ import { dayOf } from '../invoice/invoiceText'
 
 
 // Textos do formulário do cartão que explicam, na hora, o que os dias escolhidos fazem. Saem das
-// mesmas regras de `core/cycle` que o processo principal usa (fatura pelo fechamento; vencimento
+// mesmas regras de `core/cycle` que o backend usa (fatura pelo fechamento; vencimento
 // sempre depois do fechamento; dia que o mês não tem vira o último dia do mês).
 
 const MONTHS_AFTER = ['', ' do mês seguinte', ' dois meses depois']
@@ -30,7 +30,7 @@ function listMonths(months: number[]): string {
 }
 
 /**
- * Como a regra trata os dias escolhidos, mês a mês (as mesmas `closingDate`/`dueDate` do processo principal,
+ * Como a regra trata os dias escolhidos, mês a mês (as mesmas `closingDate`/`dueDate` do backend,
  * com os dias presos ao fim de cada mês): `usual` é em quantos meses depois do fechamento a fatura vence na
  * maioria dos meses, `odd` os meses em que vence um mês depois disso (o fechamento e o vencimento cairiam no
  * mesmo dia) e `oddLeap` se fevereiro só é exceção fora dos anos bissextos.

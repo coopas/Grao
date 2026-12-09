@@ -86,8 +86,8 @@ function diagnosis(progress) {
  * fechou o banco: `backups/auto-<hoje>.db` voltou, é um banco do Grão com os lançamentos da conferência, e o
  * `grao.db-wal` não ficou com dados. `null` se está tudo certo.
  */
-function exitProblem(userData, parsed) {
-  const copy = join(userData, 'backups', `auto-${parsed.today}.db`)
+function exitProblem(dataDir, parsed) {
+  const copy = join(dataDir, 'backups', `auto-${parsed.today}.db`)
   if (!existsSync(copy)) return `a saída do app não refez a cópia do dia (${copy})`
   const bytes = readFileSync(copy)
   if (bytes.length < 100 || bytes.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0') return `a cópia da saída não é um banco SQLite (${bytes.length} bytes)`
@@ -101,7 +101,7 @@ function exitProblem(userData, parsed) {
     db.close()
   }
   if (count !== expected) return `a cópia da saída tem ${count} lançamentos, esperado ${expected}`
-  const wal = join(userData, 'grao.db-wal')
+  const wal = join(dataDir, 'grao.db-wal')
   if (existsSync(wal) && statSync(wal).size > 0) return `grao.db-wal ficou com ${statSync(wal).size} bytes: o banco não foi fechado na saída`
   return null
 }
@@ -171,16 +171,16 @@ async function noLeftovers(rootPid, started) {
 /** Uma rodada, numa pasta descartável nova: `{ code, lines, dayChanged }` (as linhas a mostrar, a última é o veredito). */
 async function runOnce(exe) {
   const tmp = mkdtempSync(join(tmpdir(), 'grao-smoke-'))
-  const userData = join(tmp, 'dados')
+  const dataDir = join(tmp, 'dados')
   const outDir = join(tmp, 'saida')
   const resultFile = join(tmp, 'resultado.json')
-  mkdirSync(userData)
+  mkdirSync(dataDir)
   mkdirSync(outDir)
 
   const started = Date.now()
   const app = spawn(exe, [], {
     cwd: root,
-    env: { ...process.env, GRAO_SMOKE: resultFile, GRAO_SMOKE_OUT: outDir, GRAO_USER_DATA: userData, GRAO_SMOKE_WINDOW: windowMode },
+    env: { ...process.env, GRAO_SMOKE: resultFile, GRAO_SMOKE_OUT: outDir, GRAO_USER_DATA: dataDir, GRAO_SMOKE_WINDOW: windowMode },
     stdio: 'inherit',
     windowsHide: true,
     // Fora do Windows: um grupo de processos próprio, para achar e encerrar o que o app abriu (ver `killTree`).
@@ -202,7 +202,7 @@ async function runOnce(exe) {
     })
   })
 
-  const verdict = await judge(exe, exited, { app, started, userData, resultFile })
+  const verdict = await judge(exe, exited, { app, started, dataDir, resultFile })
   running = null
   if (!cleanup(tmp)) {
     return { ...verdict, code: verdict.code === 0 ? 5 : verdict.code, lines: [...verdict.lines, `fumaça: falhou (a pasta descartável ${tmp} ficou)`] }
@@ -211,7 +211,7 @@ async function runOnce(exe) {
 }
 
 /** O veredito de uma rodada (antes de apagar a pasta: a cópia da saída é conferida nela). */
-async function judge(exe, exited, { app, started, userData, resultFile }) {
+async function judge(exe, exited, { app, started, dataDir, resultFile }) {
   if (exited.error) return { code: 1, lines: [`fumaça: não deu para rodar ${exe}: ${exited.error.message}`] }
   const seconds = ((Date.now() - started) / 1000).toFixed(1)
   const clean = await noLeftovers(app.pid, started)
@@ -227,7 +227,7 @@ async function judge(exe, exited, { app, started, userData, resultFile }) {
   const exitCode = exited.code ?? 1
   const problem = parsed === null ? null : stepsProblem(parsed.steps)
   if (exitCode === 0 && parsed?.ok === true && problem === null) {
-    const exitIssue = exitProblem(userData, parsed)
+    const exitIssue = exitProblem(dataDir, parsed)
     if (exitIssue === null) {
       return {
         code: 0,

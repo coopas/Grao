@@ -7,7 +7,7 @@ pub struct DayWatch {
     current: String,
 }
 
-/// A espera máxima entre duas conferências: o Tauri não tem o `powerMonitor` do Electron, e o tique curto cobre o
+/// A espera máxima entre duas conferências: o Tauri não tem o `powerMonitor` do 0.2, e o tique curto cobre o
 /// computador que acordou (diferença de propósito: o TS esperava até uma hora).
 pub const MAX_WAIT_MS: u64 = 60_000;
 

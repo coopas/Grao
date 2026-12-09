@@ -1,4 +1,4 @@
-//! A barra de título (porta de `src/main/title-bar.ts`). O Electron desenhava os controles nativos por cima da
+//! A barra de título (porta de `src/main/title-bar.ts`). O 0.2 desenhava os controles nativos por cima da
 //! página (`titleBarOverlay`); o Tauri 2 não tem isso no Windows. Fica a barra nativa, com o título vazio,
 //! pintada pelo DWM com a cor do fundo (Windows 11: `DWMWA_CAPTION_COLOR` e `DWMWA_TEXT_COLOR`), trocando de cor
 //! quando o renderizador escurece o fundo (`window.titleBar(state)`). No Windows 10 o DWM recusa os atributos e a

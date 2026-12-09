@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn data_dir_e_a_do_electron() {
+fn data_dir_e_a_do_0_2() {
     // Um caminho com letra de unidade e `\` só é um caminho do Windows no Windows.
     if cfg!(windows) {
         assert_eq!(
@@ -21,7 +21,7 @@ fn data_dir_e_a_do_electron() {
         ),
         PathBuf::from("/Users/x/Library/Application Support/grao")
     );
-    // Em depuração, sem a variável, também é a pasta de verdade (como `npm run dev` no Electron).
+    // Em depuração, sem a variável, também é a pasta de verdade (como o `npm run dev` do 0.2).
     assert_eq!(
         data_dir(Path::new("/home/x/.config"), None, true),
         PathBuf::from("/home/x/.config/grao")

@@ -180,7 +180,7 @@ export function Backup() {
   )
 }
 
-/** Depois do sucesso o processo principal recarrega a janela; até lá, o modal mostra o aviso. */
+/** Depois do sucesso a casca recarrega a janela; até lá, o modal mostra o aviso. */
 function useReplace() {
   const [state, setState] = useState<{ busy: boolean; done: boolean; error: string | null }>({ busy: false, done: false, error: null })
   async function run(fn: () => Promise<Result<void>>): Promise<void> {

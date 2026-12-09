@@ -148,7 +148,7 @@ test('versão mais nova: pede para atualizar; voltar a uma cópia é secundário
   expect(dialog).toHaveTextContent(/dados mais novos deste arquivo são substituídos/)
 })
 
-test('importar um backup: diálogo do processo principal, resumo, confirmação e só então importa', async () => {
+test('importar um backup: diálogo da casca, resumo, confirmação e só então importa', async () => {
   api.recovery.pick.mockResolvedValue({ path: BACKUP, result: { ok: true, info: info(128, 3) } })
   renderScreen(status({ copies: [] }))
   await userEvent.click(screen.getByRole('button', { name: 'Importar um backup (.grao)' }))

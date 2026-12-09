@@ -61,7 +61,7 @@ export function useInvoices(cardId: number | null) {
 }
 
 /**
- * Para onde iria um pagamento de `cents` no cartão, na data `date` (a regra das faturas, no processo principal).
+ * Para onde iria um pagamento de `cents` no cartão, na data `date` (a regra das faturas, no backend).
  * Só com um valor e uma data que servem; a resposta anterior fica à vista enquanto a nova chega.
  */
 export function usePaymentPreview(cardId: number, cents: number | null, date: ISODate, enabled: boolean) {
@@ -131,7 +131,7 @@ export function useTransactions(filter: Omit<TxFilter, 'limit' | 'offset'> = {},
   }
 }
 
-/** Maior página que o processo principal aceita (LIMITS em ipc-guards / MAX_LIMIT no repositório). */
+/** Maior página que o backend aceita (o `MAX_LIMIT` de `repo/transactions.rs`, no grao-data). */
 const SNAPSHOT_CHUNK = 500
 
 // Enquanto uma lista é relida depois de uma gravação, ela não pede a próxima página

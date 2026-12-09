@@ -1,4 +1,4 @@
-// Limites e textos comuns ao processo principal (guardas da ponte) e às telas (campos).
+// Limites e textos comuns às guardas da ponte (o Rust os repete em `grao-data/src/shared/limits.rs`) e às telas.
 
 /** Tamanho máximo de uma etiqueta. */
 export const TAG_MAX = 40

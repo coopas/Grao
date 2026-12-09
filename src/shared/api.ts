@@ -252,7 +252,7 @@ export interface GraoApi {
     /** Com `days: true`, também o total de cada dia até hoje (`DayItem`). */
     get(from: ISODate, to: ISODate, options: { days?: boolean }): Promise<CalendarEntry[]>
   }
-  /** Avisos do processo principal. */
+  /** Avisos da casca. */
   events: {
     /** O dia virou (com o app aberto) e as cobranças do dia novo já foram geradas. Devolve o "parar de ouvir". */
     onDayChange(listener: (today: ISODate) => void): () => void

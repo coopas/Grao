@@ -184,7 +184,7 @@ pub fn throwaway(
 }
 
 /// A pasta de dados que a casca resolveu é a descartável conferida ([`throwaway`]) e não é a de verdade
-/// (`<config_dir>/grao`, a do Electron). Senão a abertura para antes do banco.
+/// (`<config_dir>/grao`, a mesma do 0.2). Senão a abertura para antes do banco.
 pub fn resolved_data_ok(data: &Path, smoke_dir: &Path, config_dir: &Path) -> Result<(), String> {
     let real = super::data_dir::data_dir(config_dir, None, false);
     // Só comparação de caminho: a pasta de verdade nem é consultada no disco (a descartável já foi resolvida e

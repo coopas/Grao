@@ -1,6 +1,6 @@
 //! O vigia (porta de `watchDay`/`startDayWatch` e `startAutoBackupTimer` de `src/main`): um fio que confere a data
 //! local um segundo depois da meia-noite e, no máximo, a cada 60 s (`grao_data::day_watch::next_wait_ms`; o Tauri não
-//! tem o `powerMonitor` do Electron e o tique curto cobre o computador que acordou), e também na hora quando a janela
+//! tem o `powerMonitor` do 0.2 e o tique curto cobre o computador que acordou), e também na hora quando a janela
 //! ganha foco. Se o dia virou, gera as cobranças (`Api::on_day_tick`) e avisa a janela com `grao:day-changed`. De
 //! hora em hora, a cópia automática do dia, se faltar.
 //!
@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter};
 
 use super::window::MAIN;
 
-/// Aviso de virada do dia para o renderizador (mesmo nome do Electron e da ponte).
+/// Aviso de virada do dia para a interface (o mesmo nome do 0.2, que a ponte escuta).
 pub const DAY_CHANGED: &str = "grao:day-changed";
 /// `AUTO_CHECK_MS` de `src/main/backup/auto.ts`.
 pub const AUTO_EVERY: Duration = Duration::from_secs(60 * 60);

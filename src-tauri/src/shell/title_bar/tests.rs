@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn cores_da_barra_iguais_as_do_electron() {
+fn cores_da_barra_iguais_as_do_0_2() {
     assert_eq!(
         caption_colors(TitleBarState::Normal),
         (0x00c2bebd, 0x00262323)

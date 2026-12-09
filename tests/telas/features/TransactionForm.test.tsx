@@ -84,7 +84,7 @@ function wrap(ui: React.ReactNode) {
 }
 
 const noop = () => {}
-/** O que o processo principal devolve quando o lançamento já não está no banco. */
+/** O que o backend devolve quando o lançamento já não está no banco. */
 const GONE = { ok: false, error: 'Esse item já não existe.', codes: ['nao-encontrado'] }
 
 beforeEach(() => {

@@ -59,7 +59,7 @@ export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone,
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // Para onde vai o dinheiro: a regra das faturas, no processo principal (nunca refeita aqui).
+  // Para onde vai o dinheiro: a regra das faturas, no backend (nunca refeita aqui).
   const datable = isTxDate(date) && date <= today
   const { data: preview } = usePaymentPreview(card.id, cents, date, datable && amountState === 'ok')
 

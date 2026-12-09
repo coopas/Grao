@@ -142,7 +142,7 @@ where
         // `setWindowOpenHandler(() => ({ action: 'deny' }))`.
         .on_new_window(|_, _| NewWindowResponse::Deny)
         // Soltar um arquivo na janela não faz nada: sem o manipulador do Tauri, o WebView2 tentaria navegar até o
-        // arquivo, e `on_navigation` recusa (como o `will-navigate` do Electron).
+        // arquivo, e `on_navigation` recusa (como o `will-navigate` do 0.2).
         .disable_drag_drop_handler()
         .on_page_load(move |window, payload| {
             if payload.event() != PageLoadEvent::Finished {

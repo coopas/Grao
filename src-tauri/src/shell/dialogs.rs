@@ -102,7 +102,7 @@ impl BackupUi for NativeUi {
     }
 }
 
-/// O programa que mostra uma pasta no gerenciador de arquivos de cada sistema (`shell.openPath` do Electron), com a
+/// O programa que mostra uma pasta no gerenciador de arquivos de cada sistema (o `shell.openPath` do 0.2), com a
 /// pasta como argumento separado (nunca uma linha de comando montada em texto).
 pub fn folder_opener(os: &str) -> &'static str {
     match os {

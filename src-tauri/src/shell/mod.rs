@@ -3,7 +3,7 @@
 //! dia, a instância única e as caixas de erro da abertura.
 //!
 //! Fios e travas: o laço de eventos (fio principal) nunca espera o `Mutex` do `Api`, a não ser na saída
-//! (`RunEvent::Exit`: cópia do dia e fechamento, como o `will-quit` síncrono do Electron). `grao_call` é um comando
+//! (`RunEvent::Exit`: cópia do dia e fechamento, como o `will-quit` síncrono do 0.2). `grao_call` é um comando
 //! `async` que passa o trabalho para o pool de fios bloqueantes do Tauri (`spawn_blocking`); o vigia é um fio próprio
 //! que o foco da janela só acorda. Nada que segura o `Mutex` espera o fio principal: os diálogos abrem sem ele e o
 //! `reload` só agenda a recarga num fio à parte.
@@ -143,7 +143,7 @@ async fn grao_call(
     }
 }
 
-/// Traz a janela do app para a frente (a segunda instância, `second-instance` do Electron).
+/// Traz a janela do app para a frente (a segunda instância, o `second-instance` do 0.2).
 fn bring_to_front(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.unminimize();

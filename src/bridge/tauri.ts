@@ -2,12 +2,12 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { GraoApi } from '@shared/api'
 
-// A ponte do renderizador para o Tauri (no lugar do antigo preload do Electron): ao ser importada dentro do Tauri,
+// A ponte da interface para o Tauri (no lugar do preload do 0.2, em Electron): ao ser importada dentro do Tauri,
 // define `window.grao` com a forma de `GraoApi` (`src/shared/api.ts`) e os canais de `channels.json` (conferidos
 // em tests/ponte e no Rust), todos sobre um comando só, `grao_call`.
 // Tem de ser o primeiro import de `src/renderer/main.tsx` (`src/renderer/api.ts` lê `window.grao` ao carregar).
 
-/** Aviso do processo principal (mesmo nome do Electron). */
+/** Aviso da casca (o mesmo nome do 0.2). */
 const DAY_CHANGED = 'grao:day-changed'
 
 /** Corta os undefined do fim; os do meio viram null no JSON (nenhum canal de hoje tem undefined no meio). */
@@ -18,7 +18,7 @@ export function wireArgs(args: unknown[]): unknown[] {
 }
 
 /**
- * O comando rejeita com o texto do erro; a promessa da ponte rejeita com um `Error`, como no Electron.
+ * O comando rejeita com o texto do erro; a promessa da ponte rejeita com um `Error`, como no 0.2.
  * Os argumentos vão como texto JSON: um valor que o Rust não consegue ler (metade de um par substituto, aninhamento
  * fundo demais) chega ao comando, que responde com a frase genérica, em vez de o Tauri rejeitar antes com o texto
  * em inglês do leitor de JSON.
@@ -38,7 +38,7 @@ export function isWindows(userAgent: string): boolean {
 
 /**
  * No Windows a barra de título é a nativa (31 px), pintada com a cor do fundo pelo Rust: a faixa do topo da página
- * encolhe para 5 px (31 + 5 = os 36 px do Electron, em que os controles ficavam por cima da página). No macOS (barra
+ * encolhe para 5 px (31 + 5 = os 36 px do 0.2, em que os controles ficavam por cima da página). No macOS (barra
  * `Overlay`, a página por baixo dos semáforos) e no Linux, fica como está.
  */
 export function fitTitleBar(root: HTMLElement, userAgent: string): void {

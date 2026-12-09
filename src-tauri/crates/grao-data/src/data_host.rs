@@ -4,7 +4,7 @@
 //! motivo para a tela de recuperação.
 //!
 //! Quem segura o `DataHost` atrás de um `Mutex` (o [`crate::ipc::Api`]) faz da troca uma operação só: uma chamada
-//! que chega no meio espera a troca acabar, como as chamadas do Electron esperavam o processo principal (síncrono)
+//! que chega no meio espera a troca acabar, como as chamadas do 0.2 esperavam o processo principal (síncrono)
 //! terminar a troca, e então vê o estado novo.
 
 use crate::backup::auto::run_auto_backup;

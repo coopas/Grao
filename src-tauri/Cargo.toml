@@ -47,7 +47,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 # Diálogos de salvar/abrir do backup, abertos do Rust (a janela não tem permissão `dialog:*`).
 tauri-plugin-dialog = "2"
-# A segunda instância traz a primeira para a frente (`requestSingleInstanceLock` do Electron).
+# A segunda instância traz a primeira para a frente (como o `requestSingleInstanceLock` do 0.2, em Electron).
 tauri-plugin-single-instance = "2"
 serde_json = "1"
 grao-data = { path = "crates/grao-data" }

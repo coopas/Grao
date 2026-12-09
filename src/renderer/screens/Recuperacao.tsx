@@ -99,7 +99,7 @@ export function Recuperacao({ status: initial }: { status: RecoveryStatus }) {
     setError(null)
     const r = await callApi(fn)
     if (r.ok) {
-      setDone(true) // o processo principal recarrega a janela com os dados de volta
+      setDone(true) // a casca recarrega a janela com os dados de volta
       return
     }
     setError(r.error)

@@ -36,7 +36,7 @@ const Vitrine =
 
 /**
  * A faixa dos controles nativos da janela é desenhada pelo sistema, fora da página: com gaveta
- * ou modal aberta, pede ao processo principal a cor do fundo já escurecido.
+ * ou modal aberta, pede à casca a cor do fundo já escurecido.
  */
 function useTitleBarScrim(reduced: boolean): void {
   const dialogOpen = useAnyDialogOpen()

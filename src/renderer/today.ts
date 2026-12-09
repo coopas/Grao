@@ -6,7 +6,7 @@ import { grao } from './api'
 // "Hoje" do app inteiro. Vira à meia-noite local; também confere ao voltar à janela (relógio
 // acertado, computador que dormiu, fuso trocado) e, por garantia, de hora em hora. Quando o dia
 // muda, painel, saldos e listas são relidos (o saldo de hoje passa a contar o que era futuro).
-// O processo principal também avisa a virada (depois de gerar as cobranças do dia novo): o aviso só
+// A casca também avisa a virada (depois de gerar as cobranças do dia novo): o aviso só
 // confere a data, e como `check` relê apenas quando o dia daqui ainda não virou, os dois relógios
 // juntos releem uma vez só.
 

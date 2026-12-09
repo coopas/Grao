@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 
-// O aviso de virada do dia do processo principal chega pela ponte; precisa estar lá antes de importar.
+// O aviso de virada do dia da casca chega pela ponte; precisa estar lá antes de importar.
 const bridge = vi.hoisted(() => {
   const state = { listener: null as null | ((today: string) => void), off: 0 }
   ;(globalThis as unknown as { window: { grao: unknown } }).window.grao = {
@@ -30,7 +30,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test('o aviso do processo principal vira o dia uma vez só, sem reler de novo o que o relógio daqui já releu', async () => {
+test('o aviso da casca vira o dia uma vez só, sem reler de novo o que o relógio daqui já releu', async () => {
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
   const { unmount } = render(<Show />)
   expect(bridge.listener).not.toBeNull()
