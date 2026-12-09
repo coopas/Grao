@@ -12,6 +12,8 @@ Conta fixa com prazo (notas completas em [`docs/notas/v0.4.0.md`](docs/notas/v0.
 - Mudar o dia de uma conta com prazo mantém o número de cobranças que faltam; um limite de data (Encerrar, ou
   "Até uma data" fora do dia de cobrança) continua sendo data.
 - Os dados e os backups não mudam: um backup do 0.4 importa no 0.3.
+- Testes reorganizados por camada (mapa em [`tests/LEIAME.md`](tests/LEIAME.md)); nomes do tempo do Electron
+  atualizados.
 
 ## 0.3.0 — 2026-12-08
 

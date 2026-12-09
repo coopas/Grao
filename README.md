@@ -219,13 +219,14 @@ npm run dev
 | Comando | O que faz |
 | --- | --- |
 | `npm run dev` | abre o app em desenvolvimento (Vite + Tauri, com recarga) |
-| `npm test` | testes do TypeScript (tela, ponte, regras de `src/core` e `src/shared`) |
-| `npm run test:rust` | testes do Rust, inclusive a conformidade (veja abaixo) |
+| `npm test` | testes do TypeScript: regras, telas, ponte e repositório ([`tests/LEIAME.md`](tests/LEIAME.md)) |
+| `npm run test:rust` | testes do Rust: unidade, conformidade, banco e desempenho |
 | `npm run typecheck` | confere os tipos |
 | `npm run build` | compila o app de release em `src-tauri/target/release/`, sem pacote |
 | `npm run smoke` | a fumaça: compila em depuração e roda o app de ponta a ponta com a janela escondida, numa pasta de dados descartável (só conferida no Windows) |
 | `npm run dist` | constrói os pacotes do sistema e copia para `dist/`: no Windows o instalador e o portátil, no Linux o AppImage (o `.deb` só com `GRAO_DIST_DEB=1`) |
 | `npm run diferencial -- --seed 1 --n 200` | o teste diferencial contra o TypeScript do 0.2 ([`tools/diferencial`](tools/diferencial/README.md)) |
+| `npm run capturas` | refaz as imagens de `docs/imagens/` com dados fictícios, sem janela ([`tools/capturas`](tools/capturas/LEIAME.md)) |
 | `npm run cargo -- …` / `npm run tauri -- …` | `cargo` e `tauri` com o Rust no PATH |
 
 O `npm run dist` refaz os ícones (a partir de `assets/art/logo/app-icon.png`), compila o app de release e,
@@ -251,30 +252,21 @@ npm run dev
 
 ### O que é conferido por teste e o que não é
 
-As decisões da troca para o Tauri (diferenças de propósito, riscos conhecidos, em que se apoia "igual ao 0.2")
-estão em [`docs/decisoes-0.3.md`](docs/decisoes-0.3.md); a conferência à mão, em
-[`docs/conferencia-manual.md`](docs/conferencia-manual.md).
+O mapa de todos os testes (onde cada tipo fica, o que prova, como rodar e o que só uma pessoa olhando a tela
+confere) está em [`tests/LEIAME.md`](tests/LEIAME.md). Em resumo:
 
 - **Conformidade com o 0.2.** Antes de o código TypeScript do 0.2 sair, as respostas dele foram gravadas em
   `conformance/`: vetores das regras puras, 141 roteiros com 2 482 chamadas de canal (com o retrato das tabelas
   depois de cada mudança), 6 fluxos de backup e recuperação e 149 arquivos `.grao` de verdade (24 que importam
   e 125 que têm de ser recusados, com o motivo). O `npm run test:rust` refaz tudo isso no Rust e exige o mesmo
   resultado, a mesma frase de erro e as mesmas linhas no banco; as planilhas CSV são comparadas byte a byte.
-- **O teste diferencial** (`npm run diferencial`) gera casos novos a cada semente: faz o TypeScript antigo
-  responder sequências aleatórias de chamadas e confere que o Rust responde igual. Use 200 sequências ou mais.
-  Rode depois de qualquer mudança na camada de dados.
-- **A fumaça** (`npm run smoke`) abre o app de verdade (build de depuração) com a janela escondida e uma pasta de
-  dados descartável, e passa pela tela: conta, cartão, compra parcelada, conta fixa, fatura, exportar, apagar,
-  importar o backup e conferir que tudo voltou. Roda no Windows; no Linux ainda não.
-- **No Linux** os testes do TypeScript e do Rust (inclusive a conformidade), o clippy e a formatação rodam na
-  integração contínua; os testes que provam um comportamento só do Windows rodam só lá.
-- **Não é conferido por teste automático** (precisa de alguém olhando a tela): as cores da barra de título, os
-  diálogos de salvar e abrir do sistema, o "Abrir a pasta", a segunda abertura do app trazendo a primeira janela
-  para a frente, as caixas de erro da abertura (inclusive a de WebView2 faltando), a virada do dia com o app
-  aberto e a cópia automática de hora em hora; arrastar um arquivo para a janela, Ctrl+clique e clique do meio
-  não fazem nada; a janela inicial aparece só depois de a página carregar, centralizada, com 1280×820 e no
-  mínimo 1040×680; e fechar o app pelo desligamento ou pela saída do Windows. Também não foram conferidos à mão
-  o AppImage, nem nada no macOS.
+- **O teste diferencial** (`npm run diferencial`) gera casos novos a cada semente contra o TypeScript antigo.
+- **A fumaça** (`npm run smoke`) abre o app de verdade com a janela escondida e uma pasta de dados descartável e
+  passa pela tela, do cadastro ao backup importado de volta. Roda no Windows; no Linux ainda não.
+
+As decisões da troca para o Tauri (diferenças de propósito, riscos conhecidos, em que se apoia "igual ao 0.2")
+estão em [`docs/decisoes-0.3.md`](docs/decisoes-0.3.md); a conferência à mão, em
+[`docs/conferencia-manual.md`](docs/conferencia-manual.md).
 
 ### Fixtures congeladas
 

@@ -224,7 +224,7 @@ Os fluxos de backup partem de uma pasta vazia no lugar de `{{DATA}}`, de outra n
   UTF-16) do JavaScript.
 - Vetores repetidos (mesma `fn` e mesmos `args`) saem uma vez só.
 - Os arquivos vêm das varreduras de `golden.gen.test.ts` (LCG, semente 20261208) e das chamadas de fora feitas em
-  `tests/core` e `tests/shared`.
+  `tests/core` e `tests/shared` do 0.2 (hoje `tests/regras/core` e `tests/regras/shared`).
 
 ## Arquivos de backup
 

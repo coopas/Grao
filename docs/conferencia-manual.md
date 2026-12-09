@@ -1,7 +1,8 @@
 # Conferência à mão
 
 Estas conferências precisam de alguém olhando a tela: os testes automáticos e a fumaça (`npm run smoke`) rodam
-com a janela escondida e não alcançam nada disto.
+com a janela escondida e não alcançam nada disto. O que os testes automáticos cobrem está em
+[`tests/LEIAME.md`](../tests/LEIAME.md).
 
 **Onde conferir.** O app instalado e o portátil sempre usam a pasta de dados do usuário do Windows
 (`%APPDATA%\grao`): o build de release ignora `GRAO_USER_DATA`. Para não mexer nos dados de verdade, confira

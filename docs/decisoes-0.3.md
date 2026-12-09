@@ -193,6 +193,8 @@ O app de release não tem console. As mensagens de diagnóstico (`grao_data::rep
 
 ## 9. O que "igual ao 0.2" quer dizer
 
+Onde fica cada teste e como rodá-lo: [`tests/LEIAME.md`](../tests/LEIAME.md).
+
 | Base | O que cobre |
 |---|---|
 | Fixtures em `conformance/`, no repositório, refeitas em todo `cargo test` | 141 roteiros com 2 482 chamadas e 1 049 retratos; 6 fluxos de backup e recuperação (323 passos); 149 arquivos `.grao` (24 importam, 125 recusados com o motivo); 12 planilhas byte a byte; os vetores das regras puras |
