@@ -646,7 +646,7 @@ fn gravacao_a_mais_sem_retrato_e_divergencia() {
 }
 
 /// O teste diferencial (`tools/diferencial`, `npm run diferencial`): refaz pelo `call_data` todos os roteiros da pasta
-/// `GRAO_FUZZ_DIR`, gravados do TypeScript antigo (commit `f2fb951`) com sequências aleatórias, e lista as
+/// `GRAO_FUZZ_DIR`, gravados do TypeScript antigo (commit `8475eb0`) com sequências aleatórias, e lista as
 /// divergências. Sem a variável não faz nada (e diz isso). Nunca lê nem grava em `conformance/`.
 #[test]
 fn diferencial_da_pasta_grao_fuzz_dir() {

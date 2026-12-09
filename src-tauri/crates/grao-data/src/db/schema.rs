@@ -5,7 +5,7 @@
 //! - Estrutura ([`structure_problem`]): as tabelas (nem a mais, nem a menos), as colunas de cada uma (nome, tipo,
 //!   NOT NULL, posição na chave primária), os índices criados pelas migrações (colunas, único, parcial) e nenhum
 //!   gatilho nem visão. Restrições (CHECK, chaves estrangeiras, UNIQUE de tabela) ficam de fora: o texto delas
-//!   mudou numa versão de desenvolvimento (cf61eab → 14c0988), e um banco desse intervalo é do Grão. É o que a
+//!   mudou numa versão de desenvolvimento (cf61eab → d98c27a), e um banco desse intervalo é do Grão. É o que a
 //!   abertura confere.
 //! - Texto ([`schema_problem`]): o `sql` de cada objeto, normalizado, igual ao da referência.
 //!

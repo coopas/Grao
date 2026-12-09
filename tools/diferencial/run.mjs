@@ -1,6 +1,6 @@
 // O teste diferencial contra o TypeScript antigo (tools/diferencial/README.md):
 //   npm run diferencial -- --seed 1 --n 200 [--steps 45] [--keep]
-// 1. `git archive` do commit f2fb951 (o último com src/main em TypeScript) numa pasta temporária;
+// 1. `git archive` do commit 8475eb0 (o último com src/main em TypeScript) numa pasta temporária;
 // 2. `node_modules` do repositório ligado lá por uma junção (removida no fim, antes de apagar a pasta);
 // 3. o gerador (fuzz.gen.test.ts) grava N sequências aleatórias de chamadas aos canais de dados do TypeScript;
 // 4. o replay Rust (`tests/conformidade/transcripts.rs`, `diferencial_da_pasta_grao_fuzz_dir`) refaz cada uma
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const OLD_COMMIT = 'f2fb951'
+const OLD_COMMIT = '8475eb0'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
 

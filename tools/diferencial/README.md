@@ -1,7 +1,7 @@
 # Teste diferencial contra o TypeScript do 0.2
 
 As fixtures de `conformance/` são congeladas: provam o Rust contra o que o TypeScript respondeu nos casos
-gravados. Este teste gera casos novos a cada semente. Ele pega o TypeScript antigo (o commit `f2fb951`, o
+gravados. Este teste gera casos novos a cada semente. Ele pega o TypeScript antigo (o commit `8475eb0`, o
 último com `src/main`), faz o app antigo responder sequências aleatórias de chamadas aos canais de dados e
 confere que o Rust responde igual, chamada por chamada e tabela por tabela.
 
@@ -23,7 +23,7 @@ geração das contas fixas. Leva alguns minutos com 200 a 300 sequências.
 
 ## O que ele faz
 
-1. `git archive f2fb951` numa pasta temporária do sistema.
+1. `git archive 8475eb0` numa pasta temporária do sistema.
 2. Liga o `node_modules` do repositório lá dentro por uma junção (Windows) ou um link. A ligação sai no fim,
    antes de a pasta ser apagada.
 3. Roda `fuzz.gen.test.ts` (o gerador) com o Vitest dentro da cópia. Ele grava os roteiros no formato de
@@ -48,7 +48,7 @@ Guarde o roteiro que divergiu (com `--keep`) para refazer depois da correção.
 
 ## Requisitos
 
-- **O histórico completo do git:** um clone raso não tem o commit `f2fb951` (use `git fetch --unshallow`).
+- **O histórico completo do git:** um clone raso não tem o commit `8475eb0` (use `git fetch --unshallow`).
 - **Um Node com `node:sqlite`** (22.5 ou mais novo).
 - **`npm install` feito antes.**
 - **O Rust** (o `cargo`, pelo `scripts/with-cargo.mjs`).

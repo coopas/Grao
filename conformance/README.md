@@ -16,7 +16,7 @@ do gerador (veja abaixo). Todo o resto sai do gerador e não deve ser editado.
 `exportado_pelo_rust_e_igual_ao_congelado` (`tests/conformidade/files.rs`) exporta o `rico-v2` de novo numa pasta temporária e
 confere que o retrato e a conferência (`inspect`) são os deste arquivo. Quem o lia era `generator/rust-export.test.ts`: ele importava o
 arquivo no TypeScript e conferia que as linhas são as do último retrato de `rico-v2`. Era a conformidade no sentido
-contrário: o que o Rust grava, o TypeScript lê igual. Ela passou pela última vez no commit `f2fb951`; o sha256 do
+contrário: o que o Rust grava, o TypeScript lê igual. Ela passou pela última vez no commit `8475eb0`; o sha256 do
 arquivo está em `generator/README.txt`.
 
 As diferenças aceitas entre o Rust e estas fixtures (e o que as fixtures não cobrem) estão em

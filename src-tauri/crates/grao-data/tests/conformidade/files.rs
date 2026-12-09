@@ -355,7 +355,7 @@ fn exportado_pelo_rust_tem_o_mesmo_retrato_do_roteiro() {
 
 /// O backup que o Rust exporta continua igual ao congelado em `conformance/files/rust/rust-export-v2.grao` (o
 /// `rico-v2` exportado pelo Rust em 2026-12-08, que o TypeScript importou com as mesmas linhas no commit
-/// `f2fb951`, veja `conformance/README.md`): o mesmo retrato canônico e a mesma conferência (`inspect`). Se o que
+/// `8475eb0`, veja `conformance/README.md`): o mesmo retrato canônico e a mesma conferência (`inspect`). Se o que
 /// o Rust exporta mudar, este teste falha: o arquivo congelado não é regravado por nenhum teste.
 #[test]
 fn exportado_pelo_rust_e_igual_ao_congelado() {

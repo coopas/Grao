@@ -94,7 +94,7 @@ Só conferida no Windows (no Linux não se sabe se o WebKitGTK roda a página nu
 
 ## Diferencial
 
-`npm run diferencial -- --seed <n> --n <quantas>` faz o TypeScript do 0.2 (o commit `f2fb951`, numa pasta
+`npm run diferencial -- --seed <n> --n <quantas>` faz o TypeScript do 0.2 (o commit `8475eb0`, numa pasta
 temporária) responder sequências aleatórias de chamadas aos canais de dados e refaz cada uma no Rust (o teste
 `diferencial_da_pasta_grao_fuzz_dir` do binário `conformidade`). Gera casos que as fixtures não têm; rode depois
 de qualquer mudança na camada de dados, com 200 sequências ou mais. Detalhes em

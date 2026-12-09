@@ -1,5 +1,5 @@
 // O gerador do teste diferencial (tools/diferencial/README.md). Roda DENTRO de uma cópia temporária do commit
-// f2fb951 (o último com o TypeScript de src/main), copiado para lá por tools/diferencial/run.mjs: grava
+// 8475eb0 (o último com o TypeScript de src/main), copiado para lá por tools/diferencial/run.mjs: grava
 // sequências aleatórias de chamadas aos canais de dados do `buildHandlers` antigo, no formato dos roteiros
 // (`conformance/README.md`, `source: "roteiro"`), na pasta `conformance/transcripts/` DA CÓPIA (nunca na do
 // repositório). Não usa `flushParts` (que gravaria em `node_modules/.grao-fixtures`, a pasta real pela junção).

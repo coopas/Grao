@@ -15,27 +15,27 @@ que mudou, por quê e em que commit.
 De onde veio
 ------------
 
-- Fonte de verdade do comportamento: o commit 1179d37 do ramo grao-tauri (a entrega 2 completa, com 1628
-  testes verdes). Depois dele, o TypeScript de src/main mudou uma vez só, no commit 541c249: um inteiro
+- Fonte de verdade do comportamento: o commit afdba34 do ramo grao-tauri (a entrega 2 completa, com 1628
+  testes verdes). Depois dele, o TypeScript de src/main mudou uma vez só, no commit efb6746: um inteiro
   grande demais num backup passou a ser recusado como dado ilegível, e a cópia que não migra na recuperação
   passou a responder `migracao`. As fixtures foram gravadas desse TypeScript corrigido.
 - Commits do gerador, do primeiro ao último:
-    13bf99c  gerador de fixtures de conformidade (retrato canônico, gravação das suítes, roteiros)
-    1e95862  limite de tamanho das fixtures (24 MB) na conferência de cobertura
-    2b3ceb2  vetores dourados de texto fora do ASCII e de datas fora do formato
-    14313bc  sem máscara, relógio do SQLite por passo, replay em TypeScript e mais roteiros
-    7f90cfa  relógio de fora de passo e de importação, carimbos de hora, replay do manifesto, fronteira do
+    b0674ef  gerador de fixtures de conformidade (retrato canônico, gravação das suítes, roteiros)
+    12d8998  limite de tamanho das fixtures (24 MB) na conferência de cobertura
+    c1fe9e4  vetores dourados de texto fora do ASCII e de datas fora do formato
+    786bc9a  sem máscara, relógio do SQLite por passo, replay em TypeScript e mais roteiros
+    9e3ff4a  relógio de fora de passo e de importação, carimbos de hora, replay do manifesto, fronteira do
              inteiro, vetores de empate
-    4dcaada  ids, rowid e centavos nas fronteiras de leitura; README sobre nomes por conteúdo e CHECKs no load
-    6059e61  backup exportado pelo Rust importa no TS com as mesmas linhas (rust-export.test.ts)
-    087bba1  o gerador preserva o backup exportado pelo Rust
-    5368ea6  lacunas das revisões do Rust (lançamentos, canais, contas fixas, geração nas leituras, visões,
+    91630ac  ids, rowid e centavos nas fronteiras de leitura; README sobre nomes por conteúdo e CHECKs no load
+    afe1d02  backup exportado pelo Rust importa no TS com as mesmas linhas (rust-export.test.ts)
+    4ace4ed  o gerador preserva o backup exportado pelo Rust
+    b8d1ffd  lacunas das revisões do Rust (lançamentos, canais, contas fixas, geração nas leituras, visões,
              planilha com TAB e CR, caminho longo, cada coluna fora do tipo)
-    b6c5e19  reativar depois de apagar a cobrança de hoje, fromTransaction com dois códigos, teto de 26 MB
-- Última gravação conferida: o commit f2fb951. Nele, `npm run fixtures:check` passou três vezes seguidas sem
+    5120b4a  reativar depois de apagar a cobrança de hoje, fromTransaction com dois códigos, teto de 26 MB
+- Última gravação conferida: o commit 8475eb0. Nele, `npm run fixtures:check` passou três vezes seguidas sem
   diferença (805 testes de gravação, 7 de fluxos, 6 de cobertura e 299 de replay em cada rodada).
-- Commit de congelamento: 5027eda (o que trouxe este arquivo). Ele só mudou pastas de lugar: as fixtures de
-  conformance/ são as mesmas de f2fb951. O commit seguinte tirou o Electron e o TypeScript de src/main.
+- Commit de congelamento: abf9bfb (o que trouxe este arquivo). Ele só mudou pastas de lugar: as fixtures de
+  conformance/ são as mesmas de 8475eb0. O commit seguinte tirou o Electron e o TypeScript de src/main.
 - Gravado com Node 24.22.1 (node:sqlite com SQLite 3.53.4), Vitest 5.1.2 e TypeScript 7.0.2, no Windows 11,
   com TZ=America/Sao_Paulo. Nada nas fixtures depende do fuso (veja conformance/README.md, "Relógio do SQLite").
 
@@ -117,7 +117,7 @@ Contagens no congelamento
   files/csv/: 12. files/datadir-0.2/: 4. files/rust/: 1.
 - golden/: 11 arquivos, com 27 393 vetores dourados em 54 funções, mais messages.json (as frases fixas).
 - coverage.json: os 63 canais com ok > 0 e 31 códigos de erro vistos em recusas gravadas.
-- No replay em Rust do commit f2fb951: "141 arquivos, 2482 chamadas, 0 divergências", "6 roteiros, 323 passos,
+- No replay em Rust do commit 8475eb0: "141 arquivos, 2482 chamadas, 0 divergências", "6 roteiros, 323 passos,
   161 chamadas, … 0 divergências", "manifesto: 149 arquivos conferidos, 0 divergências" e "colunas: 123 sondas,
   0 divergências".
 
@@ -131,7 +131,7 @@ O rust-export.test.ts o importava no TypeScript e conferia que as linhas eram as
 
 - sha256 de files/rust/rust-export-v2.grao:
   d86678cc6f82d5e61a6ac2618df7c034a593b865e7d04781235e9d1030b28935
-- `npx vitest run tests/conformance/rust-export.test.ts` passou (1 de 1) no commit f2fb951, o último em que
+- `npx vitest run tests/conformance/rust-export.test.ts` passou (1 de 1) no commit 8475eb0, o último em que
   o TypeScript existia com este arquivo.
 
 Essa prova não pode mais ser refeita: sem o TypeScript, não há quem importe o arquivo do outro lado. O que fica é

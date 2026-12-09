@@ -1,6 +1,6 @@
 //! Guardas de volume: o número de comandos SQL de cada leitura, da geração das recorrências, da planilha e do
 //! backup não cresce com o número de linhas (nem de recorrências). É o porte da intenção dos testes de volume do
-//! TypeScript do 0.2 (em Electron), que saíram em `f2fb951`: `tests/main/perf-cards.test.ts`,
+//! TypeScript do 0.2 (em Electron), que saíram em `8475eb0`: `tests/main/perf-cards.test.ts`,
 //! `tests/main/repo/cards.test.ts` ("uma consulta só, com 40 ou com 4.000 linhas"),
 //! `tests/main/repo/recurrences.test.ts` ("poucas consultas para 3 ou 300 recorrências", "cursor quebrado … sem
 //! custo a mais"), `tests/main/repo/transactions.test.ts` ("paginação: 1.200"), `tests/main/backup/csv.test.ts`
