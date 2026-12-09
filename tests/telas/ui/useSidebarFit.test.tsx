@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import { useRef } from 'react'
-import { useSidebarFit } from '../../src/renderer/ui/sidebarFit'
+import { useSidebarFit } from '../../../src/renderer/ui/sidebarFit'
 
 // O jsdom não mede nada: as alturas vêm de `data-h` (área e "Este mês") e o ResizeObserver é falso, com
 // `fire()` para avisar que algo mudou de tamanho. As medidas das linhas vêm dos tokens, como no app.

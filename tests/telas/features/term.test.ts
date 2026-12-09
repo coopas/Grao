@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest'
-import type { RecurrenceUnit } from '../../src/shared/types'
+import type { RecurrenceUnit } from '../../../src/shared/types'
 import {
   generatedUntil, isTerm, nthCharge, TERM_TIMES_MAX, termDates, termEndedText, termInfo, termLeft, termLeftText, termLookup, termPreview,
   termTotal, termWords
-} from '../../src/renderer/features/recurrence-form/term'
+} from '../../../src/renderer/features/recurrence-form/term'
 
 // O prazo de uma conta fixa ("3 vezes"): a data da última, qual cobrança é cada uma ("2 de 3") e quanto falta,
 // tudo contado pela agenda das contas fixas (o mesmo `occurrences` que gera as cobranças).

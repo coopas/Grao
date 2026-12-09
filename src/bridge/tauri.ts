@@ -4,7 +4,7 @@ import type { GraoApi } from '@shared/api'
 
 // A ponte do renderizador para o Tauri (no lugar do antigo preload do Electron): ao ser importada dentro do Tauri,
 // define `window.grao` com a forma de `GraoApi` (`src/shared/api.ts`) e os canais de `channels.json` (conferidos
-// em tests/bridge e no Rust), todos sobre um comando só, `grao_call`.
+// em tests/ponte e no Rust), todos sobre um comando só, `grao_call`.
 // Tem de ser o primeiro import de `src/renderer/main.tsx` (`src/renderer/api.ts` lê `window.grao` ao carregar).
 
 /** Aviso do processo principal (mesmo nome do Electron). */

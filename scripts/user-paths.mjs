@@ -1,5 +1,5 @@
 // O caminho da pasta do usuário desta máquina, procurado nos bytes de um arquivo (o executável de release em
-// scripts/dist.mjs, os arquivos versionados em tests/repo/user-name.test.ts). Os nomes vêm na hora, nunca escritos
+// scripts/dist.mjs, os arquivos versionados em tests/repositorio/user-name.test.ts). Os nomes vêm na hora, nunca escritos
 // num arquivo: o do login (`os.userInfo().username`) e o da pasta do perfil (`basename(os.homedir())`, que pode
 // ser outro e com outras maiúsculas). Só um caminho conta (`Users\<nome>`, `Users/<nome>`, `Users\\<nome>`,
 // `/home/<nome>`), sem diferenciar maiúsculas, em UTF-8 e em UTF-16LE: um login que é uma palavra comum (`grao`,

@@ -1,8 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { GraoApi } from '../../src/shared/api'
-import type { KeptCopy, RecoveryStatus } from '../../src/shared/backup'
+import type { GraoApi } from '../../../src/shared/api'
+import type { KeptCopy, RecoveryStatus } from '../../../src/shared/backup'
 
 const api = vi.hoisted(() => ({
   recovery: {
@@ -13,8 +13,8 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
 })
 
-import { Recuperacao } from '../../src/renderer/screens/Recuperacao'
-import { MotionPrefsProvider } from '../../src/renderer/ui/motion'
+import { Recuperacao } from '../../../src/renderer/screens/Recuperacao'
+import { MotionPrefsProvider } from '../../../src/renderer/ui/motion'
 
 // Só a ponte de recuperação existe: qualquer chamada de dados quebraria o teste.
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, { recovery: api.recovery })

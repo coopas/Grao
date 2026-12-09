@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Wallet } from 'lucide-react'
-import { EmptyState } from '../../src/renderer/ui/EmptyState'
+import { EmptyState } from '../../../src/renderer/ui/EmptyState'
 
 test('o estado vazio do app: arte do Nino, título, uma frase e uma ação principal', async () => {
   const onClick = vi.fn()

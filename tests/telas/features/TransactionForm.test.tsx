@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
-import type { GraoApi } from '../../src/shared/api'
-import { todayLocal } from '../../src/shared/dates'
+import type { GraoApi } from '../../../src/shared/api'
+import { todayLocal } from '../../../src/shared/dates'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
@@ -18,12 +18,12 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = api
 })
 
-import { queryClient } from '../../src/renderer/queries'
-import { TransactionForm } from '../../src/renderer/features/transaction-form/TransactionForm'
-import { QuickEntry, openQuickEntry, openTransactionEditor } from '../../src/renderer/features/transaction-form/QuickEntry'
-import { ToastProvider } from '../../src/renderer/ui/Toast'
-import { installmentsPreview } from '../../src/renderer/features/transaction-form/InstallmentsField'
-import { go, useNav } from '../../src/renderer/nav'
+import { queryClient } from '../../../src/renderer/queries'
+import { TransactionForm } from '../../../src/renderer/features/transaction-form/TransactionForm'
+import { QuickEntry, openQuickEntry, openTransactionEditor } from '../../../src/renderer/features/transaction-form/QuickEntry'
+import { ToastProvider } from '../../../src/renderer/ui/Toast'
+import { installmentsPreview } from '../../../src/renderer/features/transaction-form/InstallmentsField'
+import { go, useNav } from '../../../src/renderer/nav'
 
 /** O valor em dinheiro como `formatBRL` escreve (espaços que não quebram dentro do valor). */
 const brl = (s: string): string => s.replace(/([−+]) R\$\s/g, '$1\u00a0R$\u00a0').replace(/R\$\s/g, 'R$\u00a0')

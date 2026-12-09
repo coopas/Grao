@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MOTION_MIRROR_KEY, MotionPrefsProvider, useMotionPrefs } from '../../src/renderer/ui/motion'
+import { MOTION_MIRROR_KEY, MotionPrefsProvider, useMotionPrefs } from '../../../src/renderer/ui/motion'
 
 function Toggle() {
   const { reduceMotion, setReduceMotion } = useMotionPrefs()

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { calendarMonthTotals } from '../../src/core/summary'
-import type { AgendaItem, CalendarEntry, CalendarItem, CardSummary, Dashboard, GraoApi, RecurrenceSummary } from '../../src/shared/api'
-import type { InvoiceView, Transaction } from '../../src/shared/types'
+import { calendarMonthTotals } from '../../../src/core/summary'
+import type { AgendaItem, CalendarEntry, CalendarItem, CardSummary, Dashboard, GraoApi, RecurrenceSummary } from '../../../src/shared/api'
+import type { InvoiceView, Transaction } from '../../../src/shared/types'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
@@ -19,20 +19,20 @@ const entry = vi.hoisted(() => ({ openQuickEntry: vi.fn(), openTransactionEditor
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
 })
-vi.mock('../../src/renderer/features/transaction-form/QuickEntry', () => ({
+vi.mock('../../../src/renderer/features/transaction-form/QuickEntry', () => ({
   openQuickEntry: entry.openQuickEntry,
   openTransactionEditor: entry.openTransactionEditor,
   QuickEntry: () => null
 }))
 
-import { cellLayout, DayCell, isRoomy, totalLineOf } from '../../src/renderer/features/calendar/DayCell'
-import { calendarGrid, weeksIn } from '../../src/renderer/features/calendar/grid'
-import { itemCents } from '../../src/renderer/features/calendar/items'
-import { clearBillFocus, closeCard, go, useBillFocus, useCardFocus, useNav } from '../../src/renderer/nav'
-import { queryClient } from '../../src/renderer/queries'
-import { Calendario, forgetCalendarPosition } from '../../src/renderer/screens/Calendario'
-import { MOTION_MIRROR_KEY, MotionPrefsProvider } from '../../src/renderer/ui/motion'
-import { ToastProvider } from '../../src/renderer/ui/Toast'
+import { cellLayout, DayCell, isRoomy, totalLineOf } from '../../../src/renderer/features/calendar/DayCell'
+import { calendarGrid, weeksIn } from '../../../src/renderer/features/calendar/grid'
+import { itemCents } from '../../../src/renderer/features/calendar/items'
+import { clearBillFocus, closeCard, go, useBillFocus, useCardFocus, useNav } from '../../../src/renderer/nav'
+import { queryClient } from '../../../src/renderer/queries'
+import { Calendario, forgetCalendarPosition } from '../../../src/renderer/screens/Calendario'
+import { MOTION_MIRROR_KEY, MotionPrefsProvider } from '../../../src/renderer/ui/motion'
+import { ToastProvider } from '../../../src/renderer/ui/Toast'
 
 /** O valor em dinheiro como `formatBRL` escreve (espaços que não quebram dentro do valor). */
 const brl = (s: string): string => s.replace(/([−+]) R\$\s/g, '$1\u00a0R$\u00a0').replace(/R\$\s/g, 'R$\u00a0')

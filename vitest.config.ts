@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 // Datas locais: fixa o fuso antes de os workers iniciarem (vale tambem no Windows).
 process.env.TZ = 'America/Sao_Paulo'
 
+// Um projeto por pasta de tests/ (o mapa está em tests/LEIAME.md). Pasta nova de testes entra aqui, senão não roda.
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -16,22 +17,41 @@ export default defineConfig({
   test: {
     projects: [
       {
+        // As regras puras de src/core e src/shared, sem DOM.
         extends: true,
         test: {
-          name: 'node',
+          name: 'regras',
           environment: 'node',
-          include: ['tests/**/*.test.{ts,tsx}'],
-          exclude: ['tests/renderer/**', 'tests/bridge/**']
+          include: ['tests/regras/**/*.test.{ts,tsx}']
         }
       },
       {
-        // Componentes do renderizador rodam em jsdom; o resto continua em node.
+        // O próprio repositório (o que está versionado), sem DOM.
         extends: true,
         test: {
-          name: 'renderer',
+          name: 'repositorio',
+          environment: 'node',
+          include: ['tests/repositorio/**/*.test.{ts,tsx}']
+        }
+      },
+      {
+        // As telas e os componentes de src/renderer, em jsdom.
+        extends: true,
+        test: {
+          name: 'telas',
           environment: 'jsdom',
-          include: ['tests/renderer/**/*.test.{ts,tsx}', 'tests/bridge/**/*.test.ts'],
-          setupFiles: ['tests/renderer/setup.ts']
+          include: ['tests/telas/**/*.test.{ts,tsx}'],
+          setupFiles: ['tests/apoio/jsdom.ts']
+        }
+      },
+      {
+        // A ponte (src/bridge/tauri.ts) com o Tauri de mentira, em jsdom.
+        extends: true,
+        test: {
+          name: 'ponte',
+          environment: 'jsdom',
+          include: ['tests/ponte/**/*.test.{ts,tsx}'],
+          setupFiles: ['tests/apoio/jsdom.ts']
         }
       }
     ]

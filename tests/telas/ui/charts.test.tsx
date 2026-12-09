@@ -1,8 +1,8 @@
 import { expect, test, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AreaChart, monotonePath, scaleY } from '../../src/renderer/ui/charts/AreaChart'
-import { BarChart, type BarDatum } from '../../src/renderer/ui/charts/BarChart'
+import { AreaChart, monotonePath, scaleY } from '../../../src/renderer/ui/charts/AreaChart'
+import { BarChart, type BarDatum } from '../../../src/renderer/ui/charts/BarChart'
 
 /** O valor em dinheiro como `formatBRL` escreve (espaços que não quebram dentro do valor). */
 const brl = (s: string): string => s.replace(/([−+]) R\$\s/g, '$1\u00a0R$\u00a0').replace(/R\$\s/g, 'R$\u00a0')

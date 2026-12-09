@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { fitSidebar, type FitInput, type SidebarFit } from '../../src/renderer/ui/sidebarFit'
+import { fitSidebar, type FitInput, type SidebarFit } from '../../../src/renderer/ui/sidebarFit'
 
 // Medidas parecidas com as do menu de verdade: linha de conta 36, rótulo "Cartões" (ou a linha só com o
 // devido) 28, cabeçalho e poço do bloco 40, "Este mês" inteiro 158 e compacto 64. A 1040×680 sobram 192px

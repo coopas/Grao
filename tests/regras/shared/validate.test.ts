@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { validateAccount, validateCard, validatePayment, validateTransaction } from '../../src/shared/validate'
-import { MAX_CENTS } from '../../src/shared/money'
-import type { Account, Card, CardInput, Category, Invoice, PaymentInput, Transaction, TransactionInput } from '../../src/shared/types'
+import { validateAccount, validateCard, validatePayment, validateTransaction } from '../../../src/shared/validate'
+import { MAX_CENTS } from '../../../src/shared/money'
+import type { Account, Card, CardInput, Category, Invoice, PaymentInput, Transaction, TransactionInput } from '../../../src/shared/types'
 
 // As contas, categorias e cartões que o banco de teste do TypeScript (`makeEnv` de tests/main/repo/fixtures.ts,
 // mais o cartão "Velho" arquivado) dava a estes testes, copiados dele antes de o processo principal sair: as 32

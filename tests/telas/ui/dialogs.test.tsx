@@ -12,10 +12,10 @@ vi.hoisted(() => {
   }
 })
 
-import { queryClient } from '../../src/renderer/queries'
-import { Drawer } from '../../src/renderer/ui/Drawer'
-import { Modal } from '../../src/renderer/ui/Modal'
-import { Sidebar } from '../../src/renderer/ui/Sidebar'
+import { queryClient } from '../../../src/renderer/queries'
+import { Drawer } from '../../../src/renderer/ui/Drawer'
+import { Modal } from '../../../src/renderer/ui/Modal'
+import { Sidebar } from '../../../src/renderer/ui/Sidebar'
 
 const SidebarWithData = () => (
   <QueryClientProvider client={queryClient}>

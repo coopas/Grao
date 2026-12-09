@@ -2,8 +2,8 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
-import type { GraoApi } from '../../src/shared/api'
-import { REFUSAL_TEXT, type AutoBackup, type RefusalReason } from '../../src/shared/backup'
+import type { GraoApi } from '../../../src/shared/api'
+import { REFUSAL_TEXT, type AutoBackup, type RefusalReason } from '../../../src/shared/backup'
 
 const api = vi.hoisted(() => ({
   backup: {
@@ -15,10 +15,10 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
 })
 
-import { queryClient } from '../../src/renderer/queries'
-import { Backup } from '../../src/renderer/features/settings/Backup'
-import { MotionPrefsProvider } from '../../src/renderer/ui/motion'
-import { ToastProvider } from '../../src/renderer/ui/Toast'
+import { queryClient } from '../../../src/renderer/queries'
+import { Backup } from '../../../src/renderer/features/settings/Backup'
+import { MotionPrefsProvider } from '../../../src/renderer/ui/motion'
+import { ToastProvider } from '../../../src/renderer/ui/Toast'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, { backup: api.backup })
 

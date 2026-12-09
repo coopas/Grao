@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
-import { Modal } from '../../src/renderer/ui/Modal'
+import { Modal } from '../../../src/renderer/ui/Modal'
 import userEvent from '@testing-library/user-event'
-import { ToastProvider, toastPlacement, useToast } from '../../src/renderer/ui/Toast'
-import { callApi } from '../../src/renderer/api'
+import { ToastProvider, toastPlacement, useToast } from '../../../src/renderer/ui/Toast'
+import { callApi } from '../../../src/renderer/api'
 
 function Trigger({ message }: { message: string }) {
   const toast = useToast()

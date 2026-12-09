@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MoneyInput } from '../../src/renderer/ui/MoneyInput'
+import { MoneyInput } from '../../../src/renderer/ui/MoneyInput'
 
 test('MoneyInput devolve centavos ao digitar e null se inválido', async () => {
   const onChange = vi.fn()

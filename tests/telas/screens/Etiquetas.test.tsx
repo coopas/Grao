@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
-import type { GraoApi } from '../../src/shared/api'
+import type { GraoApi } from '../../../src/shared/api'
 
 const api = vi.hoisted(() => ({
   categories: { list: vi.fn(async () => []) },
@@ -12,9 +12,9 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
 })
 
-import { queryClient } from '../../src/renderer/queries'
-import { Configuracoes } from '../../src/renderer/screens/Configuracoes'
-import { ToastProvider } from '../../src/renderer/ui/Toast'
+import { queryClient } from '../../../src/renderer/queries'
+import { Configuracoes } from '../../../src/renderer/screens/Configuracoes'
+import { ToastProvider } from '../../../src/renderer/ui/Toast'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, api)
 

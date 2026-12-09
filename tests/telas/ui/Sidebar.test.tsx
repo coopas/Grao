@@ -2,9 +2,9 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
-import type { CardSummary, Dashboard, GraoApi } from '../../src/shared/api'
-import { todayLocal } from '../../src/shared/dates'
-import type { Account } from '../../src/shared/types'
+import type { CardSummary, Dashboard, GraoApi } from '../../../src/shared/api'
+import { todayLocal } from '../../../src/shared/dates'
+import type { Account } from '../../../src/shared/types'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
@@ -15,12 +15,12 @@ vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
 })
 
-import { clearListPreset, listPreset } from '../../src/renderer/features/transaction-list/preset'
-import { closeCard, go, openCard, useCardFocus, useNav } from '../../src/renderer/nav'
-import { queryClient } from '../../src/renderer/queries'
-import { Sidebar } from '../../src/renderer/ui/Sidebar'
-import { AccountsBlock, MonthCard } from '../../src/renderer/ui/SidebarBlocks'
-import { ToastProvider } from '../../src/renderer/ui/Toast'
+import { clearListPreset, listPreset } from '../../../src/renderer/features/transaction-list/preset'
+import { closeCard, go, openCard, useCardFocus, useNav } from '../../../src/renderer/nav'
+import { queryClient } from '../../../src/renderer/queries'
+import { Sidebar } from '../../../src/renderer/ui/Sidebar'
+import { AccountsBlock, MonthCard } from '../../../src/renderer/ui/SidebarBlocks'
+import { ToastProvider } from '../../../src/renderer/ui/Toast'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, api)
 

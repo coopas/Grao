@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ShoppingCart } from 'lucide-react'
-import { Art } from '../../src/renderer/ui/Art'
+import { Art } from '../../../src/renderer/ui/Art'
 
 test('Art mostra o substituto quando a imagem falha', () => {
   render(<Art name="categorias/mercado" size={34} fallbackIcon={ShoppingCart} label="Mercado" />)
