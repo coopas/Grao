@@ -21,12 +21,13 @@ const NONE: ReadonlySet<ISODate> = new Set()
 /**
  * As ocorrências de uma conta com prazo que já têm lançamento, de ontem até o fim (as pagas antes do dia, em
  * qualquer ordem). Vêm do calendário (`calendar.get`), que mostra a paga antes do dia no dia da ocorrência: é o
- * mesmo dado que a api usa para não cobrá-la de novo. Em pedaços de até `CALENDAR_SPAN_MAX` dias. `undefined`
- * enquanto chega; conta sem prazo (ou já sem nada pela frente): vazio, sem pedido nenhum.
+ * mesmo dado que a api usa para não cobrá-la de novo. Em pedaços de até `CALENDAR_SPAN_MAX` dias. `taken`:
+ * `undefined` enquanto chega ou se o calendário falhou (`failed`, depois das novas tentativas); conta sem prazo
+ * (ou já sem nada pela frente): vazio, sem pedido nenhum.
  */
 export function useTakenAhead(
   bill: (Pick<RecurrenceView, 'id' | 'unit' | 'every' | 'startDate' | 'endDate'>) | null, today: ISODate
-): ReadonlySet<ISODate> | undefined {
+): { taken: ReadonlySet<ISODate> | undefined; failed: boolean } {
   const yesterday = addDays(today, -1)
   const from = bill && bill.startDate > yesterday ? bill.startDate : yesterday
   const to = bill?.endDate ?? null
@@ -47,5 +48,6 @@ export function useTakenAhead(
       return taken
     }
   })
-  return useMemo(() => (!enabled ? NONE : query.data ? new Set(query.data) : undefined), [enabled, query.data])
+  const taken = useMemo(() => (!enabled ? NONE : query.data ? new Set(query.data) : undefined), [enabled, query.data])
+  return { taken, failed: enabled && query.isError }
 }

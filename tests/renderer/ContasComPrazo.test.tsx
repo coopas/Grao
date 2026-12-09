@@ -447,3 +447,41 @@ test('"Até uma data" fora do dia de cobrança é um limite de data: selo "Encer
   const drawer = await screen.findByRole('dialog', { name: 'Empréstimo' })
   expect(drawer).not.toHaveTextContent('Prazo')
 })
+
+test('calendário com erro: mudar o dia diz que não deu para conferir as pagas, e o detalhe esconde o "Prazo"', async () => {
+  const defaults = queryClient.getDefaultOptions()
+  queryClient.setDefaultOptions({ queries: { ...defaults.queries, retry: false } })
+  try {
+    api.calendar.get.mockRejectedValue(new Error('falhou'))
+    renderScreen()
+    await userEvent.click(await screen.findByRole('button', { name: 'Empréstimo' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Empréstimo' })
+    await waitFor(() => expect(api.calendar.get).toHaveBeenCalled())
+    expect(drawer).not.toHaveTextContent('Prazo')
+    await userEvent.click(within(drawer).getByRole('button', { name: /Mudar o dia ou onde cobra/ }))
+    const form = await screen.findByRole('dialog', { name: 'Mudar o dia ou onde cobra' })
+    expect(await within(form).findByText('Não deu para conferir as cobranças já pagas. Feche e abra de novo.')).toHaveAttribute('role', 'alert')
+    expect(within(form).getByRole('button', { name: 'Salvar' })).toBeDisabled()
+    expect(api.recurrences.move).not.toHaveBeenCalled()
+  } finally {
+    queryClient.setDefaultOptions(defaults)
+  }
+})
+
+test('S5b: a primeira cobrança achada pelo formulário fica depois do fim (novembro sem dia 31): a frase diz por quê', async () => {
+  // Hoje 12/11; do dia 20, até 20/12. Para o dia 31: novembro não tem 31, a antiga ainda faz a de 20/11, e a
+  // primeira possível da nova é 31/12, depois da última (20/12). Ninguém escolheu data.
+  vi.setSystemTime(new Date(2026, 10, 12, 12))
+  api.recurrences.list.mockResolvedValue([
+    bill({ startDate: '2026-10-20', endDate: '2026-12-20', generatedThrough: '2026-11-12', nextDate: '2026-11-20' })
+  ])
+  renderScreen()
+  const form = await moveTo('31')
+  expect(
+    await within(form).findByText(
+      'A última cobrança desta conta é em 20 de dezembro, antes do primeiro dia 31 possível (31 de dezembro). Para cobrar mais vezes, use Editar.'
+    )
+  ).toBeInTheDocument()
+  expect(within(form).getByRole('button', { name: 'Salvar' })).toBeDisabled()
+  expect(api.recurrences.move).not.toHaveBeenCalled()
+})

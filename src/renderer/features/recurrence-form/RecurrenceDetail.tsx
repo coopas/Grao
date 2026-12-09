@@ -54,7 +54,8 @@ export function RecurrenceDetail({ bill, overdue = null, accounts, cards, catego
   // Com fim, a próxima diz qual é ("2 de 3"); a que já não cobra diz quando terminou ("Terminou em 10 de março (3 de 3)").
   const term = bill.nextDate ? termInfo(bill, bill.nextDate) : null
   // O que falta conta só o que ainda vai entrar: as pagas antes do dia (de qualquer data) já não contam.
-  const taken = useTakenAhead(ended ? null : bill, today)
+  // Sem o calendário (ainda chegando, ou com erro), a linha não aparece.
+  const { taken } = useTakenAhead(ended ? null : bill, today)
   const left = ended || !taken ? null : termLeftText(bill, taken, today)
   if (ended)
     when = !bill.endDate

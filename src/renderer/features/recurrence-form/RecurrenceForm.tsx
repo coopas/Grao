@@ -253,7 +253,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   // Um limite de data (Encerrar, ou "Até uma data" fora do dia de cobrança) continua sendo data: a nova o herda.
   // `moveLeft`: quantas faltam; `moveEnd`: a última delas no dia novo.
   const oldTerm = moving && stored && plan ? termDates(stored) : null
-  const taken = useTakenAhead(oldTerm ? (stored ?? null) : null, today)
+  const { taken, failed: takenFailed } = useTakenAhead(oldTerm ? (stored ?? null) : null, today)
   const termLoading = !!oldTerm && !taken
   const moveLeft =
     oldTerm && plan && taken ? oldTerm.filter((d) => (!plan.charged || d > lastDate) && !taken.has(d)).length : null
@@ -820,9 +820,19 @@ export function RecurrenceForm({ mode, onClose }: Props) {
             ? `Esta conta termina em ${dateWords(stored.endDate, today)}, antes da primeira cobrança no novo dia. Se quer parar de cobrar, use Encerrar.`
             : moveLeft === 0
               ? `“${stored.description}” não tem mais cobranças depois de ${dateWords(lastDate, today)}: não sobra nenhuma para o novo dia. Se quer parar de cobrar, use Encerrar.`
-              : startsAfterEnd
+              : startsAfterEnd && picked === null
+                ? // A primeira cobrança foi o formulário que achou (o mês não tem o dia, por exemplo): diz por quê.
+                  `A última cobrança desta conta é em ${dateWords(stored.endDate, today)}, antes ${
+                    monthly ? `do primeiro dia ${day} possível` : 'da primeira cobrança possível no novo dia'
+                  } (${dateWords(start, today)}). Para cobrar mais vezes, use Editar.`
+                : startsAfterEnd
                 ? `A última cobrança desta conta é em ${dateWords(stored.endDate, today)}: a nova tem de começar até lá. Para cobrar mais vezes, use Editar.`
                 : `Não dá para levar as ${moveLeft} cobranças que faltam para o novo dia. Se quer parar de cobrar, use Encerrar.`}
+        </p>
+      )}
+      {takenFailed && (
+        <p className={styles.error} role="alert">
+          Não deu para conferir as cobranças já pagas. Feche e abra de novo.
         </p>
       )}
       {errors.plano && !endsBefore && (
