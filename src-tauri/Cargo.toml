@@ -55,3 +55,6 @@ grao-data = { path = "crates/grao-data" }
 [target.'cfg(windows)'.dependencies]
 # A cor da barra nativa (DwmSetWindowAttribute) e a caixa de erro da abertura (MessageBoxW, antes de haver janela).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
+# A guarda do WebView2 (`shell/webview_guard.rs`): ouvir as quedas dos processos e repintar ao restaurar. A mesma
+# versão que o wry usa, já no Cargo.lock.
+webview2-com = "0.39"

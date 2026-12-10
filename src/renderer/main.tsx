@@ -8,6 +8,7 @@ import type { RecoveryStatus } from '@shared/backup'
 import { App } from './App'
 import { queryClient } from './queries'
 import { Recuperacao } from './screens/Recuperacao'
+import { ErrorBoundary, reportUncaught } from './ui/ErrorBoundary'
 import { MotionPrefsProvider } from './ui/motion'
 
 /** Se o banco não abriu, a janela mostra só a tela de recuperação (que não depende do banco). */
@@ -19,18 +20,22 @@ async function recoveryStatus(): Promise<RecoveryStatus | null> {
   }
 }
 
+reportUncaught(window)
+
 void recoveryStatus().then((status) => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      {status ? (
-        <MotionPrefsProvider>
-          <Recuperacao status={status} />
-        </MotionPrefsProvider>
-      ) : (
-        <QueryClientProvider client={queryClient}>
-          <App />
-        </QueryClientProvider>
-      )}
+      <ErrorBoundary>
+        {status ? (
+          <MotionPrefsProvider>
+            <Recuperacao status={status} />
+          </MotionPrefsProvider>
+        ) : (
+          <QueryClientProvider client={queryClient}>
+            <App />
+          </QueryClientProvider>
+        )}
+      </ErrorBoundary>
     </StrictMode>
   )
 })

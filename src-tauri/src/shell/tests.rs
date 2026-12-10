@@ -267,7 +267,7 @@ fn barra_de_titulo_nao_tem_envelope() {
 }
 
 /// `src/bridge/channels.json` (o mapa método → canal da ponte, conferido também no Vitest) tem exatamente os canais
-/// que o backend atende: os de dados, os de backup e recuperação, e a barra de título.
+/// que o backend atende: os de dados, os de backup e recuperação, e os da casca.
 #[test]
 fn canais_da_ponte_sao_os_do_backend() {
     let text = include_str!("../../../src/bridge/channels.json");
@@ -277,11 +277,11 @@ fn canais_da_ponte_sao_os_do_backend() {
         .iter()
         .chain(BACKUP_CHANNELS.iter())
         .copied()
-        .chain([TITLE_BAR])
+        .chain(SHELL_CHANNELS)
         .collect();
     bridge.sort_unstable();
     backend.sort_unstable();
-    assert_eq!(bridge.len(), 63);
+    assert_eq!(bridge.len(), 64);
     assert_eq!(bridge, backend);
 }
 
@@ -333,4 +333,28 @@ fn saida_faz_a_copia_do_dia_e_fecha_o_banco() {
     assert!(call(&api, "grao:accounts.list", "[]")
         .unwrap_err()
         .contains("manutenção"));
+}
+
+/// O relato da página vira uma linha só, sem controle, cortada; o que não é texto vira `?`.
+#[test]
+fn relato_da_pagina_vira_uma_linha_curta() {
+    assert_eq!(
+        log_line(Some(&json!("Erro: x\r\n  em y"))),
+        "Erro: x |   em y"
+    );
+    assert_eq!(log_line(Some(&json!("a\u{1b}[31mb"))), "a[31mb");
+    assert_eq!(log_line(Some(&json!(42))), "?");
+    assert_eq!(log_line(None), "?");
+    let long = "x".repeat(LOG_REPORT_MAX + 10);
+    let line = log_line(Some(&json!(long)));
+    assert_eq!(line.chars().count(), LOG_REPORT_MAX + 1);
+    assert!(line.ends_with('…'));
+}
+
+/// O relato é atendido pela casca e resolve `null`.
+#[test]
+fn relato_da_pagina_resolve_null() {
+    let dir = Temp::new("relato");
+    let api = api(&dir, true);
+    assert_eq!(call(&api, LOG_REPORT, "[\"falhou\"]"), Ok(Value::Null));
 }

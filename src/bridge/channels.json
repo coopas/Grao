@@ -61,5 +61,6 @@
   "recovery.pick": "grao:recovery.pick",
   "recovery.importBackup": "grao:recovery.import",
   "recovery.startFresh": "grao:recovery.startFresh",
-  "recovery.openFolder": "grao:recovery.openFolder"
+  "recovery.openFolder": "grao:recovery.openFolder",
+  "log.report": "grao:log.report"
 }

@@ -13,7 +13,8 @@
 .digits {
   display: inline-flex;
   align-items: baseline;
-  will-change: filter;
+  /* Sem will-change fixo: cada total virava uma camada própria da GPU o tempo todo. O desfoque só existe
+     durante a animação (RollingNumber.tsx limpa o filtro no fim). */
 }
 
 .sign:not(:empty) {

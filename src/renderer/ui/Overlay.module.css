@@ -16,12 +16,12 @@
   position: absolute;
   inset: 0;
   background: var(--scrim);
-  backdrop-filter: blur(6px) saturate(0.9);
+  /* Sem backdrop-filter aqui: um desfoque da tela inteira, empilhado com o do painel e animado, pesava na GPU do
+     WebView2 (a janela preta). O painel continua desfocando o que fica atrás dele. */
 }
 
 .scrim[data-reduced] {
   background: var(--scrim-reduced);
-  backdrop-filter: none;
 }
 
 .panel {

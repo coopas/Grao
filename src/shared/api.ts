@@ -285,6 +285,10 @@ export interface GraoApi {
     folder(): Promise<string>
     openFolder(): Promise<void>
   }
+  log: {
+    /** Manda um erro da página para o `grao.log` (uma linha, cortada no Rust). */
+    report(text: string): Promise<void>
+  }
   window: {
     /** Escurece a faixa dos controles nativos junto com o fundo de gaveta e modal. */
     titleBar(state: 'normal' | 'scrim' | 'scrim-reduced'): Promise<void>

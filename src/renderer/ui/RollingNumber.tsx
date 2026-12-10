@@ -41,13 +41,18 @@ export function RollingNumber({ cents, className }: RollingNumberProps) {
       return
     }
     const roll = animate(value, cents, { duration: 0.7, ease: [0.22, 1, 0.36, 1] })
-    const blur = digitsRef.current
+    const digits = digitsRef.current
+    const blur = digits
       ? animate(
-          digitsRef.current,
+          digits,
           { filter: ['blur(0px)', 'blur(3px)', 'blur(0px)'] },
           { duration: 0.6, times: [0, 0.3, 1], ease: 'easeOut' }
         )
       : undefined
+    // No fim, tira o `filter: blur(0px)` que ficaria no elemento (e o manteria numa camada própria da GPU).
+    void blur?.finished.then(() => {
+      if (digits) digits.style.filter = ''
+    })
     return () => {
       roll.stop()
       blur?.stop()

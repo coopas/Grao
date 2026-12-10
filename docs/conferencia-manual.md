@@ -60,3 +60,15 @@ backup antes (Configurações › Backup › Exportar backup).
     - O arquivo não tem nenhum valor, descrição ou nome.
     - Nenhum caminho aparece inteiro: só `<dados>\…` ou `…\<nome do arquivo>`. O nome do usuário do Windows não
       aparece.
+16. **Janela preta (guarda do WebView2).** Os sintomas relatados: a janela inteira fica preta ao minimizar ou ao
+    clicar num botão, e só volta reiniciando o app.
+    - Minimize e restaure a janela umas 20 vezes, alternando com Alt+Tab e com o clique na barra de tarefas. A
+      página volta pintada todas as vezes.
+    - Abra e feche gavetas e modais em sequência rápida, com e sem "reduzir movimento". Nada fica preto.
+    - Se ficar preto, anote a hora e abra o `grao.log`. Linhas `webview: …` contam qual processo do WebView2
+      caiu e o que o app fez: recarregar a página, reiniciar o app ou só registrar. Linhas `página: …` são erros
+      da própria página. Elas trazem só o nome do erro, a mensagem e a pilha, mas confira se não aparece nenhum
+      valor ou descrição.
+    - Para provocar uma queda de propósito, encerre o processo `msedgewebview2.exe` de renderização do Grão no
+      Gerenciador de Tarefas (o de menor memória com `--type=renderer`). A página recarrega sozinha, e o
+      `grao.log` ganha `webview: renderização saiu`.

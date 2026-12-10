@@ -15,10 +15,12 @@ mod log;
 mod smoke;
 mod title_bar;
 mod watch;
+mod webview_guard;
 mod window;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use grao_data::clock::{Clock, SystemClock};
@@ -34,14 +36,41 @@ use window::{is_app_url, Presentation, MAIN};
 
 /// A recusa de quem não é a janela do app (`registerIpc`).
 pub const NOT_TRUSTED: &str = "Origem não autorizada.";
-/// O canal que é da casca, não do `Api`.
+/// Os canais que são da casca, não do `Api`.
 const TITLE_BAR: &str = "grao:window.titleBar";
+const LOG_REPORT: &str = "grao:log.report";
+/// Todos os canais da casca (a ponte e os testes conferem contra esta lista).
+#[cfg_attr(not(test), allow(dead_code))]
+pub const SHELL_CHANNELS: [&str; 2] = [TITLE_BAR, LOG_REPORT];
+/// O tamanho máximo de um relato da página no log (o resto é cortado).
+const LOG_REPORT_MAX: usize = 2000;
+
+/// O relato de erro da página, como vai para o log: só uma linha (quebras viram ` | `), sem caracteres de controle,
+/// cortado em [`LOG_REPORT_MAX`] caracteres. Qualquer valor que não seja texto vira `?`.
+pub fn log_line(value: Option<&Value>) -> String {
+    let text = value.and_then(Value::as_str).unwrap_or("?");
+    let mut line: String = text
+        .replace("\r\n", "\n")
+        .split('\n')
+        .collect::<Vec<_>>()
+        .join(" | ")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(LOG_REPORT_MAX)
+        .collect();
+    if text.chars().count() > LOG_REPORT_MAX {
+        line.push('…');
+    }
+    line
+}
 
 /// O estado da casca que o comando e a saída usam.
 struct Shell {
     api: Arc<Api>,
     watch: Arc<watch::Watch>,
     dev_url: Option<String>,
+    /// A janela estava minimizada no último `Resized` (para repintar o WebView quando ela volta).
+    minimized: AtomicBool,
 }
 
 /// A resposta para o que não chegou a rodar por uma falha inesperada (argumentos que não dá para ler, um pânico
@@ -94,6 +123,10 @@ fn serve(
             return unexpected(channel);
         }
     };
+    if channel == LOG_REPORT {
+        grao_data::report!("página: {}", log_line(args.first()));
+        return Ok(Value::Null);
+    }
     if channel == TITLE_BAR {
         let state = title_bar_state(args.first()).map_err(|e| plain_error(&e))?;
         title_bar(state);
@@ -131,7 +164,16 @@ async fn grao_call(
             &worker_channel,
             &args,
             &api,
-            |state| title_bar::apply(&window, state),
+            // No fio da janela: o DWM repinta a moldura enquanto o WebView2 anima o modal, e mexer na moldura de
+            // outro fio pode deixar a superfície do WebView sem pintar.
+            |state| {
+                let target = window.clone();
+                if let Err(error) =
+                    window.run_on_main_thread(move || title_bar::apply(&target, state))
+                {
+                    grao_data::report!("janela: não deu para pintar a barra: {error}");
+                }
+            },
         )
     });
     match worker.await {
@@ -225,6 +267,7 @@ fn open(
         api,
         watch,
         dev_url: dev_url.clone(),
+        minimized: AtomicBool::new(false),
     });
 
     #[cfg(debug_assertions)]
@@ -246,6 +289,7 @@ fn open(
         dev_url,
     };
     let window = window::create(app, options, on_load).map_err(|e| e.to_string())?;
+    webview_guard::install(&window);
     title_bar::apply(&window, TitleBarState::Normal);
     Ok(())
 }
@@ -359,6 +403,23 @@ pub fn run() {
         } if label == MAIN => {
             if let Some(shell) = app.try_state::<Shell>() {
                 shell.watch.check_now();
+            }
+        }
+        // A janela saiu do minimizado: empurra o WebView2 a pintar de novo (ver `webview_guard`).
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::Resized(_),
+            ..
+        } if label == MAIN => {
+            let (Some(shell), Some(window)) =
+                (app.try_state::<Shell>(), app.get_webview_window(MAIN))
+            else {
+                return;
+            };
+            let now = window.is_minimized().unwrap_or(false);
+            let was = shell.minimized.swap(now, Ordering::Relaxed);
+            if was && !now {
+                webview_guard::repaint(&window);
             }
         }
         RunEvent::Exit => {

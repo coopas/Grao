@@ -134,6 +134,7 @@ const api: GraoApi = {
     folder: () => call('backup.folder'),
     openFolder: () => call('backup.openFolder')
   },
+  log: { report: (text) => call('log.report', text) },
   window: { titleBar: (state) => call('window.titleBar', state) },
   recovery: {
     status: () => call('recovery.status'),
