@@ -1,5 +1,15 @@
 # Mudanças
 
+## 0.5.0
+
+Tema escuro e o Grão no celular (notas completas em [`docs/notas/v0.5.0.md`](docs/notas/v0.5.0.md)).
+
+- Tema escuro em Configurações › Preferências: Sistema (acompanha o Windows), Claro ou Escuro.
+- Modo celular (Configurações › Celular, desligado por padrão): o computador serve o Grão na rede local e o
+  celular, pareado por QR, lê e grava nos dados do computador ao vivo, sem servidor de terceiros.
+- Tela estreita com barra de navegação embaixo e "Adicionar à tela inicial".
+- A janela preta do WebView2 volta sozinha (recarrega ou reinicia o app), com a queda anotada no `grao.log`.
+
 ## 0.4.0
 
 Conta fixa com prazo (notas completas em [`docs/notas/v0.4.0.md`](docs/notas/v0.4.0.md)).
