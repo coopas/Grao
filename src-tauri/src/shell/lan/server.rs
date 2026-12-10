@@ -240,6 +240,9 @@ async fn session(ctx: Ctx, ip: IpAddr, mut socket: WebSocket) {
         let _ = socket.send(Message::Close(None)).await;
         return;
     };
+    // Inscrito nos avisos antes do retrato do welcome: uma gravação no meio do caminho chega como aviso, em vez de
+    // se perder entre o retrato e a inscrição.
+    let mut notices = ctx.hub.subscribe();
     let welcome = {
         let api = ctx.api.clone();
         let hub = ctx.hub.clone();
@@ -248,13 +251,14 @@ async fn session(ctx: Ctx, ip: IpAddr, mut socket: WebSocket) {
     let Ok(welcome) = welcome else {
         return;
     };
+    // Na lista dos conectados antes de o celular receber o welcome: quem o recebe já aparece nas Configurações.
+    let id = ctx.hub.join(ip);
     if socket.send(text(welcome)).await.is_err() {
+        ctx.hub.leave(id);
         return;
     }
-    let id = ctx.hub.join(ip);
     grao_data::report!("lan: celular conectado ({ip})");
 
-    let mut notices = ctx.hub.subscribe();
     let mut shutdown = ctx.shutdown.clone();
     let (replies, mut outbox) = mpsc::channel::<Value>(64);
     loop {
