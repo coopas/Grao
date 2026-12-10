@@ -158,6 +158,25 @@ export type AccountPatch = Partial<Omit<Account, 'id'>>
 export type CategoryInput = Omit<Category, 'id' | 'archived'>
 export type CategoryPatch = Partial<Omit<Category, 'id' | 'kind'>>
 
+/** O estado do servidor local para o celular. */
+export interface LanStatus {
+  /** Ligado nas configurações (liga sozinho ao abrir o app). */
+  enabled: boolean
+  /** Escutando agora. */
+  running: boolean
+  port: number
+  /** `ip:porta` deste PC na rede local, com o servidor ligado. */
+  address: string | null
+  /** O endereço do pareamento, com o token (o mesmo do QR). */
+  url: string | null
+  /** O QR do endereço, em SVG. */
+  qrSvg: string | null
+  /** Os celulares conectados agora (`since` em segundos unix). */
+  clients: { ip: string; since: number }[]
+  /** O que deu errado na última tentativa de ligar. */
+  error: string | null
+}
+
 export interface GraoApi {
   accounts: {
     list(): Promise<(Account & { balanceCents: number })[]>
@@ -256,6 +275,11 @@ export interface GraoApi {
   events: {
     /** O dia virou (com o app aberto) e as cobranças do dia novo já foram geradas. Devolve o "parar de ouvir". */
     onDayChange(listener: (today: ISODate) => void): () => void
+    /**
+     * Os dados mudaram por outro lado (o celular, pelo servidor local; ou, no celular, o PC): a tela relê. `tables`
+     * são as tabelas mudadas, ou `null` quando não dá para saber (relê tudo). Devolve o "parar de ouvir".
+     */
+    onDataChange(listener: (tables: string[] | null) => void): () => void
   }
   tags: {
     list(): Promise<string[]>
@@ -284,6 +308,13 @@ export interface GraoApi {
     /** Pasta dos dados (onde ficam o banco e as cópias). */
     folder(): Promise<string>
     openFolder(): Promise<void>
+  }
+  /** O servidor local para o celular (Configurações › Celular). Só no PC. */
+  lan: {
+    status(): Promise<LanStatus>
+    setEnabled(enabled: boolean): Promise<LanStatus>
+    /** Um token novo: o QR antigo deixa de valer e os celulares conectados saem. */
+    rotateToken(): Promise<LanStatus>
   }
   log: {
     /** Manda um erro da página para o `grao.log` (uma linha, cortada no Rust). */

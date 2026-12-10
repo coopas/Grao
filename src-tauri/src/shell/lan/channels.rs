@@ -1,0 +1,53 @@
+//! O que o celular pode chamar e o que conta como gravação.
+//!
+//! Pela rede só passam os canais de dados (`grao_data::ipc::handlers::DATA_CHANNELS`). Backup, recuperação e os
+//! canais da casca ficam de fora: abrem diálogos e janelas no PC, trocam o arquivo de dados inteiro ou mexem na
+//! janela.
+
+use grao_data::ipc::handlers::DATA_CHANNELS;
+
+/// Os canais que só leem. Qualquer outro canal que rodou pode ter mudado os dados: depois dele, o servidor confere
+/// os digests.
+pub const READ_ONLY: [&str; 17] = [
+    "grao:accounts.list",
+    "grao:categories.list",
+    "grao:categories.usage",
+    "grao:transactions.list",
+    "grao:transactions.daySums",
+    "grao:tags.list",
+    "grao:tags.listWithUsage",
+    "grao:cards.list",
+    "grao:cards.invoices",
+    "grao:cards.choices",
+    "grao:cards.previewPayment",
+    "grao:recurrences.list",
+    "grao:calendar.get",
+    "grao:dashboard.get",
+    "grao:settings.get",
+    "grao:recovery.status",
+    "grao:backup.listAuto",
+];
+
+/// O celular pode chamar este canal.
+pub fn remote_allowed(channel: &str) -> bool {
+    DATA_CHANNELS.contains(&channel)
+}
+
+/// O canal só lê (não precisa conferir os digests depois).
+pub fn read_only(channel: &str) -> bool {
+    READ_ONLY.contains(&channel)
+        || matches!(
+            channel,
+            "grao:backup.otherCopies"
+                | "grao:backup.folder"
+                | "grao:backup.openFolder"
+                | "grao:backup.pick"
+                | "grao:recovery.pick"
+                | "grao:recovery.openFolder"
+                | "grao:window.titleBar"
+                | "grao:log.report"
+                | "grao:lan.status"
+                | "grao:lan.setEnabled"
+                | "grao:lan.rotateToken"
+        )
+}

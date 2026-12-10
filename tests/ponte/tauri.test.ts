@@ -28,6 +28,7 @@ test('window.grao tem todos os grupos e métodos da GraoApi', async () => {
     'categories',
     'dashboard',
     'events',
+    'lan',
     'log',
     'recovery',
     'recurrences',
@@ -137,13 +138,13 @@ function methodsOf(api: object): string[] {
   return Object.entries(api).flatMap(([group, methods]) => Object.keys(methods as object).map((m) => `${group}.${m}`))
 }
 
-test('cada método da ponte chama o canal de channels.json, e só o onDayChange não é canal', async () => {
+test('cada método da ponte chama o canal de channels.json, e só os eventos não são canais', async () => {
   const api = window.grao as unknown as Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>
   const methods = methodsOf(api)
-  expect(methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange'])
+  expect(methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange'])
   expect(Object.keys(CHANNELS).filter((m) => !methods.includes(m))).toEqual([])
-  expect(Object.keys(CHANNELS)).toHaveLength(64)
-  expect(new Set(Object.values(CHANNELS)).size).toBe(64)
+  expect(Object.keys(CHANNELS)).toHaveLength(67)
+  expect(new Set(Object.values(CHANNELS)).size).toBe(67)
   for (const [method, channel] of Object.entries(CHANNELS)) {
     const [group, name] = method.split('.')
     vi.mocked(invoke).mockClear()
@@ -205,13 +206,13 @@ function graoApiMethods(source: string): { groups: string[]; methods: string[] }
 
 test('a ponte implementa toda a GraoApi de src/shared/api.ts, e todo método menos o onDayChange tem canal em channels.json', async () => {
   const contract = graoApiMethods(apiText)
-  expect(contract.groups).toHaveLength(14)
-  expect(contract.methods).toHaveLength(65) // 64 canais + events.onDayChange
+  expect(contract.groups).toHaveLength(15)
+  expect(contract.methods).toHaveLength(69) // 67 canais + events.onDayChange e events.onDataChange
   const api = window.grao as unknown as Record<string, Record<string, unknown>>
   expect(Object.keys(api).sort()).toEqual([...contract.groups].sort())
   expect(methodsOf(api).sort()).toEqual([...contract.methods].sort())
   for (const m of contract.methods) expect(typeof api[m.split('.')[0]][m.split('.')[1]], m).toBe('function')
-  expect(contract.methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange'])
+  expect(contract.methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange'])
   expect(Object.keys(CHANNELS).filter((m) => !contract.methods.includes(m))).toEqual([])
 })
 

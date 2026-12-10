@@ -8,7 +8,8 @@ import type { Category } from '../../../src/shared/types'
 const api = vi.hoisted(() => ({
   categories: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), usage: vi.fn(), setArchived: vi.fn() },
   settings: { get: vi.fn(), set: vi.fn() },
-  backup: { listAuto: vi.fn(async () => []), folder: vi.fn(async () => 'C:/dados') }
+  backup: { listAuto: vi.fn(async () => []), folder: vi.fn(async () => 'C:/dados') },
+  lan: { status: vi.fn(), setEnabled: vi.fn(), rotateToken: vi.fn() }
 }))
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
@@ -23,7 +24,8 @@ import { ToastProvider } from '../../../src/renderer/ui/Toast'
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, {
   categories: api.categories,
   settings: api.settings,
-  backup: api.backup
+  backup: api.backup,
+  lan: api.lan
 })
 
 const cat = (id: number, name: string, kind: Category['kind'], parentId: number | null = null, extra: Partial<Category> = {}): Category => ({
@@ -305,4 +307,41 @@ test('Preferências: se gravar o tema falhar, ele volta e o aviso aparece', asyn
   await userEvent.click(within(tema).getByRole('radio', { name: 'Escuro' }))
   expect(await screen.findByText('Algo deu errado. Nada foi alterado.')).toBeInTheDocument()
   expect(within(tema).getByRole('radio', { name: 'Sistema' })).toBeChecked()
+})
+
+const LAN_OFF = { enabled: false, running: false, port: 47800, address: null, url: null, qrSvg: null, clients: [], error: null }
+const LAN_ON = {
+  ...LAN_OFF,
+  enabled: true,
+  running: true,
+  address: '192.168.0.7:47800',
+  url: `http://192.168.0.7:47800/#t=${'a'.repeat(64)}`,
+  qrSvg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+  clients: [{ ip: '192.168.0.20', since: 1_800_000_000 }]
+}
+
+test('Celular: liga o servidor e mostra o QR, o endereço e quem está conectado', async () => {
+  api.lan.status.mockReset().mockResolvedValue(LAN_OFF)
+  api.lan.setEnabled.mockReset().mockResolvedValue(LAN_ON)
+  renderScreen()
+  await userEvent.click(screen.getByRole('radio', { name: 'Celular' }))
+  const toggle = await screen.findByRole('switch', { name: 'Desligado' })
+  expect(screen.queryByRole('img', { name: /QR code/ })).not.toBeInTheDocument()
+
+  await userEvent.click(toggle)
+  expect(api.lan.setEnabled).toHaveBeenCalledWith(true)
+  expect(await screen.findByRole('img', { name: /QR code/ })).toBeInTheDocument()
+  expect(screen.getByText('192.168.0.7:47800')).toBeInTheDocument()
+  expect(screen.getByText('192.168.0.20')).toBeInTheDocument()
+  expect(screen.getByRole('switch', { name: 'Ligado' })).toHaveAttribute('aria-checked', 'true')
+})
+
+test('Celular: gerar novo QR troca o token', async () => {
+  api.lan.status.mockReset().mockResolvedValue(LAN_ON)
+  api.lan.rotateToken.mockReset().mockResolvedValue({ ...LAN_ON, clients: [] })
+  renderScreen()
+  await userEvent.click(screen.getByRole('radio', { name: 'Celular' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Gerar novo QR' }))
+  expect(api.lan.rotateToken).toHaveBeenCalledTimes(1)
+  expect(await screen.findByText('Nenhum celular conectado.')).toBeInTheDocument()
 })

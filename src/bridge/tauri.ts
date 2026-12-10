@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { GraoApi } from '@shared/api'
+import { buildApi, type Events, type OnDayChange } from './build'
 
 // A ponte da interface para o Tauri (no lugar do preload do 0.2, em Electron): ao ser importada dentro do Tauri,
 // define `window.grao` com a forma de `GraoApi` (`src/shared/api.ts`) e os canais de `channels.json` (conferidos
@@ -23,7 +24,7 @@ export function wireArgs(args: unknown[]): unknown[] {
  * fundo demais) chega ao comando, que responde com a frase genérica, em vez de o Tauri rejeitar antes com o texto
  * em inglês do leitor de JSON.
  */
-async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
+export async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   try {
     return await invoke<T>('grao_call', { channel: `grao:${channel}`, args: JSON.stringify(wireArgs(args)) })
   } catch (error) {
@@ -45,107 +46,39 @@ export function fitTitleBar(root: HTMLElement, userAgent: string): void {
   if (isWindows(userAgent)) root.style.setProperty('--titlebar-h', '5px')
 }
 
-const api: GraoApi = {
-  accounts: {
-    list: () => call('accounts.list'),
-    create: (i) => call('accounts.create', i),
-    update: (id, patch) => call('accounts.update', id, patch)
-  },
-  categories: {
-    list: () => call('categories.list'),
-    create: (i) => call('categories.create', i),
-    update: (id, patch) => call('categories.update', id, patch),
-    setArchived: (id, archived) => call('categories.setArchived', id, archived),
-    usage: (id) => call('categories.usage', id),
-    remove: (id, moveToId) => call('categories.remove', id, moveToId)
-  },
-  transactions: {
-    list: (f) => call('transactions.list', f),
-    create: (i) => call('transactions.create', i),
-    update: (id, i) => call('transactions.update', id, i),
-    remove: (id) => call('transactions.remove', id),
-    restore: (t) => call('transactions.restore', t),
-    updateGroup: (id, i) => call('transactions.updateGroup', id, i),
-    removeGroup: (id) => call('transactions.removeGroup', id),
-    restoreMany: (rows) => call('transactions.restoreMany', rows),
-    move: (id, direction) => call('transactions.move', id, direction),
-    daySums: (from, to) => call('transactions.daySums', from, to)
-  },
-  cards: {
-    list: () => call('cards.list'),
-    create: (i) => call('cards.create', i),
-    update: (id, patch) => call('cards.update', id, patch),
-    invoices: (cardId) => call('cards.invoices', cardId),
-    choices: (cardId, date) => call('cards.choices', cardId, date),
-    previewPayment: (cardId, cents, date) => call('cards.previewPayment', cardId, cents, date),
-    pay: (p) => call('cards.pay', p)
-  },
-  recurrences: {
-    list: () => call('recurrences.list'),
-    create: (i) => call('recurrences.create', i),
-    update: (id, p) => call('recurrences.update', id, p),
-    setPaused: (id, paused) => call('recurrences.setPaused', id, paused),
-    end: (id, lastDate) => call('recurrences.end', id, lastDate),
-    changeAmount: (id, fromDate, amountCents) => call('recurrences.changeAmount', id, fromDate, amountCents),
-    move: (id, plan) => call('recurrences.move', id, plan),
-    repair: (id) => call('recurrences.repair', id),
-    settle: (id, occurrence, pay) => call('recurrences.settle', id, occurrence, pay),
-    fromTransaction: (txId, auto) => call('recurrences.fromTransaction', txId, auto),
-    remove: (id, removeUnpaid) => call('recurrences.remove', id, removeUnpaid),
-    restore: (r) => call('recurrences.restore', r)
-  },
-  // Duas assinaturas (com e sem `days`); o canal é um só e o backend decide pelos argumentos.
-  calendar: { get: ((from: string, to: string, options?: { days?: boolean }) => call('calendar.get', from, to, options)) as GraoApi['calendar']['get'] },
-  events: {
-    // O "parar" sai na hora; o `listen` só resolve depois, e o parar espera por ele.
-    onDayChange: (listener) => {
-      let stopped = false
-      const pending = listen<string>(DAY_CHANGED, (event) => {
-        if (!stopped) listener(event.payload)
-      })
-      // Uma falha ao ouvir não vira rejeição solta: o aviso só deixa de chegar (o relógio da tela ainda vira o dia).
-      pending.catch((error: unknown) => console.error('virada do dia:', error))
-      return () => {
-        if (stopped) return
-        stopped = true
-        void pending.then((unlisten) => unlisten()).catch(() => {})
-      }
-    }
-  },
-  tags: {
-    list: () => call('tags.list'),
-    listWithUsage: () => call('tags.listWithUsage'),
-    rename: (name, newName, merge) => call('tags.rename', name, newName, merge),
-    remove: (name) => call('tags.remove', name)
-  },
-  dashboard: { get: (kind, ref) => call('dashboard.get', kind, ref) },
-  settings: {
-    get: (key) => call('settings.get', key),
-    set: (key, value) => call('settings.set', key, value)
-  },
-  backup: {
-    export: () => call('backup.export'),
-    pick: () => call('backup.pick'),
-    import: (path) => call('backup.import', path),
-    exportCsv: () => call('backup.exportCsv'),
-    listAuto: () => call('backup.listAuto'),
-    restoreAuto: (path) => call('backup.restoreAuto', path),
-    otherCopies: () => call('backup.otherCopies'),
-    folder: () => call('backup.folder'),
-    openFolder: () => call('backup.openFolder')
-  },
-  log: { report: (text) => call('log.report', text) },
-  window: { titleBar: (state, theme) => call('window.titleBar', state, theme) },
-  recovery: {
-    status: () => call('recovery.status'),
-    retry: () => call('recovery.retry'),
-    restore: (path) => call('recovery.restore', path),
-    pick: () => call('recovery.pick'),
-    importBackup: (path) => call('recovery.import', path),
-    startFresh: () => call('recovery.startFresh'),
-    openFolder: () => call('recovery.openFolder')
+/** O aviso de virada do dia, pelo evento do Tauri. */
+// O "parar" sai na hora; o `listen` só resolve depois, e o parar espera por ele.
+const onDayChange: OnDayChange = (listener) => {
+  let stopped = false
+  const pending = listen<string>(DAY_CHANGED, (event) => {
+    if (!stopped) listener(event.payload)
+  })
+  // Uma falha ao ouvir não vira rejeição solta: o aviso só deixa de chegar (o relógio da tela ainda vira o dia).
+  pending.catch((error: unknown) => console.error('virada do dia:', error))
+  return () => {
+    if (stopped) return
+    stopped = true
+    void pending.then((unlisten) => unlisten()).catch(() => {})
   }
 }
+
+/** Um celular mudou os dados (o servidor local avisa a janela). */
+const DATA_CHANGED = 'grao:data-changed'
+
+const onDataChange: Events['onDataChange'] = (listener) => {
+  let stopped = false
+  const pending = listen<{ tables: string[] | null }>(DATA_CHANGED, (event) => {
+    if (!stopped) listener(event.payload.tables ?? null)
+  })
+  pending.catch((error: unknown) => console.error('dados mudados:', error))
+  return () => {
+    if (stopped) return
+    stopped = true
+    void pending.then((unlisten) => unlisten()).catch(() => {})
+  }
+}
+
+const api: GraoApi = buildApi(call, { onDayChange, onDataChange })
 
 /** Teclas que recarregam, imprimem, buscam ou abrem as ferramentas do navegador (com Ctrl). */
 const CTRL_KEYS = new Set(['r', 'u', 'p', 'j', 'g'])

@@ -1,0 +1,103 @@
+import type { GraoApi } from '@shared/api'
+
+// A forma da `GraoApi` sobre um transporte qualquer: cada método vira uma chamada do canal `<grupo>.<método>`, com
+// os argumentos (os canais de `channels.json`, sem o prefixo `grao:`). Usada pela ponte do Tauri (`tauri.ts`, o
+// `invoke`) e pela do celular (`ws.ts`, o WebSocket do servidor local).
+
+export type Call = <T>(channel: string, ...args: unknown[]) => Promise<T>
+export type Events = GraoApi['events']
+export type OnDayChange = Events['onDayChange']
+
+export function buildApi(call: Call, events: Events): GraoApi {
+  return {
+    accounts: {
+      list: () => call('accounts.list'),
+      create: (i) => call('accounts.create', i),
+      update: (id, patch) => call('accounts.update', id, patch)
+    },
+    categories: {
+      list: () => call('categories.list'),
+      create: (i) => call('categories.create', i),
+      update: (id, patch) => call('categories.update', id, patch),
+      setArchived: (id, archived) => call('categories.setArchived', id, archived),
+      usage: (id) => call('categories.usage', id),
+      remove: (id, moveToId) => call('categories.remove', id, moveToId)
+    },
+    transactions: {
+      list: (f) => call('transactions.list', f),
+      create: (i) => call('transactions.create', i),
+      update: (id, i) => call('transactions.update', id, i),
+      remove: (id) => call('transactions.remove', id),
+      restore: (t) => call('transactions.restore', t),
+      updateGroup: (id, i) => call('transactions.updateGroup', id, i),
+      removeGroup: (id) => call('transactions.removeGroup', id),
+      restoreMany: (rows) => call('transactions.restoreMany', rows),
+      move: (id, direction) => call('transactions.move', id, direction),
+      daySums: (from, to) => call('transactions.daySums', from, to)
+    },
+    cards: {
+      list: () => call('cards.list'),
+      create: (i) => call('cards.create', i),
+      update: (id, patch) => call('cards.update', id, patch),
+      invoices: (cardId) => call('cards.invoices', cardId),
+      choices: (cardId, date) => call('cards.choices', cardId, date),
+      previewPayment: (cardId, cents, date) => call('cards.previewPayment', cardId, cents, date),
+      pay: (p) => call('cards.pay', p)
+    },
+    recurrences: {
+      list: () => call('recurrences.list'),
+      create: (i) => call('recurrences.create', i),
+      update: (id, p) => call('recurrences.update', id, p),
+      setPaused: (id, paused) => call('recurrences.setPaused', id, paused),
+      end: (id, lastDate) => call('recurrences.end', id, lastDate),
+      changeAmount: (id, fromDate, amountCents) => call('recurrences.changeAmount', id, fromDate, amountCents),
+      move: (id, plan) => call('recurrences.move', id, plan),
+      repair: (id) => call('recurrences.repair', id),
+      settle: (id, occurrence, pay) => call('recurrences.settle', id, occurrence, pay),
+      fromTransaction: (txId, auto) => call('recurrences.fromTransaction', txId, auto),
+      remove: (id, removeUnpaid) => call('recurrences.remove', id, removeUnpaid),
+      restore: (r) => call('recurrences.restore', r)
+    },
+    // Duas assinaturas (com e sem `days`); o canal é um só e o backend decide pelos argumentos.
+    calendar: { get: ((from: string, to: string, options?: { days?: boolean }) => call('calendar.get', from, to, options)) as GraoApi['calendar']['get'] },
+    events,
+    tags: {
+      list: () => call('tags.list'),
+      listWithUsage: () => call('tags.listWithUsage'),
+      rename: (name, newName, merge) => call('tags.rename', name, newName, merge),
+      remove: (name) => call('tags.remove', name)
+    },
+    dashboard: { get: (kind, ref) => call('dashboard.get', kind, ref) },
+    settings: {
+      get: (key) => call('settings.get', key),
+      set: (key, value) => call('settings.set', key, value)
+    },
+    backup: {
+      export: () => call('backup.export'),
+      pick: () => call('backup.pick'),
+      import: (path) => call('backup.import', path),
+      exportCsv: () => call('backup.exportCsv'),
+      listAuto: () => call('backup.listAuto'),
+      restoreAuto: (path) => call('backup.restoreAuto', path),
+      otherCopies: () => call('backup.otherCopies'),
+      folder: () => call('backup.folder'),
+      openFolder: () => call('backup.openFolder')
+    },
+    lan: {
+      status: () => call('lan.status'),
+      setEnabled: (enabled) => call('lan.setEnabled', enabled),
+      rotateToken: () => call('lan.rotateToken')
+    },
+    log: { report: (text) => call('log.report', text) },
+    window: { titleBar: (state, theme) => call('window.titleBar', state, theme) },
+    recovery: {
+      status: () => call('recovery.status'),
+      retry: () => call('recovery.retry'),
+      restore: (path) => call('recovery.restore', path),
+      pick: () => call('recovery.pick'),
+      importBackup: (path) => call('recovery.import', path),
+      startFresh: () => call('recovery.startFresh'),
+      openFolder: () => call('recovery.openFolder')
+    }
+  }
+}

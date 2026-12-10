@@ -281,7 +281,7 @@ fn canais_da_ponte_sao_os_do_backend() {
         .collect();
     bridge.sort_unstable();
     backend.sort_unstable();
-    assert_eq!(bridge.len(), 64);
+    assert_eq!(bridge.len(), 67);
     assert_eq!(bridge, backend);
 }
 

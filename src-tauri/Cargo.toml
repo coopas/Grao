@@ -40,6 +40,11 @@ crate-type = ["rlib"]
 name = "capturas"
 path = "../tools/capturas/servidor.rs"
 
+[dev-dependencies]
+# O teste do servidor local conecta um WebSocket de verdade (porta 0, só no 127.0.0.1).
+tokio-tungstenite = "0.29"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -51,6 +56,15 @@ tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 serde_json = "1"
 grao-data = { path = "crates/grao-data" }
+# O servidor local para o celular (`shell/lan`): HTTP e WebSocket na rede local, desligado por padrão. O tokio é o
+# mesmo runtime que o Tauri já usa.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+tokio = { version = "1", features = ["net", "sync", "time", "macros", "rt"] }
+# O digest SHA-256 dos dados (por tabela) e o token do pareamento.
+sha2 = "0.10"
+getrandom = "0.3"
+# O QR code do pareamento, em SVG.
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 [target.'cfg(windows)'.dependencies]
 # A cor da barra nativa (DwmSetWindowAttribute) e a caixa de erro da abertura (MessageBoxW, antes de haver janela).

@@ -378,11 +378,11 @@ fn todo_canal_de_backup_foi_exercitado() {
     assert_eq!(seen, all);
 }
 
-/// Os canais que a ponte (`src/bridge/tauri.ts`, a forma de `window.grao` de `src/shared/api.ts`) chama:
-/// `call('<grupo>.<método>'`.
+/// Os canais que a ponte (`src/bridge/build.ts`, a forma de `window.grao` de `src/shared/api.ts`, usada pela ponte do
+/// Tauri e pela do celular) chama: `call('<grupo>.<método>'`.
 fn bridge_channels() -> Vec<String> {
     let bridge =
-        fs::read_to_string(comum::conformance_dir().join("../src/bridge/tauri.ts")).unwrap();
+        fs::read_to_string(comum::conformance_dir().join("../src/bridge/build.ts")).unwrap();
     let mut out: Vec<String> = Vec::new();
     for piece in bridge.split("call('").skip(1) {
         if let Some(end) = piece.find('\'') {
@@ -404,8 +404,16 @@ fn todo_canal_da_api_menos_os_da_casca_e_refeito_em_rust() {
         .chain(BACKUP_CHANNELS.iter())
         .map(|c| c.to_string())
         .collect();
-    rust.push("grao:window.titleBar".to_string()); // da casca
-    rust.push("grao:log.report".to_string()); // da casca
+    // Da casca: a barra de título, o relato de erros e o servidor local.
+    for shell in [
+        "grao:window.titleBar",
+        "grao:log.report",
+        "grao:lan.status",
+        "grao:lan.setEnabled",
+        "grao:lan.rotateToken",
+    ] {
+        rust.push(shell.to_string());
+    }
     rust.sort();
     assert_eq!(bridge_channels(), rust);
     // A entrada única atende todos menos o da casca.

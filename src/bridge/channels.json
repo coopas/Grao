@@ -62,5 +62,8 @@
   "recovery.importBackup": "grao:recovery.import",
   "recovery.startFresh": "grao:recovery.startFresh",
   "recovery.openFolder": "grao:recovery.openFolder",
-  "log.report": "grao:log.report"
+  "log.report": "grao:log.report",
+  "lan.status": "grao:lan.status",
+  "lan.setEnabled": "grao:lan.setEnabled",
+  "lan.rotateToken": "grao:lan.rotateToken"
 }

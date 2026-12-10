@@ -10,6 +10,7 @@
 
 mod data_dir;
 mod dialogs;
+mod lan;
 mod log;
 #[cfg(debug_assertions)]
 mod smoke;
@@ -29,7 +30,7 @@ use grao_data::ipc::guards::{theme_pref, title_bar_state, window_theme, WindowTh
 use grao_data::ipc::has_envelope;
 use grao_data::ipc::{Api, BackupUi};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewWindow, WindowEvent};
 
 use title_bar::TitleBarState;
 use window::{is_app_url, Presentation, MAIN};
@@ -41,7 +42,15 @@ const TITLE_BAR: &str = "grao:window.titleBar";
 const LOG_REPORT: &str = "grao:log.report";
 /// Todos os canais da casca (a ponte e os testes conferem contra esta lista).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const SHELL_CHANNELS: [&str; 2] = [TITLE_BAR, LOG_REPORT];
+pub const SHELL_CHANNELS: [&str; 5] = [
+    TITLE_BAR,
+    LOG_REPORT,
+    lan::STATUS,
+    lan::SET_ENABLED,
+    lan::ROTATE_TOKEN,
+];
+/// O aviso para a janela do PC de que um celular mudou os dados (a tela relê).
+const DATA_CHANGED: &str = "grao:data-changed";
 /// O tamanho máximo de um relato da página no log (o resto é cortado).
 const LOG_REPORT_MAX: usize = 2000;
 
@@ -68,6 +77,7 @@ pub fn log_line(value: Option<&Value>) -> String {
 struct Shell {
     api: Arc<Api>,
     watch: Arc<watch::Watch>,
+    lan: Arc<lan::Lan>,
     dev_url: Option<String>,
     /// A janela estava minimizada no último `Resized` (para repintar o WebView quando ela volta).
     minimized: AtomicBool,
@@ -101,6 +111,11 @@ struct Caller<'a> {
     url: Option<&'a Url>,
 }
 
+/// Quem chamou é a janela do app, na página do app.
+fn trusted(caller: &Caller<'_>, dev_url: Option<&str>) -> bool {
+    caller.label == MAIN && caller.url.is_some_and(|url| is_app_url(url, dev_url))
+}
+
 /// O comando, sem o Tauri: confere quem chamou, lê os argumentos (o texto JSON da lista que a ponte mandou) e
 /// despacha. `grao:window.titleBar` é atendido aqui (guarda → `title_bar` → `null`); o resto vai para o `Api`.
 fn serve(
@@ -111,8 +126,7 @@ fn serve(
     api: &Api,
     title_bar: impl FnOnce(TitleBarState, WindowTheme),
 ) -> Result<Value, String> {
-    let trusted = caller.label == MAIN && caller.url.is_some_and(|url| is_app_url(url, dev_url));
-    if !trusted {
+    if !trusted(caller, dev_url) {
         grao_data::report!("ipc: chamada recusada em {channel} (origem não autorizada)");
         return Err(NOT_TRUSTED.to_string());
     }
@@ -151,6 +165,7 @@ async fn grao_call(
     args: String,
 ) -> Result<Value, String> {
     let api = shell.api.clone();
+    let lan = shell.lan.clone();
     let dev_url = shell.dev_url.clone();
     let worker_channel = channel.clone();
     let worker = tauri::async_runtime::spawn_blocking(move || {
@@ -159,7 +174,16 @@ async fn grao_call(
             label: window.label(),
             url: url.as_ref(),
         };
-        serve(
+        if lan::CHANNELS.contains(&worker_channel.as_str()) {
+            if !trusted(&caller, dev_url.as_deref()) {
+                return Err(NOT_TRUSTED.to_string());
+            }
+            let args = serde_json::from_str::<Vec<Value>>(&args).unwrap_or_default();
+            return lan
+                .serve(&worker_channel, &args)
+                .unwrap_or_else(|| unexpected(&worker_channel));
+        }
+        let answer = serve(
             &caller,
             dev_url.as_deref(),
             &worker_channel,
@@ -175,7 +199,12 @@ async fn grao_call(
                     grao_data::report!("janela: não deu para pintar a barra: {error}");
                 }
             },
-        )
+        );
+        // Algo que pode ter gravado: com o servidor local ligado, os celulares ficam sabendo.
+        if answer.is_ok() && !lan::read_only(&worker_channel) {
+            lan.after_local_write();
+        }
+        answer
     });
     match worker.await {
         Ok(answer) => answer,
@@ -251,6 +280,7 @@ fn open(
 
     // Se o banco não abrir, `recovery.status()` conta o motivo e a janela mostra só a tela de recuperação.
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let lan_dir = data.clone();
     let api = Arc::new(Api::new(data, clock.clone(), ui));
     api.start();
     let now = clock.now();
@@ -264,9 +294,17 @@ fn open(
     }
     let watch = watch::spawn(app.clone(), api.clone(), clock);
     let dev_url = window::dev_url(app);
+    let lan = lan::Lan::new(
+        lan_dir,
+        api.clone(),
+        Arc::new(TauriAssets(app.clone())),
+        remote_change_notice(app),
+        Arc::new(lan::system_unix),
+    );
     app.manage(Shell {
         api,
         watch,
+        lan: lan.clone(),
         dev_url: dev_url.clone(),
         minimized: AtomicBool::new(false),
     });
@@ -299,7 +337,36 @@ fn open(
         _ => WindowTheme::Light,
     });
     title_bar::apply(&window, TitleBarState::Normal, theme);
+    // Na fumaça o servidor local nunca liga (a pasta é descartável, e nada abre porta num teste).
+    #[cfg(debug_assertions)]
+    let start_lan = smoke.is_none();
+    #[cfg(not(debug_assertions))]
+    let start_lan = true;
+    if start_lan {
+        lan.start_if_enabled();
+    }
     Ok(())
+}
+
+/// A interface embutida no executável, para o servidor local servir ao celular.
+struct TauriAssets(AppHandle);
+
+impl lan::Assets for TauriAssets {
+    fn get(&self, path: &str) -> Option<(Vec<u8>, String)> {
+        let asset = self.0.asset_resolver().get(path.to_string())?;
+        Some((asset.bytes, asset.mime_type))
+    }
+}
+
+/// Um celular mudou os dados: avisa a janela do PC, que relê.
+fn remote_change_notice(app: &AppHandle) -> lan::OnRemoteChange {
+    let app = app.clone();
+    Arc::new(move |changed: &lan::Changed| {
+        let payload = json!({ "ts": changed.ts, "tables": changed.tables });
+        if let Err(error) = app.emit_to(MAIN, DATA_CHANGED, payload) {
+            grao_data::report!("lan: não deu para avisar a janela: {error}");
+        }
+    })
 }
 
 /// A configuração `tema` salva, se o banco abriu.
@@ -442,6 +509,7 @@ pub fn run() {
         }
         RunEvent::Exit => {
             if let Some(shell) = app.try_state::<Shell>() {
+                shell.lan.shutdown();
                 on_exit(&shell.watch, &shell.api);
             }
         }

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use grao_data::clock::{Clock, LocalNow};
 use grao_data::day_watch::next_wait_ms;
 use grao_data::ipc::Api;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::window::MAIN;
 
@@ -123,6 +123,11 @@ pub fn spawn(app: AppHandle, api: Arc<Api>, clock: Arc<dyn Clock>) -> Arc<Watch>
         .name("grao-vigia".into())
         .spawn(move || {
             let notify = |today: String| {
+                // O dia novo gerou cobranças: os celulares conectados ficam sabendo (dados e data).
+                if let Some(shell) = app.try_state::<super::Shell>() {
+                    shell.lan.after_local_write();
+                    shell.lan.day_changed(&today);
+                }
                 if let Err(error) = app.emit_to(MAIN, DAY_CHANGED, today) {
                     grao_data::report!("virada do dia: {error}");
                 }

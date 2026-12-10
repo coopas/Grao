@@ -1,4 +1,6 @@
 import '../bridge/tauri'
+// No celular (página do servidor local do PC): a ponte sobre WebSocket.
+import '../bridge/ws'
 // Logo depois da ponte: põe o tema no <html> antes de qualquer tela.
 import './theme'
 import { StrictMode } from 'react'

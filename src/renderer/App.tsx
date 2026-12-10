@@ -15,6 +15,8 @@ import { MotionPrefsProvider, reducedFade, useReducedMotion } from './ui/motion'
 import { Sidebar } from './ui/Sidebar'
 import { ToastProvider } from './ui/Toast'
 import { useTitleBar } from './theme'
+import { DataChangeSync } from './remote'
+import { LinkBanner } from './ui/LinkBanner'
 import styles from './App.module.css'
 
 const SCREENS: Record<Screen, () => React.JSX.Element> = {
@@ -80,6 +82,7 @@ function Shell() {
         </main>
       </div>
       <QuickEntry />
+      <LinkBanner />
     </div>
   )
 }
@@ -89,6 +92,7 @@ export function App() {
     <MotionPrefsProvider>
       <SavedMotionPref />
       <SavedThemePref />
+      <DataChangeSync />
       <ToastProvider>
         <Shell />
       </ToastProvider>

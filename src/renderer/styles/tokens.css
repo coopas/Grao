@@ -94,6 +94,8 @@
   --chart-fill: var(--grey-500);
   --chart-dot-ring: var(--grey-0);
   --chart-dot-muted: var(--grey-400);
+  /* O fundo do QR do pareamento: branco nos dois temas (a câmera lê preto no branco). */
+  --qr-paper: #ffffff;
 
   /* Raios */
   --r-2xs: 5px;
