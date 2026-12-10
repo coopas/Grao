@@ -13,6 +13,9 @@
 //!
 //! Só o Windows tem WebView2. Nos outros sistemas as funções não fazem nada.
 
+// A regra das quedas compila (e é testada) em todo sistema, mas só o código do Windows a chama.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use tauri::{Manager, WebviewWindow};
 
 /// O que fazer com uma queda, pelo tipo (`COREWEBVIEW2_PROCESS_FAILED_KIND`).
