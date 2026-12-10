@@ -32,7 +32,9 @@ Um projeto por pasta, em `vitest.config.ts`. Pasta nova de testes entra lá, sen
   cada arquivo. As subpastas seguem `src/renderer`: `screens/`, `features/` e `ui/`; na raiz ficam o `App` e o
   relógio do dia (`today`, `today-aviso`).
 - **`ponte/`**: `src/bridge/tauri.ts` com o Tauri de mentira: a forma de `window.grao`, os canais de
-  `src/bridge/channels.json` iguais aos de `src/shared/api.ts`, tudo sobre o comando `grao_call`.
+  `src/bridge/channels.json` iguais aos de `src/shared/api.ts`, tudo sobre o comando `grao_call`. E a ponte do
+  celular, `src/bridge/ws.ts` (`ws.test.ts`), com um WebSocket de mentira: o pareamento, a fila de chamadas, a
+  reconexão e quando a tela relê.
 - **`repositorio/`**: o próprio repositório (nenhum arquivo versionado tem o caminho da pasta do usuário de quem
   roda os testes).
 - **`apoio/`**: o preparo do jsdom (`jsdom.ts`), comum às telas e à ponte.
@@ -51,7 +53,10 @@ certos para o que eles são, e trocá-los mexeria em quase todo arquivo sem ganh
 os testes em `<módulo>/tests.rs`, declarado com `#[cfg(test)] mod tests;`: ficam ao lado do código porque usam o
 que é privado. Os que precisam de uma falha injetada (renomear, `fsync`, troca do banco) estão aqui, porque os
 pontos de falha só existem no teste da própria biblioteca. `src-tauri/src/shell/smoke/tests.rs` refaz em Rust os
-passos da fumaça em vários dias, com relógio parado.
+passos da fumaça em vários dias, com relógio parado. `src-tauri/src/shell/lan/tests.rs` confere o servidor do
+celular: o filtro da rede local, o token, os digests SHA-256, o registro de 30 dias e, de ponta a ponta, um
+WebSocket de verdade no `127.0.0.1` (porta livre) que pareia, chama, é recusado no backup e recebe o aviso da
+gravação.
 
 **Integração do `grao-data`.** Três binários, declarados no `Cargo.toml` da crate, cada um com um `main.rs` que
 declara os arquivos do assunto; o apoio comum fica em `tests/comum/`.
@@ -102,7 +107,8 @@ de qualquer mudança na camada de dados, com 200 sequências ou mais. Detalhes e
 
 ## Capturas
 
-`npm run capturas` refaz as imagens de `docs/imagens/` com dados fictícios: o backend sem janela (o exemplo
+`npm run capturas` refaz as imagens de `docs/imagens/` com dados fictícios (`-- --escuro` no tema escuro,
+`-- --celular` na tela de um celular): o backend sem janela (o exemplo
 `capturas` do Cargo) e um Chromium sem cabeça, sem janela. Não é um teste: não confere nada, só fotografa.
 Detalhes em [`tools/capturas/LEIAME.md`](../tools/capturas/LEIAME.md).
 
@@ -113,5 +119,7 @@ de título, os diálogos de salvar e abrir do sistema, o "Abrir a pasta", a segu
 primeira janela para a frente, as caixas de erro da abertura (inclusive a de WebView2 faltando), a virada do dia
 com o app aberto e a cópia automática de hora em hora; arrastar um arquivo para a janela, Ctrl+clique e clique do
 meio não fazem nada; a janela inicial aparece só depois de a página carregar, centralizada, com 1280×820 e no
-mínimo 1040×680; e fechar o app pelo desligamento ou pela saída do Windows. Também não foram conferidos à mão o
+mínimo 1040×680; e fechar o app pelo desligamento ou pela saída do Windows. Também à mão: a janela preta (a
+guarda do WebView2), o tema seguindo o Windows ao vivo e o modo celular num aparelho de verdade (o firewall do
+Windows, a página servida pelo executável, o QR). Também não foram conferidos à mão o
 AppImage, nem nada no macOS.

@@ -308,3 +308,16 @@
 .where > .whereText {
   flex: 0 1 auto;
 }
+
+/* Celular: o "Pagar" já diz que está pendente (o selo sai) e fica só com o ícone; a descrição ganha o espaço. */
+@media (max-width: 720px) {
+  .row {
+    column-gap: var(--s-3);
+    padding: var(--s-2) var(--s-4);
+  }
+
+  .seal,
+  .payShort {
+    display: none;
+  }
+}

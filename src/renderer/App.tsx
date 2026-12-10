@@ -13,6 +13,8 @@ import { Lancamentos } from './screens/Lancamentos'
 import { Recorrentes } from './screens/Recorrentes'
 import { MotionPrefsProvider, reducedFade, useReducedMotion } from './ui/motion'
 import { Sidebar } from './ui/Sidebar'
+import { BottomNav } from './ui/BottomNav'
+import { useNarrow } from './ui/narrow'
 import { ToastProvider } from './ui/Toast'
 import { useTitleBar } from './theme'
 import { DataChangeSync } from './remote'
@@ -51,6 +53,7 @@ function Shell() {
   const { screen } = useNav()
   const reduced = useReducedMotion()
   useTitleBar(reduced)
+  const narrow = useNarrow()
   const Current = Vitrine ?? SCREENS[screen]
   const scroll = useRef<HTMLDivElement>(null)
 
@@ -58,7 +61,7 @@ function Shell() {
     <div className={styles.app}>
       <div className={styles.titlebar} aria-hidden />
       <div className={styles.body}>
-        <Sidebar />
+        {!narrow && <Sidebar />}
         <main className={styles.content}>
           <div ref={scroll} className={styles.scroll}>
             <AnimatePresence mode="wait" initial={false}>
@@ -82,6 +85,7 @@ function Shell() {
         </main>
       </div>
       <QuickEntry />
+      {narrow && <BottomNav />}
       <LinkBanner />
     </div>
   )

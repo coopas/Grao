@@ -29,3 +29,21 @@
   align-items: center;
   gap: var(--s-3);
 }
+
+/* Celular: o título numa linha, as ações embaixo dele. */
+@media (max-width: 720px) {
+  .header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--s-3);
+    margin-bottom: var(--s-5);
+  }
+
+  .text {
+    flex: 1 1 100%;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+}

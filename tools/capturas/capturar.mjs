@@ -8,7 +8,7 @@
 // tela → PNG otimizado em docs/imagens/ → fecha tudo o que abriu (pelo PID) e apaga a pasta.
 //
 // Opções: `--sem-build` pula os dois builds (usa os que já existem); `--escuro` captura no tema escuro, em
-// docs/imagens/escuro/.
+// docs/imagens/escuro/; `--celular`, na tela de um celular, em docs/imagens/celular/.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -25,12 +25,15 @@ const webDir = join(root, 'out', 'renderer')
 // `--escuro`: as mesmas telas no tema escuro (o sistema emulado em escuro, com o tema em Sistema), em
 // docs/imagens/escuro/.
 const dark = process.argv.includes('--escuro')
-const outDir = dark ? join(root, 'docs', 'imagens', 'escuro') : join(root, 'docs', 'imagens')
+// `--celular`: a tela de um celular (390×844, toque), como o Grão aparece pelo servidor local, em
+// docs/imagens/celular/ (com `--escuro`, celular-escuro/).
+const phone = process.argv.includes('--celular')
+const outDir = join(root, 'docs', 'imagens', ...(phone ? [dark ? 'celular-escuro' : 'celular'] : dark ? ['escuro'] : []))
 /** O "agora" das capturas, no backend (relógio parado) e na página (o mesmo dia e hora locais). */
 const AGORA = '2026-12-10T09:30:00'
 const TIMEZONE = 'America/Sao_Paulo'
 /** O tamanho padrão da janela do app (`tauri.conf.json`), em dobro para a imagem ficar nítida. */
-const VIEWPORT = { width: 1280, height: 820, deviceScaleFactor: 2 }
+const VIEWPORT = phone ? { width: 390, height: 844, deviceScaleFactor: 2 } : { width: 1280, height: 820, deviceScaleFactor: 2 }
 /** Uma origem inventada: as requisições para ela são respondidas daqui (de `out/renderer`); as outras, recusadas. */
 const ORIGIN = 'http://grao.localhost'
 const SHOTS = [
@@ -276,7 +279,7 @@ async function openPage(browser, server) {
   await send('Page.enable')
   await send('Runtime.addBinding', { name: '__graoPonte' })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: bridgeScript() })
-  await send('Emulation.setDeviceMetricsOverride', { ...VIEWPORT, mobile: false })
+  await send('Emulation.setDeviceMetricsOverride', { ...VIEWPORT, mobile: phone })
   // Sem a barra de rolagem por cima da tela (a captura é da janela inteira, sem rolar).
   await send('Emulation.setScrollbarsHidden', { hidden: true })
   await send('Emulation.setTimezoneOverride', { timezoneId: TIMEZONE })

@@ -266,3 +266,18 @@
     margin-left: auto;
   }
 }
+
+/* Celular: célula estreita, texto menor e cortado com reticências; o dia tocado mostra tudo no painel do dia. */
+@media (max-width: 720px) {
+  .day {
+    padding: var(--s-1);
+  }
+
+  .mark,
+  .total {
+    overflow: hidden;
+    font-size: 10px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

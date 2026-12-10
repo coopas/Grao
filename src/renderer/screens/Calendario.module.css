@@ -224,3 +224,20 @@
   color: var(--muted);
   margin-bottom: var(--s-2);
 }
+
+/* Celular: o resumo do mês desce para uma linha própria, embaixo do seletor. */
+@media (max-width: 720px) {
+  .toolbar {
+    flex-wrap: wrap;
+  }
+
+  .summary {
+    flex-basis: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+
+  .figure {
+    align-items: flex-start;
+  }
+}

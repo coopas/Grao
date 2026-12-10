@@ -61,13 +61,43 @@ Junto vai o `SHA256SUMS.txt`, com a soma SHA-256 de cada arquivo, para conferir 
 - **Início:** o resumo do mês, as contas, o que está para pagar e para receber.
 - **Backup:** um arquivo `.grao` com todos os dados, para guardar ou levar para outro computador; cópias
   automáticas diárias; planilha CSV dos lançamentos para abrir no Excel.
+- **Tema escuro:** Configurações › Preferências › Tema: Sistema (acompanha o claro ou escuro do Windows),
+  Claro ou Escuro.
+- **No celular:** Configurações › Celular liga um servidor na rede local; o celular lê o QR e abre o Grão no
+  navegador, usando os dados deste computador ao vivo (veja [Usar no celular](#usar-no-celular)).
 
-**Tudo local.** Os dados ficam só no seu computador e o Grão não faz nenhuma conexão de rede: não tem conta,
-sincronização, atualização automática, propaganda nem telemetria. A página do app só conversa com o próprio
-app (a política de segurança da página, em `src/renderer/index.html`, só permite `connect-src 'self'` e o canal
-local do Tauri), e o lado em Rust não chama a rede. O Tauri traz um cliente HTTP entre as suas dependências, que
+**Tudo local.** Os dados ficam só no seu computador e o Grão não vai à internet: não tem conta, nuvem,
+atualização automática, propaganda nem telemetria. A página do app só conversa com o próprio app (a política de
+segurança da página, em `src/renderer/index.html`, só permite `connect-src 'self'` e o canal local do Tauri), e o
+lado em Rust não chama a rede. A única porta que o Grão abre é a do modo celular, e só se você ligar
+(Configurações › Celular; vem desligado): ela atende só a rede local. O Tauri traz um cliente HTTP entre as suas dependências, que
 ele usa só no desenvolvimento para mostrar a página do servidor do Vite; o Grão não o usa. A única vez em que
 algo do Grão vai à internet é a instalação no Windows sem o WebView2: o instalador baixa o WebView2 da Microsoft.
+
+## Usar no celular
+
+1. No computador, abra **Configurações › Celular** e ligue **Abrir o Grão no celular**. Na primeira vez, o
+   Windows pode perguntar se o Grão pode usar a rede: permita em **redes privadas**.
+2. Com o celular na mesma rede Wi-Fi, leia o QR com a câmera e toque no endereço. O Grão abre no navegador;
+   para usar como app, escolha "Adicionar à tela inicial".
+3. O celular trabalha direto nos dados do computador: o que você lança num aparece no outro. O computador
+   precisa estar com o Grão aberto.
+
+Como funciona, e o que protege:
+
+- **Sem intermediário.** O computador serve a página e um WebSocket na porta 47800 (ou outra livre), só para
+  endereços da rede local (10.x, 172.16–31.x, 192.168.x). Nada passa por servidor de terceiros, VPS ou internet.
+- **Pareamento.** O QR leva uma chave aleatória de 32 bytes, só deste computador; sem ela, o celular não entra
+  (5 tentativas erradas bloqueiam o aparelho por um minuto). **Gerar novo QR** troca a chave e desconecta todos.
+  A chave fica em `lan.json`, na pasta dos dados, fora do banco: ela não vai para os backups.
+- **Sem criptografia.** A conexão é `http`/`ws` comum: na mesma rede, alguém com as ferramentas certas poderia
+  ler o tráfego. Use só em redes de confiança (a de casa) e desligue quando não estiver usando.
+- **Pelo celular não dá** para fazer backup, importar, restaurar nem mexer no modo celular: isso é do computador.
+- **Conferência dos dados.** Depois de cada gravação, de qualquer lado, o computador calcula o SHA-256 de cada
+  tabela e avisa os celulares do que mudou. Cada celular guarda o instante e o digest da última vez em que ficou
+  atualizado: ao reconectar (e a cada minuto, e ao voltar para a tela), confere com o computador e relê o que
+  precisar. O computador guarda os instantes das mudanças dos últimos 30 dias em `sincronizacao.json`, na pasta
+  dos dados; um celular que ficou fora mais tempo que isso relê tudo.
 
 ## Onde ficam os dados
 
@@ -81,7 +111,8 @@ Os dados ficam no arquivo `grao.db`, na pasta de dados do Grão (a mesma desde a
 Essa pasta é a mesma para o app instalado e para o portátil. Para abri-la pelo app: **Configurações › Backup ›
 Abrir a pasta**. Dentro dela: `grao.db` (com `grao.db-wal` e `grao.db-shm` enquanto o app está aberto), a pasta
 `backups/` e, se algum dia o Grão precisou recuperar o banco, arquivos `anterior-….db` e `corrompido-….db`.
-Nada disso deve ser apagado à mão.
+Nada disso deve ser apagado à mão. Com o modo celular, também `lan.json` (a chave do QR) e
+`sincronizacao.json` (o registro das mudanças); apagar os dois só desfaz o pareamento.
 
 O arquivo `grao.log` (e o anterior, `grao.log.1`) é o diário de erros do app: data, hora e o que deu errado,
 sem nenhum dado financeiro, nome ou descrição; um caminho de arquivo aparece só pelo nome do arquivo (ou como

@@ -72,3 +72,20 @@ backup antes (Configurações › Backup › Exportar backup).
     - Para provocar uma queda de propósito, encerre o processo `msedgewebview2.exe` de renderização do Grão no
       Gerenciador de Tarefas (o de menor memória com `--type=renderer`). A página recarrega sozinha, e o
       `grao.log` ganha `webview: renderização saiu`.
+17. **Tema.** Em Configurações › Preferências › Tema:
+    - Sistema: troque o Windows entre claro e escuro (Configurações › Personalização › Cores) com o Grão aberto.
+      A página, a barra de título (com os botões de minimizar e fechar claros no escuro) e o fundo da janela
+      acompanham na hora.
+    - Escuro e Claro valem mesmo contra o Windows; fechar e abrir o app não pisca o outro tema.
+    - Com gaveta ou modal aberta, a barra escurece junto com o fundo, nos dois temas.
+18. **Celular.** Num celular na mesma rede Wi-Fi (só na conta de testes, se possível):
+    - Ligar em Configurações › Celular. Na primeira vez, o Windows pergunta sobre o firewall; permitir em redes
+      privadas. O QR e o endereço aparecem.
+    - Ler o QR: o Grão abre no navegador, com a barra de baixo no lugar do menu. Em Configurações não aparecem
+      Backup nem Celular.
+    - Lançar no celular: aparece no PC em seguida, e o celular aparece em "Conectados agora". Lançar no PC:
+      aparece no celular.
+    - Desligar o Wi-Fi do celular, lançar no PC, religar: o celular mostra "Sem conexão…", reconecta sozinho e
+      relê o que mudou.
+    - "Gerar novo QR": o celular sai e mostra que foi recusado; lendo o QR novo, volta.
+    - Desligar o modo celular: o celular mostra "Sem conexão…", e o endereço não abre mais.

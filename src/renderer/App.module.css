@@ -47,3 +47,30 @@
   padding: var(--s-7) var(--content-pad-right) var(--end-clearance) var(--content-pad-x);
   min-height: 100%;
 }
+
+/* Celular (a página do servidor local): sem faixa de janela, o conteúdo ocupa a tela toda e o menu vira a barra
+   de baixo (ui/BottomNav). A janela do PC nunca fica tão estreita (mínimo 1040). */
+@media (max-width: 720px) {
+  .titlebar {
+    height: env(safe-area-inset-top, 0px);
+    margin-right: 0;
+  }
+
+  .body {
+    padding: 0;
+  }
+
+  .content {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .scroll {
+    scrollbar-gutter: auto;
+  }
+
+  .screen {
+    padding: var(--s-5) var(--s-4) calc(var(--end-clearance) + 72px);
+  }
+}

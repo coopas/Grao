@@ -228,6 +228,24 @@
   color-scheme: light;
 }
 
+/* Celular: margens e medidas menores (a mesma largura de `ui/narrow.ts`). */
+@media (max-width: 720px) {
+  :root {
+    --titlebar-h: 0px;
+    --content-pad-x: var(--s-4);
+    --content-pad-right: var(--s-4);
+    --fs-total: 44px;
+    --fs-title: 26px;
+    --fs-figure: 32px;
+    --fs-figure-tile: 28px;
+    --tile-min: 100%;
+    --tile-min-wide: 100%;
+    --amount-w: 104px;
+    --calendar-week: 64px;
+    --month-name-w: 128px;
+  }
+}
+
 /* Tema escuro: grafite neutro, levemente frio, com os mesmos papéis do claro. A escala de cinzas fica como está
    (os poucos usos diretos são o branco dos botões e interruptores); o que muda são os papéis. Escolhido em
    Configurações › Preferências (Sistema, Claro ou Escuro); `theme.ts` põe `data-theme` no <html> antes da
