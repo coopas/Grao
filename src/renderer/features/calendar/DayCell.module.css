@@ -53,7 +53,7 @@
 /* Hoje: o círculo cheio do ciano, com o número claro (à vista mesmo com outro dia escolhido). */
 .day[aria-current='date'] .number {
   background: var(--accent);
-  color: var(--grey-0);
+  color: var(--on-accent);
   font-weight: var(--fw-semibold);
   box-shadow: var(--shadow-hairline);
 }

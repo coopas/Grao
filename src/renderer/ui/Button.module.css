@@ -24,7 +24,7 @@
 
 .primary {
   background: var(--accent);
-  color: var(--grey-0);
+  color: var(--on-accent);
   box-shadow: var(--shadow-button), var(--inset-on-accent);
 }
 

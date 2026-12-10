@@ -753,6 +753,34 @@ pub fn title_bar_state(v: Arg) -> Res<TitleBarState> {
     one_of(v, &TITLE_BAR_STATES, "faixa da janela")
 }
 
+/// O tema efetivo da página (Sistema já resolvido), para a barra nativa e o fundo da janela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowTheme {
+    Light,
+    Dark,
+}
+
+const WINDOW_THEMES: [&str; 2] = ["light", "dark"];
+
+/// O segundo argumento de `window.titleBar`. Ausente (a página de antes do tema escuro) é o claro.
+pub fn window_theme(v: Arg) -> Res<WindowTheme> {
+    match v {
+        None => Ok(WindowTheme::Light),
+        _ => one_of(v, &WINDOW_THEMES, "tema da janela"),
+    }
+}
+
+/// O valor da configuração `tema` (`sistema`, `claro` ou `escuro`) como tema fixo; `None` é seguir o sistema
+/// (também para um valor desconhecido ou ausente).
+pub fn theme_pref(value: Option<&str>) -> Option<WindowTheme> {
+    match value {
+        Some("claro") => Some(WindowTheme::Light),
+        Some("escuro") => Some(WindowTheme::Dark),
+        _ => None,
+    }
+}
+
 /// Caminho escolhido no diálogo de abrir: só o que foi guardado, exatamente.
 pub fn chosen_path(v: Arg, remembered: Option<&str>) -> Res<String> {
     match (v, remembered) {

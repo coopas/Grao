@@ -472,6 +472,28 @@ fn filtro_calendario_e_etiquetas() {
         refused(title_bar_state(Some(&json!("x")))),
         "Dados inválidos: faixa da janela."
     );
+    assert_eq!(window_theme(None).unwrap(), WindowTheme::Light);
+    assert_eq!(
+        window_theme(Some(&json!("dark"))).unwrap(),
+        WindowTheme::Dark
+    );
+    assert_eq!(
+        refused(window_theme(Some(&json!("escuro")))),
+        "Dados inválidos: tema da janela."
+    );
+    assert_eq!(
+        refused(window_theme(Some(&json!(null)))),
+        "Dados inválidos: tema da janela."
+    );
+}
+
+#[test]
+fn preferencia_de_tema() {
+    assert_eq!(theme_pref(Some("claro")), Some(WindowTheme::Light));
+    assert_eq!(theme_pref(Some("escuro")), Some(WindowTheme::Dark));
+    assert_eq!(theme_pref(Some("sistema")), None);
+    assert_eq!(theme_pref(Some("roxo")), None);
+    assert_eq!(theme_pref(None), None);
 }
 
 #[test]

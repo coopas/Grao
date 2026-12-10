@@ -212,7 +212,7 @@
   height: 8px;
   border-radius: var(--r-full);
   background: var(--accent);
-  box-shadow: 0 0 0 2px var(--grey-150);
+  box-shadow: 0 0 0 2px var(--panel-ring);
 }
 
 .label {

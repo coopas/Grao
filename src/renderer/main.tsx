@@ -1,4 +1,6 @@
 import '../bridge/tauri'
+// Logo depois da ponte: põe o tema no <html> antes de qualquer tela.
+import './theme'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/outfit'

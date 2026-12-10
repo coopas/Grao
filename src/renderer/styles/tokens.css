@@ -80,6 +80,21 @@
   --toast-action: rgba(255, 255, 255, 0.08);
   --toast-action-hover: rgba(255, 255, 255, 0.14);
 
+  /* Texto e ícone sobre o ciano cheio (botão principal, dia de hoje). */
+  --on-accent: var(--grey-0);
+  /* Selo cheio com a cor do texto (o destaque mais forte de uma lista) e o texto por cima dele. */
+  --on-ink: var(--grey-0);
+  /* Superfície sólida que flutua sobre uma linha (as ferramentas de um lançamento, a pílula no hover). */
+  --float-solid: var(--grey-0);
+  /* O anel que separa um ponto do painel atrás dele (a cor do painel do menu). */
+  --panel-ring: var(--grey-150);
+  /* Gráficos: barras, barra em foco, degradê da área e o anel dos pontos. */
+  --chart-bar: var(--grey-300);
+  --chart-bar-active: var(--grey-400);
+  --chart-fill: var(--grey-500);
+  --chart-dot-ring: var(--grey-0);
+  --chart-dot-muted: var(--grey-400);
+
   /* Raios */
   --r-2xs: 5px;
   --r-xs: 8px;
@@ -205,5 +220,98 @@
   --home-chart-min: 300px;
 
   /* Foco */
-  --focus-ring: 0 0 0 2px var(--grey-50), 0 0 0 4px var(--accent);
+  --focus-ring: 0 0 0 2px var(--focus-gap), 0 0 0 4px var(--accent);
+  --focus-gap: var(--grey-50);
+
+  color-scheme: light;
+}
+
+/* Tema escuro: grafite neutro, levemente frio, com os mesmos papéis do claro. A escala de cinzas fica como está
+   (os poucos usos diretos são o branco dos botões e interruptores); o que muda são os papéis. Escolhido em
+   Configurações › Preferências (Sistema, Claro ou Escuro); `theme.ts` põe `data-theme` no <html> antes da
+   primeira pintura. Contraste AA conferido para --ink, --ink-soft, --muted e --placeholder sobre --sheet-fill e
+   --field, e para --accent, --positive e --negative como texto. */
+:root[data-theme='dark'] {
+  --accent: #2ab0cf;
+  --accent-hover: #4cc3de;
+  --accent-soft: rgba(42, 176, 207, 0.16);
+  --accent-bright: #22d3ee;
+  --positive: #4cc483;
+  --negative: #ff7a6e;
+  --positive-soft: rgba(76, 196, 131, 0.14);
+  --negative-soft: rgba(255, 122, 110, 0.14);
+
+  --pastel-1: #23393d;
+  --pastel-2: #3a352b;
+  --pastel-3: #2d3a2b;
+  --pastel-4: #352f3e;
+  --pastel-5: #3e3029;
+  --pastel-6: #2d323a;
+  --pastel-ink: #dcdce2;
+  --nino-fallback: #2c2d31;
+
+  --bg-top: #1b1c1f; /* igual à barra de título escura em src-tauri/src/shell/title_bar.rs (caption_colors) */
+  --bg-bottom: #121315;
+  --bg-glow: rgba(42, 176, 207, 0.05);
+  --ink: #ececef;
+  --ink-soft: #c4c4ca;
+  --muted: #a0a0a8;
+  --faint: #74747c;
+  --placeholder: #95959d;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.13);
+  --highlight: rgba(255, 255, 255, 0.06);
+
+  --panel-fill: linear-gradient(180deg, #27282c 0%, #222326 100%);
+  --sheet-fill: linear-gradient(180deg, #2a2b2f 0%, #25262a 100%);
+  --panel-edge: rgba(255, 255, 255, 0.06);
+  --sheet: rgba(40, 41, 45, 0.88);
+  --sheet-edge: rgba(255, 255, 255, 0.08);
+  --card: rgba(255, 255, 255, 0.045);
+  --card-edge: rgba(255, 255, 255, 0.07);
+  --pill: linear-gradient(180deg, rgba(64, 65, 71, 0.96), rgba(54, 55, 60, 0.92));
+  --pill-solid: rgba(60, 61, 66, 0.96);
+  --field: rgba(0, 0, 0, 0.22);
+  --field-focus: rgba(0, 0, 0, 0.32);
+  --chip: rgba(255, 255, 255, 0.07);
+
+  --well: rgba(0, 0, 0, 0.18);
+  --well-edge: rgba(255, 255, 255, 0.05);
+
+  --scrim: rgba(0, 0, 0, 0.45);
+  --scrim-reduced: rgba(0, 0, 0, 0.58);
+  --toast: rgba(236, 236, 240, 0.96);
+  --toast-ink: #1c1c1f;
+  --toast-action: rgba(0, 0, 0, 0.06);
+  --toast-action-hover: rgba(0, 0, 0, 0.12);
+
+  --on-accent: #06222a;
+  --on-ink: #1c1c1f;
+  --float-solid: #3a3b40;
+  --panel-ring: #26272b;
+  --chart-bar: #45464c;
+  --chart-bar-active: #5c5d64;
+  --chart-fill: #8d8d94;
+  --chart-dot-ring: #2a2b2f;
+  --chart-dot-muted: #6a6b72;
+
+  --shadow-panel: 0 40px 80px -24px rgba(0, 0, 0, 0.6), 0 14px 28px -12px rgba(0, 0, 0, 0.4);
+  --shadow-rail: 0 30px 60px -18px rgba(0, 0, 0, 0.7), 0 10px 20px -8px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 18px 40px -22px rgba(0, 0, 0, 0.55), 0 2px 6px -2px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 16px 36px -18px rgba(0, 0, 0, 0.5), 0 2px 5px -2px rgba(0, 0, 0, 0.3);
+  --shadow-card-hover: 0 26px 48px -20px rgba(0, 0, 0, 0.6), 0 4px 10px -4px rgba(0, 0, 0, 0.35);
+  --shadow-pill: 0 10px 22px -10px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 40px 90px -20px rgba(0, 0, 0, 0.7), 0 16px 32px -12px rgba(0, 0, 0, 0.45);
+  --shadow-button: 0 10px 20px -10px rgba(42, 176, 207, 0.45), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-header-scrolled: 0 10px 16px -14px rgba(0, 0, 0, 0.7);
+  --shadow-footer-raised: 0 -10px 16px -14px rgba(0, 0, 0, 0.7);
+  --inset-field: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  --inset-art: inset 0 1px 0 var(--highlight), inset 0 -6px 14px -8px rgba(0, 0, 0, 0.35);
+  --inset-on-accent: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-hairline: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --drop-float: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.5));
+
+  --focus-gap: #1b1c1f;
+
+  color-scheme: dark;
 }

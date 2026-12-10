@@ -140,7 +140,7 @@
 }
 
 .pill:hover {
-  background: var(--grey-0);
+  background: var(--float-solid);
 }
 
 .clearAll {

@@ -156,7 +156,7 @@
   gap: 2px;
   padding: 3px;
   border-radius: var(--r-md);
-  background: var(--grey-0);
+  background: var(--float-solid);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-pill);
   opacity: 0;

@@ -12,6 +12,7 @@ vi.mock('../../src/renderer/screens/Configuracoes', () => ({ Configuracoes: () =
 vi.mock('../../src/renderer/ui/Sidebar', () => ({ Sidebar: () => <nav /> }))
 vi.mock('../../src/renderer/features/transaction-form/QuickEntry', () => ({ QuickEntry: () => null }))
 vi.mock('../../src/renderer/features/settings/motionPref', () => ({ SavedMotionPref: () => null }))
+vi.mock('../../src/renderer/features/settings/themePref', () => ({ SavedThemePref: () => null }))
 
 import { App } from '../../src/renderer/App'
 import { go } from '../../src/renderer/nav'

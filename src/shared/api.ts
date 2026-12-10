@@ -147,10 +147,10 @@ export interface Dashboard {
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; codes?: string[] }
 
 /**
- * Chaves de configuração aceitas (lista fechada). `ultimoOnde`: o último "Onde" do formulário de lançamento,
+ * Chaves de configuração aceitas (lista fechada). `tema`: 'sistema' (o padrão), 'claro' ou 'escuro'. `ultimoOnde`: o último "Onde" do formulário de lançamento,
  * 'conta:<id>' ou 'cartao:<id>'; `ultimaConta` continua com o id da última conta (as transferências).
  */
-export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento'] as const
+export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento', 'tema'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 export type AccountInput = Omit<Account, 'id' | 'archived'>
@@ -291,7 +291,7 @@ export interface GraoApi {
   }
   window: {
     /** Escurece a faixa dos controles nativos junto com o fundo de gaveta e modal. */
-    titleBar(state: 'normal' | 'scrim' | 'scrim-reduced'): Promise<void>
+    titleBar(state: 'normal' | 'scrim' | 'scrim-reduced', theme?: 'light' | 'dark'): Promise<void>
   }
   /** Tela de recuperação: funciona sem banco aberto. */
   recovery: {

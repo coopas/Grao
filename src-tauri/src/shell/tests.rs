@@ -76,7 +76,7 @@ fn call(api: &Api, channel: &str, args_json: &str) -> Result<Value, String> {
         label: MAIN,
         url: Some(&url),
     };
-    serve(&caller, None, channel, args_json, api, |_| {
+    serve(&caller, None, channel, args_json, api, |_, _| {
         panic!("barra de título fora de hora")
     })
 }
@@ -102,7 +102,7 @@ fn origem_nao_autorizada_e_recusada_antes_de_tudo() {
             "grao:window.titleBar",
             "[\"scrim\"]",
             &api,
-            |_| panic!("a barra não muda para quem não é o app"),
+            |_, _| panic!("a barra não muda para quem não é o app"),
         );
         assert_eq!(answer, Err(NOT_TRUSTED.to_string()), "{label} {url:?}");
         // Nem argumento ilegível passa da conferência de origem.
@@ -113,7 +113,7 @@ fn origem_nao_autorizada_e_recusada_antes_de_tudo() {
                 "grao:accounts.create",
                 "lixo",
                 &api,
-                |_| {}
+                |_, _| {}
             ),
             Err(NOT_TRUSTED.to_string())
         );
@@ -130,7 +130,7 @@ fn origem_nao_autorizada_e_recusada_antes_de_tudo() {
             "grao:accounts.list",
             "[]",
             &api,
-            |_| {}
+            |_, _| {}
         ),
         Ok(json!([]))
     );
@@ -241,13 +241,13 @@ fn barra_de_titulo_e_da_casca() {
             "grao:window.titleBar",
             r#"["scrim-reduced"]"#,
             &api,
-            |s| seen = Some(s)
+            |s, _| seen = Some(s)
         ),
         Ok(Value::Null)
     );
     assert_eq!(seen, Some(TitleBarState::ScrimReduced));
     for bad in [r#"["roxo"]"#, "[]", "[null]", "[1]"] {
-        let answer = serve(&caller, None, "grao:window.titleBar", bad, &api, |_| {
+        let answer = serve(&caller, None, "grao:window.titleBar", bad, &api, |_, _| {
             panic!("estado inválido não muda a barra")
         });
         assert_eq!(

@@ -7,7 +7,8 @@
 // backend (relógio parado em AGORA) → dados de demonstração (`semente.mjs`) → navegador sem cabeça → uma captura por
 // tela → PNG otimizado em docs/imagens/ → fecha tudo o que abriu (pelo PID) e apaga a pasta.
 //
-// Opções: `--sem-build` pula os dois builds (usa os que já existem).
+// Opções: `--sem-build` pula os dois builds (usa os que já existem); `--escuro` captura no tema escuro, em
+// docs/imagens/escuro/.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -21,7 +22,10 @@ import { seed } from './semente.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const webDir = join(root, 'out', 'renderer')
-const outDir = join(root, 'docs', 'imagens')
+// `--escuro`: as mesmas telas no tema escuro (o sistema emulado em escuro, com o tema em Sistema), em
+// docs/imagens/escuro/.
+const dark = process.argv.includes('--escuro')
+const outDir = dark ? join(root, 'docs', 'imagens', 'escuro') : join(root, 'docs', 'imagens')
 /** O "agora" das capturas, no backend (relógio parado) e na página (o mesmo dia e hora locais). */
 const AGORA = '2026-12-10T09:30:00'
 const TIMEZONE = 'America/Sao_Paulo'
@@ -277,7 +281,7 @@ async function openPage(browser, server) {
   await send('Emulation.setScrollbarsHidden', { hidden: true })
   await send('Emulation.setTimezoneOverride', { timezoneId: TIMEZONE })
   await send('Emulation.setLocaleOverride', { locale: 'pt-BR' })
-  await send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-color-scheme', value: 'light' }] })
+  await send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] })
   await send('Page.navigate', { url: `${ORIGIN}/index.html` })
 
   async function evaluate(expression) {

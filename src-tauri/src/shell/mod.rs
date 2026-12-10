@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use grao_data::clock::{Clock, SystemClock};
 use grao_data::ipc::envelope::{plain_error, GENERIC};
-use grao_data::ipc::guards::title_bar_state;
+use grao_data::ipc::guards::{theme_pref, title_bar_state, window_theme, WindowTheme};
 use grao_data::ipc::has_envelope;
 use grao_data::ipc::{Api, BackupUi};
 use serde_json::{json, Value};
@@ -109,7 +109,7 @@ fn serve(
     channel: &str,
     args_json: &str,
     api: &Api,
-    title_bar: impl FnOnce(TitleBarState),
+    title_bar: impl FnOnce(TitleBarState, WindowTheme),
 ) -> Result<Value, String> {
     let trusted = caller.label == MAIN && caller.url.is_some_and(|url| is_app_url(url, dev_url));
     if !trusted {
@@ -129,7 +129,8 @@ fn serve(
     }
     if channel == TITLE_BAR {
         let state = title_bar_state(args.first()).map_err(|e| plain_error(&e))?;
-        title_bar(state);
+        let theme = window_theme(args.get(1)).map_err(|e| plain_error(&e))?;
+        title_bar(state, theme);
         return Ok(Value::Null);
     }
     api.call(channel, &args)
@@ -166,10 +167,10 @@ async fn grao_call(
             &api,
             // No fio da janela: o DWM repinta a moldura enquanto o WebView2 anima o modal, e mexer na moldura de
             // outro fio pode deixar a superfície do WebView sem pintar.
-            |state| {
+            |state, theme| {
                 let target = window.clone();
                 if let Err(error) =
-                    window.run_on_main_thread(move || title_bar::apply(&target, state))
+                    window.run_on_main_thread(move || title_bar::apply(&target, state, theme))
                 {
                     grao_data::report!("janela: não deu para pintar a barra: {error}");
                 }
@@ -290,8 +291,25 @@ fn open(
     };
     let window = window::create(app, options, on_load).map_err(|e| e.to_string())?;
     webview_guard::install(&window);
-    title_bar::apply(&window, TitleBarState::Normal);
+    // O tema da abertura, antes de a página carregar (a janela ainda está escondida): o salvo em Configurações ou,
+    // em Sistema, o do Windows. A página confirma pelo `window.titleBar` assim que monta.
+    let saved = shell_theme_setting(app);
+    let theme = theme_pref(saved.as_deref()).unwrap_or_else(|| match window.theme() {
+        Ok(tauri::Theme::Dark) => WindowTheme::Dark,
+        _ => WindowTheme::Light,
+    });
+    title_bar::apply(&window, TitleBarState::Normal, theme);
     Ok(())
+}
+
+/// A configuração `tema` salva, se o banco abriu.
+fn shell_theme_setting(app: &AppHandle) -> Option<String> {
+    let shell = app.try_state::<Shell>()?;
+    shell.api.with_host(|host| {
+        host.db()
+            .and_then(|db| grao_data::repo::settings::get_ui_setting(db, "tema").ok())
+            .flatten()
+    })
 }
 
 /// Monta o app e roda até a janela fechar (ou a fumaça terminar). Não volta.

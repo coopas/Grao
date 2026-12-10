@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { SavedMotionPref } from './features/settings/motionPref'
+import { SavedThemePref } from './features/settings/themePref'
 import { QuickEntry } from './features/transaction-form/QuickEntry'
 import { useNav, type Screen } from './nav'
 import { Calendario } from './screens/Calendario'
@@ -11,10 +12,9 @@ import { Inicio } from './screens/Inicio'
 import { Lancamentos } from './screens/Lancamentos'
 import { Recorrentes } from './screens/Recorrentes'
 import { MotionPrefsProvider, reducedFade, useReducedMotion } from './ui/motion'
-import { useAnyDialogOpen } from './ui/dialog'
 import { Sidebar } from './ui/Sidebar'
 import { ToastProvider } from './ui/Toast'
-import { grao } from './api'
+import { useTitleBar } from './theme'
 import styles from './App.module.css'
 
 const SCREENS: Record<Screen, () => React.JSX.Element> = {
@@ -35,17 +35,6 @@ const Vitrine =
     : null
 
 /**
- * A faixa dos controles nativos da janela é desenhada pelo sistema, fora da página: com gaveta
- * ou modal aberta, pede à casca a cor do fundo já escurecido.
- */
-function useTitleBarScrim(reduced: boolean): void {
-  const dialogOpen = useAnyDialogOpen()
-  useEffect(() => {
-    grao.window.titleBar(dialogOpen ? (reduced ? 'scrim-reduced' : 'scrim') : 'normal').catch(() => {})
-  }, [dialogOpen, reduced])
-}
-
-/**
  * Tela nova começa do alto: ao entrar (montada de novo a cada troca de tela), volta a rolagem do conteúdo para
  * o topo. Fechar uma gaveta ou abrir um cartão dentro da mesma tela não mexe na rolagem.
  */
@@ -59,7 +48,7 @@ function ScrollToTop({ target }: { target: RefObject<HTMLDivElement | null> }) {
 function Shell() {
   const { screen } = useNav()
   const reduced = useReducedMotion()
-  useTitleBarScrim(reduced)
+  useTitleBar(reduced)
   const Current = Vitrine ?? SCREENS[screen]
   const scroll = useRef<HTMLDivElement>(null)
 
@@ -99,6 +88,7 @@ export function App() {
   return (
     <MotionPrefsProvider>
       <SavedMotionPref />
+      <SavedThemePref />
       <ToastProvider>
         <Shell />
       </ToastProvider>

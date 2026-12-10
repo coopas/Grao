@@ -1,14 +1,36 @@
-import { HardDrive, Wind } from 'lucide-react'
+import { HardDrive, SunMoon, Wind } from 'lucide-react'
 import { Button } from '../../ui/Button'
 import { useMotionPrefs } from '../../ui/motion'
+import { Segmented } from '../../ui/Segmented'
+import { getThemePref, setThemePref, useThemePref, type ThemePref } from '../../theme'
 import { useToast } from '../../ui/Toast'
 import { saveReduceMotion } from './motionPref'
+import { saveThemePref } from './themePref'
 import styles from './Preferencias.module.css'
+
+const THEME_OPTIONS: { value: ThemePref; label: string }[] = [
+  { value: 'sistema', label: 'Sistema' },
+  { value: 'claro', label: 'Claro' },
+  { value: 'escuro', label: 'Escuro' }
+]
 
 /** `onOpenBackup` troca para a aba Backup das configurações. */
 export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
   const { reduceMotion, setReduceMotion } = useMotionPrefs()
   const toast = useToast()
+  const themePref = useThemePref()
+
+  async function chooseTheme(value: string): Promise<void> {
+    const previous = getThemePref()
+    const next = value as ThemePref
+    if (next === previous) return
+    setThemePref(next) // vale na hora; se a gravação falhar, volta
+    const result = await saveThemePref(next)
+    if (!result.ok) {
+      setThemePref(previous)
+      toast.show(result.error)
+    }
+  }
 
   async function toggle(): Promise<void> {
     const next = !reduceMotion
@@ -26,6 +48,18 @@ export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
         <h2 id="pref-aparencia" className={styles.heading}>
           Aparência
         </h2>
+        <div className={styles.row}>
+          <span className={styles.icon} aria-hidden>
+            <SunMoon size={18} strokeWidth={1.75} />
+          </span>
+          <div className={styles.text}>
+            <span id="pref-tema" className={styles.label}>
+              Tema
+            </span>
+            <span className={styles.hint}>Sistema acompanha o claro ou escuro do Windows.</span>
+          </div>
+          <Segmented options={THEME_OPTIONS} value={themePref} onChange={chooseTheme} label="Tema" />
+        </div>
         <div className={styles.row}>
           <span className={styles.icon} aria-hidden>
             <Wind size={18} strokeWidth={1.75} />

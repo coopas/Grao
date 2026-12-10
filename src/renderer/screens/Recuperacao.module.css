@@ -208,7 +208,7 @@
   padding: 2px var(--s-2);
   border-radius: var(--r-full);
   background: var(--ink);
-  color: var(--grey-0);
+  color: var(--on-ink);
   font-size: var(--fs-small);
   white-space: nowrap;
 }

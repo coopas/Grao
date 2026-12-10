@@ -278,3 +278,31 @@ test('o valor do banco corrige o espelho do movimento quando chega', async () =>
   await waitFor(() => expect(document.documentElement).not.toHaveAttribute('data-reduced-motion'))
   expect(localStorage.getItem(MOTION_MIRROR_KEY)).toBe('false')
 })
+
+test('Preferências: o tema começa em Sistema, troca na hora e grava', async () => {
+  renderScreen()
+  await userEvent.click(screen.getByRole('radio', { name: 'Preferências' }))
+  const tema = screen.getByRole('radiogroup', { name: 'Tema' })
+  expect(within(tema).getByRole('radio', { name: 'Sistema' })).toBeChecked()
+
+  await userEvent.click(within(tema).getByRole('radio', { name: 'Escuro' }))
+  expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
+  expect(api.settings.set).toHaveBeenLastCalledWith('tema', 'escuro')
+
+  await userEvent.click(within(tema).getByRole('radio', { name: 'Claro' }))
+  expect(document.documentElement).toHaveAttribute('data-theme', 'light')
+  expect(api.settings.set).toHaveBeenLastCalledWith('tema', 'claro')
+
+  await userEvent.click(within(tema).getByRole('radio', { name: 'Sistema' }))
+  expect(api.settings.set).toHaveBeenLastCalledWith('tema', 'sistema')
+})
+
+test('Preferências: se gravar o tema falhar, ele volta e o aviso aparece', async () => {
+  api.settings.set.mockRejectedValue(new Error('x'))
+  renderScreen()
+  await userEvent.click(screen.getByRole('radio', { name: 'Preferências' }))
+  const tema = screen.getByRole('radiogroup', { name: 'Tema' })
+  await userEvent.click(within(tema).getByRole('radio', { name: 'Escuro' }))
+  expect(await screen.findByText('Algo deu errado. Nada foi alterado.')).toBeInTheDocument()
+  expect(within(tema).getByRole('radio', { name: 'Sistema' })).toBeChecked()
+})

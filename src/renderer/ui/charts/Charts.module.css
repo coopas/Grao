@@ -25,12 +25,12 @@
 }
 
 .bar {
-  fill: var(--grey-300);
+  fill: var(--chart-bar);
   transition: fill 0.2s;
 }
 
 .bar[data-active] {
-  fill: var(--grey-400);
+  fill: var(--chart-bar-active);
 }
 
 .bar[data-highlight] {
@@ -129,12 +129,12 @@ button.hit {
 }
 
 .fillStrong {
-  stop-color: var(--grey-500);
+  stop-color: var(--chart-fill);
   stop-opacity: 0.3;
 }
 
 .fillFaint {
-  stop-color: var(--grey-500);
+  stop-color: var(--chart-fill);
   stop-opacity: 0.02;
 }
 
@@ -158,13 +158,13 @@ button.hit {
 
 .dot {
   fill: var(--accent-bright);
-  stroke: var(--grey-0);
+  stroke: var(--chart-dot-ring);
   stroke-width: 2.5;
 }
 
 .dotMuted {
-  fill: var(--grey-400);
-  stroke: var(--grey-0);
+  fill: var(--chart-dot-muted);
+  stroke: var(--chart-dot-ring);
   stroke-width: 2;
 }
 

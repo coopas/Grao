@@ -7,6 +7,8 @@ import { copyWhen, fileName, inlineSummary, keptSummary, plural, rangeText, SAME
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
+import { useReducedMotion } from '../ui/motion'
+import { useTitleBar } from '../theme'
 import styles from './Recuperacao.module.css'
 
 // Mostrada no lugar do app quando o banco não abre. Não usa nenhuma chamada de dados:
@@ -63,6 +65,7 @@ type Confirm =
 
 export function Recuperacao({ status: initial }: { status: RecoveryStatus }) {
   const recovery = window.grao.recovery
+  useTitleBar(useReducedMotion())
   const [status, setStatus] = useState(initial)
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
