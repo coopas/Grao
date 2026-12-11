@@ -6,6 +6,7 @@ import type { GraoApi } from '../../../src/shared/api'
 import { todayLocal } from '../../../src/shared/dates'
 
 const api = vi.hoisted(() => ({
+  people: { list: vi.fn(async () => []) },
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   transactions: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), updateGroup: vi.fn() },
@@ -1018,4 +1019,51 @@ test('com a pergunta aberta, se a contagem dá só esta parcela, salva só esta 
   await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith(52, expect.objectContaining({ amountCents: 6000 })))
   expect(api.transactions.updateGroup).not.toHaveBeenCalled()
   expect(document.body).not.toHaveTextContent('as 1 parcelas')
+})
+
+describe('De quem é', () => {
+  afterEach(() => {
+    api.people.list.mockReset().mockImplementation(async () => [])
+  })
+
+  test('sem pessoas cadastradas o campo não aparece e o pedido não leva pessoa', async () => {
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    expect(await screen.findByText('Categoria')).toBeInTheDocument()
+    expect(screen.queryByText('De quem é')).not.toBeInTheDocument()
+  })
+
+  test('despesa de outra pessoa leva o id dela; a receita em conta pergunta "Recebido de"', async () => {
+    api.people.list.mockImplementation(async () => [{ id: 4, name: 'Ana' }] as never[])
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    await userEvent.type(await screen.findByLabelText('Valor'), '50,00')
+    await pick(/^Onde/, 'Nubank')
+    await pick(/^Categoria/, 'Mercado')
+    await pick(/^De quem é/, 'Ana')
+    expect(screen.getByText('Entra no que essa pessoa deve, em Pessoas.')).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Valor'))
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(api.transactions.create).toHaveBeenCalledWith(expect.objectContaining({ amountCents: 5000, personId: 4 }))
+    )
+  })
+
+  test('transferência não tem pessoa', async () => {
+    api.people.list.mockImplementation(async () => [{ id: 4, name: 'Ana' }] as never[])
+    wrap(<TransactionForm onSaved={noop} onCancel={noop} />)
+    expect(await screen.findByText('De quem é')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Receita' }))
+    expect(screen.getByText('Recebido de')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Transferência' }))
+    expect(screen.queryByText('Recebido de')).not.toBeInTheDocument()
+    expect(screen.queryByText('De quem é')).not.toBeInTheDocument()
+  })
+
+  test('editar um lançamento de alguém e voltar para "Meu" manda null', async () => {
+    api.people.list.mockImplementation(async () => [{ id: 4, name: 'Ana' }] as never[])
+    wrap(<TransactionForm stored={tx({ personId: 4 }) as never} onSaved={noop} onCancel={noop} />)
+    await pick(/^De quem é/, 'Meu')
+    await userEvent.click(screen.getByLabelText('Valor'))
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith(7, expect.objectContaining({ personId: null })))
+  })
 })

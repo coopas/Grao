@@ -276,7 +276,9 @@ impl Replay {
                     let path = comum::conformance_dir().join("files/csv").join(file);
                     let want =
                         std::fs::read(&path).map_err(|e| format!("passo {i}: {file}: {e}"))?;
-                    match transactions_csv(&self.db) {
+                    match transactions_csv(&self.db)
+                        .map(|got| comum::replay::csv_as_recorded(&got, &want))
+                    {
                         Ok(got) if got.as_bytes() == want.as_slice() => {}
                         Ok(got) => r.divergences.push(format!(
                             "passo {i} (csv {file}): {}",
@@ -454,7 +456,8 @@ fn todo_canal_de_dados_foi_exercitado() {
         );
     }
     let mut seen: Vec<&str> = r.by_channel.iter().map(|(c, _)| c.as_str()).collect();
-    let mut all = DATA_CHANNELS.to_vec();
+    // Os do TS: os que vieram depois (pessoas, orçamento, metas) têm os testes deles no `grao-data`.
+    let mut all = DATA_CHANNELS[..grao_data::ipc::handlers::TS_DATA_CHANNELS].to_vec();
     seen.sort();
     all.sort();
     assert_eq!(seen, all);

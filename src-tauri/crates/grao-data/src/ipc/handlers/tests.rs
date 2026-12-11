@@ -193,8 +193,9 @@ fn pagamento_com_data_futura_tem_codigo_e_explicado_troca_a_frase() {
     );
 }
 
-/// As oito leituras que geram antes (`fresh()`, `ipc.ts:150-154` e os handlers que a chamam).
-const GENERATING_READS: [&str; 8] = [
+/// As leituras que geram antes (`fresh()`, `ipc.ts:150-154` e os handlers que a chamam; as oito do TS e as
+/// visões novas que somam lançamentos do mês).
+const GENERATING_READS: [&str; 9] = [
     "grao:accounts.list",
     "grao:transactions.list",
     "grao:transactions.daySums",
@@ -203,6 +204,7 @@ const GENERATING_READS: [&str; 8] = [
     "grao:recurrences.list",
     "grao:calendar.get",
     "grao:dashboard.get",
+    "grao:people.summary",
 ];
 
 /// Um banco de 08/12 com tudo o que os 46 canais precisam para uma chamada que passa nas guardas: a conta 1 com
@@ -312,6 +314,7 @@ fn fixture() -> Fixture {
     ))["id"]
         .clone();
     let removed_rec = value(c("grao:recurrences.remove", json!([gone_rec, false])));
+    value(c("grao:people.create", json!(["Ana"])));
     assert_eq!(charges(&db), 0);
     clock.set("2026-12-12T09:00:00").unwrap();
     Fixture {
@@ -401,6 +404,12 @@ fn valid_args(f: &Fixture, channel: &str) -> Value {
         "grao:dashboard.get" => json!(["mes", "2026-12-12"]),
         "grao:settings.get" => json!(["ultimaConta"]),
         "grao:settings.set" => json!(["ultimaConta", "1"]),
+        "grao:people.list" => json!([]),
+        "grao:people.summary" => json!(["2026-12"]),
+        "grao:people.create" => json!(["Bia"]),
+        "grao:people.rename" => json!([1, "Ana Maria"]),
+        "grao:people.usage" => json!([1]),
+        "grao:people.remove" => json!([1, false]),
         other => panic!("sem argumentos para {other}"),
     }
 }
@@ -420,7 +429,7 @@ fn guard_refused(got: &Result<Value, String>) -> bool {
 }
 
 #[test]
-fn so_as_oito_leituras_geram_e_so_depois_da_guarda() {
+fn so_as_leituras_que_somam_geram_e_so_depois_da_guarda() {
     // O arquivamento também gera (`archiving`): `categories.setArchived` sempre passa por ele; os outros três
     // canais que arquivam são chamados sem `archived` e não geram.
     const ARCHIVING: [&str; 1] = ["grao:categories.setArchived"];

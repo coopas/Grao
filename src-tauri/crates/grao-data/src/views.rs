@@ -31,7 +31,8 @@ use crate::db::connection::Db;
 use crate::db::read::template_at;
 use crate::repo::accounts::list_accounts;
 use crate::repo::cards::{
-    card_flows, ensure_invoice, get_card, invoice_credits, invoice_sums, list_cards, list_invoices,
+    card_flows, ensure_invoice, get_card, invoice_credits, invoice_people_sums, invoice_sums,
+    list_cards, list_invoices,
 };
 use crate::repo::categories::list_categories;
 use crate::repo::recurrences::{list_recurrences, ATTENTION_REASON};
@@ -143,12 +144,27 @@ pub fn card_invoices(db: &Db, card: &Card, today: &str) -> Res<Vec<InvoiceView>>
             invoices = list_invoices(db, card.id)?;
         }
     }
-    Ok(invoice_views(
+    let views = invoice_views(
         &invoices,
         &invoice_sums(db, card.id, today)?,
         today,
         Some(&invoice_credits(db, card.id, today)?),
-    ))
+    );
+    Ok(views)
+}
+
+/// [`card_invoices`] com a parte de terceiros de cada fatura (`people_cents`): só o canal `cards.invoices` (a tela da
+/// fatura) paga a consulta a mais; o painel, os cartões e o calendário não usam o número.
+pub fn card_invoices_with_people(db: &Db, card: &Card, today: &str) -> Res<Vec<InvoiceView>> {
+    let mut views = card_invoices(db, card, today)?;
+    let people = invoice_people_sums(db, card.id)?;
+    for v in &mut views {
+        v.people_cents = people
+            .iter()
+            .find(|(id, _)| *id == v.invoice.id)
+            .map_or(0, |(_, c)| *c);
+    }
+    Ok(views)
 }
 
 /// Cartões (arquivados inclusive, em ordem de id) com posição, fatura aberta e a fatura a pagar. Arquivado:

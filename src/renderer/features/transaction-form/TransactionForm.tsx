@@ -8,7 +8,7 @@ import { NOTES_MAX } from '@shared/limits'
 import { validateTransaction, type TxError } from '@shared/validate'
 import { callApi, grao } from '../../api'
 import { useNav } from '../../nav'
-import { invalidateAll, keys, queryClient, useAccounts, useCards, useCategories, useInvoices } from '../../queries'
+import { invalidateAll, keys, queryClient, useAccounts, useCards, useCategories, useInvoices, usePeople } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
 import { DialogFooter } from '../../ui/DialogFooter'
@@ -32,6 +32,7 @@ import { RepeatField } from './RepeatField'
 import { GONE_MESSAGE, isGone } from './stale'
 import { TagsInput } from './TagsInput'
 import { InvoiceLine, LockedCard, useInvoiceChoices, WhereField } from './WhereField'
+import { PersonField } from './PersonField'
 import styles from './TransactionForm.module.css'
 
 
@@ -129,6 +130,8 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
   const [auto, setAuto] = useState(false)
   const [tags, setTags] = useState<string[]>(start.tags ?? [])
   const [notes, setNotes] = useState(start.notes ?? '')
+  const [personId, setPersonId] = useState<number | null>(start.personId ?? null)
+  const { data: people = [] } = usePeople()
   const [errors, setErrors] = useState<Partial<Record<TxError, string>>>({})
   const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState<{ input: TransactionInput; next: 'close' | 'again' } | null>(null)
@@ -283,7 +286,10 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
       notes,
       tags,
       ...(onCard && invoiceMonth !== null ? { invoiceMonth } : {}),
-      ...(showInstallments && n > 1 ? { installments: n } : {})
+      ...(showInstallments && n > 1 ? { installments: n } : {}),
+      // Transferência não tem pessoa; nas outras vai sempre (null = meu), para a edição tirar a pessoa também.
+      // Sem pessoas cadastradas (ou a lista ainda chegando) o campo nem aparece, e não vai nada.
+      ...(transfer || people.length === 0 ? {} : { personId: people.some((p) => p.id === personId) ? personId : null })
     }
   }
 
@@ -297,7 +303,8 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     return (
       input.amountCents !== stored.amountCents ||
       input.description !== stored.description.trim() ||
-      input.categoryId !== stored.categoryId
+      input.categoryId !== stored.categoryId ||
+      (input.personId ?? null) !== (stored.personId ?? null)
     )
   }
 
@@ -594,6 +601,15 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
             {error('categoria')}
             {refund && <p className={styles.hint}>O estorno abate o gasto da categoria escolhida.</p>}
           </div>
+        )}
+
+        {kind !== 'transferencia' && people.length > 0 && (
+          <PersonField
+            people={people}
+            value={personId}
+            onChange={edit(setPersonId)}
+            payment={kind === 'receita' && !onCard}
+          />
         )}
 
         <div className={styles.field}>

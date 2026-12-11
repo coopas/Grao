@@ -268,6 +268,44 @@ pub fn as_recorded(v: &Value) -> Value {
     }
 }
 
+/// A planilha de hoje vista como a gravada, quando a gravada não tem a coluna `pessoa` (que veio com a migração 3,
+/// no fim): sai `;pessoa` do cabeçalho e o `;` da última célula de cada linha, que tem de estar vazia (nenhum
+/// lançamento das fixtures tem pessoa; uma pessoa ali continua aparecendo como diferença). Lê as aspas: uma quebra
+/// de linha dentro de uma célula não termina a linha.
+pub fn csv_as_recorded(got: &str, expected: &[u8]) -> String {
+    let header_end = |b: &[u8]| b.windows(2).position(|w| w == b"\r\n").unwrap_or(b.len());
+    let exp_header = &expected[..header_end(expected)];
+    if exp_header.ends_with(b";pessoa") {
+        return got.to_string();
+    }
+    let mut out = String::with_capacity(got.len());
+    let mut chars = got.chars().peekable();
+    let mut quoted = false;
+    let mut first = true;
+    let mut line = String::new();
+    while let Some(c) = chars.next() {
+        if c == '"' {
+            quoted = !quoted;
+        }
+        if !quoted && c == '\r' && chars.peek() == Some(&'\n') {
+            chars.next();
+            let cut = if first {
+                line.strip_suffix(";pessoa")
+            } else {
+                line.strip_suffix(';')
+            };
+            out.push_str(cut.unwrap_or(&line));
+            out.push_str("\r\n");
+            line.clear();
+            first = false;
+            continue;
+        }
+        line.push(c);
+    }
+    out.push_str(&line);
+    out
+}
+
 /// Compara dois retratos pela regra do README (igualdade de JSON, `1 == 1.0`). Na falha, mostra a primeira
 /// tabela e a primeira linha que diferem, não o retrato inteiro. Um retrato da v3 é comparado com um esperado da
 /// v2 por [`as_v2`].

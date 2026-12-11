@@ -30,6 +30,7 @@ test('window.grao tem todos os grupos e métodos da GraoApi', async () => {
     'events',
     'lan',
     'log',
+    'people',
     'recovery',
     'recurrences',
     'settings',
@@ -143,8 +144,8 @@ test('cada método da ponte chama o canal de channels.json, e só os eventos nã
   const methods = methodsOf(api)
   expect(methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange'])
   expect(Object.keys(CHANNELS).filter((m) => !methods.includes(m))).toEqual([])
-  expect(Object.keys(CHANNELS)).toHaveLength(67)
-  expect(new Set(Object.values(CHANNELS)).size).toBe(67)
+  expect(Object.keys(CHANNELS)).toHaveLength(73)
+  expect(new Set(Object.values(CHANNELS)).size).toBe(73)
   for (const [method, channel] of Object.entries(CHANNELS)) {
     const [group, name] = method.split('.')
     vi.mocked(invoke).mockClear()
@@ -206,8 +207,8 @@ function graoApiMethods(source: string): { groups: string[]; methods: string[] }
 
 test('a ponte implementa toda a GraoApi de src/shared/api.ts, e todo método menos o onDayChange tem canal em channels.json', async () => {
   const contract = graoApiMethods(apiText)
-  expect(contract.groups).toHaveLength(15)
-  expect(contract.methods).toHaveLength(69) // 67 canais + events.onDayChange e events.onDataChange
+  expect(contract.groups).toHaveLength(16)
+  expect(contract.methods).toHaveLength(75) // 73 canais + events.onDayChange e events.onDataChange
   const api = window.grao as unknown as Record<string, Record<string, unknown>>
   expect(Object.keys(api).sort()).toEqual([...contract.groups].sort())
   expect(methodsOf(api).sort()).toEqual([...contract.methods].sort())

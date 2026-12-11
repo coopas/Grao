@@ -19,7 +19,7 @@ import { clearListPreset, listPreset, onListPreset } from '../features/transacti
 import { MarkPaid, type Payment } from '../features/transaction-list/MarkPaid'
 import { TransactionRow, type RowActions } from '../features/transaction-list/TransactionRow'
 import { useTerms } from '../features/recurrence-form/useTerms'
-import { invalidateAll, keys, useAccounts, useCards, useCategories, useDaySums, useTransactions, useTransactionsRefreshing } from '../queries'
+import { invalidateAll, keys, useAccounts, useCards, useCategories, useDaySums, usePeople, useTransactions, useTransactionsRefreshing } from '../queries'
 import { EmptyState } from '../ui/EmptyState'
 import { Modal } from '../ui/Modal'
 import { Picker, type PickerOption } from '../ui/Picker'
@@ -40,6 +40,7 @@ interface Filters {
   kind?: TxKind
   status?: TxStatus
   tag?: string
+  personId?: number
 }
 
 const KIND_OPTIONS: PickerOption<TxKind>[] = [
@@ -69,7 +70,8 @@ const toInput = ({ id: _id, ...rest }: Transaction): TransactionInput => rest
  */
 const duplicateOf = (tx: Transaction, date: string): Partial<TransactionInput> => ({
   kind: tx.kind, status: tx.status, date, amountCents: tx.amountCents, accountId: tx.accountId, cardId: tx.cardId,
-  destAccountId: tx.destAccountId, categoryId: tx.categoryId, description: tx.description, notes: tx.notes, tags: tx.tags
+  destAccountId: tx.destAccountId, categoryId: tx.categoryId, description: tx.description, notes: tx.notes, tags: tx.tags,
+  personId: tx.personId ?? null
 })
 
 type Confirm = { tx: Transaction; closed: boolean }
@@ -148,6 +150,8 @@ export function Lancamentos() {
   const refreshing = useTransactionsRefreshing()
 
   const accountMap = useMemo(() => new Map((accounts ?? []).map((a) => [a.id, a])), [accounts])
+  const { data: people = [] } = usePeople()
+  const peopleMap = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people])
   const cardMap = useMemo(() => new Map((cards ?? []).map((c) => [c.id, c])), [cards])
   // Cobrança de conta fixa com fim: "2 de 3" na linha.
   const terms = useTerms()
@@ -354,6 +358,7 @@ export function Lancamentos() {
     ]
   }, [categories])
   const tagChoices = useMemo<PickerOption<string>[]>(() => tags.map((t) => ({ value: t, label: t })), [tags])
+  const personChoices = useMemo<PickerOption<number>[]>(() => people.map((p) => ({ value: p.id, label: p.name })), [people])
 
   const setFilter = <K extends keyof Filters>(key: K, value: Filters[K] | undefined) =>
     setFilters((current) => {
@@ -384,6 +389,8 @@ export function Lancamentos() {
       clear: () => setFilter('status', undefined)
     })
   if (filters.tag) pills.push({ key: 'etiqueta', label: `Etiqueta: ${filters.tag}`, clear: () => setFilter('tag', undefined) })
+  if (filters.personId !== undefined)
+    pills.push({ key: 'pessoa', label: `Pessoa: ${peopleMap.get(filters.personId) ?? '—'}`, clear: () => setFilter('personId', undefined) })
   if (search) pills.push({ key: 'busca', label: `Busca: “${search}”`, clear: () => setSearchText('') })
 
   const clearAll = () => {
@@ -516,6 +523,19 @@ export function Lancamentos() {
               empty="Nenhuma etiqueta em uso"
               onChange={(v) => setFilter('tag', v)}
             />
+            {(people.length > 0 || filters.personId !== undefined) && (
+              <Picker
+                variant="filter"
+                label="Filtrar por pessoa"
+                placeholder="Pessoa"
+                options={personChoices}
+                value={filters.personId ?? null}
+                active={filters.personId !== undefined}
+                searchable={personChoices.length > 8}
+                searchPlaceholder="Buscar pessoa"
+                onChange={(v) => setFilter('personId', v)}
+              />
+            )}
           </div>
 
           {pills.length > 0 && (
@@ -580,6 +600,7 @@ export function Lancamentos() {
                           cards={cardMap}
                           invoices={invoiceMap}
                           terms={terms}
+                          people={peopleMap}
                         />
                       ))}
                     </ul>

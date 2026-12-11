@@ -90,6 +90,8 @@ export interface InvoiceView extends Invoice, Omit<InvoiceSums, 'invoiceId' | 'l
   /** Mês da fatura que carrega o saldo desta, quando `rolledOver`; senão null. */
   rolledToMonth: MonthKey | null
   state: InvoiceState
+  /** Das compras desta fatura, a parte de outras pessoas (menos os estornos marcados com elas). Só em `cards.invoices`; ausente = 0. */
+  peopleCents?: number
 }
 /**
  * Agregado de um cartão: compras (+), estornos (−) e pagamentos (−) por fatura, separados por data ≤ asOf.
@@ -109,6 +111,8 @@ export interface Transaction {
   installment: Installment | null
   recurrence: { id: number; date: ISODate } | null
   categoryId: number | null; description: string; notes: string; tags: string[]
+  /** De quem é (a despesa, ou o estorno no cartão, que a pessoa deve; a receita em conta é o pagamento dela). Ausente: meu. */
+  personId?: number | null
 }
 export interface TransactionInput {
   kind: TxKind; status: TxStatus; date: ISODate; amountCents: number
@@ -118,6 +122,8 @@ export interface TransactionInput {
   invoiceMonth?: MonthKey | null
   /** Só ao criar despesa no cartão: 1 a 24; `amountCents` é o total. */
   installments?: number
+  /** De quem é: ausente = como estava (meu, num novo); `null` = meu; um id = da pessoa. Nunca em transferência. */
+  personId?: number | null
 }
 /** Pagamento de fatura: transferência paga da conta para o cartão, na fatura escolhida. */
 export interface PaymentInput { cardId: number; invoiceId: number; accountId: number; amountCents: number; date: ISODate }
@@ -125,6 +131,8 @@ export interface TxFilter {
   from?: ISODate; to?: ISODate; accountId?: number; categoryId?: number
   tag?: string; kind?: TxKind; status?: TxStatus; search?: string; limit?: number; offset?: number
   cardId?: number; invoiceId?: number
+  /** Só os lançamentos da pessoa (os dela e os pagamentos dela). */
+  personId?: number
 }
 export type RecurrenceUnit = 'dia' | 'semana' | 'mes' | 'ano'
 export interface AmountStep { fromDate: ISODate; amountCents: number }
@@ -134,11 +142,15 @@ export interface Recurrence {
   unit: RecurrenceUnit; every: number; startDate: ISODate; endDate: ISODate | null
   auto: boolean; paused: boolean; generatedThrough: ISODate | null
   amounts: AmountStep[]                              // crescente por fromDate; o primeiro é startDate
+  /** De quem é: as cobranças geradas herdam. Ausente: minha. */
+  personId?: number
 }
 export interface RecurrenceInput {
   kind: TxKind; accountId: number | null; cardId: number | null; destAccountId: number | null; categoryId: number | null
   description: string; notes: string; unit: RecurrenceUnit; every: number; startDate: ISODate; endDate: ISODate | null
   auto: boolean; amountCents: number                 // valor a partir de startDate (só na criação)
+  /** De quem é: ausente = como estava (minha, numa nova); `null` = minha; um id = da pessoa. */
+  personId?: number | null
 }
 export type RecurrencePatch = Omit<RecurrenceInput, 'amountCents'>
 /**
@@ -155,3 +167,21 @@ export interface RecurrenceView extends Recurrence {
 }
 /** O que `removeRecurrence` tirou: a recorrência, as linhas apagadas e os ids das linhas que ficaram desligadas. */
 export interface RecurrenceRemoval { recurrence: Recurrence; removed: Transaction[]; unlinked: number[] }
+/** Uma pessoa que usa o cartão ou deve algo. */
+export interface Person { id: number; name: string }
+/** As contas de uma pessoa num mês (centavos; abaixo de zero, a pessoa tem crédito). */
+export interface PersonSummary {
+  personId: number; name: string
+  /** "Neste mês": o que ela gastou com data no mês. */
+  monthCents: number
+  /** "Falta pagar": o gasto até o fim do mês menos os pagamentos até o fim do mês. */
+  owedCents: number
+  /** "A vir": o gasto com data depois do mês (parcelas futuras). */
+  laterCents: number
+  /** "Total": tudo o que ela gastou menos tudo o que pagou. */
+  totalCents: number
+  /** O que ela pagou no mês. */
+  paidMonthCents: number
+}
+/** O que uma pessoa tem, para a pergunta antes de apagar. */
+export interface PersonUsage { charges: number; payments: number; paymentsCents: number; recurrences: number }

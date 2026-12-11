@@ -39,9 +39,13 @@ pub struct TxPage {
     pub total: i64,
 }
 
+/// A última coluna é a pessoa (migração 3), lida na mesma consulta: nenhum comando a mais por leitura.
 const COLUMNS: &str = "id, kind, status, date, amount_cents, account_id, card_id, dest_account_id, dest_card_id, invoice_id,
   invoice_moved, installment_group, installment_number, installment_count, recurrence_id, recurrence_date,
-  category_id, description, notes";
+  category_id, description, notes,
+  (SELECT tp.person_id FROM transaction_people tp WHERE tp.transaction_id = transactions.id) AS person_id";
+/// Quantas colunas [`COLUMNS`] lê.
+const COLUMN_COUNT: usize = 20;
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
 
@@ -180,13 +184,14 @@ fn to_transaction(r: &[Value], tags: Vec<String>) -> Res<Transaction> {
         description: text(&r[17], "descrição")?,
         notes: text(&r[18], "observações")?,
         tags,
+        person_id: opt_int(&r[19], "pessoa")?,
     })
 }
 
 /// `db.all` de linhas de lançamento ([`COLUMNS`]).
 fn tx_rows<P: Params>(db: &Db, sql: &str, p: P) -> Res<Vec<Vec<Value>>> {
     let mut st = db.conn().prepare(sql)?;
-    let rows = st.query_map(p, |r| cells(r, 19))?;
+    let rows = st.query_map(p, |r| cells(r, COLUMN_COUNT))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -267,6 +272,10 @@ pub fn list_transactions(db: &Db, f: &TxFilter) -> Res<TxPage> {
     if let Some(s) = f.status {
         clauses.push("status = ?");
         params.push(Value::Text(status_text(s).into()));
+    }
+    if let Some(id) = f.person_id {
+        clauses.push("id IN (SELECT transaction_id FROM transaction_people WHERE person_id = ?)");
+        params.push(Value::Integer(id));
     }
     if let Some(tag) = &f.tag {
         // O primeiro que casa, na ordem do SELECT (`.find`).
@@ -409,7 +418,7 @@ pub(crate) fn get_transaction(db: &Db, id: i64) -> Res<Option<Transaction>> {
         .query_row(
             &format!("SELECT {COLUMNS} FROM transactions WHERE id = ?"),
             [id],
-            |r| cells(r, 19),
+            |r| cells(r, COLUMN_COUNT),
         )
         .optional()?;
     match r {
@@ -487,6 +496,52 @@ fn replace_tags(db: &Db, tx_id: i64, tags: &[String]) -> Res<()> {
         )?;
     }
     Ok(())
+}
+
+// ---- Pessoas ----
+
+/// A pessoa de um lançamento gravado: `person` (já conferida) ou ninguém.
+pub(crate) fn set_person(db: &Db, tx_id: i64, person: Option<i64>) -> Res<()> {
+    db.run(
+        "DELETE FROM transaction_people WHERE transaction_id = ?",
+        [tx_id],
+    )?;
+    if let Some(p) = person {
+        db.run(
+            "INSERT INTO transaction_people (transaction_id, person_id) VALUES (?, ?)",
+            [tx_id, p],
+        )?;
+    }
+    Ok(())
+}
+
+fn person_exists(db: &Db, id: i64) -> Res<bool> {
+    Ok(db
+        .conn()
+        .query_row("SELECT 1 FROM people WHERE id = ?", [id], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
+/// A pessoa que o lançamento fica tendo: a pedida (ausente = a que já tinha, ou ninguém num novo). Pessoa que não
+/// existe, ou pessoa numa transferência → 'pessoa'. Uma transferência sem pessoa pedida fica sem a que tinha.
+fn person_for(
+    db: &Db,
+    kind: TxKind,
+    asked: Option<Option<i64>>,
+    stored: Option<i64>,
+) -> Res<Option<i64>> {
+    let chosen = match asked {
+        Some(p) => p,
+        None if kind == TxKind::Transferencia => None,
+        None => stored,
+    };
+    if let Some(p) = chosen {
+        if kind == TxKind::Transferencia || !person_exists(db, p)? {
+            return Err(AppError::validation(&["pessoa"]));
+        }
+    }
+    Ok(chosen)
 }
 
 // ---- Escrita ----
@@ -739,9 +794,11 @@ fn chosen_month(i: &TransactionInput) -> Option<&str> {
 pub fn create_transaction(db: &Db, i: &TransactionInput) -> Res<Transaction> {
     db.transaction(|| {
         assert_valid(db, i, None)?;
+        let person = person_for(db, i.kind, i.person_id, None)?;
         let tags = clean_tags(&i.tags);
         let Some(card_id) = i.card_id else {
             let id = insert_row(db, &columns_of(i, None, None), &tags, None)?;
+            set_person(db, id, person)?;
             return written(db, id);
         };
 
@@ -755,6 +812,7 @@ pub fn create_transaction(db: &Db, i: &TransactionInput) -> Res<Transaction> {
                 installment: None,
             };
             let id = insert_row(db, &columns_of(i, Some(place), None), &tags, None)?;
+            set_person(db, id, person)?;
             return written(db, id);
         }
 
@@ -790,6 +848,7 @@ pub fn create_transaction(db: &Db, i: &TransactionInput) -> Res<Transaction> {
                 }),
             };
             let id = insert_row(db, &columns_of(&part, Some(place), None), &tags, None)?;
+            set_person(db, id, person)?;
             if p.number == 1 {
                 first = id;
             }
@@ -808,6 +867,7 @@ pub fn update_transaction(db: &Db, id: i64, i: &TransactionInput) -> Res<Transac
             return Err(AppError::validation(&["fatura"]));
         }
         assert_valid(db, i, Some(&stored))?;
+        let person = person_for(db, i.kind, i.person_id, stored.person_id)?;
         let mut place = None;
         let current = match stored.card_id {
             Some(card) => invoice_of(db, card, stored.invoice_id)?,
@@ -867,6 +927,7 @@ pub fn update_transaction(db: &Db, id: i64, i: &TransactionInput) -> Res<Transac
             &columns_of(i, place, stored.recurrence.clone()),
             &clean_tags(&i.tags),
         )?;
+        set_person(db, id, person)?;
         if unlinked_date != Value::Null {
             // Sem `updated_at`, como no TS (a linha já foi marcada no UPDATE acima).
             db.run(
@@ -902,6 +963,7 @@ pub fn update_group(db: &Db, id: i64, i: &TransactionInput) -> Res<Vec<Transacti
         };
         let rows = group_rows(db, inst.group, inst.number)?;
         let tags = clean_tags(&i.tags);
+        let person = person_for(db, i.kind, i.person_id, stored.person_id)?;
         for r in &rows {
             db.run(
                 "UPDATE transactions SET amount_cents = ?, category_id = ?, description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
@@ -915,6 +977,9 @@ pub fn update_group(db: &Db, id: i64, i: &TransactionInput) -> Res<Vec<Transacti
                 ],
             )?;
             replace_tags(db, r.id, &tags)?;
+            if i.person_id.is_some() {
+                set_person(db, r.id, person)?;
+            }
         }
         by_ids(db, &rows.iter().map(|r| r.id).collect::<Vec<_>>())
     })
@@ -1087,6 +1152,7 @@ fn input_of(t: &Transaction) -> TransactionInput {
         tags: t.tags.clone(),
         invoice_month: None,
         installments: None,
+        person_id: None,
     }
 }
 
@@ -1322,6 +1388,12 @@ pub fn restore_many(db: &Db, rows: &[Transaction]) -> Res<Vec<Transaction>> {
             };
             let id = free.contains(&k).then_some(t.id);
             ids[k] = insert_row(db, &columns, &clean_tags(&t.tags), id)?;
+            // A pessoa volta se ainda existir (apagada depois: o lançamento volta como meu).
+            let person = match t.person_id {
+                Some(p) if t.kind != TxKind::Transferencia && person_exists(db, p)? => Some(p),
+                _ => None,
+            };
+            set_person(db, ids[k], person)?;
         }
         if let Some(max) = by_group.iter().map(|(g, _)| *g).max() {
             keep_sequence_above(db, GROUP_COUNTER_KEY, max)?;

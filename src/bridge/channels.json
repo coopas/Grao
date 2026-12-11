@@ -65,5 +65,11 @@
   "log.report": "grao:log.report",
   "lan.status": "grao:lan.status",
   "lan.setEnabled": "grao:lan.setEnabled",
-  "lan.rotateToken": "grao:lan.rotateToken"
+  "lan.rotateToken": "grao:lan.rotateToken",
+  "people.list": "grao:people.list",
+  "people.summary": "grao:people.summary",
+  "people.create": "grao:people.create",
+  "people.rename": "grao:people.rename",
+  "people.usage": "grao:people.usage",
+  "people.remove": "grao:people.remove"
 }

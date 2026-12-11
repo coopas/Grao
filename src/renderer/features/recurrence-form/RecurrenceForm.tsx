@@ -8,7 +8,7 @@ import { amountOn } from '@core/recurrence'
 import { RECURRENCE_BACKFILL_DAYS } from '@shared/limits'
 import { validateRecurrence, type RecurrenceError } from '@shared/validate'
 import { callApi, grao } from '../../api'
-import { invalidateAll, useAccounts, useCards, useCategories, useInvoices } from '../../queries'
+import { invalidateAll, useAccounts, useCards, useCategories, useInvoices, usePeople } from '../../queries'
 import { useToday } from '../../today'
 import { Button } from '../../ui/Button'
 import { DateInput } from '../../ui/DateInput'
@@ -22,6 +22,7 @@ import { Switch } from '../../ui/Switch'
 import { useToast } from '../../ui/Toast'
 import { accountOptions, categoryOptions, parseWhere, whereOptions, whereValue } from '../transaction-form/options'
 import { repeatText } from '../transaction-form/RepeatField'
+import { PersonField } from '../transaction-form/PersonField'
 import { stateNote, useInvoiceChoices, WhereField } from '../transaction-form/WhereField'
 import { movePlan, moveStart } from './movePlan'
 import { lateChargeText, monthName, moveSentences, type LateHow } from './moveText'
@@ -120,6 +121,8 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   const [dayText, setDayText] = useState(stored ? String(Number(stored.startDate.slice(8, 10))) : '')
   const [picked, setPicked] = useState<ISODate | null>(null)
   const [auto, setAuto] = useState(stored?.auto ?? false)
+  const [personId, setPersonId] = useState<number | null>(stored?.personId ?? null)
+  const { data: people = [] } = usePeople()
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
   const [saving, setSaving] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -350,7 +353,9 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       endDate: termShown ? termEnd : moving && moveKeepEnd ? moveKeepEnd : (stored?.endDate ?? null),
       // No cartão a cobrança entra sempre sozinha na fatura.
       auto: onCard || auto,
-      amountCents: moveAmount ?? cents ?? 0
+      amountCents: moveAmount ?? cents ?? 0,
+      // Sem pessoas cadastradas o campo nem aparece, e não vai nada.
+      ...(transfer || people.length === 0 ? {} : { personId: people.some((p) => p.id === personId) ? personId : null })
     }
   }
 
@@ -544,6 +549,11 @@ export function RecurrenceForm({ mode, onClose }: Props) {
         })
       : []
 
+  const personField =
+    kind === 'transferencia' || people.length === 0 ? null : (
+      <PersonField people={people} value={personId} onChange={setPersonId} payment={kind === 'receita' && !onCard} />
+    )
+
   const categoryField = kind === 'transferencia' ? null : (
     <div className={styles.field} data-field>
       <span className={styles.label} id={ids.category}>
@@ -625,6 +635,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       </div>
 
       {editing && categoryField}
+      {editing && personField}
 
       {editing ? (
         <div className={styles.field}>
@@ -672,6 +683,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
           )}
 
           {categoryField}
+          {personField}
 
           <div className={styles.field}>
             <span className={styles.label}>Repete</span>

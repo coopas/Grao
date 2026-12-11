@@ -83,6 +83,7 @@ fn env() -> Env {
     };
     update_account(&db, conta, &balance).unwrap();
     let despesa = TransactionInput {
+        person_id: None,
         kind: TxKind::Despesa,
         status: TxStatus::Pago,
         date: "2026-12-01".into(),
@@ -105,6 +106,7 @@ fn env() -> Env {
         ..despesa.clone()
     };
     let internet = RecurrenceInput {
+        person_id: None,
         kind: TxKind::Despesa,
         account_id: Some(conta),
         card_id: None,
@@ -1046,6 +1048,7 @@ fn cobranca_paga_depois_da_faixa_fica_no_dia_da_ocorrencia() {
         .find(|t| t.recurrence.as_ref().is_some_and(|l| l.id == r.id))
         .unwrap();
     let input = TransactionInput {
+        person_id: None,
         kind: row.kind,
         status: TxStatus::Pago,
         date: "2027-01-03".into(),

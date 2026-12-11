@@ -321,6 +321,14 @@ de antes não mudam. O replay em Rust lê as fixtures pela régua da gravação,
   `schemaVersion` 3, que vale como o 2 gravado; e as cópias `pre-migracao-v2-…`, que só a passagem da v2 para a v3
   faz ao abrir uma pasta da v2, saem das listas.
 
+- **Planilhas (`csv_as_recorded`):** a planilha de hoje tem a coluna `pessoa` no fim (de quem é o lançamento). Para
+  comparar byte a byte com uma gravada sem ela, saem `;pessoa` do cabeçalho e o `;` da última célula de cada linha,
+  que tem de estar vazia (nenhum lançamento das fixtures tem pessoa). As aspas são lidas: uma quebra de linha dentro
+  de uma célula não termina a linha.
+- **Canais:** os roteiros cobrem os 46 canais do TS (`TS_DATA_CHANNELS`); os canais novos (pessoas e os que vierem)
+  são conferidos pelos testes do `grao-data`. Os campos novos das respostas (`personId` de um lançamento ou conta
+  fixa, `peopleCents` de uma fatura) só aparecem quando têm valor, então as respostas gravadas continuam iguais.
+
 Uma mudança de comportamento veio junto e as fixtures a cobrem: um arquivo carimbado como da v2 com outra forma
 (`backup-arquivo-alheio-e-forma-errada`) era conferido só depois de migrar; agora a abertura confere a forma da versão
 dele antes da cópia e da migração, e o arquivo sai sem nenhum byte mudado, como antes. O texto do esquema da v3 fica

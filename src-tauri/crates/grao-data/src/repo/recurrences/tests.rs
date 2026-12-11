@@ -64,6 +64,7 @@ fn setup(db: Db) -> Env {
     )
     .unwrap();
     let internet = RecurrenceInput {
+        person_id: None,
         kind: TxKind::Despesa,
         account_id: Some(conta),
         card_id: None,
@@ -188,6 +189,7 @@ fn strings(v: &[&str]) -> Vec<String> {
 
 fn as_input(t: &Transaction) -> TransactionInput {
     TransactionInput {
+        person_id: None,
         kind: t.kind,
         status: t.status,
         date: t.date.clone(),
@@ -584,6 +586,7 @@ fn encerrar_antes_de_ontem_ou_antes_do_inicio_recusa_com_fim() {
     // Pela edição: a data final segue a mesma regra.
     let x = e.create(&e.rec(|i| i.description = "Edição".into()), "2027-01-10");
     let patch = |end: Option<&str>| RecurrencePatch {
+        person_id: None,
         kind: TxKind::Despesa,
         account_id: e.internet.account_id,
         card_id: None,
@@ -735,6 +738,7 @@ fn move_plan(e: &Env, last: &str, start: &str, steps: &[(&str, i64)]) -> Recurre
     RecurrenceMove {
         last_date: last.into(),
         input: RecurrenceMoveInput {
+            person_id: None,
             kind: i.kind,
             account_id: i.account_id,
             card_id: None,
@@ -978,6 +982,7 @@ fn mudar_a_frequencia_com_ocorrencia_paga_antes_recusa_com_frequencia_paga() {
     .unwrap();
     let patch = |f: &dyn Fn(&mut RecurrencePatch)| {
         let mut p = RecurrencePatch {
+            person_id: None,
             kind: TxKind::Despesa,
             account_id: e.internet.account_id,
             card_id: None,
@@ -1072,6 +1077,7 @@ fn mudar_a_frequencia_com_ocorrencia_paga_antes_recusa_com_frequencia_paga() {
 fn repetir_todo_mes_liga_o_lancamento_e_nao_cobra_o_mes_dele_de_novo() {
     let (e, stamp) = clocked();
     let despesa = TransactionInput {
+        person_id: None,
         kind: TxKind::Despesa,
         status: TxStatus::Pago,
         date: "2026-12-10".into(),
@@ -1646,6 +1652,7 @@ fn conta_cartao_ou_categoria_fora_do_tipo_nao_param_a_geracao_nem_os_mutadores()
             "{sql}"
         );
         let patch = RecurrencePatch {
+            person_id: None,
             kind: TxKind::Despesa,
             account_id: e.internet.account_id,
             card_id: None,
@@ -1693,6 +1700,7 @@ fn conta_cartao_ou_categoria_fora_do_tipo_nao_param_a_geracao_nem_os_mutadores()
         let purchase = create_transaction(
             &e.db,
             &TransactionInput {
+                person_id: None,
                 kind: TxKind::Despesa,
                 status: TxStatus::Pago,
                 date: "2027-03-10".into(),
@@ -1752,6 +1760,7 @@ fn repetir_com_categoria_de_nome_em_blob_so_falha_sem_descricao() {
         create_transaction(
             &e.db,
             &TransactionInput {
+                person_id: None,
                 kind: TxKind::Despesa,
                 status: TxStatus::Pago,
                 date: "2026-12-10".into(),

@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Copy, CreditCard, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Copy, CreditCard, Pencil, Trash2, UserRound } from 'lucide-react'
 import type { Account, Card, Category, Invoice, Transaction } from '@shared/types'
 import { Art } from '../../ui/Art'
 import { cardArt } from '../card-form/cardArt'
@@ -38,6 +38,8 @@ interface TransactionRowProps {
   onInvoice?: boolean
   /** Cobrança de conta fixa com fim: o selo "2 de 3" ao lado (como o da parcela). */
   terms?: TermLookup
+  /** Nomes das pessoas por id: o selo com o nome de quem é o lançamento. */
+  people?: Map<number, string>
 }
 
 /** Nome do cartão com a arte dele, pequena, onde estaria o nome da conta. */
@@ -54,7 +56,7 @@ function CardName({ card, prefix }: { card: Card | undefined; prefix?: string })
 const MAX_TAGS = 3
 
 /** Uma linha da lista. Leve de propósito: sem animação por linha, só CSS. */
-export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices, note, onInvoice = false, terms }: TransactionRowProps) {
+export const TransactionRow = memo(function TransactionRow({ tx, accounts, categories, actions, cardName, cards, invoices, note, onInvoice = false, terms, people }: TransactionRowProps) {
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const parent = category?.parentId == null ? undefined : categories.find((c) => c.id === category.parentId)
   const account = accounts.get(tx.accountId ?? -1)?.name ?? 'Conta'
@@ -71,6 +73,8 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
   const pending = tx.status === 'pendente'
   const art = categoryArt(category, categories)
   const term = tx.recurrence && terms ? terms(tx.recurrence.id, tx.recurrence.date) : null
+  const person = tx.personId != null ? people?.get(tx.personId) : undefined
+  const personTitle = person && (tx.kind === 'receita' && tx.cardId == null ? `Pagamento de ${person}` : `De ${person}`)
   // Pagamento de fatura não se edita nem se duplica: exclui e paga de novo.
   const editable = !isPayment(tx)
   const Main = editable ? 'button' : 'div'
@@ -102,6 +106,13 @@ export const TransactionRow = memo(function TransactionRow({ tx, accounts, categ
             </span>
           )}
           {note && <span className={`${styles.badge} ${styles.note}`}>{note}</span>}
+          {person && (
+            <span className={`${styles.badge} ${styles.person}`} title={personTitle}>
+              <UserRound size={11} strokeWidth={2} aria-hidden />
+              <span className={styles.visuallyHidden}>{tx.kind === 'receita' && tx.cardId == null ? 'Pagamento de ' : 'De '}</span>
+              {person}
+            </span>
+          )}
           {term && (
             <span className={styles.badge} title={`Cobrança ${termWords(term)} da conta fixa`}>
               {termWords(term)}

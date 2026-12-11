@@ -90,6 +90,28 @@
   font-size: var(--fs-small);
 }
 
+/* De quem é: o nome da pessoa, com a cor de destaque suave. */
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .end {
   position: relative;
   display: flex;

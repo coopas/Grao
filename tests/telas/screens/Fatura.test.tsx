@@ -32,6 +32,7 @@ import { ToastProvider } from '../../../src/renderer/ui/Toast'
 const grao = (window as unknown as { grao: Partial<GraoApi> }).grao
 grao.accounts = api.accounts as unknown as GraoApi['accounts']
 grao.categories = api.categories as unknown as GraoApi['categories']
+grao.people = { list: vi.fn(async () => []) } as unknown as GraoApi['people']
 grao.cards = api.cards as unknown as GraoApi['cards']
 grao.transactions = api.transactions as unknown as GraoApi['transactions']
 grao.recurrences = api.recurrences as unknown as GraoApi['recurrences']

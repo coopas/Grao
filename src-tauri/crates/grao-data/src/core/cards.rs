@@ -336,6 +336,7 @@ fn allocate(
                 _ => None,
             },
             state,
+            people_cents: 0,
         });
         previous_cents = remaining_cents;
     }

@@ -1,6 +1,7 @@
 import type { ISODate, PeriodKind } from './dates'
 import type {
-  Account, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Recurrence,
+  Account, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Person,
+  PersonSummary, PersonUsage, Recurrence,
   RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind
 } from './types'
 import type { spendingByCategory } from '../core/summary'
@@ -264,6 +265,22 @@ export interface GraoApi {
     remove(id: number, removeUnpaid: boolean): Promise<Result<RecurrenceRemoval>>
     /** Desfaz `remove`. Repetir com o mesmo pacote é seguro (a recorrência volta pelo id, sem duplicar), mas a tela usa uma vez só. */
     restore(r: RecurrenceRemoval): Promise<Result<Recurrence>>
+  }
+  /** Quem usa o meu cartão ou me deve algo. */
+  people: {
+    /** Por nome. */
+    list(): Promise<Person[]>
+    /** As contas de cada pessoa no mês (na ordem de `list`). */
+    summary(month: MonthKey): Promise<PersonSummary[]>
+    /** Nome de 1 a 60 caracteres; um nome que já existe (sem diferenciar maiúsculas) dá o código `existe`. */
+    create(name: string): Promise<Result<Person>>
+    rename(id: number, name: string): Promise<Result<Person>>
+    usage(id: number): Promise<Result<PersonUsage>>
+    /**
+     * Apaga a pessoa: o que ela gastou e as contas fixas dela voltam a ser meus. Com `removePayments`, os pagamentos
+     * dela (receitas) são apagados junto; sem, ficam como receitas comuns.
+     */
+    remove(id: number, removePayments: boolean): Promise<Result<{ removedPayments: number }>>
   }
   /** Itens de cada dia de `from` a `to` (até CALENDAR_SPAN_MAX dias), em ordem de data. */
   calendar: {

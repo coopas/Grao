@@ -38,6 +38,8 @@ const SETTING_KEY_MAX: usize = 64;
 const SETTING_VALUE_MAX: usize = 4000;
 const TEXT_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 1000;
+/// O nome de uma pessoa (a CHECK de `people.name` vai até 60).
+pub const PERSON_NAME_MAX: usize = 60;
 /// `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 
@@ -259,6 +261,16 @@ fn tags(v: Arg) -> Res<Vec<String>> {
         .collect()
 }
 
+/// `personId` de um lançamento ou de uma conta fixa (migração 3): ausente → `None` (como estava); `null` → meu;
+/// um id → da pessoa.
+fn person(o: &Obj) -> Res<Option<Option<i64>>> {
+    match o.get("personId") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        v => id(v, "pessoa").map(|i| Some(Some(i))),
+    }
+}
+
 /// `txFields(o)`: os campos comuns, na ordem do objeto literal do TS.
 fn tx_fields(o: &Obj) -> Res<TransactionInput> {
     Ok(TransactionInput {
@@ -275,6 +287,7 @@ fn tx_fields(o: &Obj) -> Res<TransactionInput> {
         tags: tags(o.get("tags"))?,
         invoice_month: None,
         installments: None,
+        person_id: person(o)?,
     })
 }
 
@@ -348,6 +361,7 @@ pub fn transaction(v: Arg) -> Res<Transaction> {
         },
         installment: installment(o.get("installment"))?,
         recurrence: recurrence_link(o.get("recurrence"))?,
+        person_id: nullable_id(o.get("personId"), "pessoa")?,
     })
 }
 
@@ -476,6 +490,7 @@ pub fn recurrence_patch(v: Arg) -> Res<RecurrencePatch> {
         start_date: tx_date(o.get("startDate"), "início")?,
         end_date: nullable_date(o.get("endDate"), "fim")?,
         auto: bool(o.get("auto"), "lançar automaticamente")?,
+        person_id: person(o)?,
     })
 }
 
@@ -497,6 +512,7 @@ pub fn recurrence_input(v: Arg) -> Res<RecurrenceInput> {
         end_date: p.end_date,
         auto: p.auto,
         amount_cents,
+        person_id: p.person_id,
     })
 }
 
@@ -535,6 +551,7 @@ pub fn recurrence_move(v: Arg) -> Res<RecurrenceMove> {
             start_date: i.start_date,
             auto: i.auto,
             amount_cents: i.amount_cents,
+            person_id: i.person_id,
         },
         steps: amount_steps(o.get("steps"), 0)?,
     })
@@ -564,6 +581,7 @@ fn recurrence(v: Arg) -> Res<Recurrence> {
             g => Some(date(g, "cursor")?),
         },
         amounts: amount_steps(o.get("amounts"), 1)?,
+        person_id: nullable_id(o.get("personId"), "pessoa")?,
     })
 }
 
@@ -670,7 +688,25 @@ pub fn tx_filter(v: Arg) -> Res<TxFilter> {
     if present(o, "offset") {
         f.offset = Some(count(o.get("offset"), "deslocamento", 0)?);
     }
+    if present(o, "personId") {
+        f.person_id = Some(id(o.get("personId"), "pessoa")?);
+    }
     Ok(f)
+}
+
+/// Nome de pessoa: texto de 1 a 60 unidades sem os espaços das pontas; volta aparado.
+pub fn person_name(v: Arg) -> Res<String> {
+    match v {
+        Some(Value::String(s)) if (1..=PERSON_NAME_MAX).contains(&js_len(js_trim(s))) => {
+            Ok(js_trim(s).to_string())
+        }
+        _ => bad("nome da pessoa"),
+    }
+}
+
+/// Mês (`AAAA-MM`) de uma visão mensal (pessoas, orçamento, planejamento).
+pub fn month(v: Arg) -> Res<String> {
+    month_key(v, "mês")
 }
 
 /// Nome de etiqueta: texto de 1 a 40 unidades sem os espaços das pontas; volta como veio.

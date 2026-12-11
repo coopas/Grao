@@ -1,0 +1,42 @@
+.month {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--step-size);
+  padding: 0 var(--s-1);
+  border-radius: var(--r-full);
+  background: var(--pill);
+  border: 1px solid var(--card-edge);
+  box-shadow: var(--shadow-pill);
+}
+
+.step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--s-7);
+  height: var(--s-7);
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.step:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+.step:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.name {
+  min-width: var(--month-name-w);
+  text-align: center;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+}
