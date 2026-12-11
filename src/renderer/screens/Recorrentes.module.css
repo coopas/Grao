@@ -350,8 +350,15 @@
     display: inline;
   }
 
+  /* O ponto de separação no fim da parte de antes: a linha de baixo nunca começa com "·". */
   .meta > span + span::before {
-    margin: 0 var(--s-1);
+    content: none;
+  }
+
+  .meta > span:has(+ span)::after {
+    /* Espaço que não quebra antes do ponto, espaço que quebra depois. */
+    content: '\00a0· ';
+    white-space: pre-wrap;
   }
 
   .meta > .where {

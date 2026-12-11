@@ -354,6 +354,17 @@
     flex: 0 1 auto;
   }
 
+  /* O ponto de separação vai no fim da parte de antes, não no começo da seguinte: quando a seguinte desce de
+     linha, a linha de baixo não começa com "·". */
+  .meta > span:not(.tag, .badge) + span:not(.tag, .badge)::before {
+    content: none;
+  }
+
+  .meta > span:not(.tag, .badge):has(+ span:not(.tag, .badge, .invoice, .note))::after {
+    content: '·';
+    margin-left: var(--s-2);
+  }
+
   .main {
     padding: var(--s-2) 0;
   }
