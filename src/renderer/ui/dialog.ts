@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
+import { NARROW_QUERY } from './narrow'
 
 // Comportamento comum de Drawer e Modal: Esc fecha só a janela do topo, foco preso,
 // foco devolvido ao fechar e pilha de janelas abertas (atalhos globais,
@@ -51,11 +52,13 @@ export function useDialogBehavior(open: boolean, onClose: () => void, panelRef: 
     const previous = document.activeElement as HTMLElement | null
     const isTop = () => stack[stack.length - 1] === id
 
-    // Foca o primeiro campo, ou o painel, depois que ele entra no DOM.
+    // Foca o primeiro campo, ou o painel, depois que ele entra no DOM. No celular, só o painel: um campo focado
+    // abriria o teclado por cima da folha antes de a pessoa escolher onde tocar.
     const frame = requestAnimationFrame(() => {
       const panel = panelRef.current
       if (!panel || panel.contains(document.activeElement)) return
-      const first = focusables(panel).find((el) => !el.dataset.dialogClose) ?? panel
+      const touch = typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches
+      const first = touch ? panel : (focusables(panel).find((el) => !el.dataset.dialogClose) ?? panel)
       first.focus()
     })
 

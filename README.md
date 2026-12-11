@@ -118,6 +118,13 @@ ela atende só a rede local.
 3. O celular trabalha direto nos dados do computador: o que você lança num aparece no outro. O computador
    precisa estar com o Grão aberto.
 
+No celular, a barra de baixo leva ao Início, aos Lançamentos e aos Cartões; o botão do meio lança de qualquer
+tela, e "Mais" abre as outras telas. Os formulários sobem de baixo, como uma folha.
+
+| | | |
+| --- | --- | --- |
+| ![Início no celular, com o saldo, os cartões e a barra de baixo](docs/imagens/celular/inicio.png) | ![Lançamentos no celular, com o mês, a busca e os filtros](docs/imagens/celular/lancamentos.png) | ![Calendário no celular, com as marcas de cada dia](docs/imagens/celular/calendario.png) |
+
 Como funciona, e o que protege:
 
 - **Sem intermediário.** O computador serve a página e um WebSocket na porta 47800 (ou outra livre), só para

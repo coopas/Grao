@@ -210,7 +210,7 @@
   align-items: center;
   gap: var(--s-2);
   max-width: min(var(--calendar-note-w), calc(100% - 2 * var(--s-6)));
-  padding: var(--s-5) var(--s-6);
+  padding: var(--card-pad-y) var(--card-pad-x);
   border-radius: var(--r-lg);
   background: var(--pill-solid);
   border: 1px solid var(--card-edge);
@@ -239,5 +239,12 @@
 
   .figure {
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 720px) {
+  .monthStep {
+    width: 40px;
+    height: 40px;
   }
 }

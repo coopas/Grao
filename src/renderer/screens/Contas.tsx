@@ -13,6 +13,7 @@ import { Drawer } from '../ui/Drawer'
 import { EmptyState } from '../ui/EmptyState'
 import { Modal } from '../ui/Modal'
 import { reducedFade, useReducedMotion } from '../ui/motion'
+import { useNarrow } from '../ui/narrow'
 import { RollingNumber } from '../ui/RollingNumber'
 import { useToast } from '../ui/Toast'
 import { ScreenHeader } from './ScreenHeader'
@@ -26,6 +27,7 @@ export function Contas() {
   const { data: accounts, isError } = useAccounts()
   const toast = useToast()
   const reduced = useReducedMotion()
+  const narrow = useNarrow()
   const [drawer, setDrawer] = useState<DrawerState>(null)
   const [archiving, setArchiving] = useState<AccountRow | null>(null)
   const [showArchived, setShowArchived] = useState(false)
@@ -88,7 +90,7 @@ export function Contas() {
               <li key={account.id}>
                 <Card className={styles.account}>
                   <div className={styles.top}>
-                    <Art name={info.art} size={64} fallbackIcon={info.icon} label={info.label} />
+                    <Art name={info.art} size={narrow ? 48 : 64} fallbackIcon={info.icon} label={info.label} />
                     <div className={styles.tools}>
                       <button
                         type="button"

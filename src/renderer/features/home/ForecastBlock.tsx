@@ -12,6 +12,8 @@ import styles from './Home.module.css'
 
 /** "Sobram R$ X" ou "Faltam R$ X". */
 const verdict = (cents: number) => (cents >= 0 ? `Sobram ${formatBRL(cents)}` : `Faltam ${formatBRL(-cents)}`)
+/** Só a primeira letra em minúscula: "Sobram R$ 10" → "sobram R$ 10" (o "R$" fica como é). */
+const lowerFirst = (text: string) => text.charAt(0).toLocaleLowerCase('pt-BR') + text.slice(1)
 
 /**
  * "Previsto para o fim do mês" no Início: o saldo de hoje das contas, mais o que entra, menos o que sai até o fim do
@@ -61,7 +63,7 @@ export function ForecastBlock({ data, state, className }: { data: Dashboard | un
           )}
           {f.peopleCents > 0 && (
             <p className={styles.quietNote}>
-              {`Se as pessoas pagarem o que devem (${formatBRL(f.peopleCents)}): ${verdict(f.withPeopleCents).toLocaleLowerCase('pt-BR')}. `}
+              {`Se as pessoas pagarem o que devem (${formatBRL(f.peopleCents)}): ${lowerFirst(verdict(f.withPeopleCents))}. `}
               <button type="button" className={styles.inlineLink} onClick={() => go('pessoas')}>
                 Ver Pessoas
               </button>

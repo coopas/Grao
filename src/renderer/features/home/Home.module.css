@@ -498,3 +498,11 @@
   cursor: pointer;
   text-decoration: underline;
 }
+
+/* Celular: "Ver cartões" e "Ver todos" com alvo de toque, sem mudar o lugar do texto. */
+@media (max-width: 720px) {
+  .more {
+    min-height: 40px;
+    margin-block: -10px;
+  }
+}

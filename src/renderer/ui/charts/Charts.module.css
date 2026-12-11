@@ -190,3 +190,15 @@ button.hit {
   color: var(--ink);
   font-weight: var(--fw-medium);
 }
+
+/* Celular: a vaga de cada barra é estreita; o nome numa linha, com reticências, em vez de partido no meio
+   ("Mercad / o"). O nome inteiro está no nome acessível da barra. */
+@media (max-width: 720px) {
+  .legendText {
+    display: block;
+    font-size: var(--fs-tiny);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+  }
+}

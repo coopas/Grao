@@ -40,3 +40,11 @@
   font-size: var(--fs-body);
   font-weight: var(--fw-medium);
 }
+
+/* Celular: as setas com alvo de toque. */
+@media (max-width: 720px) {
+  .step {
+    width: 40px;
+    height: 40px;
+  }
+}

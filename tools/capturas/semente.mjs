@@ -1,7 +1,8 @@
 // Os dados de demonstração das capturas: inventados, gravados pelos canais de verdade (os mesmos que a tela usa),
-// num banco descartável. Três contas, dois cartões (um com a fatura paga e outro com uma fechada a pagar, os dois com
-// a fatura aberta), uma compra parcelada, cinco contas fixas (uma delas um empréstimo em 3 vezes) e uns quarenta
-// lançamentos dos dois últimos meses.
+// num banco descartável. Quatro contas (duas com meta), dois cartões (um com a fatura paga e outro com uma fechada a
+// pagar, os dois com a fatura aberta), duas compras parceladas, cinco contas fixas (uma delas um empréstimo em
+// 3 vezes), duas pessoas que usam o cartão, quatro limites de categoria e uns quarenta e cinco lançamentos dos dois
+// últimos meses.
 // Nenhuma pessoa de verdade; lugares genéricos ("Mercado", "Farmácia").
 //
 // As datas são relativas ao "agora" parado das capturas: `dia(-2, 7)` é o dia 7 de dois meses antes.
@@ -38,6 +39,20 @@ export async function seed(call, now) {
   const corrente = await account({ name: 'Conta corrente', type: 'corrente', initialBalanceCents: reais(1280) })
   const poupanca = await account({ name: 'Poupança', type: 'poupanca', initialBalanceCents: reais(8000) })
   const carteira = await account({ name: 'Carteira', type: 'carteira', initialBalanceCents: reais(120) })
+  const viagem = await account({ name: 'Viagem', type: 'poupanca', initialBalanceCents: reais(1500) })
+
+  // ---- Metas (Planejar e Metas): a reserva na poupança e a viagem numa caixinha ----
+  await ok('grao:goals.set', poupanca.account, { goalCents: reais(20000), goalDate: dia(12, 1), goalArt: 'metas/reserva', yieldBp: 85 })
+  await ok('grao:goals.set', viagem.account, { goalCents: reais(6000), goalDate: dia(7, 1), goalArt: 'metas/viagem' })
+
+  // ---- Limites do mês por categoria ----
+  for (const [name, value] of [['Mercado', 1200], ['Restaurante', 300], ['Delivery', 150], ['Combustível', 250]]) {
+    await ok('grao:budgets.set', cat(name), reais(value))
+  }
+
+  // ---- Pessoas que usam o cartão ----
+  const ana = (await ok('grao:people.create', 'Ana')).id
+  const marcos = (await ok('grao:people.create', 'Marcos')).id
 
   // ---- Cartões ----
   // Azul: fecha dia 25, vence dia 5 (as fechadas já pagas; a aberta acumula as compras do mês).
@@ -64,6 +79,7 @@ export async function seed(call, now) {
       description,
       notes: '',
       tags,
+      ...(extra.person ? { personId: extra.person } : {}),
       ...(extra.installments ? { installments: extra.installments } : {})
     })
   const receita = (date, description, value, category, tags = []) =>
@@ -116,6 +132,12 @@ export async function seed(call, now) {
     () => tx(dia(0, 7), 'Farmácia', 72.35, corrente, cat('Farmácia'), ['saúde']),
     () => tx(dia(0, 8), 'Corrida de app', 24.6, verde, cat('Transporte')),
     () => tx(dia(0, 9), 'Padaria', 21.3, carteira, cat('Mercado')),
+    // De outras pessoas, no cartão: o que a Ana gastou e pagou em parte, e o fone do Marcos em 4 vezes
+    () => tx(dia(-1, 16), 'Tênis', 280, azul, cat('Roupas'), [], { person: ana }),
+    () => tx(dia(0, 3), 'Farmácia', 46.8, azul, cat('Farmácia'), [], { person: ana }),
+    () => tx(dia(-1, 20), 'Fone de ouvido', 360, verde, cat('Compras'), [], { installments: 4, person: marcos }),
+    () => tx(dia(0, 6), 'Pix da Ana', 150, corrente, cat('Reembolso', 'receita'), [], { kind: 'receita', person: ana }),
+    () => transfer(dia(0, 5), 'Guardar para a viagem', 400, corrente, viagem),
     () => tx(dia(0, Math.min(today, 28)), 'Café', 12, carteira, cat('Restaurante')),
     // Ainda a pagar
     () => tx(dia(0, 18), 'Dentista', 250, corrente, cat('Saúde'), ['saúde'], { status: 'pendente' })
@@ -177,5 +199,5 @@ export async function seed(call, now) {
   await payClosed(azul.card, false)
   await payClosed(verde.card, true)
 
-  return { accounts: [corrente.account, poupanca.account, carteira.account], cards: [azul.card, verde.card] }
+  return { accounts: [corrente.account, poupanca.account, carteira.account, viagem.account], cards: [azul.card, verde.card] }
 }

@@ -21,7 +21,7 @@
   grid-row: 1 / -1;
   grid-template-rows: subgrid;
   row-gap: 0;
-  padding: var(--s-5) var(--s-6);
+  padding: var(--card-pad-y) var(--card-pad-x);
 }
 
 .top {
@@ -347,4 +347,24 @@
 .back:hover {
   background: var(--chip);
   color: var(--ink);
+}
+
+/* Celular: cartões mais baixos (arte menor, menos respiro entre o nome e o devido). */
+@media (max-width: 720px) {
+  .grid {
+    gap: var(--s-3);
+  }
+
+  .top {
+    margin-bottom: var(--s-2);
+  }
+
+  .tools {
+    margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0 0;
+  }
+
+  .owed {
+    gap: var(--s-1);
+    margin-top: var(--s-3);
+  }
 }

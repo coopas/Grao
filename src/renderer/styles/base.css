@@ -99,3 +99,24 @@ input {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* Celular: campos com 16 px ou mais (o Safari do iPhone dá zoom na página ao focar um campo menor), toque sem o
+   clarão cinza do navegador, e nada de o texto da página crescer sozinho ao girar a tela. */
+@media (max-width: 720px) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  button,
+  a,
+  [role='button'] {
+    -webkit-tap-highlight-color: transparent;
+  }
+}

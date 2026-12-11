@@ -68,9 +68,12 @@
 
   .scroll {
     scrollbar-gutter: auto;
+    /* A rolagem da tela não puxa a página inteira (o "pull to refresh" e o quique do navegador). */
+    overscroll-behavior: contain;
   }
 
   .screen {
-    padding: var(--s-5) var(--s-4) calc(var(--end-clearance) + 72px);
+    padding: var(--s-4) max(var(--s-4), env(safe-area-inset-right, 0px)) calc(var(--end-clearance) + var(--bottom-nav-space))
+      max(var(--s-4), env(safe-area-inset-left, 0px));
   }
 }

@@ -21,6 +21,7 @@ import { TransactionRow, type RowActions } from '../features/transaction-list/Tr
 import { useTerms } from '../features/recurrence-form/useTerms'
 import { invalidateAll, keys, useAccounts, useCards, useCategories, useDaySums, usePeople, useTransactions, useTransactionsRefreshing } from '../queries'
 import { EmptyState } from '../ui/EmptyState'
+import { useNarrow } from '../ui/narrow'
 import { Modal } from '../ui/Modal'
 import { Picker, type PickerOption } from '../ui/Picker'
 import { useToast } from '../ui/Toast'
@@ -94,6 +95,9 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 
 export function Lancamentos() {
   const toast = useToast()
+  const narrow = useNarrow()
+  // Como abrir o lançamento rápido de qualquer tela: o atalho no PC, o botão do meio da barra no celular.
+  const anywhere = narrow ? 'o + no meio da barra abre o lançamento rápido de qualquer tela' : 'Ctrl+N abre o lançamento rápido de qualquer tela'
   const { data: accounts } = useAccounts()
   const { data: categories } = useCategories()
   const { data: cards } = useCards()
@@ -426,8 +430,8 @@ export function Lancamentos() {
           title="Nenhum lançamento ainda"
           text={
             noAccounts
-              ? 'Comece pela sua primeira conta: depois, registre um gasto, uma entrada ou uma transferência; Ctrl+N abre o lançamento rápido de qualquer tela.'
-              : 'Registre um gasto, uma entrada ou uma transferência; Ctrl+N abre o lançamento rápido de qualquer tela.'
+              ? `Comece pela sua primeira conta: depois, registre um gasto, uma entrada ou uma transferência; ${anywhere}.`
+              : `Registre um gasto, uma entrada ou uma transferência; ${anywhere}.`
           }
           action={noAccounts ? { label: 'Nova conta', icon: Plus, onClick: () => go('contas') } : { label: 'Lançar', icon: Plus, onClick: () => openQuickEntry() }}
         />

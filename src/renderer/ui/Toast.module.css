@@ -13,6 +13,26 @@
   pointer-events: none;
 }
 
+/* Celular: acima da barra de baixo, quase da largura da tela. */
+@media (max-width: 720px) {
+  .stack {
+    bottom: calc(var(--bottom-nav-space) + var(--s-1));
+    width: calc(100vw - 2 * var(--s-3));
+    max-width: none;
+  }
+
+  .toast {
+    width: 100%;
+    max-width: none;
+    min-height: 52px;
+  }
+
+  .action {
+    height: var(--touch);
+    padding: 0 var(--s-4);
+  }
+}
+
 .toast {
   display: flex;
   align-items: center;

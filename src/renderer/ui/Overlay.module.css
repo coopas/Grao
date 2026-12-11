@@ -124,3 +124,78 @@
 .body:has(+ .footer:not(:empty)) {
   padding-bottom: var(--s-4);
 }
+
+.grabber {
+  display: none;
+}
+
+/* Celular: a gaveta e o modal viram a folha que sobe de baixo, da largura da tela, com a alça no topo. Ela
+   cresce com o conteúdo até quase a altura toda (o corpo rola) e fica acima do teclado (--keyboard-inset). As
+   ações do rodapé, já ao alcance do polegar, ficam acima da área segura de baixo. */
+@media (max-width: 720px) {
+  .layer[data-sheet] {
+    display: block;
+    padding: 0;
+  }
+
+  .layer[data-sheet] .panel {
+    position: absolute;
+    top: auto;
+    right: 0;
+    bottom: var(--keyboard-inset);
+    left: 0;
+    width: auto;
+    max-height: calc(100% - var(--keyboard-inset) - env(safe-area-inset-top, 0px) - var(--s-4));
+    border-width: 1px 0 0;
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    /* Opaca: o desfoque sobre a tela rolando atrás pesa no celular e deixa o texto de trás aparecer. */
+    background: var(--sheet-fill);
+    backdrop-filter: none;
+  }
+
+  .layer[data-sheet] .header {
+    flex-wrap: wrap;
+    padding: var(--s-5) var(--s-2) var(--s-2) var(--s-5);
+    /* O cabeçalho é a alça da folha: o toque nele arrasta, não rola a página. */
+    touch-action: none;
+  }
+
+  .layer[data-sheet] .grabber {
+    position: absolute;
+    top: var(--s-2);
+    left: 50%;
+    display: block;
+    width: 36px;
+    height: 5px;
+    border-radius: var(--r-full);
+    background: var(--line-strong);
+    transform: translateX(-50%);
+  }
+
+  .layer[data-sheet] .title {
+    flex: 1;
+    min-width: 0;
+    font-size: 20px;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+
+  .layer[data-sheet] .close {
+    width: var(--touch);
+    height: var(--touch);
+    border-radius: var(--r-md);
+  }
+
+  .layer[data-sheet] .body {
+    padding: var(--s-1) var(--s-5) calc(var(--s-6) + env(safe-area-inset-bottom, 0px));
+    overscroll-behavior: contain;
+  }
+
+  .layer[data-sheet] .body:has(+ .footer:not(:empty)) {
+    padding-bottom: var(--s-4);
+  }
+
+  .layer[data-sheet] .footer {
+    padding: var(--s-3) var(--s-5) calc(var(--s-3) + env(safe-area-inset-bottom, 0px));
+  }
+}

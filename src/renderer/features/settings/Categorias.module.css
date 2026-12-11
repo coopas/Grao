@@ -218,3 +218,28 @@ button.art:hover {
 .archivedList {
   overflow: hidden;
 }
+
+/* Celular: as ferramentas de cada categoria com alvo de toque, um pouco mais juntas; a lista usa a largura toda. */
+@media (max-width: 720px) {
+  .column {
+    padding: var(--s-4) var(--s-1) var(--s-2);
+  }
+
+  .columnHeader {
+    margin: 0 var(--s-3) var(--s-2);
+  }
+
+  .row {
+    gap: var(--s-2);
+    padding: var(--s-1) 0 var(--s-1) var(--s-2);
+  }
+
+  .tools {
+    gap: 0;
+  }
+
+  .tool {
+    width: 40px;
+    height: 44px;
+  }
+}

@@ -134,7 +134,7 @@
 
 /* A fatura escolhida */
 .panel {
-  padding: var(--s-6) var(--s-6) var(--s-5);
+  padding: var(--card-pad-x) var(--card-pad-x) var(--card-pad-y);
   border-radius: var(--r-lg);
   background: var(--card);
   border: 1px solid var(--card-edge);
@@ -598,7 +598,8 @@
 
 /* "De outras pessoas" das compras da fatura (Pessoas). */
 .peopleShare {
-  margin: 0 0 var(--s-3);
+  margin: 0;
+  padding: 0 var(--s-5) var(--s-3);
   font-size: var(--fs-label);
   color: var(--muted);
 }

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { SavedMotionPref } from './features/settings/motionPref'
 import { SavedThemePref } from './features/settings/themePref'
 import { QuickEntry } from './features/transaction-form/QuickEntry'
-import { useNav, type Screen } from './nav'
+import { SCREEN_INFO, useNav, type Screen } from './nav'
 import { Calendario } from './screens/Calendario'
 import { Cartoes } from './screens/Cartoes'
 import { Configuracoes } from './screens/Configuracoes'
@@ -18,6 +18,7 @@ import { MotionPrefsProvider, reducedFade, useReducedMotion } from './ui/motion'
 import { Sidebar } from './ui/Sidebar'
 import { BottomNav } from './ui/BottomNav'
 import { useNarrow } from './ui/narrow'
+import { useKeyboardInset } from './ui/keyboardInset'
 import { ToastProvider } from './ui/Toast'
 import { useTitleBar } from './theme'
 import { DataChangeSync } from './remote'
@@ -61,6 +62,7 @@ function Shell() {
   const reduced = useReducedMotion()
   useTitleBar(reduced)
   const narrow = useNarrow()
+  useKeyboardInset(narrow)
   const Current = Vitrine ?? SCREENS[screen]
   const scroll = useRef<HTMLDivElement>(null)
 
@@ -69,7 +71,7 @@ function Shell() {
       <div className={styles.titlebar} aria-hidden />
       <div className={styles.body}>
         {!narrow && <Sidebar />}
-        <main className={styles.content}>
+        <main className={styles.content} aria-label={Vitrine ? 'Vitrine' : SCREEN_INFO[screen].label}>
           <div ref={scroll} className={styles.scroll}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.div

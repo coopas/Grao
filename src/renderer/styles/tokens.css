@@ -207,6 +207,19 @@
   --month-name-w: 156px;
   --calendar-note-w: 360px;
 
+  /* O respiro de dentro de um cartão (em cima e embaixo, dos lados): menor no celular. */
+  --card-pad-y: var(--s-5);
+  --card-pad-x: var(--s-6);
+
+  /* Celular: a barra de baixo (ui/BottomNav) e o que o fim da página e os avisos guardam para ela (a barra, o
+     respiro e a área segura de baixo). No PC, nada. */
+  --bottom-nav-h: 64px;
+  --bottom-nav-space: 0px;
+  /* Altura mínima de um alvo de toque (botões, linhas e ícones no celular). */
+  --touch: 44px;
+  /* O que o teclado do celular cobre embaixo (ui/keyboardInset.ts); 0 fora do celular. */
+  --keyboard-inset: 0px;
+
   /* Início: a arte das linhas das listas, o fio entre linhas de texto, a marca de vencida na borda de uma
      linha e o lugar que cada bloco guarda enquanto carrega (perto da altura dele carregado, sem pulo). */
   --row-art: 36px;
@@ -243,6 +256,13 @@
     --amount-w: 104px;
     --calendar-week: 64px;
     --month-name-w: 128px;
+    --bottom-nav-space: calc(var(--bottom-nav-h) + max(var(--s-2), env(safe-area-inset-bottom, 0px)) + var(--s-2));
+    --end-clearance: var(--s-6);
+    --card-pad-y: var(--s-4);
+    --card-pad-x: var(--s-4);
+    --field-h: 50px;
+    --tool-size: var(--touch);
+    --step-size: var(--touch);
   }
 }
 

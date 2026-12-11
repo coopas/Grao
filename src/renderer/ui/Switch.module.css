@@ -42,3 +42,10 @@
 .switch[aria-checked='true'] .thumb {
   transform: translateX(var(--s-4));
 }
+
+/* Celular: a linha inteira do interruptor (o rótulo junto) com altura de toque. */
+@media (max-width: 720px) {
+  .switch {
+    min-height: var(--touch);
+  }
+}

@@ -30,7 +30,7 @@
   gap: var(--s-3);
 }
 
-/* Celular: o título numa linha, as ações embaixo dele. */
+/* Celular: o título numa linha, as ações embaixo dele (sem o "Lançar", que está na barra de baixo). */
 @media (max-width: 720px) {
   .header {
     flex-wrap: wrap;
@@ -43,7 +43,18 @@
     flex: 1 1 100%;
   }
 
+  .subtitle {
+    margin-top: 2px;
+    font-size: var(--fs-body);
+    text-wrap: pretty;
+  }
+
   .actions {
     flex-wrap: wrap;
+    gap: var(--s-2);
+  }
+
+  .actions:empty {
+    display: none;
   }
 }

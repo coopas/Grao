@@ -225,3 +225,83 @@
   font-size: var(--fs-label);
   color: var(--muted);
 }
+
+/* Celular: o mês e a busca, cada um numa linha inteira; os filtros abrem a lista embaixo deles, na largura da
+   tela; cada dia é um rótulo com o total e, embaixo, um cartão só com as linhas (menos caixas dentro de caixas). */
+@media (max-width: 720px) {
+  .toolbar {
+    flex-wrap: wrap;
+    gap: var(--s-2);
+  }
+
+  .month {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    height: var(--touch);
+  }
+
+  .monthStep {
+    width: 40px;
+    height: 40px;
+  }
+
+  .monthName {
+    min-width: 0;
+    font-size: var(--fs-lead);
+  }
+
+  .search {
+    flex: 1 1 100%;
+    height: var(--touch);
+  }
+
+  .searchClear {
+    width: 40px;
+    height: 40px;
+  }
+
+  .filters {
+    position: relative;
+  }
+
+  .pill,
+  .clearAll {
+    height: 36px;
+  }
+
+  .count {
+    margin: var(--s-4) 0 var(--s-2);
+  }
+
+  .days {
+    gap: var(--s-5);
+  }
+
+  .day {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .dayHeader {
+    padding: 0 var(--s-1) var(--s-2);
+    border-bottom: 0;
+  }
+
+  .rows {
+    border-radius: var(--r-lg);
+    background: var(--card);
+    border: 1px solid var(--card-edge);
+    box-shadow: var(--shadow-card), var(--inset-top);
+    overflow: hidden;
+  }
+}
+
+/* Os campos de busca com 16 px no celular (`.search input` empata com a regra de base.css e vem depois). */
+@media (max-width: 720px) {
+  .search input {
+    font-size: 16px;
+  }
+}

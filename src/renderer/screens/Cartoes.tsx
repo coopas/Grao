@@ -21,6 +21,7 @@ import { Drawer } from '../ui/Drawer'
 import { EmptyState } from '../ui/EmptyState'
 import { Modal } from '../ui/Modal'
 import { reducedFade, useReducedMotion } from '../ui/motion'
+import { useNarrow } from '../ui/narrow'
 import { RollingNumber } from '../ui/RollingNumber'
 import { useToast } from '../ui/Toast'
 import { ScreenHeader } from './ScreenHeader'
@@ -239,13 +240,14 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
   // O saldo de uma fechada anterior que já venceu, dentro do que pagar agora: "R$ X em atraso".
   const { data: invoices } = useInvoices(due ? card.id : null)
   const late = due && invoices ? carriedOverdue(due, invoices, today) : null
+  const narrow = useNarrow()
   // Sem fatura fechada a pagar, um saldo da anterior não é devido em lugar nenhum (`dueCents` da aberta
   // é só dela): nada de "mais R$ X da fatura anterior", que contaria duas vezes ou prometeria uma cobrança.
 
   return (
     <Card className={styles.tile}>
       <div className={styles.top}>
-        <Art name={cardArt(card.artKey)} size={56} fallbackIcon={CreditCard} label="" />
+        <Art name={cardArt(card.artKey)} size={narrow ? 44 : 56} fallbackIcon={CreditCard} label="" />
         <div className={styles.tools}>
           <button type="button" className={styles.tool} aria-label={`Editar ${card.name}`} onClick={onEdit}>
             <Pencil size={16} strokeWidth={1.75} aria-hidden />

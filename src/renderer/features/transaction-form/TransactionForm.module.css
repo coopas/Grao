@@ -530,3 +530,24 @@
 .nowrap {
   white-space: nowrap;
 }
+
+/* Celular: sem os atalhos de teclado; as duas ações dividem a largura, a principal maior; "Hoje" e "Ontem" com
+   alvo de toque. */
+@media (max-width: 720px) {
+  .chip {
+    height: 40px;
+    padding: 0 var(--s-4);
+  }
+
+  .keys {
+    display: none;
+  }
+
+  .actions {
+    flex: 1;
+  }
+
+  .actions > :last-child {
+    flex: 1;
+  }
+}

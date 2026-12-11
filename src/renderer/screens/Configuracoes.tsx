@@ -25,7 +25,10 @@ export function Configuracoes() {
   const remote = isRemote()
   return (
     <>
-      <ScreenHeader title="Configurações" subtitle="Categorias, etiquetas, preferências, backup e celular" />
+      <ScreenHeader
+        title="Configurações"
+        subtitle={remote ? 'Categorias, etiquetas e preferências' : 'Categorias, etiquetas, preferências, backup e celular'}
+      />
       <div className={styles.tabs}>
         <Segmented options={remote ? REMOTE_TABS : TABS} value={tab} onChange={setTab} label="Seções das configurações" />
       </div>

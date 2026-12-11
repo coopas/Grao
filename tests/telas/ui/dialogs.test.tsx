@@ -75,3 +75,55 @@ test('Ctrl+B não mexe no menu enquanto uma janela está aberta', async () => {
   await userEvent.keyboard('{Control>}b{/Control}')
   expect(toggle).toHaveAttribute('aria-expanded', 'false')
 })
+
+/** A tela estreita do celular (`NARROW_QUERY`): o `matchMedia` responde que sim, só para ela. */
+function phoneScreen(): () => void {
+  const original = window.matchMedia
+  window.matchMedia = vi.fn((q: string) => ({
+    matches: q.includes('max-width: 720px'),
+    addEventListener() {},
+    removeEventListener() {}
+  })) as unknown as typeof window.matchMedia
+  return () => {
+    window.matchMedia = original
+  }
+}
+
+test('no celular, a gaveta e o modal são a folha de baixo, com a alça, e o foco vai para a folha (o teclado não sobe)', async () => {
+  const restore = phoneScreen()
+  try {
+    const close = vi.fn()
+    const { unmount } = render(
+      <Drawer open onClose={close} title="Novo lançamento">
+        <input aria-label="Descrição" />
+      </Drawer>
+    )
+    const sheet = screen.getByRole('dialog', { name: 'Novo lançamento' })
+    expect(sheet.parentElement).toHaveAttribute('data-sheet')
+    await vi.waitFor(() => expect(sheet).toHaveFocus())
+    expect(screen.getByRole('textbox', { name: 'Descrição' })).not.toHaveFocus()
+    // O X continua fechando com um toque.
+    await userEvent.click(screen.getByRole('button', { name: 'Fechar' }))
+    expect(close).toHaveBeenCalledTimes(1)
+    unmount()
+
+    render(
+      <Modal open onClose={() => {}} title="Descartar?">
+        <button type="button">Descartar</button>
+      </Modal>
+    )
+    expect(screen.getByRole('dialog', { name: 'Descartar?' }).parentElement).toHaveAttribute('data-sheet')
+  } finally {
+    restore()
+  }
+})
+
+test('no PC, a gaveta não é folha e o foco vai para o primeiro campo', async () => {
+  render(
+    <Drawer open onClose={() => {}} title="Novo lançamento">
+      <input aria-label="Descrição" />
+    </Drawer>
+  )
+  expect(screen.getByRole('dialog').parentElement).not.toHaveAttribute('data-sheet')
+  await vi.waitFor(() => expect(screen.getByRole('textbox', { name: 'Descrição' })).toHaveFocus())
+})

@@ -40,3 +40,12 @@
 .text {
   position: relative;
 }
+
+/* Celular: opções da altura de um alvo de toque. */
+@media (max-width: 720px) {
+  .option {
+    height: 38px;
+    padding: 0 var(--s-3);
+    font-size: var(--fs-body);
+  }
+}
