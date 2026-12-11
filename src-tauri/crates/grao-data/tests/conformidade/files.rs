@@ -139,7 +139,9 @@ fn copy_entry(dir: &TempDir, e: &Value) -> PathBuf {
         let name = Path::new(f).file_name().unwrap();
         fs::copy(files_dir().join(f), dir.path().join(name)).unwrap();
     }
-    dir.path().join(Path::new(file).file_name().unwrap())
+    let main = dir.path().join(Path::new(file).file_name().unwrap());
+    comum::replay::restamp_future(&main);
+    main
 }
 
 #[test]
@@ -301,7 +303,7 @@ fn exportar_gera_um_arquivo_so_fora_do_wal_e_falha_se_o_destino_existe() {
     };
     assert_eq!(
         (info.schema_version, info.transactions, info.accounts),
-        (2, 35, 3)
+        (i64::from(grao_data::db::migrate::SCHEMA_VERSION), 35, 3)
     );
 
     // O destino já existe: não mexe nele e não deixa temporário.
@@ -339,7 +341,10 @@ fn exportado_pelo_rust_tem_o_mesmo_retrato_do_roteiro() {
     replay_into(&db, &sql_clock, "rico-v2");
     let expected = final_dump("rico-v2");
     assert!(
-        json_eq(&dump(db.conn(), false).unwrap(), &expected),
+        json_eq(
+            &comum::replay::as_v2(&dump(db.conn(), false).unwrap(), &expected),
+            &expected
+        ),
         "o replay chegou ao retrato final"
     );
     let file = dir.path().join("rico.grao");
@@ -379,7 +384,14 @@ fn exportado_pelo_rust_e_igual_ao_congelado() {
         (d, serde_json::to_value(inspect_backup(file)).unwrap())
     };
     let (frozen_dump, frozen_inspect) = read(&frozen);
-    let (mine_dump, mine_inspect) = read(&mine);
+    let (mine_dump, mut mine_inspect) = read(&mine);
+    // O exportado agora sai na versão do esquema de hoje (3, com as tabelas novas vazias); o congelado é da v2. O
+    // resto da conferência (lançamentos, contas, datas) tem de ser o mesmo.
+    assert_eq!(
+        mine_inspect["info"]["schemaVersion"],
+        serde_json::json!(grao_data::db::migrate::SCHEMA_VERSION)
+    );
+    mine_inspect["info"]["schemaVersion"] = frozen_inspect["info"]["schemaVersion"].clone();
     comum::replay::assert_dump_eq(&frozen_dump, &final_dump("rico-v2"), "congelado");
     comum::replay::assert_dump_eq(&mine_dump, &frozen_dump, "exportado agora");
     assert!(
@@ -1335,9 +1347,20 @@ fn pasta_de_dados_do_0_2_abre_igual() {
     let expected = comum::conformance_json("files/datadir-0.2.dump.json");
     comum::replay::assert_dump_eq(&dump(db.conn(), false).unwrap(), &expected, "datadir-0.2");
     db.close().unwrap();
+    // A pasta do 0.2 está na v2: a passagem para a v3 guarda antes a cópia `pre-migracao-v2-…` (o 0.2 e o 0.3
+    // não migravam nada aqui).
+    let kept = names(&data.join("backups"));
     assert_eq!(
-        names(&data.join("backups")),
+        kept.iter()
+            .filter(|n| !n.starts_with("pre-migracao-v2-"))
+            .collect::<Vec<_>>(),
         ["auto-2026-12-07.db", "auto-2026-12-08.db"]
+    );
+    assert_eq!(
+        kept.iter()
+            .filter(|n| n.starts_with("pre-migracao-v2-"))
+            .count(),
+        1
     );
     assert!(matches!(
         inspect_backup(&data.join("backups/auto-2026-12-08.db")),
@@ -1629,6 +1652,10 @@ fn as_sondas_cobrem_toda_coluna_menos_as_chaves_inteiras() {
     // Só os nomes (não os tipos) vêm do spec aqui.
     let mut want: Vec<(String, String)> = Vec::new();
     for (table, cols) in grao_data::backup::columns::COLUMN_SPEC {
+        // As tabelas da migração 3 têm as sondas delas em `V3_PROBES`.
+        if comum::replay::V3_TABLES.contains(table) {
+            continue;
+        }
         for (column, _) in *cols {
             if !(*column == "id" && *table != "transaction_tags") {
                 want.push((table.to_string(), column.to_string()));

@@ -12,11 +12,24 @@ use grao_data::db::migrate::{
     assert_migration_list, migrate, migrations, MigrateError, Migration, APP_ID, SCHEMA_VERSION,
 };
 use grao_data::db::schema::{
-    reference_schema, reference_structure, schema_problem, structure_of, structure_problem,
+    reference_schema, reference_structure, schema_of, schema_problem, structure_of,
+    structure_problem,
 };
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::path::Path;
+
+/// As migrações da v2 (as do 0.2 e do 0.3), contra as quais as fixtures foram gravadas.
+fn v2() -> &'static [Migration] {
+    &migrations()[..2]
+}
+
+/// O texto do esquema de um banco novo da v2.
+fn v2_schema() -> Vec<String> {
+    let db = Db::open_memory().unwrap();
+    migrate(&db, v2()).unwrap();
+    schema_of(db.conn()).unwrap()
+}
 
 fn int(db: &Db, sql: &str) -> i64 {
     db.conn().query_row(sql, [], |r| r.get(0)).unwrap()
@@ -57,20 +70,27 @@ fn no_sidecars(path: &Path) {
 
 #[test]
 fn o_esquema_das_migracoes_bate_com_o_retrato_versionado() {
+    // As migrações 1 e 2, contra o retrato das fixtures; a 3 (sem contrapartida no TS), contra o retrato dela.
     let snap = std::fs::read_to_string(conformance_dir().join("schema.snapshot.txt"))
         .unwrap()
         .replace("\r\n", "\n");
-    assert_eq!(reference_schema().unwrap().join("\n"), snap.trim_end());
+    assert_eq!(v2_schema().join("\n"), snap.trim_end());
+    let snap3 = std::fs::read_to_string(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/banco/esquema-v3.txt"),
+    )
+    .unwrap()
+    .replace("\r\n", "\n");
+    assert_eq!(reference_schema().unwrap().join("\n"), snap3.trim_end());
     assert!(!reference_structure().unwrap().is_empty());
 }
 
 #[test]
 fn banco_novo_tem_carimbo_versao_e_32_categorias() {
     let db = Db::open_memory().unwrap();
-    assert_eq!(migrate(&db, migrations()).unwrap(), (0, 2));
-    assert_eq!(SCHEMA_VERSION, 2);
+    assert_eq!(migrate(&db, migrations()).unwrap(), (0, 3));
+    assert_eq!(SCHEMA_VERSION, 3);
     assert_eq!(int(&db, "PRAGMA application_id"), APP_ID);
-    assert_eq!(int(&db, "PRAGMA user_version"), 2);
+    assert_eq!(int(&db, "PRAGMA user_version"), 3);
     assert_eq!(int(&db, "SELECT COUNT(*) FROM categories"), 32);
     assert_eq!(
         int(&db, "SELECT COUNT(*) FROM categories WHERE kind='despesa'"),
@@ -82,7 +102,7 @@ fn banco_novo_tem_carimbo_versao_e_32_categorias() {
     );
     assert_eq!(int(&db, "PRAGMA foreign_keys"), 1);
     // Migrar de novo não faz nada (e não abre transação: nada é escrito).
-    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 2));
+    assert_eq!(migrate(&db, migrations()).unwrap(), (3, 3));
     assert_eq!(int(&db, "SELECT COUNT(*) FROM categories"), 32);
     assert!(db.conn().is_autocommit());
 }
@@ -163,8 +183,13 @@ fn o_texto_guardado_no_sqlite_master_e_o_mesmo_do_banco_feito_pelo_ts() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
+    let v2_db = Db::open_memory().unwrap();
+    migrate(&v2_db, v2()).unwrap();
+    assert_eq!(texts(&v2_db, sql), from_ts);
+    // A migração 3 só acrescenta: o texto de cada objeto da v2 continua o mesmo.
     let (db, _clock) = fresh_db();
-    assert_eq!(texts(&db, sql), from_ts);
+    let now = texts(&db, sql);
+    assert!(from_ts.iter().all(|o| now.contains(o)));
     // E o banco que sai do Rust passa nas duas conferências.
     assert_eq!(schema_problem(db.conn()).unwrap(), None);
     assert_eq!(structure_problem(db.conn(), migrations()).unwrap(), None);
@@ -174,10 +199,10 @@ fn o_texto_guardado_no_sqlite_master_e_o_mesmo_do_banco_feito_pelo_ts() {
 fn v2_do_ts_abre_no_rust_com_a_mesma_forma_e_o_mesmo_retrato() {
     for name in ["v2-rico", "real-inteiro", "texto-nao-utf8"] {
         let c = read_only(&conformance_dir().join(format!("files/named/{name}.grao")));
-        assert_eq!(structure_problem(&c, migrations()).unwrap(), None, "{name}");
+        assert_eq!(structure_problem(&c, v2()).unwrap(), None, "{name}");
         // `real-inteiro` foi refeito com outra CHECK em `cards` (para aceitar real): só o texto difere.
         assert_eq!(
-            schema_problem(&c).unwrap().is_none(),
+            schema_of(&c).unwrap() == v2_schema(),
             name != "real-inteiro",
             "{name}"
         );
@@ -191,7 +216,8 @@ fn v2_do_ts_abre_no_rust_com_a_mesma_forma_e_o_mesmo_retrato() {
     let dir = TempDir::new("v2");
     let path = dir.copy_fixture("named/v2-rico.grao", "grao.db");
     let db = Db::open(&path).unwrap();
-    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 2));
+    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 3));
+    assert_eq!(structure_problem(db.conn(), migrations()).unwrap(), None);
     assert_eq!(
         db.conn()
             .query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
@@ -208,7 +234,7 @@ fn v1_do_ts_migra_para_o_mesmo_retrato() {
     let path = dir.copy_fixture("named/v1-com-etiquetas.grao", "grao.db");
     let db = Db::open(&path).unwrap();
     assert_eq!(int(&db, "PRAGMA user_version"), 1);
-    assert_eq!(migrate(&db, migrations()).unwrap(), (1, 2));
+    assert_eq!(migrate(&db, migrations()).unwrap(), (1, 3));
     assert_dump_eq(
         &dump(db.conn(), false).unwrap(),
         &named_dump("v1-com-etiquetas.migrated.dump.json"),
@@ -286,14 +312,15 @@ fn migracao_que_falha_em_memoria_desfaz_a_tabela_e_o_carimbo() {
     let list = [
         migrations()[0],
         migrations()[1],
+        migrations()[2],
         Migration {
-            version: 3,
+            version: 4,
             up: bad,
         },
     ];
     let err = migrate(&db, &list).unwrap_err();
-    assert_eq!(err.to_string(), "Falha na migração 3: quebrou");
-    assert_eq!(int(&db, "PRAGMA user_version"), 2);
+    assert_eq!(err.to_string(), "Falha na migração 4: quebrou");
+    assert_eq!(int(&db, "PRAGMA user_version"), 3);
     assert_eq!(
         int(&db, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'x'"),
         0
@@ -316,7 +343,7 @@ fn migracao_que_falha_em_memoria_desfaz_a_tabela_e_o_carimbo() {
 #[test]
 fn banco_do_cf61eab_tem_a_estrutura_mas_nao_o_texto() {
     let c = read_only(&conformance_dir().join("files/named/v2-dev-cf61eab.grao"));
-    assert_eq!(structure_problem(&c, migrations()).unwrap(), None);
+    assert_eq!(structure_problem(&c, v2()).unwrap(), None);
     let problem = schema_problem(&c).unwrap().expect("o texto difere");
     assert!(problem.starts_with("faltando ou diferente: "), "{problem}");
     assert!(problem.contains("; a mais ou diferente: "), "{problem}");
@@ -372,13 +399,18 @@ fn lista_de_migracoes_invalida() {
 fn banco_mais_novo_e_banco_alheio_sao_recusados_sem_escrever() {
     let dir = TempDir::new("recusa");
     let path = wal_copy(&dir, "v3-do-futuro.grao");
+    // Gravado quando o app estava na v2: a versão depois da de hoje é a 4.
+    Db::open(&path)
+        .unwrap()
+        .exec("PRAGMA user_version = 4")
+        .unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let db = Db::open(&path).unwrap();
     let err = migrate(&db, migrations()).unwrap_err();
-    assert!(matches!(err, MigrateError::Newer(3)), "{err:?}");
+    assert!(matches!(err, MigrateError::Newer(4)), "{err:?}");
     assert_eq!(
         err.to_string(),
-        "Banco na versão 3, mais nova que a deste app"
+        "Banco na versão 4, mais nova que a deste app"
     );
     db.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);

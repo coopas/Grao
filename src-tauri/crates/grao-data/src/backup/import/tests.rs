@@ -9,6 +9,7 @@
 use super::*;
 use crate::backup::export::export_backup;
 use crate::ipc::envelope::failure;
+use crate::shared::backup::InspectResult;
 use crate::startup::tests::{at, names, seed, Scratch};
 use serde_json::json;
 
@@ -548,4 +549,235 @@ fn importar_com_wal_pendente_no_banco_vivo_no_unix() {
             .any(|n| n.starts_with("anterior-") && n.ends_with(".db-wal")),
         "{left:?}"
     );
+}
+
+// ---- As tabelas da migração 3 ----------------------------------------------------------------------------------
+
+/// Uma linha em cada tabela da migração 3 (pessoa, de quem é um lançamento e uma conta fixa, dia útil, orçamento,
+/// meta e rendimento lançado), sobre o banco de [`seed`].
+const V3_ROWS: &str = "
+  INSERT INTO people (id, name) VALUES (7, 'Ana');
+  INSERT INTO transaction_people (transaction_id, person_id) VALUES (1, 7);
+  INSERT INTO recurrences (id, kind, account_id, category_id, description, unit, every, start_date)
+    VALUES (4, 'despesa', 1, 1, 'Aluguel', 'mes', 1, '2026-12-07');
+  INSERT INTO recurrence_amounts (recurrence_id, from_date, amount_cents) VALUES (4, '2026-12-07', 150000);
+  INSERT INTO recurrence_people (recurrence_id, person_id) VALUES (4, 7);
+  INSERT INTO recurrence_rules (recurrence_id, business_day) VALUES (4, 5);
+  INSERT INTO category_budgets (category_id, limit_cents) VALUES (1, 80000);
+  INSERT INTO account_plans (account_id, goal_cents, goal_date, goal_art, yield_bp, reserve)
+    VALUES (1, 1000000, '2027-12-31', 'metas/viagem', 85, 1);
+  INSERT INTO account_yields (account_id, month, transaction_id) VALUES (1, '2026-12', 2);
+";
+
+/// As tabelas da migração 3, como o retrato as mostra.
+fn v3_tables(path: &Path) -> serde_json::Value {
+    let db = Db::open(path).unwrap();
+    let d = crate::db::dump::dump(db.conn(), false).unwrap();
+    db.close().unwrap();
+    let names = [
+        "account_plans",
+        "account_yields",
+        "category_budgets",
+        "people",
+        "recurrence_people",
+        "recurrence_rules",
+        "transaction_people",
+    ];
+    json!(names.map(|n| d["tables"][n].clone()))
+}
+
+#[test]
+fn backup_da_v3_leva_as_tabelas_novas_e_volta_igual() {
+    let s = Scratch::new("v3-ida-e-volta");
+    let source = s.join("origem.db");
+    seed(&source);
+    let db = Db::open(&source).unwrap();
+    db.exec(V3_ROWS).unwrap();
+    let file = s.join("v3.grao");
+    export_backup(&db, &file, &at(NOW)).unwrap();
+    db.close().unwrap();
+    match crate::backup::inspect::inspect_backup(&file) {
+        InspectResult::Ok(info) => assert_eq!(info.schema_version, 3),
+        other => panic!("{other:?}"),
+    }
+    let live = s.join("grao.db");
+    seed(&live);
+    import_backup(&live, &file, &s.join("backups"), &at(NOW)).unwrap();
+    assert_eq!(v3_tables(&live), v3_tables(&source));
+    assert_eq!(
+        v3_tables(&live)[3]["rows"],
+        json!([[7, "Ana"]]),
+        "a pessoa veio com o mesmo id"
+    );
+}
+
+#[test]
+fn backup_da_v2_importa_com_as_tabelas_novas_vazias() {
+    let s = Scratch::new("v2-sem-tabelas-novas");
+    let old = s.join("v2.db");
+    {
+        let db = Db::open(&old).unwrap();
+        crate::db::migrate::migrate(&db, &crate::db::migrate::migrations()[..2]).unwrap();
+        db.exec("INSERT INTO accounts (name, type, initial_balance_cents) VALUES ('Conta', 'corrente', 100)")
+            .unwrap();
+        db.close().unwrap();
+    }
+    let file = s.join("v2.grao");
+    let db = Db::open(&old).unwrap();
+    export_backup(&db, &file, &at(NOW)).unwrap();
+    db.close().unwrap();
+    let live = s.join("grao.db");
+    seed(&live);
+    import_backup(&live, &file, &s.join("backups"), &at(NOW)).unwrap();
+    let db = Db::open(&live).unwrap();
+    let version: i64 = db
+        .conn()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    let accounts: i64 = db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))
+        .unwrap();
+    db.close().unwrap();
+    assert_eq!((version, accounts), (3, 1));
+    for t in v3_tables(&live).as_array().unwrap() {
+        assert_eq!(t["rows"], json!([]));
+    }
+}
+
+#[test]
+fn backup_de_uma_versao_depois_da_3_e_recusado_sem_mudar_nada() {
+    let s = Scratch::new("v4");
+    let source = s.join("origem.db");
+    seed(&source);
+    let file = s.join("v4.grao");
+    let db = Db::open(&source).unwrap();
+    export_backup(&db, &file, &at(NOW)).unwrap();
+    db.close().unwrap();
+    {
+        let c = rusqlite::Connection::open(&file).unwrap();
+        c.execute_batch("PRAGMA user_version = 4").unwrap();
+    }
+    assert_eq!(
+        crate::backup::inspect::inspect_backup(&file),
+        InspectResult::Refused(crate::shared::backup::InspectReason::VersaoMaisNova)
+    );
+    let live = s.join("grao.db");
+    seed(&live);
+    let before = fs::read(&live).unwrap();
+    let e = import_backup(&live, &file, &s.join("backups"), &at(NOW)).unwrap_err();
+    assert_eq!(
+        envelope(&e)["codes"],
+        json!(["versao-mais-nova"]),
+        "{}",
+        envelope(&e)
+    );
+    assert_eq!(fs::read(&live).unwrap(), before);
+}
+
+#[test]
+fn valor_fora_do_tipo_nas_tabelas_novas_e_recusado_nomeando_a_tabela() {
+    // (tabela, coluna, valor SQL, palavra da frase). O valor entra por cima das CHECKs (arquivo mexido de fora): o
+    // `integrity_check` só aponta regra, a conferência deixa passar e a cópia das linhas recusa pelo tipo.
+    let cases = [
+        ("people", "name", "X'00'", "pessoas"),
+        (
+            "transaction_people",
+            "person_id",
+            "'x'",
+            "pessoas dos lançamentos",
+        ),
+        (
+            "recurrence_people",
+            "person_id",
+            "1.5",
+            "pessoas das contas fixas",
+        ),
+        (
+            "recurrence_rules",
+            "business_day",
+            "'cinco'",
+            "dias úteis das contas fixas",
+        ),
+        ("category_budgets", "limit_cents", "0", "orçamentos"),
+        (
+            "category_budgets",
+            "limit_cents",
+            "100000000000",
+            "orçamentos",
+        ),
+        ("account_plans", "goal_cents", "'x'", "metas das contas"),
+        (
+            "account_plans",
+            "goal_date",
+            "'2026-02-30'",
+            "metas das contas",
+        ),
+        ("account_plans", "goal_art", "X'00'", "metas das contas"),
+        ("account_plans", "yield_bp", "1.5", "metas das contas"),
+        ("account_plans", "reserve", "'sim'", "metas das contas"),
+        (
+            "account_yields",
+            "month",
+            "'2026-13'",
+            "rendimentos lançados",
+        ),
+        (
+            "account_yields",
+            "transaction_id",
+            "'x'",
+            "rendimentos lançados",
+        ),
+    ];
+    for (i, (table, column, value, word)) in cases.iter().enumerate() {
+        let s = Scratch::new(&format!("v3-sonda-{i}"));
+        let source = s.join("origem.db");
+        seed(&source);
+        let file = s.join("sonda.grao");
+        let db = Db::open(&source).unwrap();
+        db.exec(V3_ROWS).unwrap();
+        export_backup(&db, &file, &at(NOW)).unwrap();
+        db.close().unwrap();
+        {
+            let c = rusqlite::Connection::open(&file).unwrap();
+            c.execute_batch(&format!(
+                "PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON;
+                 UPDATE {table} SET {column} = {value};
+                 PRAGMA ignore_check_constraints = OFF;"
+            ))
+            .unwrap();
+        }
+        let live = s.join("grao.db");
+        seed(&live);
+        let before = fs::read(&live).unwrap();
+        let e = import_backup(&live, &file, &s.join("backups"), &at(NOW)).unwrap_err();
+        assert_eq!(
+            envelope(&e),
+            json!({"ok": false, "error": format!("Este backup tem dados que o Grão não consegue ler ({word}). Os seus dados atuais não foram alterados."), "codes": ["dados-ilegiveis"]}),
+            "{table}.{column} = {value}"
+        );
+        assert_eq!(fs::read(&live).unwrap(), before, "{table}.{column}");
+    }
+}
+
+#[test]
+fn vinculo_quebrado_nas_tabelas_novas_e_recusado() {
+    // Uma pessoa de lançamento que não existe: a conferência das chaves estrangeiras recusa.
+    let s = Scratch::new("v3-fk");
+    let source = s.join("origem.db");
+    seed(&source);
+    let file = s.join("fk.grao");
+    let db = Db::open(&source).unwrap();
+    db.exec(V3_ROWS).unwrap();
+    export_backup(&db, &file, &at(NOW)).unwrap();
+    db.close().unwrap();
+    {
+        let c = rusqlite::Connection::open(&file).unwrap();
+        c.execute_batch("PRAGMA foreign_keys = OFF; UPDATE transaction_people SET person_id = 99;")
+            .unwrap();
+    }
+    let live = s.join("grao.db");
+    seed(&live);
+    let e = import_backup(&live, &file, &s.join("backups"), &at(NOW)).unwrap_err();
+    assert_eq!(envelope(&e)["codes"], json!(["dados-ilegiveis"]));
 }

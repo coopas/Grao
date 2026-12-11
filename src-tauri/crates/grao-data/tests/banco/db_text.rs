@@ -8,7 +8,7 @@
 use grao_data::db::connection::{error_message, node_defaults, Db};
 use grao_data::db::dump::dump;
 use grao_data::db::migrate::{migrate, migrations, MigrateError, Migration};
-use grao_data::db::schema::{schema_problem, structure_problem};
+use grao_data::db::schema::{schema_problem_for, structure_problem};
 use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -108,15 +108,16 @@ fn byte_invalido_no_texto_do_esquema_abre_como_no_ts() {
     let path = build(&dir, None, marker, marker.len());
     let db = Db::open(&path).unwrap();
     // TS: `structureProblem` → null (o arquivo abre); `schemaProblem` → a diferença de texto; `migrate` → 2 a 2.
-    assert_eq!(structure_problem(db.conn(), migrations()).unwrap(), None);
+    let v2 = &migrations()[..2];
+    assert_eq!(structure_problem(db.conn(), v2).unwrap(), None);
     let invoices = "table invoices on invoices: CREATE TABLE invoices(id INTEGER PRIMARY KEY,card_id INTEGER NOT NULL REFERENCES cards(id),close_month TEXT NOT NULL CHECK(length(cl";
     assert_eq!(
-        schema_problem(db.conn()).unwrap().as_deref(),
+        schema_problem_for(db.conn(), v2).unwrap().as_deref(),
         Some(
             format!("faltando ou diferente: {invoices}; a mais ou diferente: {invoices}").as_str()
         )
     );
-    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 2));
+    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 3));
     // O texto lido tem o U+FFFD no lugar do byte.
     let sql: String = db
         .conn()
@@ -254,21 +255,22 @@ fn migracao_que_falha_no_ultimo_passo_nao_deixa_o_carimbo() {
     let list = [
         migrations()[0],
         migrations()[1],
+        migrations()[2],
         Migration {
-            version: 3,
+            version: 4,
             up: falha_no_commit,
         },
     ];
     let err = migrate(&db, &list).unwrap_err();
     assert!(
-        matches!(err, MigrateError::Failed { version: 3, .. }),
+        matches!(err, MigrateError::Failed { version: 4, .. }),
         "{err:?}"
     );
     assert_eq!(
         err.to_string(),
-        "Falha na migração 3: FOREIGN KEY constraint failed"
+        "Falha na migração 4: FOREIGN KEY constraint failed"
     );
-    assert_eq!(int(db.conn(), "PRAGMA user_version"), 2);
+    assert_eq!(int(db.conn(), "PRAGMA user_version"), 3);
     assert_eq!(
         int(
             db.conn(),
@@ -300,7 +302,8 @@ fn v1_para_v2_e_um_commit_so_com_dados_e_carimbo() {
     let path = dir.copy("v1-com-etiquetas.grao");
     Db::open(&path).unwrap().close().unwrap(); // passa a WAL, como o app deixa
     let db = Db::open(&path).unwrap();
-    assert_eq!(migrate(&db, migrations()).unwrap(), (1, 2));
+    // Só a passagem da v1 para a v2 (cada migração é um commit).
+    assert_eq!(migrate(&db, &migrations()[..2]).unwrap(), (1, 2));
     let wal = std::fs::read(format!("{}-wal", path.display())).unwrap();
     assert_eq!(
         wal_commits(&wal),

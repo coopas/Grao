@@ -267,9 +267,25 @@ fn probe_open(live: &Path, list: &[Migration], missing_ok: bool, latest: i64) ->
         )));
     }
     // Já na versão do app: a estrutura (não o texto, que nunca deixa a pessoa de fora) é conferida aqui, antes de
-    // abrir do jeito normal (que liga o WAL).
+    // abrir do jeito normal (que liga o WAL). Numa versão anterior a partir da 2 (a que o 0.2 e o 0.3 conferiam), a
+    // estrutura é a dessa versão, conferida também antes da cópia e da migração: um arquivo de outra forma não
+    // ganha cópia nem tabela nova e sai como entrou. A v1 segue sem essa conferência (o 0.2 migrava e conferia
+    // depois; as versões de desenvolvimento da v1 tinham outras formas).
     if version == latest {
         if let Some(problem) = structure_problem(&raw, list).map_err(from_migrate)? {
+            crate::report!("abertura: o banco não tem a forma do Grão: {problem}");
+            return Ok(Probe::Failed(fail(
+                RecoveryReason::Corrompido,
+                DETAIL.wrong_shape,
+            )));
+        }
+    } else if version >= 2 {
+        let earlier: Vec<Migration> = list
+            .iter()
+            .filter(|m| i64::from(m.version) <= version)
+            .copied()
+            .collect();
+        if let Some(problem) = structure_problem(&raw, &earlier).map_err(from_migrate)? {
             crate::report!("abertura: o banco não tem a forma do Grão: {problem}");
             return Ok(Probe::Failed(fail(
                 RecoveryReason::Corrompido,

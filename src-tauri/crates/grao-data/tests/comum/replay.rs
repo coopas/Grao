@@ -144,7 +144,7 @@ pub fn thread_clock_during<T>(now: &str, f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// O banco de partida do replay: `:memory:` migrado (32 categorias, `user_version` 2, carimbo do Grão) com o
+/// O banco de partida do replay: `:memory:` migrado (32 categorias, `user_version` 3, carimbo do Grão) com o
 /// `current_timestamp` do relógio devolvido.
 pub fn fresh_db() -> (Db, SqlClock) {
     let db = Db::open_memory().expect("abrir :memory:");
@@ -166,9 +166,113 @@ pub fn steps(t: &Value) -> &Vec<Value> {
     t["steps"].as_array().expect("roteiro sem steps")
 }
 
+/// As tabelas que a migração 3 criou (fora das fixtures, que são da v2).
+pub const V3_TABLES: [&str; 7] = [
+    "account_plans",
+    "account_yields",
+    "category_budgets",
+    "people",
+    "recurrence_people",
+    "recurrence_rules",
+    "transaction_people",
+];
+
+/// O retrato de um banco da v3 visto como o da v2 que as fixtures congeladas gravaram: as fixtures (de antes da
+/// migração 3) dizem `userVersion` 2 e não têm as tabelas novas. Quando o esperado é da v2 e o obtido é da v3, as
+/// tabelas novas saem do retrato obtido SE estiverem vazias (um roteiro da v2 nunca grava nelas; uma linha ali
+/// continua aparecendo como diferença) e a versão volta a 2. As tabelas antigas são comparadas como estão.
+pub fn as_v2(got: &Value, expected: &Value) -> Value {
+    if expected["userVersion"] != serde_json::json!(2) || got["userVersion"] != serde_json::json!(3)
+    {
+        return got.clone();
+    }
+    let mut out = got.clone();
+    out["userVersion"] = serde_json::json!(2);
+    if let Some(tables) = out["tables"].as_object_mut() {
+        for name in V3_TABLES {
+            let empty = tables
+                .get(name)
+                .is_some_and(|t| t["rows"].as_array().is_some_and(|r| r.is_empty()));
+            if empty {
+                tables.remove(name);
+            }
+        }
+    }
+    out
+}
+
+/// A versão do esquema do app quando as fixtures foram gravadas (o 0.2). Ver "Depois da migração 3" em
+/// `conformance/README.md`.
+pub const RECORDED_VERSION: i64 = 2;
+
+/// Um arquivo das fixtures carimbado com uma versão depois da gravada (os "de uma versão mais nova", como
+/// `named/v3-do-futuro.grao`) continua sendo de uma versão mais nova que a do app de hoje: a cópia feita para o teste
+/// ganha a diferença no `user_version` (3 vira `SCHEMA_VERSION` + 1). Mexe só no cabeçalho do arquivo (bytes 60 a
+/// 63), sem abrir o banco; os arquivos assim não têm `-wal`.
+pub fn restamp_future(path: &Path) {
+    use grao_data::db::migrate::SCHEMA_VERSION;
+    let Ok(mut bytes) = std::fs::read(path) else {
+        return;
+    };
+    if bytes.len() < 100 || &bytes[..16] != b"SQLite format 3\0" {
+        return;
+    }
+    let version = i64::from(i32::from_be_bytes([
+        bytes[60], bytes[61], bytes[62], bytes[63],
+    ]));
+    if version <= RECORDED_VERSION {
+        return;
+    }
+    let bumped = version + i64::from(SCHEMA_VERSION) - RECORDED_VERSION;
+    let bumped = i32::try_from(bumped).expect("versão no cabeçalho");
+    bytes[60..64].copy_from_slice(&bumped.to_be_bytes());
+    std::fs::write(path, bytes).expect("recarimbar a cópia");
+}
+
+/// O resultado de um canal (ou de uma conferência) visto pela régua da gravação: a versão de hoje
+/// (`schemaVersion` = `SCHEMA_VERSION`, de uma cópia ou de um backup feito agora) vale como a gravada, e as cópias
+/// `pre-migracao-v2-…` (que só a passagem da v2 para a v3 faz, ao abrir uma pasta da v2) saem das listas.
+pub fn as_recorded(v: &Value) -> Value {
+    use grao_data::db::migrate::SCHEMA_VERSION;
+    let premigration_v2 = |x: &Value| {
+        let text = match x {
+            Value::String(s) => Some(s.as_str()),
+            Value::Object(o) => o.get("path").and_then(Value::as_str),
+            _ => None,
+        };
+        text.is_some_and(|t| {
+            t.rsplit(['/', '\\'])
+                .next()
+                .is_some_and(|name| name.starts_with("pre-migracao-v2-"))
+        })
+    };
+    match v {
+        Value::Array(list) => Value::Array(
+            list.iter()
+                .filter(|x| !premigration_v2(x))
+                .map(as_recorded)
+                .collect(),
+        ),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, x)| {
+                    if k == "schemaVersion" && x == &serde_json::json!(SCHEMA_VERSION) {
+                        (k.clone(), serde_json::json!(RECORDED_VERSION))
+                    } else {
+                        (k.clone(), as_recorded(x))
+                    }
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 /// Compara dois retratos pela regra do README (igualdade de JSON, `1 == 1.0`). Na falha, mostra a primeira
-/// tabela e a primeira linha que diferem, não o retrato inteiro.
+/// tabela e a primeira linha que diferem, não o retrato inteiro. Um retrato da v3 é comparado com um esperado da
+/// v2 por [`as_v2`].
 pub fn assert_dump_eq(got: &Value, expected: &Value, context: &str) {
+    let got = &as_v2(got, expected);
     if json_eq(got, expected) {
         return;
     }
@@ -212,6 +316,7 @@ pub fn assert_dump_eq(got: &Value, expected: &Value, context: &str) {
 /// A primeira diferença entre dois retratos (pela regra do README), em uma linha; `None` se são iguais. Para quem
 /// junta divergências em vez de parar na primeira (o executor dos roteiros).
 pub fn dump_difference(got: &Value, expected: &Value) -> Option<String> {
+    let got = &as_v2(got, expected);
     if json_eq(got, expected) {
         return None;
     }
