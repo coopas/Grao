@@ -354,7 +354,7 @@
     margin: 0 var(--s-1);
   }
 
-  .where {
+  .meta > .where {
     display: inline-flex;
     vertical-align: bottom;
   }
@@ -372,7 +372,7 @@
 
   /* O que ela cobra neste mês quebra embaixo do valor, sem empurrar o nome. */
   .end {
-    max-width: 8.5rem;
+    max-width: 6.5rem;
   }
 
   .month {
