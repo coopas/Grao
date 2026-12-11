@@ -142,3 +142,39 @@ export function reserveCoverage(reserveCents: number, monthlyExpenses: number[])
 export function formatTenths(tenths: number): string {
   return tenths % 10 === 0 ? String(tenths / 10) : `${Math.floor(tenths / 10)},${tenths % 10}`
 }
+
+// ---- Previsto para o fim do mês ----
+
+/** As parcelas do previsto: o saldo de hoje das contas, mais o que entra, menos o que sai até o fim do mês. */
+export interface MonthEndForecast {
+  accountsCents: number
+  toReceiveCents: number
+  toPayCents: number
+  /** O resultado: abaixo de zero, faltam. */
+  resultCents: number
+  /** O que as pessoas devem até o fim do mês (só o que é dívida, sem os créditos). */
+  peopleCents: number
+  /** O resultado se as pessoas pagarem o que devem até o fim do mês. */
+  withPeopleCents: number
+}
+
+/**
+ * Previsto para o fim do mês: o saldo de hoje das contas (`accountsCents` do painel) + a receber até o fim do mês −
+ * a pagar até o fim do mês (os números de "a pagar" e "a receber" do Início, `monthFigures`); e, à parte, o que as
+ * pessoas devem até o fim do mês (`owedCents` de cada uma, só os positivos).
+ */
+export function monthEndForecast(
+  d: { accountsCents: number; monthToReceiveCents: number; monthToPayCents: number },
+  peopleOwed: number[] = []
+): MonthEndForecast {
+  const resultCents = d.accountsCents + d.monthToReceiveCents - d.monthToPayCents
+  const peopleCents = peopleOwed.reduce((sum, c) => sum + Math.max(0, c), 0)
+  return {
+    accountsCents: d.accountsCents,
+    toReceiveCents: d.monthToReceiveCents,
+    toPayCents: d.monthToPayCents,
+    resultCents,
+    peopleCents,
+    withPeopleCents: resultCents + peopleCents
+  }
+}

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Category } from '../../../src/shared/types'
 import {
-  budgetLines, budgetTotals, formatPercentBp, formatTenths, goalProgress, monthsUntil, parsePercentBp, reserveCoverage, savingsProgress, yieldCents
+  budgetLines, budgetTotals, formatPercentBp, monthEndForecast, formatTenths, goalProgress, monthsUntil, parsePercentBp, reserveCoverage, savingsProgress, yieldCents
 } from '../../../src/core/planning'
 
 const cat = (id: number, name: string, over: Partial<Category> = {}): Category => ({
@@ -133,5 +133,15 @@ describe('meta de economia e reserva', () => {
     expect(formatTenths(42)).toBe('4,2')
     expect(formatTenths(40)).toBe('4')
     expect(formatTenths(5)).toBe('0,5')
+  })
+})
+
+describe('previsto para o fim do mês', () => {
+  test('saldo de hoje + a receber − a pagar; as pessoas à parte, só o que devem', () => {
+    expect(monthEndForecast({ accountsCents: 300_000, monthToReceiveCents: 50_000, monthToPayCents: 120_000 }, [10_000, -2_000, 0])).toEqual({
+      accountsCents: 300_000, toReceiveCents: 50_000, toPayCents: 120_000, resultCents: 230_000, peopleCents: 10_000, withPeopleCents: 240_000
+    })
+    // Faltam: o resultado abaixo de zero.
+    expect(monthEndForecast({ accountsCents: 10_000, monthToReceiveCents: 0, monthToPayCents: 25_000 }).resultCents).toBe(-15_000)
   })
 })

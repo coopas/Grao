@@ -10,6 +10,7 @@ import { totalBalance } from '../../../src/core/balances'
 
 const api = vi.hoisted(() => ({
   budgets: { list: vi.fn() },
+  people: { summary: vi.fn() },
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
@@ -177,6 +178,7 @@ beforeEach(() => {
   closeCard()
   clearBillFocus()
   api.budgets.list.mockReset().mockResolvedValue([])
+  api.people.summary.mockReset().mockResolvedValue([])
   api.accounts.list.mockReset().mockResolvedValue([{ ...nubank, balanceCents: 100000 }])
   api.categories.list.mockReset().mockResolvedValue(categories)
   api.dashboard.get.mockReset().mockResolvedValue(dashboard())
@@ -773,4 +775,28 @@ test('sem nenhum limite, nada de orçamento no Início', async () => {
   renderInicio()
   await block('Saldo total')
   expect(screen.queryByRole('heading', { name: 'Orçamento do mês' })).toBeNull()
+})
+
+test('previsto para o fim do mês: saldo de hoje + a receber − a pagar, com a conta aberta ao tocar', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ accountsCents: 300_000, monthToReceiveCents: 50_000, monthToPayCents: 120_000 }))
+  renderInicio()
+  const el = await block('Previsto para o fim do mês')
+  const figure = within(el).getByRole('button', { name: /Sobram R\$\s2\.300,00/ })
+  expect(figure).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(figure)
+  expect(within(el).getByText('Saldo de hoje nas contas').nextSibling).toHaveTextContent('R$ 3.000,00')
+  expect(within(el).getByText('+ A receber até o fim do mês').nextSibling).toHaveTextContent('R$ 500,00')
+  expect(within(el).getByText('− A pagar até o fim do mês').nextSibling).toHaveTextContent('R$ 1.200,00')
+})
+
+test('previsto: faltam, e o que as pessoas devem à parte', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ accountsCents: 10_000, monthToReceiveCents: 0, monthToPayCents: 25_000 }))
+  api.people.summary.mockResolvedValue([
+    { personId: 1, name: 'Ana', monthCents: 0, owedCents: 20_000, laterCents: 0, totalCents: 20_000, paidMonthCents: 0 }
+  ])
+  renderInicio()
+  const el = await block('Previsto para o fim do mês')
+  expect(within(el).getByRole('button', { name: /Faltam R\$\s150,00/ })).toBeInTheDocument()
+  expect(await within(el).findByText(/Se as pessoas pagarem o que devem \(R\$ 200,00\): sobram r\$ 50,00/)).toBeInTheDocument()
+  expect(api.people.summary).toHaveBeenCalledWith('2026-12')
 })
