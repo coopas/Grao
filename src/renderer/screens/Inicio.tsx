@@ -10,6 +10,7 @@ import { callApi, grao } from '../api'
 import { cardArt } from '../features/card-form/cardArt'
 import { BudgetBlock } from '../features/home/BudgetBlock'
 import { CardsOwed } from '../features/home/CardsOwed'
+import { EvolutionBlock } from '../features/home/EvolutionBlock'
 import { ForecastBlock } from '../features/home/ForecastBlock'
 import { blockState, HomeBlock, MoreLink, type BlockState } from '../features/home/HomeBlock'
 import { MonthBlock } from '../features/home/MonthBlock'
@@ -353,6 +354,7 @@ export function Inicio() {
           <div className={styles.extras}>
             <ForecastBlock data={data} state={dashQuiet} />
             <BudgetBlock />
+            <EvolutionBlock />
           </div>
         </div>
       )}

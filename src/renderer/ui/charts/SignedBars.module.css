@@ -1,0 +1,39 @@
+.figure {
+  margin: 0;
+}
+
+.plot {
+  width: 100%;
+}
+
+.svg {
+  display: block;
+  overflow: visible;
+}
+
+.zero {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.up {
+  fill: var(--positive);
+}
+
+.down {
+  fill: var(--negative);
+}
+
+.value {
+  font-size: var(--fs-tiny);
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.labels {
+  display: grid;
+  margin-top: var(--s-1);
+  text-align: center;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}

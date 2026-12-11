@@ -11,6 +11,7 @@ import { totalBalance } from '../../../src/core/balances'
 const api = vi.hoisted(() => ({
   budgets: { list: vi.fn() },
   people: { summary: vi.fn() },
+  planning: { months: vi.fn() },
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
@@ -179,6 +180,7 @@ beforeEach(() => {
   clearBillFocus()
   api.budgets.list.mockReset().mockResolvedValue([])
   api.people.summary.mockReset().mockResolvedValue([])
+  api.planning.months.mockReset().mockResolvedValue([])
   api.accounts.list.mockReset().mockResolvedValue([{ ...nubank, balanceCents: 100000 }])
   api.categories.list.mockReset().mockResolvedValue(categories)
   api.dashboard.get.mockReset().mockResolvedValue(dashboard())
@@ -799,4 +801,24 @@ test('previsto: faltam, e o que as pessoas devem à parte', async () => {
   expect(within(el).getByRole('button', { name: /Faltam R\$\s150,00/ })).toBeInTheDocument()
   expect(await within(el).findByText(/Se as pessoas pagarem o que devem \(R\$ 200,00\): sobram r\$ 50,00/)).toBeInTheDocument()
   expect(api.people.summary).toHaveBeenCalledWith('2026-12')
+})
+
+test('evolução: a sobra de cada um dos últimos 6 meses, positiva e negativa', async () => {
+  api.planning.months.mockResolvedValue([
+    { month: '2026-07', incomeCents: 500_000, expenseCents: 400_000 },
+    { month: '2026-08', incomeCents: 500_000, expenseCents: 550_000 },
+    { month: '2026-09', incomeCents: 0, expenseCents: 0 },
+    { month: '2026-10', incomeCents: 500_000, expenseCents: 300_000 },
+    { month: '2026-11', incomeCents: 500_000, expenseCents: 500_000 },
+    { month: '2026-12', incomeCents: 100_000, expenseCents: 150_000 }
+  ])
+  renderInicio()
+  const el = await block('Evolução')
+  expect(api.planning.months).toHaveBeenCalledWith('2026-12', 6)
+  const rows = within(el).getAllByRole('row')
+  expect(rows.map((r) => r.textContent?.replace(/\s/g, ' '))).toEqual([
+    'julR$ 1.000,00', 'ago− R$ 500,00', 'setR$ 0,00', 'outR$ 2.000,00', 'novR$ 0,00', 'dez− R$ 500,00'
+  ])
+  expect(el.querySelectorAll('[data-sign="-1"]')).toHaveLength(2)
+  expect(within(el).getByText('Nos 6 meses, sobraram R$ 2.000,00.')).toBeInTheDocument()
 })
