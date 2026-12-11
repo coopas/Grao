@@ -78,5 +78,6 @@
   "goals.set": "grao:goals.set",
   "goals.yields": "grao:goals.yields",
   "goals.launchYield": "grao:goals.launchYield",
-  "planning.months": "grao:planning.months"
+  "planning.months": "grao:planning.months",
+  "cards.installments": "grao:cards.installments"
 }

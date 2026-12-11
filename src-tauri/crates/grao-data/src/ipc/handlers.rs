@@ -35,13 +35,13 @@ use crate::repo::transactions::{
 use crate::repo::{AppError, Res};
 use crate::views::{
     calendar, card_invoices_with_people, card_payment_preview, card_summaries, dashboard,
-    invoice_options, month_flows, recurrence_summaries,
+    installments_in_progress, invoice_options, month_flows, recurrence_summaries,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
 
 /// Os canais simples (`plain` em `buildHandlers`): rejeitam a promessa em vez de devolver envelope.
-pub const PLAIN_CHANNELS: [&str; 18] = [
+pub const PLAIN_CHANNELS: [&str; 19] = [
     "grao:accounts.list",
     "grao:categories.list",
     "grao:transactions.list",
@@ -60,13 +60,14 @@ pub const PLAIN_CHANNELS: [&str; 18] = [
     "grao:goals.list",
     "grao:goals.yields",
     "grao:planning.months",
+    "grao:cards.installments",
 ];
 
 /// Quantos dos [`DATA_CHANNELS`] são os do TS (os primeiros); os que vêm depois não têm roteiro gravado.
 pub const TS_DATA_CHANNELS: usize = 46;
 
 /// Todos os canais de dados, na ordem de `buildHandlers` (os novos no fim).
-pub const DATA_CHANNELS: [&str; 59] = [
+pub const DATA_CHANNELS: [&str; 60] = [
     "grao:accounts.list",
     "grao:accounts.create",
     "grao:accounts.update",
@@ -126,6 +127,7 @@ pub const DATA_CHANNELS: [&str; 59] = [
     "grao:goals.yields",
     "grao:goals.launchYield",
     "grao:planning.months",
+    "grao:cards.installments",
 ];
 
 /// Um canal de `buildHandlers`. `db` `None` = manutenção: todo canal recusa antes de conferir os argumentos
@@ -448,6 +450,7 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
             let count = guard::month_count(a(1))?;
             to_json(month_flows(fresh(db, today), &end, count)?)
         }
+        "grao:cards.installments" => to_json(installments_in_progress(db, today)?),
         other => Err(AppError::Internal(format!("canal sem handler: {other}"))),
     }
 }

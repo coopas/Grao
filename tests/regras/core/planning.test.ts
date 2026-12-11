@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Category } from '../../../src/shared/types'
 import {
-  budgetLines, budgetTotals, formatPercentBp, monthEndForecast, formatTenths, goalProgress, monthsUntil, parsePercentBp, reserveCoverage, savingsProgress, yieldCents
+  budgetLines, budgetTotals, formatPercentBp, installmentTotals, monthEndForecast, formatTenths, goalProgress, monthsUntil, parsePercentBp, reserveCoverage, savingsProgress, yieldCents
 } from '../../../src/core/planning'
 
 const cat = (id: number, name: string, over: Partial<Category> = {}): Category => ({
@@ -144,4 +144,12 @@ describe('previsto para o fim do mês', () => {
     // Faltam: o resultado abaixo de zero.
     expect(monthEndForecast({ accountsCents: 10_000, monthToReceiveCents: 0, monthToPayCents: 25_000 }).resultCents).toBe(-15_000)
   })
+})
+
+test('parcelamentos: o total que falta e quanto somam por mês', () => {
+  expect(installmentTotals([
+    { remainingCents: 60_006, installmentCents: 10_001, current: 4 },
+    { remainingCents: 60_000, installmentCents: 10_000, current: 0 }
+  ])).toEqual({ remainingCents: 120_006, monthlyCents: 20_001 })
+  expect(installmentTotals([])).toEqual({ remainingCents: 0, monthlyCents: 0 })
 })

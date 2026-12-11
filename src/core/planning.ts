@@ -178,3 +178,15 @@ export function monthEndForecast(
     withPeopleCents: resultCents + peopleCents
   }
 }
+
+// ---- Parcelamentos em andamento ----
+
+/** O total ainda a pagar em parcelas e quanto as parcelas somam por mês hoje. */
+export function installmentTotals(plans: { remainingCents: number; installmentCents: number; current: number }[]): {
+  remainingCents: number; monthlyCents: number
+} {
+  return plans.reduce(
+    (t, p) => ({ remainingCents: t.remainingCents + p.remainingCents, monthlyCents: t.monthlyCents + p.installmentCents }),
+    { remainingCents: 0, monthlyCents: 0 }
+  )
+}

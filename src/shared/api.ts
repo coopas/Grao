@@ -1,7 +1,7 @@
 import type { ISODate, PeriodKind } from './dates'
 import type {
   Account, AccountPlan, Budget, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Person,
-  MonthFlow, PersonSummary, PersonUsage, PlanPatch, Recurrence,
+  InstallmentPlan, MonthFlow, PersonSummary, PersonUsage, PlanPatch, Recurrence,
   RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind,
   YieldEntry
 } from './types'
@@ -240,6 +240,8 @@ export interface GraoApi {
     previewPayment(cardId: number, cents: number, date: ISODate): Promise<Result<PaymentPreview>>
     /** Pagamento (data até hoje, conta ativa); pode ser parcial, adiantado e repetido. */
     pay(p: PaymentInput): Promise<Result<Transaction>>
+    /** As compras parceladas ainda em andamento, das que terminam antes para as que terminam depois. */
+    installments(): Promise<InstallmentPlan[]>
   }
   recurrences: {
     list(): Promise<RecurrenceSummary[]>

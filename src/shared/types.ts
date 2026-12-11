@@ -186,6 +186,22 @@ export interface AccountPlan {
 export type PlanPatch = Partial<Omit<AccountPlan, 'accountId'>>
 /** O rendimento lançado de uma conta num mês. */
 export interface YieldEntry { accountId: number; month: MonthKey; transactionId: number }
+/** Uma compra parcelada no cartão ainda em andamento (com parcela depois de hoje). */
+export interface InstallmentPlan {
+  group: number; cardId: number
+  /** A primeira parcela que ainda existe (para abrir o lançamento). */
+  firstId: number
+  description: string; categoryId: number | null; personId?: number
+  count: number
+  /** A parcela de hoje: a última com data até hoje (0 se a primeira ainda não chegou). */
+  current: number
+  /** O valor de cada parcela (o da última). */
+  installmentCents: number
+  /** O que falta: as parcelas com data depois de hoje, e quantas são. */
+  remainingCents: number; remainingCount: number
+  /** A data da última parcela e o vencimento da fatura dela. */
+  lastDate: ISODate; lastDueDate: ISODate
+}
 /** As entradas e saídas de um mês (as de "Entradas e saídas" do Início). */
 export interface MonthFlow { month: MonthKey; incomeCents: number; expenseCents: number }
 /** Limite mensal de gasto de uma categoria principal de despesa. */

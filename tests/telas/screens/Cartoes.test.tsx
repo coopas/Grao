@@ -7,7 +7,8 @@ import type { InvoiceView } from '../../../src/shared/types'
 
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
-  cards: { list: vi.fn(), create: vi.fn(), update: vi.fn(), invoices: vi.fn(), choices: vi.fn(), pay: vi.fn() },
+  cards: { list: vi.fn(), create: vi.fn(), update: vi.fn(), invoices: vi.fn(), choices: vi.fn(), pay: vi.fn(), installments: vi.fn() },
+  people: { list: vi.fn(async () => []) },
   categories: { list: vi.fn() },
   transactions: { list: vi.fn() }
 }))
@@ -28,6 +29,7 @@ grao.accounts = api.accounts as unknown as GraoApi['accounts']
 grao.cards = api.cards as unknown as GraoApi['cards']
 grao.categories = api.categories as unknown as GraoApi['categories']
 grao.transactions = api.transactions as unknown as GraoApi['transactions']
+grao.people = api.people as unknown as GraoApi['people']
 
 const nubankConta = { id: 1, name: 'Nubank', type: 'corrente', initialBalanceCents: 100000, archived: false, balanceCents: 100000 }
 
@@ -66,6 +68,7 @@ beforeEach(() => {
   // Hoje é 08/12/2026 (só a data é falsa; os relógios de espera continuam de verdade).
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 11, 8, 12))
+  api.cards.installments.mockReset().mockResolvedValue([])
   queryClient.clear()
   closeCard()
   api.accounts.list.mockReset().mockResolvedValue([nubankConta])
@@ -502,4 +505,32 @@ test('falha no envio leva o foco ao primeiro campo inválido', async () => {
   await userEvent.type(within(drawer).getByLabelText('Vence no dia'), '20')
   await userEvent.click(within(drawer).getByRole('button', { name: 'Criar cartão' }))
   await waitFor(() => expect(within(drawer).getByLabelText('Fecha no dia')).toHaveFocus())
+})
+
+const plan = (over: Record<string, unknown>) => ({
+  group: 1, cardId: 1, firstId: 10, description: 'TV', categoryId: 1, count: 10, current: 4, installmentCents: 10_001,
+  remainingCents: 60_006, remainingCount: 6, lastDate: '2027-06-05', lastDueDate: '2027-07-10', ...over
+})
+
+test('parcelamentos em andamento: parcela de hoje, o que falta, a última e quanto se libera', async () => {
+  api.cards.list.mockResolvedValue([card()])
+  api.cards.installments.mockResolvedValue([
+    plan({}),
+    plan({ group: 2, firstId: 20, description: 'Sofá', count: 6, current: 0, installmentCents: 10_000, remainingCents: 60_000, lastDueDate: '2027-07-10' }),
+    plan({ group: 3, firstId: 30, description: 'Bike', count: 12, current: 2, installmentCents: 5_000, remainingCents: 50_000, lastDueDate: '2027-10-10' })
+  ])
+  renderCartoes()
+  const box = (await screen.findByRole('heading', { name: 'Parcelamentos em andamento' })).closest('section')!
+  expect(within(box).getByText('Falta pagar R$ 1.700,06')).toBeInTheDocument()
+  expect(within(box).getByText(/parcela 4 de 10 · falta R\$ 600,06 · última em julho de 2027/)).toBeInTheDocument()
+  expect(within(box).getByText(/começa a cobrar; 6 parcelas/)).toBeInTheDocument()
+  // TV e Sofá terminam no mesmo mês: liberam juntas.
+  expect(within(box).getByText(/Quando 2 parcelamentos terminarem \(julho de 2027\), você libera R\$ 200,01 por mês\./)).toBeInTheDocument()
+})
+
+test('sem parcelamento em andamento, nada aparece', async () => {
+  api.cards.list.mockResolvedValue([card()])
+  renderCartoes()
+  await screen.findAllByRole('heading')
+  expect(screen.queryByRole('heading', { name: 'Parcelamentos em andamento' })).toBeNull()
 })

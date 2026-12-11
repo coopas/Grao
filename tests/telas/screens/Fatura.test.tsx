@@ -9,7 +9,7 @@ import type { InvoiceView, Transaction } from '../../../src/shared/types'
 const api = vi.hoisted(() => ({
   accounts: { list: vi.fn() },
   categories: { list: vi.fn() },
-  cards: { list: vi.fn(), invoices: vi.fn(), pay: vi.fn(), previewPayment: vi.fn() },
+  cards: { list: vi.fn(), invoices: vi.fn(), pay: vi.fn(), previewPayment: vi.fn(), installments: vi.fn(async () => []) },
   transactions: {
     list: vi.fn(), remove: vi.fn(), restore: vi.fn(), removeGroup: vi.fn(), restoreMany: vi.fn(), move: vi.fn()
   },

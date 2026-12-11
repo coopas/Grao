@@ -42,7 +42,8 @@ export function buildApi(call: Call, events: Events): GraoApi {
       invoices: (cardId) => call('cards.invoices', cardId),
       choices: (cardId, date) => call('cards.choices', cardId, date),
       previewPayment: (cardId, cents, date) => call('cards.previewPayment', cardId, cents, date),
-      pay: (p) => call('cards.pay', p)
+      pay: (p) => call('cards.pay', p),
+      installments: () => call('cards.installments')
     },
     recurrences: {
       list: () => call('recurrences.list'),

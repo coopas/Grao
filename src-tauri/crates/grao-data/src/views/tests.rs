@@ -1138,3 +1138,74 @@ fn entradas_e_saidas_de_cada_mes() {
     assert_eq!(got[0].month, "2026-12");
     assert_eq!(got[1].month, "2027-01");
 }
+
+#[test]
+fn parcelamentos_em_andamento() {
+    use crate::clock::FixedClock;
+    use crate::ipc::handlers::call_data;
+    use serde_json::json;
+    let db = crate::repo::test_db::mem();
+    let clock = FixedClock::at("2026-12-10T09:00:00").unwrap();
+    let call = |channel: &str, args: serde_json::Value| {
+        call_data(Some(&db), &clock, channel, args.as_array().unwrap()).unwrap()
+    };
+    call(
+        "grao:accounts.create",
+        json!([{ "name": "Conta", "type": "corrente", "initialBalanceCents": 0 }]),
+    );
+    call(
+        "grao:cards.create",
+        json!([{ "name": "Cartão", "limitCents": 900000, "closingDay": 1, "dueDay": 10, "payAccountId": 1 }]),
+    );
+    call("grao:people.create", json!(["Ana"]));
+    let buy = |date: &str, cents: i64, n: i64, what: &str, person: serde_json::Value| {
+        let v = call(
+            "grao:transactions.create",
+            json!([{ "kind": "despesa", "status": "pago", "date": date, "amountCents": cents, "accountId": null,
+                "cardId": 1, "categoryId": 1, "installments": n, "description": what, "personId": person }]),
+        );
+        assert_eq!(v["ok"], true, "{v}");
+    };
+    // TV: 10 x R$ 100,01 (R$ 1.000,10) desde setembro; Fone: 3 x desde outubro (termina em dezembro: sai); Sofá:
+    // 6 x a partir de janeiro (nenhuma chegou ainda).
+    buy("2026-09-05", 100_010, 10, "TV", serde_json::Value::Null);
+    buy("2026-10-05", 30_000, 3, "Fone", serde_json::Value::Null);
+    buy("2027-01-05", 60_000, 6, "Sofá", json!(1));
+    let list = call("grao:cards.installments", json!([]));
+    let rows = list.as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{list}");
+    let tv = &rows[0];
+    assert_eq!(
+        (
+            tv["description"].clone(),
+            tv["current"].clone(),
+            tv["count"].clone(),
+            tv["installmentCents"].clone(),
+            tv["remainingCents"].clone(),
+            tv["remainingCount"].clone(),
+            tv["lastDate"].clone(),
+            tv["lastDueDate"].clone()
+        ),
+        (
+            json!("TV"),
+            json!(4),
+            json!(10),
+            json!(10_001),
+            json!(60_006),
+            json!(6),
+            json!("2027-06-05"),
+            json!("2027-07-10")
+        )
+    );
+    assert!(tv.get("personId").is_none());
+    let sofa = &rows[1];
+    assert_eq!(
+        (
+            sofa["current"].clone(),
+            sofa["remainingCount"].clone(),
+            sofa["personId"].clone()
+        ),
+        (json!(0), json!(6), json!(1))
+    );
+    assert_eq!(sofa["remainingCents"], 60_000);
+}
