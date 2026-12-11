@@ -1,8 +1,8 @@
 # Mudanças
 
-## Próxima versão
+## 0.6.0
 
-Pessoas, planejamento, metas e atualização automática.
+Pessoas, planejamento, metas e atualização automática (notas completas em [`docs/notas/v0.6.0.md`](docs/notas/v0.6.0.md)).
 
 - Pessoas: "De quem é" na despesa (em conta ou no cartão, a parcelada em todas as parcelas) e na conta fixa; a tela
   Pessoas com o mês de cada uma (neste mês, falta pagar ou crédito, a vir, total), os itens e "Registrar
