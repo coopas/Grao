@@ -89,3 +89,20 @@ backup antes (Configurações › Backup › Exportar backup).
       relê o que mudou.
     - "Gerar novo QR": o celular sai e mostra que foi recusado; lendo o QR novo, volta.
     - Desligar o modo celular: o celular mostra "Sem conexão…", e o endereço não abre mais.
+19. **Atualização automática.** Só dá para conferir com duas versões publicadas que tenham o atualizador (a
+    primeira depois da 0.5.0 e a seguinte), na conta de testes.
+    - Com a versão anterior instalada e a nova publicada (não rascunho), abra o app: em uns 10 s, Configurações ›
+      Preferências › Atualizações passa por "Procurando…" e "Baixando…", e o aviso "Grão X pronto para instalar"
+      aparece no canto de baixo, à direita.
+    - **Reiniciar agora:** o instalador abre só com a barra de progresso (sem perguntas), o Grão abre de novo na
+      versão nova, e os dados estão lá. Em `backups/` está a cópia do dia (feita antes de instalar).
+    - **Depois**, e fechar o app: a barra de progresso do instalador aparece, e o Grão **não** abre de novo
+      sozinho. Ao abrir, está na versão nova.
+    - Sem internet: nada aparece na tela; o `grao.log` ganha `atualização: não deu para procurar: …`, sem nenhum
+      caminho inteiro nem nome de usuário.
+    - Com **Atualizar automaticamente** desligado: abrir o app não procura (nada no `grao.log`); **Procurar
+      atualizações agora** procura.
+    - O **portátil** da versão anterior: "Grão X disponível" com **Baixar**, que abre a página da versão no
+      navegador. Nada é instalado.
+    - No **celular** (modo celular ligado): nenhum aviso de atualização nem a seção Atualizações.
+    - **Linux (AppImage):** "Reiniciar agora" troca o arquivo `.AppImage` no lugar e abre a versão nova.

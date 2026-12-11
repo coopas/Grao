@@ -9,6 +9,7 @@ O mapa de todos os testes do repositório: onde cada tipo fica, o que prova e co
 | Telas | `tests/telas/` | `npm test` (projeto `telas`) |
 | Ponte | `tests/ponte/` | `npm test` (projeto `ponte`) |
 | Repositório | `tests/repositorio/` | `npm test` (projeto `repositorio`) |
+| Scripts | `tests/scripts/` | `npm test` (projeto `scripts`) |
 | Unidade do Rust | `<módulo>/tests.rs`, ao lado do código, nas duas crates | `npm run test:rust` |
 | Conformidade | `src-tauri/crates/grao-data/tests/conformidade/` | `npm run cargo -- test -p grao-data --test conformidade` |
 | Banco | `src-tauri/crates/grao-data/tests/banco/` | `npm run cargo -- test -p grao-data --test banco` |
@@ -17,7 +18,7 @@ O mapa de todos os testes do repositório: onde cada tipo fica, o que prova e co
 | Diferencial | `tools/diferencial/` | `npm run diferencial -- --seed 1 --n 200` |
 | Capturas | `tools/capturas/` | `npm run capturas` |
 
-`npm test` roda os quatro projetos do Vitest; um só: `npx vitest run --project telas`. `npm run test:rust` roda
+`npm test` roda os cinco projetos do Vitest; um só: `npx vitest run --project telas`. `npm run test:rust` roda
 tudo do Rust (unidade, conformidade, banco e desempenho). A integração contínua roda os dois, o `typecheck`, o
 clippy e o `cargo fmt --check` no Windows e no Linux, e a fumaça só no Windows.
 
@@ -30,13 +31,19 @@ Um projeto por pasta, em `vitest.config.ts`. Pasta nova de testes entra lá, sen
   dinheiro, validação). Uma falha aqui é uma conta errada na tela.
 - **`telas/`**: as telas e os componentes de `src/renderer`, em jsdom, com um `window.grao` de mentira montado em
   cada arquivo. As subpastas seguem `src/renderer`: `screens/`, `features/` e `ui/`; na raiz ficam o `App` e o
-  relógio do dia (`today`, `today-aviso`).
+  relógio do dia (`today`, `today-aviso`). `features/Atualizacoes.test.tsx` confere a atualização automática na
+  tela: a seção de Preferências, o aviso "pronto para instalar" (Reiniciar agora / Depois), o portátil que só
+  avisa, o app de desenvolvimento que não procura e o celular, que não mostra nada.
 - **`ponte/`**: `src/bridge/tauri.ts` com o Tauri de mentira: a forma de `window.grao`, os canais de
   `src/bridge/channels.json` iguais aos de `src/shared/api.ts`, tudo sobre o comando `grao_call`. E a ponte do
   celular, `src/bridge/ws.ts` (`ws.test.ts`), com um WebSocket de mentira: o pareamento, a fila de chamadas, a
-  reconexão e quando a tela relê.
+  reconexão e quando a tela relê; ela não tem o grupo `update` (a atualização é só do PC).
 - **`repositorio/`**: o próprio repositório (nenhum arquivo versionado tem o caminho da pasta do usuário de quem
   roda os testes).
+- **`scripts/`**: os scripts de `scripts/` que o lançamento usa: o `latest.json` do atualizador
+  (`latest-json.mjs`: a versão da tag, as notas, a data, as duas plataformas com o endereço e a assinatura) e a
+  conferência das assinaturas minisign (`updater-sig.mjs`), com uma chave de teste gerada na hora (a chave de
+  verdade nunca entra num teste). E que a chave pública do `tauri.conf.json` é a do Grão.
 - **`apoio/`**: o preparo do jsdom (`jsdom.ts`), comum às telas e à ponte.
 
 Os tipos são conferidos pelo `npm run typecheck` em dois tsconfig: `tsconfig.node.json` (o que roda no Node, sem
@@ -56,7 +63,11 @@ pontos de falha só existem no teste da própria biblioteca. `src-tauri/src/shel
 passos da fumaça em vários dias, com relógio parado. `src-tauri/src/shell/lan/tests.rs` confere o servidor do
 celular: o filtro da rede local, o token, os digests SHA-256, o registro de 30 dias e, de ponta a ponta, um
 WebSocket de verdade no `127.0.0.1` (porta livre) que pareia, chama, é recusado no backup e recebe o aviso da
-gravação.
+gravação. `src-tauri/src/shell/update/tests.rs` confere a atualização automática sem ir à rede: quem se atualiza
+sozinho (o instalado do Windows, pelo tipo gravado no executável e o desinstalador ao lado; o AppImage) e quem só
+avisa (o portátil), que a depuração nunca procura, a preferência em `atualizacao.json`, os estados da procura, a
+página da versão e a configuração do `tauri.conf.json`. Em `src-tauri/src/shell/tests.rs`, a instalação só começa
+com a cópia do dia feita e o banco fechado, e a saída roda uma vez só.
 
 **Integração do `grao-data`.** Três binários, declarados no `Cargo.toml` da crate, cada um com um `main.rs` que
 declara os arquivos do assunto; o apoio comum fica em `tests/comum/`.
@@ -121,5 +132,7 @@ com o app aberto e a cópia automática de hora em hora; arrastar um arquivo par
 meio não fazem nada; a janela inicial aparece só depois de a página carregar, centralizada, com 1280×820 e no
 mínimo 1040×680; e fechar o app pelo desligamento ou pela saída do Windows. Também à mão: a janela preta (a
 guarda do WebView2), o tema seguindo o Windows ao vivo e o modo celular num aparelho de verdade (o firewall do
-Windows, a página servida pelo executável, o QR). Também não foram conferidos à mão o
-AppImage, nem nada no macOS.
+Windows, a página servida pelo executável, o QR). E a atualização automática de ponta a ponta (procurar no
+GitHub, baixar, conferir a assinatura, instalar e abrir de novo): nenhum teste vai à rede nem roda um instalador, e
+ela só pode ser conferida com duas versões publicadas que tenham o atualizador. Também não foram conferidos à mão
+o AppImage, nem nada no macOS.

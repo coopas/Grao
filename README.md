@@ -4,7 +4,7 @@
 [![Última versão](https://img.shields.io/github/v/release/coopas/Grao?label=vers%C3%A3o)](https://github.com/coopas/Grao/releases/latest)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
 
-Finanças pessoais no seu computador, sem conta, sem nuvem e sem internet. O Grão guarda as suas contas,
+Finanças pessoais no seu computador, sem conta e sem nuvem. O Grão guarda as suas contas,
 lançamentos, cartões de crédito com faturas e parcelas, contas fixas e o calendário do mês num arquivo do seu
 próprio computador, mostra o resumo do mês na tela inicial e faz cópias de segurança sozinho. É um programa
 para Windows e Linux, em português, feito com [Tauri 2](https://v2.tauri.app) (tela em React, dados em Rust e
@@ -27,8 +27,15 @@ Os arquivos ficam na página da [última versão](https://github.com/coopas/Grao
 | Windows 10 e 11 | `Grao-<versão>-portatil.exe` | quem não quer instalar: um arquivo só, que abre direto |
 | Linux (x86-64) | `Grao-<versão>-linux-x86_64.AppImage` | a maioria das distribuições: dê permissão de execução (`chmod +x`) e abra |
 
-Junto vai o `SHA256SUMS.txt`, com a soma SHA-256 de cada arquivo, para conferir o download.
+Junto vai o `SHA256SUMS.txt`, com a soma SHA-256 de cada arquivo, para conferir o download. Os arquivos `.sig` e
+o `latest.json` são da atualização automática (veja abaixo); não é preciso baixá-los.
 
+- **Atualização automática.** O Grão instalado (o instalador do Windows e o AppImage do Linux) se atualiza
+  sozinho a partir da versão que vem depois da 0.5.0: procura uma versão nova ao abrir e a cada 6 horas, baixa
+  em segundo plano e avisa "pronto para instalar"; você reinicia na hora ou ele instala quando você fechar o app.
+  **Quem está na 0.5.0 ou antes precisa baixar e instalar a próxima versão à mão uma vez** (por cima da que já
+  está, sem desinstalar: os dados ficam). Dali em diante, ela chega sozinha. O portátil não se atualiza sozinho:
+  ele avisa que há versão nova e abre a página para baixar. Para desligar, veja "Tudo local", logo abaixo.
 - **Aviso do Windows na primeira vez.** O Grão não é assinado digitalmente (a assinatura custa um certificado
   pago). Na primeira vez que abrir o instalador ou o portátil, o Windows pode mostrar "O Windows protegeu o
   computador" (SmartScreen). Clique em **Mais informações** e depois em **Executar assim mesmo**.
@@ -66,13 +73,26 @@ Junto vai o `SHA256SUMS.txt`, com a soma SHA-256 de cada arquivo, para conferir 
 - **No celular:** Configurações › Celular liga um servidor na rede local; o celular lê o QR e abre o Grão no
   navegador, usando os dados deste computador ao vivo (veja [Usar no celular](#usar-no-celular)).
 
-**Tudo local.** Os dados ficam só no seu computador e o Grão não vai à internet: não tem conta, nuvem,
-atualização automática, propaganda nem telemetria. A página do app só conversa com o próprio app (a política de
-segurança da página, em `src/renderer/index.html`, só permite `connect-src 'self'` e o canal local do Tauri), e o
-lado em Rust não chama a rede. A única porta que o Grão abre é a do modo celular, e só se você ligar
-(Configurações › Celular; vem desligado): ela atende só a rede local. O Tauri traz um cliente HTTP entre as suas dependências, que
-ele usa só no desenvolvimento para mostrar a página do servidor do Vite; o Grão não o usa. A única vez em que
-algo do Grão vai à internet é a instalação no Windows sem o WebView2: o instalador baixa o WebView2 da Microsoft.
+**Tudo local.** Os dados ficam só no seu computador e nunca vão para a internet: o Grão não tem conta, nuvem,
+propaganda nem telemetria. A página do app só conversa com o próprio app (a política de segurança da página, em
+`src/renderer/index.html`, só permite `connect-src 'self'` e o canal local do Tauri). O que vai à rede, e só ao
+GitHub do Grão:
+
+- **A procura de atualização** (Configurações › Preferências › Atualizações). Uns segundos depois de abrir o app,
+  e depois a cada 6 horas com ele aberto, o lado em Rust baixa um arquivo pequeno,
+  `https://github.com/coopas/Grao/releases/latest/download/latest.json`, que diz qual é a última versão. Se ela
+  for mais nova, o app instalado baixa o instalador dela do mesmo lugar e confere a assinatura antes de usar (um
+  arquivo que não foi assinado pela chave do Grão é recusado). Nada é enviado além do pedido do arquivo: nenhum
+  dado seu, nenhum identificador. O GitHub vê o pedido como vê o de qualquer download (o endereço de rede e o nome
+  do componente que pediu, `tauri-plugin-updater`). Sem internet, nada acontece: a falha fica só no `grao.log`.
+- **Para desligar:** desligue **Atualizar automaticamente** em Configurações › Preferências › Atualizações. Aí o
+  Grão só procura quando você aperta **Procurar atualizações agora**.
+- **O portátil** procura do mesmo jeito, mas não baixa nada sozinho: avisa e, se você quiser, abre a página da
+  versão nova no navegador.
+- **A instalação no Windows sem o WebView2:** o instalador baixa o WebView2 da Microsoft.
+
+A única porta que o Grão abre é a do modo celular, e só se você ligar (Configurações › Celular; vem desligado):
+ela atende só a rede local.
 
 ## Usar no celular
 
@@ -112,7 +132,8 @@ Essa pasta é a mesma para o app instalado e para o portátil. Para abri-la pelo
 Abrir a pasta**. Dentro dela: `grao.db` (com `grao.db-wal` e `grao.db-shm` enquanto o app está aberto), a pasta
 `backups/` e, se algum dia o Grão precisou recuperar o banco, arquivos `anterior-….db` e `corrompido-….db`.
 Nada disso deve ser apagado à mão. Com o modo celular, também `lan.json` (a chave do QR) e
-`sincronizacao.json` (o registro das mudanças); apagar os dois só desfaz o pareamento.
+`sincronizacao.json` (o registro das mudanças); apagar os dois só desfaz o pareamento. Se você mexeu no
+interruptor das atualizações, `atualizacao.json` guarda a escolha (apagar volta ao padrão, ligado).
 
 O arquivo `grao.log` (e o anterior, `grao.log.1`) é o diário de erros do app: data, hora e o que deu errado,
 sem nenhum dado financeiro, nome ou descrição; um caminho de arquivo aparece só pelo nome do arquivo (ou como
@@ -250,12 +271,12 @@ npm run dev
 | Comando | O que faz |
 | --- | --- |
 | `npm run dev` | abre o app em desenvolvimento (Vite + Tauri, com recarga) |
-| `npm test` | testes do TypeScript: regras, telas, ponte e repositório ([`tests/LEIAME.md`](tests/LEIAME.md)) |
+| `npm test` | testes do TypeScript: regras, telas, ponte, repositório e scripts ([`tests/LEIAME.md`](tests/LEIAME.md)) |
 | `npm run test:rust` | testes do Rust: unidade, conformidade, banco e desempenho |
 | `npm run typecheck` | confere os tipos |
 | `npm run build` | compila o app de release em `src-tauri/target/release/`, sem pacote |
 | `npm run smoke` | a fumaça: compila em depuração e roda o app de ponta a ponta com a janela escondida, numa pasta de dados descartável (só conferida no Windows) |
-| `npm run dist` | constrói os pacotes do sistema e copia para `dist/`: no Windows o instalador e o portátil, no Linux o AppImage (o `.deb` só com `GRAO_DIST_DEB=1`) |
+| `npm run dist` | constrói os pacotes do sistema e copia para `dist/`: no Windows o instalador (e o `.sig` dele) e o portátil, no Linux o AppImage (e o `.sig`; o `.deb` só com `GRAO_DIST_DEB=1`). Precisa da chave do atualizador (veja "Lançar uma versão") |
 | `npm run diferencial -- --seed 1 --n 200` | o teste diferencial contra o TypeScript do 0.2 ([`tools/diferencial`](tools/diferencial/README.md)) |
 | `npm run capturas` | refaz as imagens de `docs/imagens/` com dados fictícios, sem janela ([`tools/capturas`](tools/capturas/LEIAME.md)) |
 | `npm run cargo -- …` / `npm run tauri -- …` | `cargo` e `tauri` com o Rust no PATH |
@@ -268,8 +289,43 @@ segue sem conferir o conteúdo comprimido, com um aviso.
 
 As versões publicadas saem do GitHub Actions: `.github/workflows/ci.yml` roda os testes no Windows e no Linux
 a cada push e pull request; `.github/workflows/release.yml`, a partir de uma tag `v*` igual à versão do
-`package.json`, constrói os pacotes nos dois sistemas e cria um rascunho de release com eles, o
-`SHA256SUMS.txt` e as notas de `docs/notas/`.
+`package.json`, constrói os pacotes nos dois sistemas e cria um rascunho de release com eles, os `.sig`, o
+`latest.json`, o `SHA256SUMS.txt` e as notas de `docs/notas/`.
+
+### Lançar uma versão
+
+A atualização automática depende de um par de chaves (minisign, o formato do atualizador do Tauri). A chave
+**pública** está no `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) e vai dentro de cada app; a
+**privada** fica fora do repositório e assina o instalador e o AppImage de cada versão. O app só instala o que foi
+assinado por ela.
+
+1. **Uma vez:** a chave privada (o conteúdo do arquivo gerado por `npm run tauri -- signer generate`) no secret
+   `TAURI_SIGNING_PRIVATE_KEY` do repositório (Settings › Secrets and variables › Actions). A chave do Grão não
+   tem senha (o workflow passa `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` vazio). Sem o secret, o workflow para logo no
+   começo, com uma mensagem que diz isso.
+2. A versão nova no `package.json`, no `src-tauri/tauri.conf.json` e no `src-tauri/Cargo.toml`, as notas em
+   `docs/notas/v<versão>.md` e o `CHANGELOG.md`; commit no `main`.
+3. A tag: `git tag v<versão>` e `git push origin v<versão>`. O workflow `Release` constrói, assina, confere cada
+   assinatura contra a chave pública (um secret trocado para ali), gera o `latest.json` e cria o **rascunho** do
+   release. Enquanto é rascunho, nenhum app vê a versão nova.
+4. Conferir o rascunho e publicar: `gh release edit v<versão> --draft=false --latest`. A partir daí o
+   `releases/latest/download/latest.json` aponta para ela, e os apps instalados a acham na próxima procura (ao
+   abrir, ou em até 6 horas).
+
+**Não perca a chave privada.** Sem ela não dá para assinar uma versão que os apps já instalados aceitem: eles
+deixam de se atualizar, e cada pessoa teria de instalar à mão uma versão com uma chave nova. Guarde uma cópia
+fora deste computador. Se ela vazar, quem a tiver pode assinar um instalador que os apps aceitam (mas ainda
+precisaria publicá-lo no release do GitHub do Grão): troque o par de chaves numa versão nova e avise que ela
+precisa ser instalada à mão.
+
+Para o `npm run dist` local, a chave vai pela variável de ambiente (o caminho do arquivo ou o conteúdo), só no
+processo do build:
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = "C:\caminho\da\chave.key"
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+npm run dist
+```
 
 **Pasta de dados alternativa.** Para testar sem mexer nos seus dados, rode o `npm run dev` com a variável de
 ambiente `GRAO_USER_DATA` apontando para outra pasta. Ela só vale no build de depuração (`npm run dev`, a

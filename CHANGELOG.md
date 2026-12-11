@@ -1,5 +1,14 @@
 # Mudanças
 
+## Próxima versão
+
+- Atualização automática pelo GitHub: o app instalado (o instalador do Windows e o AppImage do Linux) procura uma
+  versão nova ao abrir e a cada 6 horas, baixa sozinho e avisa "pronto para instalar"; reinicia na hora ou instala
+  ao fechar, sempre depois da cópia do dia e com o banco fechado. O portátil só avisa e abre a página da versão.
+  Desliga em Configurações › Preferências › Atualizações. Quem está na 0.5.0 ou antes instala esta versão à mão
+  uma vez.
+- O lançamento assina o instalador e o AppImage para o atualizador e publica o `latest.json` junto.
+
 ## 0.5.0
 
 Tema escuro e o Grão no celular (notas completas em [`docs/notas/v0.5.0.md`](docs/notas/v0.5.0.md)).
