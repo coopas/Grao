@@ -530,3 +530,18 @@
 .nowrap {
   white-space: nowrap;
 }
+
+/* Celular: sem os atalhos de teclado; as duas ações dividem a largura, a principal maior. */
+@media (max-width: 720px) {
+  .keys {
+    display: none;
+  }
+
+  .actions {
+    flex: 1;
+  }
+
+  .actions > :last-child {
+    flex: 1;
+  }
+}
