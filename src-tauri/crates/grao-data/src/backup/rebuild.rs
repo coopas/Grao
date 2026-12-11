@@ -19,7 +19,7 @@ use rusqlite::params_from_iter;
 use std::path::Path;
 
 /// Nome de cada tabela para a mensagem (a pessoa não vê nomes em inglês).
-const TABLE_WORDS: [(&str, &str); 10] = [
+const TABLE_WORDS: [(&str, &str); 17] = [
     ("accounts", "contas"),
     ("categories", "categorias"),
     ("tags", "etiquetas"),
@@ -30,6 +30,13 @@ const TABLE_WORDS: [(&str, &str); 10] = [
     ("recurrences", "contas fixas"),
     ("recurrence_amounts", "valores das contas fixas"),
     ("transactions", "lançamentos"),
+    ("people", "pessoas"),
+    ("transaction_people", "pessoas dos lançamentos"),
+    ("recurrence_people", "pessoas das contas fixas"),
+    ("recurrence_rules", "dias úteis das contas fixas"),
+    ("category_budgets", "orçamentos"),
+    ("account_plans", "metas das contas"),
+    ("account_yields", "rendimentos lançados"),
 ];
 
 /// `unreadableData(table, cause)`: o backup tem linhas que as regras de hoje recusam (`dados-ilegiveis`).

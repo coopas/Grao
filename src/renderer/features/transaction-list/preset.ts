@@ -8,7 +8,7 @@ export interface ListPreset {
   month: ISODate
   /** Só um pedaço do mês (barra do Início em Dia ou Semana): vira a pílula "Período". */
   range?: { from: ISODate; to: ISODate }
-  filters: Pick<TxFilter, 'accountId' | 'cardId' | 'categoryId' | 'kind' | 'status' | 'tag'>
+  filters: Pick<TxFilter, 'accountId' | 'cardId' | 'categoryId' | 'kind' | 'status' | 'tag' | 'personId'>
 }
 
 let pending: ListPreset | null = null

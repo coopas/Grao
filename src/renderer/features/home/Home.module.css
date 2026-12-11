@@ -409,3 +409,92 @@
   font-size: var(--fs-small);
   color: var(--accent);
 }
+
+/* Uma linha quieta no pé de um bloco (o resto em outra tela, um total). */
+.quietNote {
+  margin: var(--s-3) 0 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+/* Previsto para o fim do mês: o resultado (toque abre a conta) e a soma, parcela por parcela. */
+.forecast {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.forecastFigure {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--positive);
+  font: inherit;
+  font-size: var(--fs-figure-tile);
+  font-weight: var(--fw-medium);
+  letter-spacing: var(--tracking-amount);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.forecastFigure[data-negative] {
+  color: var(--negative);
+}
+
+.forecastFigure svg {
+  color: var(--muted);
+  transition: transform 0.2s;
+}
+
+.forecastFigure svg[data-open] {
+  transform: rotate(180deg);
+}
+
+.forecastFigure:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--r-sm);
+}
+
+.forecastSum {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin: 0;
+  font-size: var(--fs-label);
+}
+
+.forecastSum > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.forecastSum dt {
+  color: var(--ink-soft);
+}
+
+.forecastSum dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecastTotal {
+  padding-top: var(--s-1);
+  border-top: 1px solid var(--line);
+  font-weight: var(--fw-medium);
+}
+
+.inlineLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}

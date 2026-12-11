@@ -9,6 +9,7 @@ import { cardBalanceNotes, owedToday, payableDue } from '../features/card-form/c
 import { dueText } from '../dueText'
 import { dayOf, invoiceTitle } from '../features/invoice/invoiceText'
 import { CardInvoices } from '../features/invoice/InvoiceView'
+import { InstallmentPlans } from '../features/invoice/InstallmentPlans'
 import { carriedOverdue } from '../features/invoice/statement'
 import { closeCard, go, openCard, useCardFocus } from '../nav'
 import { invalidateAll, useAccounts, useCards, useInvoices } from '../queries'
@@ -128,6 +129,8 @@ export function Cartoes() {
               ))}
             </ul>
           )}
+
+          {active.length > 0 && <InstallmentPlans />}
 
           {archived.length > 0 && (
             <section className={styles.archived}>
@@ -365,6 +368,7 @@ function CardDetail({ card, invoiceId, onEdit }: { card: CardSummary; invoiceId?
         }
       />
       <CardInvoices card={card} focusId={invoiceId} />
+      <InstallmentPlans cardId={card.id} />
     </>
   )
 }

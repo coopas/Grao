@@ -7,7 +7,7 @@ import { dateWords, datesSpan } from './recurrenceText'
 // O prazo de uma conta fixa ("3 vezes"): quantas cobranças ela faz, qual é cada uma ("2 de 3") e quanto falta.
 // Tudo sai da agenda (`occurrences`/`nextOccurrence`), nunca de contas de data à parte.
 
-type Schedule = Pick<Recurrence, 'unit' | 'every' | 'startDate' | 'endDate'>
+type Schedule = Pick<Recurrence, 'unit' | 'every' | 'startDate' | 'endDate'> & { businessDay?: number | null }
 
 /** Quantas vezes, no máximo, o campo "Número de vezes" aceita (30 anos de uma conta mensal). */
 export const TERM_TIMES_MAX = 360

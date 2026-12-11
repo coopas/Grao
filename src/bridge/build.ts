@@ -42,7 +42,8 @@ export function buildApi(call: Call, events: Events): GraoApi {
       invoices: (cardId) => call('cards.invoices', cardId),
       choices: (cardId, date) => call('cards.choices', cardId, date),
       previewPayment: (cardId, cents, date) => call('cards.previewPayment', cardId, cents, date),
-      pay: (p) => call('cards.pay', p)
+      pay: (p) => call('cards.pay', p),
+      installments: () => call('cards.installments')
     },
     recurrences: {
       list: () => call('recurrences.list'),
@@ -58,6 +59,25 @@ export function buildApi(call: Call, events: Events): GraoApi {
       remove: (id, removeUnpaid) => call('recurrences.remove', id, removeUnpaid),
       restore: (r) => call('recurrences.restore', r)
     },
+    people: {
+      list: () => call('people.list'),
+      summary: (month) => call('people.summary', month),
+      create: (name) => call('people.create', name),
+      rename: (id, name) => call('people.rename', id, name),
+      usage: (id) => call('people.usage', id),
+      remove: (id, removePayments) => call('people.remove', id, removePayments)
+    },
+    budgets: {
+      list: () => call('budgets.list'),
+      set: (categoryId, limitCents) => call('budgets.set', categoryId, limitCents)
+    },
+    goals: {
+      list: () => call('goals.list'),
+      set: (accountId, patch) => call('goals.set', accountId, patch),
+      yields: () => call('goals.yields'),
+      launchYield: (accountId, month) => call('goals.launchYield', accountId, month)
+    },
+    planning: { months: (end, count) => call('planning.months', end, count) },
     // Duas assinaturas (com e sem `days`); o canal é um só e o backend decide pelos argumentos.
     calendar: { get: ((from: string, to: string, options?: { days?: boolean }) => call('calendar.get', from, to, options)) as GraoApi['calendar']['get'] },
     events,

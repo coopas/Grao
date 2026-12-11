@@ -286,7 +286,13 @@ function SelectedInvoice({ invoice, invoices, openMonth, canPay, onPay, onSelect
         onSelect={onSelect}
         creditElsewhere={invoices.filter((v) => v.id !== invoice.id && v.unallocatedCents > 0)}
       />
-      <InvoicePurchases invoiceId={invoice.id} future={statement.role === 'prevista'} actions={actions} />
+      <InvoicePurchases
+        invoiceId={invoice.id}
+        future={statement.role === 'prevista'}
+        actions={actions}
+        peopleCents={invoice.peopleCents ?? 0}
+        purchasesCents={invoice.purchasesCents - invoice.creditsCents}
+      />
       <InvoicePayments payments={payments} onRemove={onRemovePayment} />
     </>
   )

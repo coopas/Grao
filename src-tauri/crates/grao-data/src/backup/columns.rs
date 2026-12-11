@@ -167,6 +167,43 @@ pub const COLUMN_SPEC: &[(&str, &[(&str, ColumnType)])] = &[
             ("recurrence_date", DateOpt),
         ],
     ),
+    // Da migração 3 (sem contrapartida no TS).
+    ("people", &[("id", Int), ("name", Text)]),
+    (
+        "transaction_people",
+        &[("transaction_id", Int), ("person_id", Int)],
+    ),
+    (
+        "recurrence_people",
+        &[("recurrence_id", Int), ("person_id", Int)],
+    ),
+    (
+        "recurrence_rules",
+        &[("recurrence_id", Int), ("business_day", Int)],
+    ),
+    (
+        "category_budgets",
+        &[("category_id", Int), ("limit_cents", CentsPositive)],
+    ),
+    (
+        "account_plans",
+        &[
+            ("account_id", Int),
+            ("goal_cents", IntOpt),
+            ("goal_date", DateOpt),
+            ("goal_art", TextOpt),
+            ("yield_bp", IntOpt),
+            ("reserve", IntOpt),
+        ],
+    ),
+    (
+        "account_yields",
+        &[
+            ("account_id", Int),
+            ("month", Month),
+            ("transaction_id", Int),
+        ],
+    ),
 ];
 
 /// As colunas declaradas de uma tabela.

@@ -31,7 +31,8 @@ use crate::db::connection::Db;
 use crate::db::read::template_at;
 use crate::repo::accounts::list_accounts;
 use crate::repo::cards::{
-    card_flows, ensure_invoice, get_card, invoice_credits, invoice_sums, list_cards, list_invoices,
+    card_flows, ensure_invoice, get_card, invoice_credits, invoice_people_sums, invoice_sums,
+    list_cards, list_invoices,
 };
 use crate::repo::categories::list_categories;
 use crate::repo::recurrences::{list_recurrences, ATTENTION_REASON};
@@ -143,12 +144,27 @@ pub fn card_invoices(db: &Db, card: &Card, today: &str) -> Res<Vec<InvoiceView>>
             invoices = list_invoices(db, card.id)?;
         }
     }
-    Ok(invoice_views(
+    let views = invoice_views(
         &invoices,
         &invoice_sums(db, card.id, today)?,
         today,
         Some(&invoice_credits(db, card.id, today)?),
-    ))
+    );
+    Ok(views)
+}
+
+/// [`card_invoices`] com a parte de terceiros de cada fatura (`people_cents`): só o canal `cards.invoices` (a tela da
+/// fatura) paga a consulta a mais; o painel, os cartões e o calendário não usam o número.
+pub fn card_invoices_with_people(db: &Db, card: &Card, today: &str) -> Res<Vec<InvoiceView>> {
+    let mut views = card_invoices(db, card, today)?;
+    let people = invoice_people_sums(db, card.id)?;
+    for v in &mut views {
+        v.people_cents = people
+            .iter()
+            .find(|(id, _)| *id == v.invoice.id)
+            .map_or(0, |(_, c)| *c);
+    }
+    Ok(views)
 }
 
 /// Cartões (arquivados inclusive, em ordem de id) com posição, fatura aberta e a fatura a pagar. Arquivado:
@@ -520,3 +536,144 @@ pub fn recurrence_summaries(db: &Db, today: &str) -> Res<Vec<RecurrenceSummary>>
 
 #[cfg(test)]
 mod tests;
+
+/// As entradas e saídas de um mês (as mesmas de "Entradas e saídas" do Início: pagas, sem transferências; o estorno
+/// no cartão abate as saídas).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthFlow {
+    pub month: String,
+    pub income_cents: i64,
+    pub expense_cents: i64,
+}
+
+/// As entradas e saídas de `count` meses (1 a 24) até o mês `end`, do mais antigo para o mais recente. Lê os
+/// lançamentos uma vez.
+pub fn month_flows(db: &Db, end: &str, count: i64) -> Res<Vec<MonthFlow>> {
+    let txs = all_transactions(db)?;
+    let mut out = Vec::new();
+    for back in (0..count).rev() {
+        let first = crate::shared::dates::add_months(&format!("{end}-01"), -back);
+        let last = add_days(&crate::shared::dates::add_months(&first, 1), -1);
+        let (income_cents, expense_cents) = period_summary(
+            &txs,
+            &Range {
+                from: &first,
+                to: &last,
+            },
+        );
+        out.push(MonthFlow {
+            month: first[..7].to_string(),
+            income_cents,
+            expense_cents,
+        });
+    }
+    Ok(out)
+}
+
+/// Uma compra parcelada no cartão que ainda não terminou (ainda tem parcela com data depois de hoje).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallmentPlan {
+    pub group: i64,
+    pub card_id: i64,
+    /// A primeira parcela que ainda existe (para abrir o lançamento).
+    pub first_id: i64,
+    pub description: String,
+    pub category_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person_id: Option<i64>,
+    pub count: i64,
+    /// A parcela de hoje: a última com data até hoje (0 se a primeira ainda não chegou).
+    pub current: i64,
+    /// O valor de cada parcela (o da última: os centavos que sobram ficam na primeira).
+    pub installment_cents: i64,
+    /// O que falta: as parcelas com data depois de hoje.
+    pub remaining_cents: i64,
+    /// Quantas parcelas faltam.
+    pub remaining_count: i64,
+    /// A data da última parcela e o vencimento da fatura dela (`AAAA-MM-DD`).
+    pub last_date: String,
+    pub last_due_date: String,
+}
+
+/// As compras parceladas ainda em andamento, das que terminam antes para as que terminam depois. Uma consulta.
+pub fn installments_in_progress(db: &Db, today: &str) -> Res<Vec<InstallmentPlan>> {
+    let mut st = db.conn().prepare(
+        "SELECT t.installment_group, t.installment_number, t.installment_count, t.amount_cents, t.date, t.card_id,
+           t.id, t.description, t.category_id, i.due_date,
+           (SELECT tp.person_id FROM transaction_people tp WHERE tp.transaction_id = t.id)
+         FROM transactions t JOIN invoices i ON i.id = t.invoice_id
+         WHERE t.installment_group IS NOT NULL AND t.card_id IS NOT NULL
+         ORDER BY t.installment_group, t.installment_number",
+    )?;
+    type Row = (
+        i64,
+        i64,
+        i64,
+        i64,
+        String,
+        i64,
+        i64,
+        String,
+        Option<i64>,
+        String,
+        Option<i64>,
+    );
+    let rows = st.query_map([], |r| {
+        Ok::<Row, rusqlite::Error>((
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get(3)?,
+            r.get(4)?,
+            r.get(5)?,
+            r.get(6)?,
+            r.get(7)?,
+            r.get(8)?,
+            r.get(9)?,
+            r.get(10)?,
+        ))
+    })?;
+    let mut out: Vec<InstallmentPlan> = Vec::new();
+    for row in rows {
+        let (group, number, count, cents, date, card_id, id, description, category_id, due, person) =
+            row?;
+        let later = date.as_str() > today;
+        match out.last_mut().filter(|p| p.group == group) {
+            Some(p) => {
+                if !later {
+                    p.current = p.current.max(number);
+                } else {
+                    p.remaining_cents += cents;
+                    p.remaining_count += 1;
+                }
+                p.installment_cents = cents;
+                p.last_date = date;
+                p.last_due_date = due;
+            }
+            None => out.push(InstallmentPlan {
+                group,
+                card_id,
+                first_id: id,
+                description,
+                category_id,
+                person_id: person,
+                count,
+                current: if later { 0 } else { number },
+                installment_cents: cents,
+                remaining_cents: if later { cents } else { 0 },
+                remaining_count: i64::from(later),
+                last_date: date,
+                last_due_date: due,
+            }),
+        }
+    }
+    out.retain(|p| p.remaining_count > 0);
+    out.sort_by(|a, b| {
+        a.last_due_date
+            .cmp(&b.last_due_date)
+            .then(a.group.cmp(&b.group))
+    });
+    Ok(out)
+}

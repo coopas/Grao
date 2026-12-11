@@ -12,6 +12,13 @@
   background: var(--panel-fill);
   border: 1px solid var(--panel-edge);
   box-shadow: var(--shadow-rail), var(--inset-top);
+  /* Com muitas telas, a barra rola de lado em vez de espremer os ícones. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bar::-webkit-scrollbar {
+  display: none;
 }
 
 .item {
@@ -21,7 +28,7 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-width: 0;
+  min-width: 40px;
   min-height: 52px;
   padding: var(--s-1) 0;
   border: 0;

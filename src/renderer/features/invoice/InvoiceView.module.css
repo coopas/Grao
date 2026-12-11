@@ -595,3 +595,15 @@
   gap: var(--s-2);
   margin-top: var(--s-2);
 }
+
+/* "De outras pessoas" das compras da fatura (Pessoas). */
+.peopleShare {
+  margin: 0 0 var(--s-3);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+
+.peopleShare strong {
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}

@@ -1,4 +1,5 @@
-//! Porta de `buildHandlers` (`src/main/ipc.ts`): os 46 canais de dados `grao:<grupo>.<método>`. Cada um confere os
+//! Porta de `buildHandlers` (`src/main/ipc.ts`): os canais de dados `grao:<grupo>.<método>` (os 46 do TS e, no fim,
+//! os que vieram depois dele: pessoas, orçamento, metas e planejamento). Cada um confere os
 //! argumentos pelas guardas, na ordem do TS, gera as cobranças onde o TS gera (`fresh()` e `archiving`) e chama o
 //! repositório ou a visão. Os canais com envelope (`safe`) resolvem `{ ok, value } | { ok: false, … }`; os simples
 //! (`plain`) resolvem o valor ou rejeitam com a mensagem (`Err`).
@@ -9,10 +10,15 @@ use crate::clock::Clock;
 use crate::core::balances::account_balance;
 use crate::db::connection::Db;
 use crate::repo::accounts::{create_account, list_accounts, update_account};
+use crate::repo::budgets::{list_budgets, set_budget};
 use crate::repo::cards::{create_card, get_card, update_card};
 use crate::repo::categories::{
     category_usage, create_category, list_categories, remove_category, set_category_archived,
     update_category,
+};
+use crate::repo::goals::{launch_yield, list_plans, list_yields, set_plan};
+use crate::repo::people::{
+    create_person, list_people, people_summary, person_usage, remove_person, rename_person,
 };
 use crate::repo::recurrences::{
     change_amount, create_recurrence, end_recurrence, from_transaction, generate_due,
@@ -28,14 +34,14 @@ use crate::repo::transactions::{
 };
 use crate::repo::{AppError, Res};
 use crate::views::{
-    calendar, card_invoices, card_payment_preview, card_summaries, dashboard, invoice_options,
-    recurrence_summaries,
+    calendar, card_invoices_with_people, card_payment_preview, card_summaries, dashboard,
+    installments_in_progress, invoice_options, month_flows, recurrence_summaries,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
 
 /// Os canais simples (`plain` em `buildHandlers`): rejeitam a promessa em vez de devolver envelope.
-pub const PLAIN_CHANNELS: [&str; 12] = [
+pub const PLAIN_CHANNELS: [&str; 19] = [
     "grao:accounts.list",
     "grao:categories.list",
     "grao:transactions.list",
@@ -48,10 +54,20 @@ pub const PLAIN_CHANNELS: [&str; 12] = [
     "grao:dashboard.get",
     "grao:settings.get",
     "grao:settings.set",
+    "grao:people.list",
+    "grao:people.summary",
+    "grao:budgets.list",
+    "grao:goals.list",
+    "grao:goals.yields",
+    "grao:planning.months",
+    "grao:cards.installments",
 ];
 
-/// Todos os canais de dados, na ordem de `buildHandlers`.
-pub const DATA_CHANNELS: [&str; 46] = [
+/// Quantos dos [`DATA_CHANNELS`] são os do TS (os primeiros); os que vêm depois não têm roteiro gravado.
+pub const TS_DATA_CHANNELS: usize = 46;
+
+/// Todos os canais de dados, na ordem de `buildHandlers` (os novos no fim).
+pub const DATA_CHANNELS: [&str; 60] = [
     "grao:accounts.list",
     "grao:accounts.create",
     "grao:accounts.update",
@@ -98,6 +114,20 @@ pub const DATA_CHANNELS: [&str; 46] = [
     "grao:dashboard.get",
     "grao:settings.get",
     "grao:settings.set",
+    "grao:people.list",
+    "grao:people.summary",
+    "grao:people.create",
+    "grao:people.rename",
+    "grao:people.usage",
+    "grao:people.remove",
+    "grao:budgets.list",
+    "grao:budgets.set",
+    "grao:goals.list",
+    "grao:goals.set",
+    "grao:goals.yields",
+    "grao:goals.launchYield",
+    "grao:planning.months",
+    "grao:cards.installments",
 ];
 
 /// Um canal de `buildHandlers`. `db` `None` = manutenção: todo canal recusa antes de conferir os argumentos
@@ -276,7 +306,7 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
         "grao:cards.invoices" => {
             let id = guard::id(a(0), "cartão")?;
             let db = fresh(db, today);
-            to_json(card_invoices(db, &get_card(db, id)?, today)?)
+            to_json(card_invoices_with_people(db, &get_card(db, id)?, today)?)
         }
         "grao:cards.choices" => {
             let id = guard::id(a(0), "cartão")?;
@@ -381,6 +411,46 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
             set_setting(db, &key, &value)?;
             Ok(Value::Null)
         }
+        "grao:people.list" => to_json(list_people(db)?),
+        "grao:people.summary" => {
+            let month = guard::month(a(0))?;
+            to_json(people_summary(fresh(db, today), &month)?)
+        }
+        "grao:people.create" => to_json(create_person(db, &guard::person_name(a(0))?)?),
+        "grao:people.rename" => {
+            let id = guard::id(a(0), "identificador")?;
+            to_json(rename_person(db, id, &guard::person_name(a(1))?)?)
+        }
+        "grao:people.usage" => to_json(person_usage(db, guard::id(a(0), "identificador")?)?),
+        "grao:people.remove" => {
+            let id = guard::id(a(0), "identificador")?;
+            let remove_payments = guard::bool(a(1), "apagar os pagamentos")?;
+            let removed = remove_person(db, id, remove_payments)?;
+            Ok(json!({ "removedPayments": removed }))
+        }
+        "grao:budgets.list" => to_json(list_budgets(db)?),
+        "grao:budgets.set" => {
+            let id = guard::id(a(0), "categoria")?;
+            let limit = guard::nullable_cents(a(1), "limite")?;
+            to_json(set_budget(db, id, limit)?)
+        }
+        "grao:goals.list" => to_json(list_plans(db)?),
+        "grao:goals.set" => {
+            let id = guard::id(a(0), "conta")?;
+            to_json(set_plan(db, id, &guard::plan_patch(a(1))?)?)
+        }
+        "grao:goals.yields" => to_json(list_yields(db)?),
+        "grao:goals.launchYield" => {
+            let id = guard::id(a(0), "conta")?;
+            let month = guard::month(a(1))?;
+            to_json(launch_yield(db, id, &month, today)?)
+        }
+        "grao:planning.months" => {
+            let end = guard::month(a(0))?;
+            let count = guard::month_count(a(1))?;
+            to_json(month_flows(fresh(db, today), &end, count)?)
+        }
+        "grao:cards.installments" => to_json(installments_in_progress(db, today)?),
         other => Err(AppError::Internal(format!("canal sem handler: {other}"))),
     }
 }

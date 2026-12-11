@@ -263,6 +263,10 @@ pub fn update_category(db: &Db, id: i64, p: &CategoryPatch) -> Res<Category> {
         "UPDATE categories SET name = ?, parent_id = ?, art_key = ?, archived = ? WHERE id = ?",
         params![js_trim(&name), parent_id, art_key, i64::from(archived), id],
     )?;
+    if parent_id != current.parent_id && parent_id != JsValue::Null {
+        // Virou subcategoria: o gasto dela passa a contar na mãe, e o limite dela não teria mais o que medir.
+        super::budgets::drop_budget(db, id)?;
+    }
     get_category(db, id)
 }
 

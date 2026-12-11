@@ -445,7 +445,8 @@ const BOUNDS: &[(&str, usize)] = &[
     ("dashboard.get mes", 26),
     ("dashboard.get semana", 26),
     ("cards.list", 10),
-    ("cards.invoices", 6),
+    // 7 desde as pessoas (migração 3): a parte de terceiros de cada fatura, uma consulta.
+    ("cards.invoices", 7),
     ("cards.previewPayment", 4),
     ("calendar.get", 19),
     ("calendar.get com dias", 20),
@@ -456,7 +457,8 @@ const BOUNDS: &[(&str, usize)] = &[
     ("recurrences.list", 10),
     ("categories.list", 1),
     ("tags.listWithUsage", 1),
-    ("planilha (transactionsCsv)", 8),
+    // 9 desde as pessoas (migração 3): uma consulta a mais, a dos nomes da coluna `pessoa`.
+    ("planilha (transactionsCsv)", 9),
 ];
 
 /// O `makeEnv` de `tests/main/repo/fixtures.ts`, só com o que as guardas usam: o banco contado, um relógio, a

@@ -423,6 +423,20 @@ pub fn invoice_sums(db: &Db, card_id: i64, as_of: &str) -> Res<Vec<InvoiceSums>>
     Ok(out)
 }
 
+/// De cada fatura do cartão, a parte das compras que é de outras pessoas (compras marcadas com alguém menos os
+/// estornos marcados), por fatura. Uma consulta.
+pub fn invoice_people_sums(db: &Db, card_id: i64) -> Res<Vec<(i64, i64)>> {
+    let mut st = db.conn().prepare(
+        "SELECT t.invoice_id,
+       SUM(CASE WHEN t.kind = 'despesa' THEN t.amount_cents WHEN t.kind = 'receita' THEN -t.amount_cents ELSE 0 END)
+     FROM transactions t JOIN transaction_people tp ON tp.transaction_id = t.id
+     WHERE t.card_id = ? AND t.invoice_id IS NOT NULL
+     GROUP BY t.invoice_id",
+    )?;
+    let rows = st.query_map([card_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Estornos e pagamentos do cartão com data até `as_of`, um por linha, com a fatura em que foram lançados.
 pub fn invoice_credits(db: &Db, card_id: i64, as_of: &str) -> Res<Vec<InvoiceCredit>> {
     let mut st = db.conn().prepare(

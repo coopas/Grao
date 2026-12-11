@@ -1,7 +1,9 @@
 import type { ISODate, PeriodKind } from './dates'
 import type {
-  Account, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Recurrence,
-  RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind
+  Account, AccountPlan, Budget, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Person,
+  InstallmentPlan, MonthFlow, PersonSummary, PersonUsage, PlanPatch, Recurrence,
+  RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind,
+  YieldEntry
 } from './types'
 import type { spendingByCategory } from '../core/summary'
 import type { PaymentPreview } from '../core/cards'
@@ -147,10 +149,10 @@ export interface Dashboard {
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; codes?: string[] }
 
 /**
- * Chaves de configuração aceitas (lista fechada). `tema`: 'sistema' (o padrão), 'claro' ou 'escuro'. `ultimoOnde`: o último "Onde" do formulário de lançamento,
+ * Chaves de configuração aceitas (lista fechada). `metaEconomia`: quanto guardar por mês, em centavos (texto). `tema`: 'sistema' (o padrão), 'claro' ou 'escuro'. `ultimoOnde`: o último "Onde" do formulário de lançamento,
  * 'conta:<id>' ou 'cartao:<id>'; `ultimaConta` continua com o id da última conta (as transferências).
  */
-export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento', 'tema'] as const
+export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento', 'tema', 'metaEconomia'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 export type AccountInput = Omit<Account, 'id' | 'archived'>
@@ -256,6 +258,8 @@ export interface GraoApi {
     previewPayment(cardId: number, cents: number, date: ISODate): Promise<Result<PaymentPreview>>
     /** Pagamento (data até hoje, conta ativa); pode ser parcial, adiantado e repetido. */
     pay(p: PaymentInput): Promise<Result<Transaction>>
+    /** As compras parceladas ainda em andamento, das que terminam antes para as que terminam depois. */
+    installments(): Promise<InstallmentPlan[]>
   }
   recurrences: {
     list(): Promise<RecurrenceSummary[]>
@@ -282,6 +286,51 @@ export interface GraoApi {
     remove(id: number, removeUnpaid: boolean): Promise<Result<RecurrenceRemoval>>
     /** Desfaz `remove`. Repetir com o mesmo pacote é seguro (a recorrência volta pelo id, sem duplicar), mas a tela usa uma vez só. */
     restore(r: RecurrenceRemoval): Promise<Result<Recurrence>>
+  }
+  /** Limite mensal por categoria (o gasto do mês é o de `dashboard.byCategory` no mês). */
+  budgets: {
+    /** Os limites, por categoria. */
+    list(): Promise<Budget[]>
+    /**
+     * Põe o limite (centavos, de 1 a MAX_CENTS) ou tira (`null`). Só categoria principal de despesa e ativa: senão o
+     * código `orcamento`. Uma categoria que vira subcategoria perde o limite.
+     */
+    set(categoryId: number, limitCents: number | null): Promise<Result<Budget | null>>
+  }
+  /** Metas e caixinhas: o plano de cada conta e o rendimento do mês. */
+  goals: {
+    /** Os planos (só as contas que têm algum). */
+    list(): Promise<AccountPlan[]>
+    /** Muda o plano (códigos `valor`, `data`, `arte`, `rendimento`); tudo vazio apaga. */
+    set(accountId: number, patch: PlanPatch): Promise<Result<AccountPlan>>
+    /** Os rendimentos já lançados, do mês mais recente para o mais antigo. */
+    yields(): Promise<YieldEntry[]>
+    /**
+     * Lança o rendimento do mês (até o de hoje): uma receita (Rendimentos) de saldo no fim do mês anterior × taxa,
+     * uma só por conta e mês. Já lançado: o código `rendimento-lancado`, com a frase que diz quando.
+     */
+    launchYield(accountId: number, month: MonthKey): Promise<Result<Transaction>>
+  }
+  /** O planejamento do mês. */
+  planning: {
+    /** Entradas e saídas de `count` meses (1 a 24) até o mês `end`, do mais antigo para o mais recente. */
+    months(end: MonthKey, count: number): Promise<MonthFlow[]>
+  }
+  /** Quem usa o meu cartão ou me deve algo. */
+  people: {
+    /** Por nome. */
+    list(): Promise<Person[]>
+    /** As contas de cada pessoa no mês (na ordem de `list`). */
+    summary(month: MonthKey): Promise<PersonSummary[]>
+    /** Nome de 1 a 60 caracteres; um nome que já existe (sem diferenciar maiúsculas) dá o código `existe`. */
+    create(name: string): Promise<Result<Person>>
+    rename(id: number, name: string): Promise<Result<Person>>
+    usage(id: number): Promise<Result<PersonUsage>>
+    /**
+     * Apaga a pessoa: o que ela gastou e as contas fixas dela voltam a ser meus. Com `removePayments`, os pagamentos
+     * dela (receitas) são apagados junto; sem, ficam como receitas comuns.
+     */
+    remove(id: number, removePayments: boolean): Promise<Result<{ removedPayments: number }>>
   }
   /** Itens de cada dia de `from` a `to` (até CALENDAR_SPAN_MAX dias), em ordem de data. */
   calendar: {

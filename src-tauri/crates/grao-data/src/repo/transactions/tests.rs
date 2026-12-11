@@ -84,6 +84,7 @@ fn card_input(name: &str, closing_day: i64, pay: i64) -> CardInput {
 impl Env {
     fn despesa(&self) -> TransactionInput {
         TransactionInput {
+            person_id: None,
             kind: TxKind::Despesa,
             status: TxStatus::Pago,
             date: "2026-12-01".into(),
@@ -170,6 +171,7 @@ fn codes<T: std::fmt::Debug>(r: Res<T>) -> Vec<String> {
 
 fn input_of(t: &Transaction) -> TransactionInput {
     TransactionInput {
+        person_id: None,
         kind: t.kind,
         status: t.status,
         date: t.date.clone(),

@@ -200,6 +200,7 @@ fn replay_flow(name: &str, report: &mut Report) {
                     let to = places.path(c["to"].as_str().unwrap());
                     fs::create_dir_all(to.parent().unwrap()).unwrap();
                     fs::copy(places.path(c["from"].as_str().unwrap()), &to).unwrap();
+                    comum::replay::restamp_future(&to);
                 } else if let Some(paths) = s.get("touch") {
                     let when = local_time(s["at"].as_str().unwrap());
                     for p in paths.as_array().unwrap() {
@@ -232,7 +233,8 @@ fn replay_flow(name: &str, report: &mut Report) {
                         report.problems.push(format!("{at}: exists {p}: {got}"));
                     }
                 } else if let Some(p) = s.get("list") {
-                    let got = json!(list(&places.path(p.as_str().unwrap())));
+                    let got =
+                        comum::replay::as_recorded(&json!(list(&places.path(p.as_str().unwrap()))));
                     if !json_eq(&got, &s["result"]) {
                         report.problems.push(format!(
                             "{at}: list {p}: esperado {} obtido {got}",
@@ -268,7 +270,7 @@ fn replay_flow(name: &str, report: &mut Report) {
                     .collect();
                 let got = thread_clock_during(now, || a.call(channel, &args));
                 let mut mine = match got {
-                    Ok(v) => json!({ "result": places.tok(&v) }),
+                    Ok(v) => json!({ "result": comum::replay::as_recorded(&places.tok(&v)) }),
                     Err(m) => json!({ "threw": places.tok(&json!(m)) }),
                 };
                 for (k, v) in ui.events.lock().unwrap().iter() {

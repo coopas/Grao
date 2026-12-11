@@ -38,6 +38,8 @@ const SETTING_KEY_MAX: usize = 64;
 const SETTING_VALUE_MAX: usize = 4000;
 const TEXT_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 1000;
+/// O nome de uma pessoa (a CHECK de `people.name` vai até 60).
+pub const PERSON_NAME_MAX: usize = 60;
 /// `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 
@@ -259,6 +261,26 @@ fn tags(v: Arg) -> Res<Vec<String>> {
         .collect()
 }
 
+/// `personId` de um lançamento ou de uma conta fixa (migração 3): ausente → `None` (como estava); `null` → meu;
+/// um id → da pessoa.
+fn person(o: &Obj) -> Res<Option<Option<i64>>> {
+    match o.get("personId") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        v => id(v, "pessoa").map(|i| Some(Some(i))),
+    }
+}
+
+/// `businessDay` de uma conta fixa (migração 3): ausente → como estava; `null` → sem; inteiro → a regra (a faixa é do
+/// repositório).
+fn business_day(o: &Obj) -> Res<Option<Option<i64>>> {
+    match o.get("businessDay") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        v => int(v, "dia útil").map(|n| Some(Some(n))),
+    }
+}
+
 /// `txFields(o)`: os campos comuns, na ordem do objeto literal do TS.
 fn tx_fields(o: &Obj) -> Res<TransactionInput> {
     Ok(TransactionInput {
@@ -275,6 +297,7 @@ fn tx_fields(o: &Obj) -> Res<TransactionInput> {
         tags: tags(o.get("tags"))?,
         invoice_month: None,
         installments: None,
+        person_id: person(o)?,
     })
 }
 
@@ -348,6 +371,7 @@ pub fn transaction(v: Arg) -> Res<Transaction> {
         },
         installment: installment(o.get("installment"))?,
         recurrence: recurrence_link(o.get("recurrence"))?,
+        person_id: nullable_id(o.get("personId"), "pessoa")?,
     })
 }
 
@@ -476,6 +500,8 @@ pub fn recurrence_patch(v: Arg) -> Res<RecurrencePatch> {
         start_date: tx_date(o.get("startDate"), "início")?,
         end_date: nullable_date(o.get("endDate"), "fim")?,
         auto: bool(o.get("auto"), "lançar automaticamente")?,
+        person_id: person(o)?,
+        business_day: business_day(o)?,
     })
 }
 
@@ -497,6 +523,8 @@ pub fn recurrence_input(v: Arg) -> Res<RecurrenceInput> {
         end_date: p.end_date,
         auto: p.auto,
         amount_cents,
+        person_id: p.person_id,
+        business_day: p.business_day,
     })
 }
 
@@ -535,6 +563,8 @@ pub fn recurrence_move(v: Arg) -> Res<RecurrenceMove> {
             start_date: i.start_date,
             auto: i.auto,
             amount_cents: i.amount_cents,
+            person_id: i.person_id,
+            business_day: i.business_day,
         },
         steps: amount_steps(o.get("steps"), 0)?,
     })
@@ -564,6 +594,11 @@ fn recurrence(v: Arg) -> Res<Recurrence> {
             g => Some(date(g, "cursor")?),
         },
         amounts: amount_steps(o.get("amounts"), 1)?,
+        person_id: nullable_id(o.get("personId"), "pessoa")?,
+        business_day: match o.get("businessDay") {
+            None | Some(Value::Null) => None,
+            v => Some(int(v, "dia útil")?),
+        },
     })
 }
 
@@ -670,7 +705,33 @@ pub fn tx_filter(v: Arg) -> Res<TxFilter> {
     if present(o, "offset") {
         f.offset = Some(count(o.get("offset"), "deslocamento", 0)?);
     }
+    if present(o, "personId") {
+        f.person_id = Some(id(o.get("personId"), "pessoa")?);
+    }
     Ok(f)
+}
+
+/// Nome de pessoa: texto de 1 a 60 unidades sem os espaços das pontas; volta aparado.
+pub fn person_name(v: Arg) -> Res<String> {
+    match v {
+        Some(Value::String(s)) if (1..=PERSON_NAME_MAX).contains(&js_len(js_trim(s))) => {
+            Ok(js_trim(s).to_string())
+        }
+        _ => bad("nome da pessoa"),
+    }
+}
+
+/// Quantos meses uma visão mensal cobre: de 1 a 24.
+pub fn month_count(v: Arg) -> Res<i64> {
+    match safe_integer(v) {
+        Some(n) if (1..=24).contains(&n) => Ok(n),
+        _ => bad("quantidade de meses"),
+    }
+}
+
+/// Mês (`AAAA-MM`) de uma visão mensal (pessoas, orçamento, planejamento).
+pub fn month(v: Arg) -> Res<String> {
+    month_key(v, "mês")
 }
 
 /// Nome de etiqueta: texto de 1 a 40 unidades sem os espaços das pontas; volta como veio.
@@ -713,6 +774,42 @@ pub fn optional_date(v: Arg, what: &str) -> Res<Option<String>> {
 /// Data na faixa dos lançamentos (o que mantém as comparações de texto do core em ASCII).
 pub fn day(v: Arg, what: &str) -> Res<String> {
     tx_date(v, what)
+}
+
+/// O que mudar no plano de uma conta: cada chave ausente fica como está, `null` limpa.
+pub fn plan_patch(v: Arg) -> Res<crate::repo::goals::PlanPatch> {
+    let o = obj(v, "plano")?;
+    let mut p = crate::repo::goals::PlanPatch::default();
+    if present(o, "goalCents") {
+        p.goal_cents = Some(nullable_cents(o.get("goalCents"), "meta")?);
+    }
+    if present(o, "goalDate") {
+        p.goal_date = Some(nullable_date(o.get("goalDate"), "data da meta")?);
+    }
+    if present(o, "goalArt") {
+        p.goal_art = Some(match o.get("goalArt") {
+            Some(Value::Null) => None,
+            a => Some(str(a, "ilustração", SETTING_KEY_MAX)?),
+        });
+    }
+    if present(o, "yieldBp") {
+        p.yield_bp = Some(nullable_cents(o.get("yieldBp"), "rendimento")?);
+    }
+    if present(o, "reserve") {
+        p.reserve = Some(match o.get("reserve") {
+            Some(Value::Null) => None,
+            b => Some(bool(b, "reserva")?),
+        });
+    }
+    Ok(p)
+}
+
+/// Centavos ou `null` (tirar): inteiro seguro; a faixa é do repositório.
+pub fn nullable_cents(v: Arg, what: &str) -> Res<Option<i64>> {
+    match v {
+        Some(Value::Null) => Ok(None),
+        v => int(v, what).map(Some),
+    }
 }
 
 /// Inteiro (centavos): a faixa é do repositório.

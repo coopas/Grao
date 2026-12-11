@@ -9,6 +9,9 @@ import { netWorthSeries, periodSummary, spendingByCategory } from '../../../src/
 import { totalBalance } from '../../../src/core/balances'
 
 const api = vi.hoisted(() => ({
+  budgets: { list: vi.fn() },
+  people: { summary: vi.fn() },
+  planning: { months: vi.fn() },
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
@@ -175,6 +178,9 @@ beforeEach(() => {
   go('inicio')
   closeCard()
   clearBillFocus()
+  api.budgets.list.mockReset().mockResolvedValue([])
+  api.people.summary.mockReset().mockResolvedValue([])
+  api.planning.months.mockReset().mockResolvedValue([])
   api.accounts.list.mockReset().mockResolvedValue([{ ...nubank, balanceCents: 100000 }])
   api.categories.list.mockReset().mockResolvedValue(categories)
   api.dashboard.get.mockReset().mockResolvedValue(dashboard())
@@ -746,4 +752,73 @@ test('lançamentos recentes do cartão: compra com o nome do cartão abre o edit
   const pay = screen.getByText('Pagamento da fatura').closest('li') as HTMLElement
   expect(within(pay).queryByRole('button')).toBeNull()
   expect(pay).toHaveTextContent('Nubank → Roxinho')
+})
+
+// ---- planejamento ----
+
+test('orçamento do mês: só as categorias com limite, o que sobra e o que passou; sem limite, o bloco some', async () => {
+  api.budgets.list.mockResolvedValue([
+    { categoryId: 10, limitCents: 200_000 },
+    { categoryId: 11, limitCents: 300_000 }
+  ])
+  renderInicio()
+  const el = await block('Orçamento do mês')
+  // Mercado passou (R$ 2.500,00 de R$ 2.000,00); Restaurante sobra.
+  expect(within(el).getByText('Passou R$ 500,00')).toBeInTheDocument()
+  expect(within(el).getByText('Sobram R$ 1.590,00')).toBeInTheDocument()
+  const bars = within(el).getAllByRole('progressbar')
+  expect(bars[0]).toHaveAttribute('aria-label', 'Mercado: 125% do limite')
+  expect(bars[0]).toHaveAttribute('aria-valuenow', '100')
+  // O gasto do mês é o do painel do mês de hoje.
+  expect(api.dashboard.get).toHaveBeenCalledWith('mes', today)
+})
+
+test('sem nenhum limite, nada de orçamento no Início', async () => {
+  renderInicio()
+  await block('Saldo total')
+  expect(screen.queryByRole('heading', { name: 'Orçamento do mês' })).toBeNull()
+})
+
+test('previsto para o fim do mês: saldo de hoje + a receber − a pagar, com a conta aberta ao tocar', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ accountsCents: 300_000, monthToReceiveCents: 50_000, monthToPayCents: 120_000 }))
+  renderInicio()
+  const el = await block('Previsto para o fim do mês')
+  const figure = within(el).getByRole('button', { name: /Sobram R\$\s2\.300,00/ })
+  expect(figure).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(figure)
+  expect(within(el).getByText('Saldo de hoje nas contas').nextSibling).toHaveTextContent('R$ 3.000,00')
+  expect(within(el).getByText('+ A receber até o fim do mês').nextSibling).toHaveTextContent('R$ 500,00')
+  expect(within(el).getByText('− A pagar até o fim do mês').nextSibling).toHaveTextContent('R$ 1.200,00')
+})
+
+test('previsto: faltam, e o que as pessoas devem à parte', async () => {
+  api.dashboard.get.mockResolvedValue(dashboard({ accountsCents: 10_000, monthToReceiveCents: 0, monthToPayCents: 25_000 }))
+  api.people.summary.mockResolvedValue([
+    { personId: 1, name: 'Ana', monthCents: 0, owedCents: 20_000, laterCents: 0, totalCents: 20_000, paidMonthCents: 0 }
+  ])
+  renderInicio()
+  const el = await block('Previsto para o fim do mês')
+  expect(within(el).getByRole('button', { name: /Faltam R\$\s150,00/ })).toBeInTheDocument()
+  expect(await within(el).findByText(/Se as pessoas pagarem o que devem \(R\$ 200,00\): sobram r\$ 50,00/)).toBeInTheDocument()
+  expect(api.people.summary).toHaveBeenCalledWith('2026-12')
+})
+
+test('evolução: a sobra de cada um dos últimos 6 meses, positiva e negativa', async () => {
+  api.planning.months.mockResolvedValue([
+    { month: '2026-07', incomeCents: 500_000, expenseCents: 400_000 },
+    { month: '2026-08', incomeCents: 500_000, expenseCents: 550_000 },
+    { month: '2026-09', incomeCents: 0, expenseCents: 0 },
+    { month: '2026-10', incomeCents: 500_000, expenseCents: 300_000 },
+    { month: '2026-11', incomeCents: 500_000, expenseCents: 500_000 },
+    { month: '2026-12', incomeCents: 100_000, expenseCents: 150_000 }
+  ])
+  renderInicio()
+  const el = await block('Evolução')
+  expect(api.planning.months).toHaveBeenCalledWith('2026-12', 6)
+  const rows = within(el).getAllByRole('row')
+  expect(rows.map((r) => r.textContent?.replace(/\s/g, ' '))).toEqual([
+    'julR$ 1.000,00', 'ago− R$ 500,00', 'setR$ 0,00', 'outR$ 2.000,00', 'novR$ 0,00', 'dez− R$ 500,00'
+  ])
+  expect(el.querySelectorAll('[data-sign="-1"]')).toHaveLength(2)
+  expect(within(el).getByText('Nos 6 meses, sobraram R$ 2.000,00.')).toBeInTheDocument()
 })

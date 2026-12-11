@@ -302,3 +302,34 @@ O replay em TypeScript (`replay.gen.test.ts`) faz exatamente isto para todas as 
 - **Só da casca:** "Origem não autorizada." (a casca recusa a chamada pelo rótulo da janela ou pela URL da
   página, antes de qualquer canal). Os testes da casca cobrem. A lista nomeada (`SHELL_ONLY`) fica em
   `generator/coverage.gen.test.ts`.
+
+## Depois da migração 3
+
+As fixtures continuam sendo as da v2 (`userVersion` 2), sem nenhum arquivo editado. A migração 3 (pessoas,
+orçamentos, metas e dia útil das contas fixas) só acrescenta tabelas novas; as tabelas da v2 e as respostas dos canais
+de antes não mudam. O replay em Rust lê as fixtures pela régua da gravação, com três regras, todas em
+`src-tauri/crates/grao-data/tests/comum/replay.rs`:
+
+- **Retratos (`as_v2`):** quando o esperado é da v2 e o banco está na v3, as tabelas da migração 3 saem do retrato
+  obtido se estiverem vazias (uma linha nelas continua aparecendo como diferença) e `userVersion` 3 vale como 2. As
+  tabelas da v2 são comparadas como estão.
+- **Arquivos "de uma versão mais nova" (`restamp_future`):** um arquivo das fixtures carimbado com versão maior que 2
+  (`named/v3-do-futuro.grao` e as duas cópias de `rec/` "carimbadas como 3") foi gravado para ser mais novo que o
+  app. A cópia que o teste usa ganha a diferença no cabeçalho (3 vira 4): continua mais nova que o app de hoje, e a
+  resposta esperada (`versao-mais-nova`) é a mesma.
+- **Resultados dos fluxos (`as_recorded`):** a conferência de uma cópia ou de um backup feito agora diz
+  `schemaVersion` 3, que vale como o 2 gravado; e as cópias `pre-migracao-v2-…`, que só a passagem da v2 para a v3
+  faz ao abrir uma pasta da v2, saem das listas.
+
+- **Planilhas (`csv_as_recorded`):** a planilha de hoje tem a coluna `pessoa` no fim (de quem é o lançamento). Para
+  comparar byte a byte com uma gravada sem ela, saem `;pessoa` do cabeçalho e o `;` da última célula de cada linha,
+  que tem de estar vazia (nenhum lançamento das fixtures tem pessoa). As aspas são lidas: uma quebra de linha dentro
+  de uma célula não termina a linha.
+- **Canais:** os roteiros cobrem os 46 canais do TS (`TS_DATA_CHANNELS`); os canais novos (pessoas e os que vierem)
+  são conferidos pelos testes do `grao-data`. Os campos novos das respostas (`personId` de um lançamento ou conta
+  fixa, `peopleCents` de uma fatura) só aparecem quando têm valor, então as respostas gravadas continuam iguais.
+
+Uma mudança de comportamento veio junto e as fixtures a cobrem: um arquivo carimbado como da v2 com outra forma
+(`backup-arquivo-alheio-e-forma-errada`) era conferido só depois de migrar; agora a abertura confere a forma da versão
+dele antes da cópia e da migração, e o arquivo sai sem nenhum byte mudado, como antes. O texto do esquema da v3 fica
+em `src-tauri/crates/grao-data/tests/banco/esquema-v3.txt`; `schema.snapshot.txt` continua sendo o da v2.

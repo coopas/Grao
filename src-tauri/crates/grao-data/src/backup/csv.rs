@@ -3,20 +3,21 @@
 //!
 //! As colunas da primeira entrega ficam no mesmo lugar; as da entrega 2 vêm depois delas (ver o TS: `cartao`,
 //! `fatura`, `parcela` "k de n", `total_parcelas_restantes` só das parcelas que ainda existem, `fatura_movida`,
-//! `conta_fixa`).
+//! `conta_fixa`). A coluna `pessoa` (migração 3: de quem é o lançamento, ou de quem é o pagamento) vem no fim.
 
 use crate::db::connection::Db;
 use crate::db::read::js_string;
 use crate::repo::accounts::list_accounts;
 use crate::repo::cards::{list_cards, list_invoices};
 use crate::repo::categories::list_categories;
+use crate::repo::people::list_people;
 use crate::repo::transactions::all_transactions;
 use crate::repo::Res;
 use crate::shared::text::{is_js_space, js_slice};
 use crate::shared::types::{Transaction, TxKind, TxStatus};
 use rusqlite::types::ValueRef;
 
-const COLUMNS: [&str; 16] = [
+const COLUMNS: [&str; 17] = [
     "data",
     "tipo",
     "situacao",
@@ -33,6 +34,7 @@ const COLUMNS: [&str; 16] = [
     "total_parcelas_restantes",
     "fatura_movida",
     "conta_fixa",
+    "pessoa",
 ];
 
 /// `FORMULA_START` = `/^(\s*[=+\-@＝＋－＠]|[\t\r])/`: começo que a planilha pode ler como
@@ -151,6 +153,10 @@ pub fn transactions_csv(db: &Db) -> Res<String> {
         }
     }
     let bills = fixed_bills(db)?;
+    let people: Vec<(i64, String)> = list_people(db)?
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect();
     let mut txs: Vec<Transaction> = all_transactions(db)?;
     let mut group_totals: Vec<(i64, i64)> = Vec::new();
     for t in &txs {
@@ -207,6 +213,7 @@ pub fn transactions_csv(db: &Db) -> Res<String> {
             t.recurrence
                 .as_ref()
                 .map_or_else(String::new, |r| text(&name_of(&bills, Some(r.id)))),
+            text(&name_of(&people, t.person_id)),
         ];
         lines.push(cells.join(";"));
     }

@@ -354,6 +354,15 @@ pub fn schema_problem(c: &Connection) -> Result<Option<String>, MigrateError> {
     Ok(compare(&app_reference()?.text, &schema_of(c)?))
 }
 
+/// O texto do esquema difere do que a lista dada cria num banco novo? Como [`schema_problem`], para uma versão
+/// anterior (os testes comparam os arquivos da v2 com a v2).
+pub fn schema_problem_for(
+    c: &Connection,
+    list: &[Migration],
+) -> Result<Option<String>, MigrateError> {
+    Ok(compare(&build_reference(list)?.text, &schema_of(c)?))
+}
+
 /// A estrutura difere da referência da lista dada (tabela, coluna, índice, gatilho ou visão)? `None` se igual.
 /// `Err` se a lista não migra um banco vazio (`InvalidList`, `Failed`) ou se ler o banco falhar (`Sqlite`).
 pub fn structure_problem(

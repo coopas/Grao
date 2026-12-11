@@ -236,6 +236,56 @@ fn digest_estavel_e_so_a_tabela_mudada_troca() {
     assert_ne!(overall(&before), overall(&after));
 }
 
+/// As tabelas da migração 3 entram no digest como as outras: cadastrar uma pessoa e marcar um lançamento com ela
+/// avisa os celulares de `people` e de `transaction_people`.
+#[test]
+fn digest_tem_as_tabelas_novas() {
+    let dir = Temp::new("digest-v3");
+    let api = api(&dir);
+    let digests = || {
+        api.with_host(|h| h.db().map(table_digests))
+            .unwrap()
+            .unwrap()
+    };
+    let before = digests();
+    for table in [
+        "people",
+        "transaction_people",
+        "recurrence_people",
+        "recurrence_rules",
+        "category_budgets",
+        "account_plans",
+        "account_yields",
+    ] {
+        assert!(before.contains_key(table), "{table}");
+    }
+    let made = api.call("grao:people.create", &[json!("Ana")]).unwrap();
+    assert_eq!(made["ok"], true, "{made}");
+    let after = digests();
+    assert_eq!(changed_tables(&before, &after), vec!["people".to_string()]);
+    create_account(&api, "Carteira");
+    let spent = api
+        .call(
+            "grao:transactions.create",
+            &[json!({ "kind": "despesa", "status": "pago", "date": "2026-12-01", "amountCents": 100,
+                "accountId": 1, "categoryId": 1, "personId": made["value"]["id"] })],
+        )
+        .unwrap();
+    assert_eq!(spent["ok"], true, "{spent}");
+    let last = digests();
+    assert_eq!(
+        changed_tables(&after, &last),
+        vec![
+            "accounts".to_string(),
+            "transaction_people".to_string(),
+            "transactions".to_string()
+        ]
+    );
+    assert!(channels::remote_allowed("grao:people.summary"));
+    assert!(read_only("grao:people.summary"));
+    assert!(!read_only("grao:people.create"));
+}
+
 #[test]
 fn tabelas_mudadas_contam_as_que_entram_e_saem() {
     let a: BTreeMap<String, String> = [("x".into(), "1".into()), ("y".into(), "2".into())].into();

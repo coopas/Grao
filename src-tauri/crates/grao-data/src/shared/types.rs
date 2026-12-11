@@ -213,6 +213,14 @@ pub struct InvoiceView {
     pub rolled_over: bool,
     pub rolled_to_month: Option<String>,
     pub state: InvoiceState,
+    /// Das compras desta fatura, a parte que é de outras pessoas (menos os estornos marcados com elas). Some quando
+    /// é zero: as respostas de antes das pessoas ficam iguais.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub people_cents: i64,
+}
+
+fn is_zero(v: &i64) -> bool {
+    *v == 0
 }
 
 /// Agregado de um cartão por fatura, separado por data ≤ asOf (o sinal de `cents` diz se é compra ou abatimento).
@@ -275,6 +283,10 @@ pub struct Transaction {
     pub description: String,
     pub notes: String,
     pub tags: Vec<String>,
+    /// De quem é (migração 3): a despesa (ou o estorno no cartão) que a pessoa deve, ou o pagamento dela (receita em
+    /// conta). Some quando é meu: as respostas de antes das pessoas ficam iguais.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -302,6 +314,13 @@ pub struct TransactionInput {
     /// Só ao criar despesa no cartão: 1 a 24; `amount_cents` é o total.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installments: Option<i64>,
+    /// De quem é: ausente = como estava (meu, num lançamento novo); `null` = meu; um id = da pessoa.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub person_id: Option<Option<i64>>,
 }
 
 /// Pagamento de fatura: transferência paga da conta para o cartão, na fatura escolhida.
@@ -342,6 +361,9 @@ pub struct TxFilter {
     pub card_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invoice_id: Option<i64>,
+    /// Só os lançamentos da pessoa (os dela e os pagamentos dela).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -380,6 +402,12 @@ pub struct Recurrence {
     pub generated_through: Option<String>,
     /// Crescente por `from_date`; o primeiro é `start_date`.
     pub amounts: Vec<AmountStep>,
+    /// De quem é (migração 3): as cobranças geradas herdam. Some quando é minha.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person_id: Option<i64>,
+    /// Mensal num dia útil (migração 3): o N-ésimo do mês (1 a 20) ou o último (-1). Some sem a regra.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_day: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -399,6 +427,20 @@ pub struct RecurrenceInput {
     pub auto: bool,
     /// Valor a partir de `start_date` (só na criação).
     pub amount_cents: i64,
+    /// De quem é: ausente = como estava (minha, numa nova); `null` = minha; um id = da pessoa.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub person_id: Option<Option<i64>>,
+    /// Dia útil: ausente = como estava (sem, numa nova); `null` = sem; -1 ou 1 a 20 = a regra.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub business_day: Option<Option<i64>>,
 }
 
 /// `Omit<RecurrenceInput, 'amountCents'>`.
@@ -417,6 +459,20 @@ pub struct RecurrencePatch {
     pub start_date: String,
     pub end_date: Option<String>,
     pub auto: bool,
+    /// De quem é: ausente = como estava (minha, numa nova); `null` = minha; um id = da pessoa.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub person_id: Option<Option<i64>>,
+    /// Dia útil: ausente = como estava (sem, numa nova); `null` = sem; -1 ou 1 a 20 = a regra.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub business_day: Option<Option<i64>>,
 }
 
 /// `Omit<RecurrenceInput, 'endDate'>`: a recorrência nova de um [`RecurrenceMove`].
@@ -435,6 +491,20 @@ pub struct RecurrenceMoveInput {
     pub start_date: String,
     pub auto: bool,
     pub amount_cents: i64,
+    /// De quem é: ausente = como estava (minha, numa nova); `null` = minha; um id = da pessoa.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub person_id: Option<Option<i64>>,
+    /// Dia útil: ausente = como estava (sem, numa nova); `null` = sem; -1 ou 1 a 20 = a regra.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub business_day: Option<Option<i64>>,
 }
 
 /// "Mudar o dia ou onde cobra" de uma conta fixa que já cobrou: a antiga para em `last_date`, a nova nasce com
@@ -479,3 +549,11 @@ pub struct RecurrenceRemoval {
 
 #[cfg(test)]
 mod tests;
+
+/// Uma pessoa que usa o cartão ou deve algo (migração 3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Person {
+    pub id: i64,
+    pub name: String,
+}

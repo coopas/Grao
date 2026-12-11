@@ -114,27 +114,29 @@ fn reason(r: Result<(), (R, &'static str, bool, Option<AccessProblem>)>) -> Opti
     r.err().map(|e| e.0)
 }
 
-/// Uma migração 3 que falha, depois das do app.
-fn failing_v3() -> [Migration; 3] {
+/// Uma migração 4 que falha, depois das do app.
+fn failing_next() -> [Migration; 4] {
     let m = migrations();
     [
         m[0],
         m[1],
+        m[2],
         Migration {
-            version: 3,
+            version: 4,
             up: |_| Err("quebrou".to_string()),
         },
     ]
 }
 
-/// Uma migração 3 que dá certo.
-fn good_v3() -> [Migration; 3] {
+/// Uma migração 4 que dá certo.
+fn good_next() -> [Migration; 4] {
     let m = migrations();
     [
         m[0],
         m[1],
+        m[2],
         Migration {
-            version: 3,
+            version: 4,
             up: |db| db.exec("CREATE TABLE extra (a)").map_err(|e| e.to_string()),
         },
     ]
@@ -286,6 +288,19 @@ fn named_as_live(s: &Scratch, name: &str) -> Vec<u8> {
 fn banco_de_versao_mais_nova_nao_muda_um_byte() {
     let s = Scratch::new("futuro");
     let before = named_as_live(&s, "v3-do-futuro.grao");
+    // O arquivo foi gravado quando o app estava na v2: carimbado como a versão depois da de hoje.
+    {
+        let c = rusqlite::Connection::open(s.join("grao.db")).unwrap();
+        c.execute_batch(&format!(
+            "PRAGMA user_version = {}",
+            crate::db::migrate::SCHEMA_VERSION + 1
+        ))
+        .unwrap();
+    }
+    let before = {
+        let _ = before;
+        fs::read(s.join("grao.db")).unwrap()
+    };
     assert_eq!(run(s.path()), Err((R::Migracao, DETAIL.newer, true, None)));
     assert_eq!(fs::read(s.join("grao.db")).unwrap(), before);
     // Nada ao lado (nem -wal nem -shm) e nenhuma pasta criada.
@@ -397,14 +412,14 @@ fn pre_copies(s: &Scratch) -> Vec<String> {
 fn banco_antigo_e_copiado_antes_de_migrar_com_a_versao_de_antes_no_nome() {
     let s = Scratch::new("pre-migracao");
     seed(&s.join("grao.db"));
-    assert_eq!(run_with(s.path(), &good_v3(), NOW), Ok(()));
-    assert_eq!(pre_copies(&s), ["pre-migracao-v2-20261207-081500.db"]);
+    assert_eq!(run_with(s.path(), &good_next(), NOW), Ok(()));
+    assert_eq!(pre_copies(&s), ["pre-migracao-v3-20261207-081500.db"]);
     let c =
-        rusqlite::Connection::open(s.join("backups/pre-migracao-v2-20261207-081500.db")).unwrap();
+        rusqlite::Connection::open(s.join("backups/pre-migracao-v3-20261207-081500.db")).unwrap();
     assert_eq!(
         c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        2
+        3
     );
     assert_eq!(
         c.query_row("SELECT COUNT(*) FROM transactions", [], |r| r
@@ -422,18 +437,18 @@ fn copia_pre_migracao_igual_a_uma_que_ja_existe_nao_se_repete() {
     for i in 0..5 {
         let r = run_with(
             s.path(),
-            &failing_v3(),
+            &failing_next(),
             &format!("2026-12-07T08:{:02}:00", 15 + i),
         );
         assert_eq!(r, Err((R::Migracao, DETAIL.migration, false, None)));
     }
-    assert_eq!(pre_copies(&s), ["pre-migracao-v2-20261207-081500.db"]);
+    assert_eq!(pre_copies(&s), ["pre-migracao-v3-20261207-081500.db"]);
     // O banco ficou na versão 2.
     let c = rusqlite::Connection::open(&live).unwrap();
     assert_eq!(
         c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        2
+        3
     );
     drop(c);
     // Dados mudam entre duas aberturas que falham: duas cópias.
@@ -441,41 +456,41 @@ fn copia_pre_migracao_igual_a_uma_que_ja_existe_nao_se_repete() {
     db.exec("INSERT INTO accounts (name, type) VALUES ('Nova', 'corrente')")
         .unwrap();
     db.close().unwrap();
-    let _ = run_with(s.path(), &failing_v3(), "2026-12-07T09:15:00");
+    let _ = run_with(s.path(), &failing_next(), "2026-12-07T09:15:00");
     assert_eq!(
         pre_copies(&s),
         [
-            "pre-migracao-v2-20261207-081500.db",
-            "pre-migracao-v2-20261207-091500.db"
+            "pre-migracao-v3-20261207-081500.db",
+            "pre-migracao-v3-20261207-091500.db"
         ]
     );
     // Cópia com o nome antigo e o mesmo conteúdo: a nova sai.
     let s = Scratch::new("nome-antigo");
     seed(&s.join("grao.db"));
-    let _ = run_with(s.path(), &failing_v3(), NOW);
+    let _ = run_with(s.path(), &failing_next(), NOW);
     fs::rename(
-        s.join("backups/pre-migracao-v2-20261207-081500.db"),
-        s.join("backups/pre-migracao-v2.db"),
+        s.join("backups/pre-migracao-v3-20261207-081500.db"),
+        s.join("backups/pre-migracao-v3.db"),
     )
     .unwrap();
-    let _ = run_with(s.path(), &failing_v3(), "2026-12-07T08:16:00");
-    assert_eq!(pre_copies(&s), ["pre-migracao-v2.db"]);
+    let _ = run_with(s.path(), &failing_next(), "2026-12-07T08:16:00");
+    assert_eq!(pre_copies(&s), ["pre-migracao-v3.db"]);
     // Cópia de outra versão nunca serve de garantia; uma pasta com o nome também não.
     let s = Scratch::new("outra-versao");
     seed(&s.join("grao.db"));
-    let _ = run_with(s.path(), &failing_v3(), NOW);
+    let _ = run_with(s.path(), &failing_next(), NOW);
     fs::rename(
-        s.join("backups/pre-migracao-v2-20261207-081500.db"),
+        s.join("backups/pre-migracao-v3-20261207-081500.db"),
         s.join("backups/pre-migracao-v9.db"),
     )
     .unwrap();
-    fs::create_dir(s.join("backups/pre-migracao-v2-20261201-000000.db")).unwrap();
-    let _ = run_with(s.path(), &failing_v3(), "2026-12-07T08:16:00");
+    fs::create_dir(s.join("backups/pre-migracao-v3-20261201-000000.db")).unwrap();
+    let _ = run_with(s.path(), &failing_next(), "2026-12-07T08:16:00");
     assert_eq!(
         pre_copies(&s),
         [
-            "pre-migracao-v2-20261201-000000.db",
-            "pre-migracao-v2-20261207-081600.db",
+            "pre-migracao-v3-20261201-000000.db",
+            "pre-migracao-v3-20261207-081600.db",
             "pre-migracao-v9.db"
         ]
     );
@@ -530,7 +545,7 @@ fn sem_copia_de_seguranca_nao_migra() {
     let before = fs::read(&live).unwrap();
     fs::write(s.join("backups"), "não sou uma pasta").unwrap();
     assert_eq!(
-        run_with(s.path(), &good_v3(), NOW),
+        run_with(s.path(), &good_next(), NOW),
         Err((R::Migracao, DETAIL.no_safety_copy, false, None))
     );
     assert_eq!(fs::read(&live).unwrap(), before);
@@ -638,4 +653,52 @@ fn arquivo_de_diagnostico_nao_conta_como_dado_nem_como_copia() {
     // A primeira abertura cria o banco (não vai para a recuperação por "arquivo sumido com cópias guardadas").
     assert!(run(s.path()).is_ok());
     assert!(names(s.path()).contains(&"grao.log".to_string()));
+}
+
+/// Um arquivo carimbado como da v2 mas com outra forma não ganha cópia nem tabela nova: a recuperação diz que não
+/// é a forma do Grão e o arquivo fica como estava (antes da migração 3 a conferência era só na versão do app).
+#[test]
+fn banco_da_v2_de_outra_forma_nao_e_migrado_nem_copiado() {
+    let s = Scratch::new("v2-forma-errada");
+    let live = s.join("grao.db");
+    {
+        let db = Db::open(&live).unwrap();
+        migrate(&db, &migrations()[..2]).unwrap();
+        db.exec("CREATE TABLE intrusa (a)").unwrap();
+        db.close().unwrap();
+    }
+    let before = fs::read(&live).unwrap();
+    assert_eq!(
+        run(s.path()),
+        Err((R::Corrompido, DETAIL.wrong_shape, false, None))
+    );
+    assert_eq!(fs::read(&live).unwrap(), before);
+    assert!(pre_copies(&s).is_empty());
+}
+
+/// Uma pasta da v2 abre na v3: cópia `pre-migracao-v2-…` e as tabelas novas, vazias.
+#[test]
+fn banco_da_v2_migra_para_a_3_com_copia() {
+    let s = Scratch::new("v2-para-v3");
+    let live = s.join("grao.db");
+    {
+        let db = Db::open(&live).unwrap();
+        migrate(&db, &migrations()[..2]).unwrap();
+        db.exec("INSERT INTO accounts (name, type) VALUES ('Conta', 'corrente')")
+            .unwrap();
+        db.close().unwrap();
+    }
+    assert_eq!(run(s.path()), Ok(()));
+    assert_eq!(pre_copies(&s), ["pre-migracao-v2-20261207-081500.db"]);
+    let c = rusqlite::Connection::open(&live).unwrap();
+    assert_eq!(
+        c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        c.query_row("SELECT COUNT(*) FROM people", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
 }

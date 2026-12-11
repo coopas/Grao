@@ -11,6 +11,7 @@ import { formatBRL } from '../../../src/shared/money'
 vi.setConfig({ testTimeout: 30_000 })
 
 const api = vi.hoisted(() => ({
+  people: { list: vi.fn(async () => []) },
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   transactions: {

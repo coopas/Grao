@@ -83,6 +83,7 @@ fn env() -> Env {
     };
     update_account(&db, conta, &balance).unwrap();
     let despesa = TransactionInput {
+        person_id: None,
         kind: TxKind::Despesa,
         status: TxStatus::Pago,
         date: "2026-12-01".into(),
@@ -105,6 +106,8 @@ fn env() -> Env {
         ..despesa.clone()
     };
     let internet = RecurrenceInput {
+        business_day: None,
+        person_id: None,
         kind: TxKind::Despesa,
         account_id: Some(conta),
         card_id: None,
@@ -1046,6 +1049,7 @@ fn cobranca_paga_depois_da_faixa_fica_no_dia_da_ocorrencia() {
         .find(|t| t.recurrence.as_ref().is_some_and(|l| l.id == r.id))
         .unwrap();
     let input = TransactionInput {
+        person_id: None,
         kind: row.kind,
         status: TxStatus::Pago,
         date: "2027-01-03".into(),
@@ -1102,4 +1106,106 @@ fn depois_de_9999_12_o_mes_volta_para_tras() {
     let b = add_months_to_key(&a, 1);
     assert_eq!((a.as_str(), b.as_str()), ("10000-0", "1000-01"));
     assert!(a.as_str() <= "9999-12" && b.as_str() <= "9999-12");
+}
+
+#[test]
+fn entradas_e_saidas_de_cada_mes() {
+    let db = crate::repo::test_db::mem();
+    db.exec(
+        "INSERT INTO accounts (id, name, type) VALUES (1, 'Conta', 'corrente');
+         INSERT INTO cards (id, name, closing_day, due_day) VALUES (1, 'Cartão', 1, 10);
+         INSERT INTO invoices (id, card_id, close_month, closing_date, due_date) VALUES (1, 1, '2026-12', '2026-12-01', '2026-12-10');
+         INSERT INTO transactions (kind, status, date, amount_cents, account_id, category_id)
+           VALUES ('receita', 'pago', '2026-10-05', 500000, 1, 25),
+                  ('despesa', 'pago', '2026-10-06', 120000, 1, 1),
+                  ('despesa', 'pendente', '2026-11-06', 99900, 1, 1),
+                  ('despesa', 'pago', '2026-12-02', 30000, 1, 1);
+         INSERT INTO transactions (kind, status, date, amount_cents, card_id, invoice_id, category_id)
+           VALUES ('receita', 'pago', '2026-12-03', 5000, 1, 1, 1);",
+    )
+    .unwrap();
+    let got = super::month_flows(&db, "2026-12", 3).unwrap();
+    assert_eq!(
+        serde_json::to_value(got).unwrap(),
+        serde_json::json!([
+            { "month": "2026-10", "incomeCents": 500000, "expenseCents": 120000 },
+            { "month": "2026-11", "incomeCents": 0, "expenseCents": 0 },
+            { "month": "2026-12", "incomeCents": 0, "expenseCents": 25000 }
+        ])
+    );
+    // Virada de ano.
+    let got = super::month_flows(&db, "2027-01", 2).unwrap();
+    assert_eq!(got[0].month, "2026-12");
+    assert_eq!(got[1].month, "2027-01");
+}
+
+#[test]
+fn parcelamentos_em_andamento() {
+    use crate::clock::FixedClock;
+    use crate::ipc::handlers::call_data;
+    use serde_json::json;
+    let db = crate::repo::test_db::mem();
+    let clock = FixedClock::at("2026-12-10T09:00:00").unwrap();
+    let call = |channel: &str, args: serde_json::Value| {
+        call_data(Some(&db), &clock, channel, args.as_array().unwrap()).unwrap()
+    };
+    call(
+        "grao:accounts.create",
+        json!([{ "name": "Conta", "type": "corrente", "initialBalanceCents": 0 }]),
+    );
+    call(
+        "grao:cards.create",
+        json!([{ "name": "Cartão", "limitCents": 900000, "closingDay": 1, "dueDay": 10, "payAccountId": 1 }]),
+    );
+    call("grao:people.create", json!(["Ana"]));
+    let buy = |date: &str, cents: i64, n: i64, what: &str, person: serde_json::Value| {
+        let v = call(
+            "grao:transactions.create",
+            json!([{ "kind": "despesa", "status": "pago", "date": date, "amountCents": cents, "accountId": null,
+                "cardId": 1, "categoryId": 1, "installments": n, "description": what, "personId": person }]),
+        );
+        assert_eq!(v["ok"], true, "{v}");
+    };
+    // TV: 10 x R$ 100,01 (R$ 1.000,10) desde setembro; Fone: 3 x desde outubro (termina em dezembro: sai); Sofá:
+    // 6 x a partir de janeiro (nenhuma chegou ainda).
+    buy("2026-09-05", 100_010, 10, "TV", serde_json::Value::Null);
+    buy("2026-10-05", 30_000, 3, "Fone", serde_json::Value::Null);
+    buy("2027-01-05", 60_000, 6, "Sofá", json!(1));
+    let list = call("grao:cards.installments", json!([]));
+    let rows = list.as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{list}");
+    let tv = &rows[0];
+    assert_eq!(
+        (
+            tv["description"].clone(),
+            tv["current"].clone(),
+            tv["count"].clone(),
+            tv["installmentCents"].clone(),
+            tv["remainingCents"].clone(),
+            tv["remainingCount"].clone(),
+            tv["lastDate"].clone(),
+            tv["lastDueDate"].clone()
+        ),
+        (
+            json!("TV"),
+            json!(4),
+            json!(10),
+            json!(10_001),
+            json!(60_006),
+            json!(6),
+            json!("2027-06-05"),
+            json!("2027-07-10")
+        )
+    );
+    assert!(tv.get("personId").is_none());
+    let sofa = &rows[1];
+    assert_eq!(
+        (
+            sofa["current"].clone(),
+            sofa["remainingCount"].clone(),
+            sofa["personId"].clone()
+        ),
+        (json!(0), json!(6), json!(1))
+    );
+    assert_eq!(sofa["remainingCents"], 60_000);
 }

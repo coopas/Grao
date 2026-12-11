@@ -69,9 +69,15 @@ pub struct GenerationSummary {
     pub failed: Vec<(i64, String)>,
 }
 
+/// As duas últimas colunas são a pessoa e o dia útil (migração 3), lidas na mesma consulta: nenhum comando a mais por leitura nem por
+/// passada da geração.
 const COLUMNS: &str =
     "id, kind, account_id, card_id, dest_account_id, category_id, description, notes, unit, every,
-  start_date, end_date, auto, paused, generated_through";
+  start_date, end_date, auto, paused, generated_through,
+  (SELECT rp.person_id FROM recurrence_people rp WHERE rp.recurrence_id = recurrences.id) AS person_id,
+  (SELECT rr.business_day FROM recurrence_rules rr WHERE rr.recurrence_id = recurrences.id) AS business_day";
+/// Quantas colunas [`COLUMNS`] lê.
+const COLUMN_COUNT: usize = 17;
 
 /// Contador dos ids de recorrência: nunca volta atrás, então um id excluído nunca é dado a outra.
 const ID_KEY: &str = "interno.proximaRecorrencia";
@@ -204,7 +210,9 @@ type RawRow = Vec<Value>;
 
 fn raw_rows<P: rusqlite::Params>(db: &Db, sql: &str, p: P) -> Res<Vec<RawRow>> {
     let mut st = db.conn().prepare(sql)?;
-    let rows = st.query_map(p, |r| (0..15).map(|i| Ok(cell(r.get_ref(i)?))).collect())?;
+    let rows = st.query_map(p, |r| {
+        (0..COLUMN_COUNT).map(|i| Ok(cell(r.get_ref(i)?))).collect()
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -281,6 +289,8 @@ fn to_recurrence(r: &[Value], steps: &RawSteps) -> Res<Recurrence> {
         paused: is_one(&r[13]),
         generated_through: opt_text(&r[14], "cursor")?,
         amounts,
+        person_id: opt_int(&r[15], "pessoa")?,
+        business_day: opt_int(&r[16], "dia útil")?,
     })
 }
 
@@ -300,7 +310,13 @@ fn get_recurrence(db: &Db, id: i64) -> Res<Recurrence> {
 /// A agenda, se for utilizável pelo tipo: frequência conhecida, `every` inteiro (até [`EVERY_SANE_MAX`]), datas
 /// em texto. `None` é a agenda inválida do TS (`validSchedule` falso: nada gera, nenhuma próxima data). O resto
 /// da validade (`every >= 1`, datas reais, fim depois do início) é conferido pelo próprio `core::recurrence`.
-fn schedule_of(unit: &Value, every: &Value, start: &Value, end: &Value) -> Option<Schedule> {
+fn schedule_of(
+    unit: &Value,
+    every: &Value,
+    start: &Value,
+    end: &Value,
+    business_day: &Value,
+) -> Option<Schedule> {
     let every = match every {
         Value::Integer(i) if *i <= EVERY_SANE_MAX => *i,
         _ => return None,
@@ -316,6 +332,10 @@ fn schedule_of(unit: &Value, every: &Value, start: &Value, end: &Value) -> Optio
             Value::Null => None,
             Value::Text(s) => Some(s.clone()),
             _ => return None,
+        },
+        business_day: match business_day {
+            Value::Integer(n) => Some(*n),
+            _ => None,
         },
     })
 }
@@ -392,6 +412,8 @@ struct GenRec {
     paused: bool,
     cursor: Cursor,
     amounts: RawSteps,
+    /// De quem é (`Null`: minha): as cobranças geradas herdam.
+    person: Value,
 }
 
 impl GenRec {
@@ -405,11 +427,12 @@ impl GenRec {
             category_id: r[5].clone(),
             description: r[6].clone(),
             notes: r[7].clone(),
-            schedule: schedule_of(&r[8], &r[9], &r[10], &r[11]),
+            schedule: schedule_of(&r[8], &r[9], &r[10], &r[11], &r[16]),
             auto: is_one(&r[12]),
             paused: is_one(&r[13]),
             cursor: Cursor::of(&r[14]),
             amounts,
+            person: r[15].clone(),
         })
     }
 
@@ -432,6 +455,7 @@ impl GenRec {
                 .iter()
                 .map(|a| (a.from_date.clone(), Value::Integer(a.amount_cents)))
                 .collect(),
+            person: opt(r.person_id),
         }
     }
 
@@ -651,6 +675,13 @@ fn insert_occurrence(db: &Db, r: &GenRec, date: &str, refs: &Refs) -> Res<bool> 
             r.notes
         ],
     )?;
+    if res.changes == 1 && r.person != Value::Null {
+        // Só quando a conta fixa é de alguém: as outras não custam um comando a mais por cobrança.
+        db.run(
+            "INSERT INTO transaction_people (transaction_id, person_id) VALUES (?, ?)",
+            params![res.last_insert_rowid, r.person],
+        )?;
+    }
     Ok(res.changes == 1)
 }
 
@@ -829,6 +860,96 @@ struct Fields {
     auto: bool,
 }
 
+/// A pessoa de uma conta fixa: `person` (já conferida) ou ninguém.
+fn set_person(db: &Db, id: i64, person: Option<i64>) -> Res<()> {
+    db.run(
+        "DELETE FROM recurrence_people WHERE recurrence_id = ?",
+        [id],
+    )?;
+    if let Some(p) = person {
+        db.run(
+            "INSERT INTO recurrence_people (recurrence_id, person_id) VALUES (?, ?)",
+            [id, p],
+        )?;
+    }
+    Ok(())
+}
+
+fn person_exists(db: &Db, id: i64) -> Res<bool> {
+    Ok(db
+        .conn()
+        .query_row("SELECT 1 FROM people WHERE id = ?", [id], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
+/// A pessoa que a conta fixa fica tendo: a pedida (ausente = a que já tinha, ou ninguém numa nova). Pessoa que não
+/// existe, ou numa transferência → 'pessoa'; uma transferência sem pessoa pedida fica sem a que tinha.
+fn person_for(
+    db: &Db,
+    kind: TxKind,
+    asked: Option<Option<i64>>,
+    stored: Option<i64>,
+) -> Res<Option<i64>> {
+    let chosen = match asked {
+        Some(p) => p,
+        None if kind == TxKind::Transferencia => None,
+        None => stored,
+    };
+    if let Some(p) = chosen {
+        if kind == TxKind::Transferencia || !person_exists(db, p)? {
+            return Err(AppError::validation(&["pessoa"]));
+        }
+    }
+    Ok(chosen)
+}
+
+/// A regra do dia útil de uma conta fixa: a dada (já conferida) ou nenhuma.
+fn set_rule(db: &Db, id: i64, rule: Option<i64>) -> Res<()> {
+    db.run("DELETE FROM recurrence_rules WHERE recurrence_id = ?", [id])?;
+    if let Some(n) = rule {
+        db.run(
+            "INSERT INTO recurrence_rules (recurrence_id, business_day) VALUES (?, ?)",
+            [id, n],
+        )?;
+    }
+    Ok(())
+}
+
+/// A regra que a conta fixa fica tendo: a pedida (ausente = a que já tinha, ou nenhuma numa nova). Só no mensal, -1
+/// ou de 1 a 20 → senão 'dia-util'. Uma que deixa de ser mensal sem pedir perde a regra.
+fn rule_for(
+    unit: RecurrenceUnit,
+    asked: Option<Option<i64>>,
+    stored: Option<i64>,
+) -> Res<Option<i64>> {
+    let chosen = match asked {
+        Some(r) => r,
+        None if unit != RecurrenceUnit::Mes => None,
+        None => stored,
+    };
+    if let Some(n) = chosen {
+        if unit != RecurrenceUnit::Mes || !crate::core::business_days::valid_rule(n) {
+            return Err(AppError::validation(&["dia-util"]));
+        }
+    }
+    Ok(chosen)
+}
+
+/// O início de uma conta fixa nova num dia útil: a primeira cobrança pela regra de `start` em diante (a do mês de
+/// `start`, ou a do mês seguinte da agenda se a do mês já passou). Assim o início é sempre uma cobrança.
+fn first_on_rule(start: &str, every: i64, rule: Option<i64>) -> String {
+    let Some(n) = rule else {
+        return start.to_string();
+    };
+    let here = crate::core::business_days::business_day_of(&start[..7], n);
+    if here.as_str() >= start {
+        return here;
+    }
+    let next = crate::shared::dates::add_months(&format!("{}-01", &start[..7]), every.max(1));
+    crate::core::business_days::business_day_of(&next[..7], n)
+}
+
 /// Cartão é sempre automático (a observação já é texto: a guarda e o tipo garantem).
 fn normalized_input(i: &RecurrenceInput) -> RecurrenceInput {
     RecurrenceInput {
@@ -869,6 +990,8 @@ fn input_of_patch(p: &RecurrencePatch, amount_cents: i64) -> RecurrenceInput {
         end_date: p.end_date.clone(),
         auto: p.auto,
         amount_cents,
+        person_id: p.person_id,
+        business_day: p.business_day,
     }
 }
 
@@ -1044,9 +1167,21 @@ pub fn list_recurrences(db: &Db, today: &str) -> Res<Vec<RecurrenceView>> {
 /// Cria (cartão força automática) e gera na hora o que já é devido, numa transação.
 pub fn create_recurrence(db: &Db, i: &RecurrenceInput, today: &str) -> Res<Recurrence> {
     db.transaction(|| {
-        let input = normalized_input(i);
+        let mut input = normalized_input(i);
         assert_valid(db, &input, today, None)?;
+        let person = person_for(db, input.kind, input.person_id, None)?;
+        let rule = rule_for(input.unit, input.business_day, None)?;
+        input.start_date = first_on_rule(&input.start_date, input.every, rule);
+        if input
+            .end_date
+            .as_deref()
+            .is_some_and(|e| e < input.start_date.as_str())
+        {
+            return Err(AppError::validation(&["fim"]));
+        }
         let id = insert_recurrence(db, &fields_of(&input), &Extra::default())?;
+        set_person(db, id, person)?;
+        set_rule(db, id, rule)?;
         insert_amounts(
             db,
             id,
@@ -1119,6 +1254,8 @@ pub fn update_recurrence(db: &Db, id: i64, p: &RecurrencePatch, today: &str) -> 
         let stored = get_recurrence(db, id)?;
         let input = normalized_input(&input_of_patch(p, amount_on(&stored.amounts, today)));
         assert_valid(db, &input, today, Some(&stored))?;
+        let person = person_for(db, input.kind, input.person_id, stored.person_id)?;
+        let rule = rule_for(input.unit, input.business_day, stored.business_day)?;
         let start_changed = input.start_date != stored.start_date;
         if start_changed {
             let generated = stored
@@ -1138,7 +1275,9 @@ pub fn update_recurrence(db: &Db, id: i64, p: &RecurrencePatch, today: &str) -> 
                 return Err(AppError::validation(&["inicio"]));
             }
         }
-        if (input.unit != stored.unit || input.every != stored.every) && paid_ahead(db, &stored)? {
+        if (input.unit != stored.unit || input.every != stored.every || rule != stored.business_day)
+            && paid_ahead(db, &stored)?
+        {
             return Err(AppError::validation(&["frequencia-paga"]));
         }
         let end_date = input.end_date.as_deref();
@@ -1177,6 +1316,12 @@ pub fn update_recurrence(db: &Db, id: i64, p: &RecurrencePatch, today: &str) -> 
                 id
             ],
         )?;
+        if person != stored.person_id {
+            set_person(db, id, person)?;
+        }
+        if rule != stored.business_day {
+            set_rule(db, id, rule)?;
+        }
         if start_changed {
             db.run(
                 "DELETE FROM recurrence_amounts WHERE recurrence_id = ?",
@@ -1314,6 +1459,18 @@ pub fn move_recurrence(db: &Db, id: i64, m: &RecurrenceMove, today: &str) -> Res
             end_date: old.end_date.clone(),
             auto: i.auto,
             amount_cents: i.amount_cents,
+            // A nova é de quem a antiga era, a não ser que o pedido diga outra coisa.
+            person_id: Some(match i.person_id {
+                Some(p) => p,
+                None if i.kind == TxKind::Transferencia => None,
+                None => old.person_id,
+            }),
+            // E cobra no dia útil da antiga, idem (só no mensal).
+            business_day: Some(match i.business_day {
+                Some(r) => r,
+                None if i.unit != RecurrenceUnit::Mes => None,
+                None => old.business_day,
+            }),
         };
         let created = create_recurrence(db, &input, today)?;
         for step in &m.steps {
@@ -1366,6 +1523,7 @@ pub fn settle_occurrence(
                 tags: Vec::new(),
                 invoice_month: None,
                 installments: None,
+                person_id: Some(r.person_id),
             },
         )?;
         db.run(
@@ -1428,6 +1586,7 @@ pub fn from_transaction(db: &Db, tx_id: i64, auto: bool, today: &str) -> Res<Rec
         };
         let description = js_trim(&js_slice(source, 0, 60)).to_string();
         let input = normalized_input(&RecurrenceInput {
+            business_day: None,
             kind: t.kind,
             account_id: t.account_id,
             card_id: t.card_id,
@@ -1441,6 +1600,7 @@ pub fn from_transaction(db: &Db, tx_id: i64, auto: bool, today: &str) -> Res<Rec
             end_date: None,
             auto,
             amount_cents: t.amount_cents,
+            person_id: Some(t.person_id),
         });
         assert_valid(db, &input, today, None)?;
         // Lançamento com data futura: o cursor fica em hoje (cursor depois de hoje pede atenção); a ocorrência da
@@ -1455,6 +1615,7 @@ pub fn from_transaction(db: &Db, tx_id: i64, auto: bool, today: &str) -> Res<Rec
             ..Extra::default()
         };
         let id = insert_recurrence(db, &fields_of(&input), &extra)?;
+        set_person(db, id, t.person_id.filter(|_| t.kind != TxKind::Transferencia))?;
         insert_amounts(
             db,
             id,
@@ -1537,6 +1698,8 @@ fn restore_errors(db: &Db, r: &Recurrence) -> Res<Vec<String>> {
         end_date: r.end_date.clone(),
         auto: r.auto,
         amount_cents: first.map_or(0, |a| a.amount_cents),
+        person_id: None,
+        business_day: None,
     };
     let (accounts, categories, cards) = (
         accounts_for_validation(db)?,
@@ -1630,6 +1793,16 @@ pub fn restore_recurrence(db: &Db, removal: &RecurrenceRemoval) -> Res<Recurrenc
             };
             insert_recurrence(db, &fields, &extra)?;
             insert_amounts(db, id, &r.amounts)?;
+            // A pessoa volta se ainda existir.
+            let person = match r.person_id {
+                Some(p) if r.kind != TxKind::Transferencia && person_exists(db, p)? => Some(p),
+                _ => None,
+            };
+            set_person(db, id, person)?;
+            let rule = r
+                .business_day
+                .filter(|n| r.unit == RecurrenceUnit::Mes && crate::core::business_days::valid_rule(*n));
+            set_rule(db, id, rule)?;
         }
         let mut missing = Vec::new();
         for t in &removal.removed {

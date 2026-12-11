@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react'
 import { localDate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { Transaction } from '@shared/types'
-import { useAccounts, useCategories, useTransactions } from '../../queries'
+import { useAccounts, useCategories, usePeople, useTransactions } from '../../queries'
 import { useToday } from '../../today'
 import { Button } from '../../ui/Button'
 import { dayLabel, groupByDay } from '../transaction-list/days'
@@ -24,7 +24,13 @@ export function useInvoicePayments(invoiceId: number): Transaction[] {
 }
 
 /** Compras e estornos da fatura por dia, com as ações de cada linha (mover, excluir). */
-export function InvoicePurchases({ invoiceId, future, actions }: { invoiceId: number; future: boolean; actions: RowActions }) {
+export function InvoicePurchases({ invoiceId, future, actions, peopleCents = 0, purchasesCents = 0 }: {
+  invoiceId: number; future: boolean; actions: RowActions
+  /** A parte das compras que é de outras pessoas (o "de terceiros" da fatura). */
+  peopleCents?: number
+  /** As compras menos os estornos da fatura, para dizer quanto é seu. */
+  purchasesCents?: number
+}) {
   const today = useToday()
   const { data: accounts } = useAccounts()
   const { data: categories } = useCategories()
@@ -33,6 +39,8 @@ export function InvoicePurchases({ invoiceId, future, actions }: { invoiceId: nu
   const purchases = useMemo(() => list.rows.filter((t) => t.destCardId === null), [list.rows])
   const groups = useMemo(() => groupByDay(purchases), [purchases])
   const terms = useTerms()
+  const { data: people = [] } = usePeople()
+  const peopleMap = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people])
   if (groups.length === 0) return null
 
   return (
@@ -41,6 +49,12 @@ export function InvoicePurchases({ invoiceId, future, actions }: { invoiceId: nu
         <h3>{future ? 'Compras previstas' : 'Compras'}</h3>
         <span>{purchases.length === 1 ? '1 lançamento' : `${purchases.length} lançamentos`}</span>
       </header>
+      {peopleCents !== 0 && (
+        <p className={styles.peopleShare}>
+          De outras pessoas: <strong>{formatBRL(peopleCents)}</strong>
+          {purchasesCents > peopleCents && <> · seu: {formatBRL(purchasesCents - peopleCents)}</>}
+        </p>
+      )}
       {groups.map((group) => (
         <div key={group.date}>
           <h4 className={styles.day}>{dayLabel(group.date, localDate(today))}</h4>
@@ -56,6 +70,7 @@ export function InvoicePurchases({ invoiceId, future, actions }: { invoiceId: nu
                 onInvoice
                 note={tx.kind === 'receita' && tx.date > today ? 'ainda não abate' : undefined}
                 terms={terms}
+                people={peopleMap}
               />
             ))}
           </ul>

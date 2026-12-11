@@ -2,6 +2,20 @@
 
 ## Próxima versão
 
+Pessoas, planejamento, metas e atualização automática.
+
+- Pessoas: "De quem é" na despesa (em conta ou no cartão, a parcelada em todas as parcelas) e na conta fixa; a tela
+  Pessoas com o mês de cada uma (neste mês, falta pagar ou crédito, a vir, total), os itens e "Registrar
+  pagamento"; filtro e selo em Lançamentos, a parte de outras pessoas na fatura e a coluna `pessoa` na planilha.
+- Planejar: orçamento por categoria (e "Orçamento do mês" no Início), meta de economia do mês e reserva de
+  emergência (quantos meses de gastos ela cobre).
+- Metas: meta com valor, data e ilustração em qualquer conta, "Guardar" e "Retirar", rendimento estimado e
+  "Lançar rendimento do mês" (uma vez por conta e mês).
+- Conta fixa mensal no N-ésimo dia útil ou no último dia útil, sem os feriados bancários nacionais.
+- Início: "Previsto para o fim do mês" e "Evolução" (a sobra dos últimos 6 meses). Cartões: parcelamentos em
+  andamento, com quanto se libera quando cada um terminar.
+- Os dados ganham a versão 3 do banco (só tabelas novas; o banco da 0.5 migra sozinho ao abrir, com uma cópia
+  antes). Um backup da 0.5 importa aqui; um backup feito aqui é recusado pela 0.5.
 - Atualização automática pelo GitHub: o app instalado (o instalador do Windows e o AppImage do Linux) procura uma
   versão nova ao abrir e a cada 6 horas, baixa sozinho e avisa "pronto para instalar"; reinicia na hora ou instala
   ao fechar, sempre depois da cópia do dia e com o banco fechado. O portátil só avisa e abre a página da versão.

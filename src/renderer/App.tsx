@@ -10,6 +10,9 @@ import { Configuracoes } from './screens/Configuracoes'
 import { Contas } from './screens/Contas'
 import { Inicio } from './screens/Inicio'
 import { Lancamentos } from './screens/Lancamentos'
+import { Metas } from './screens/Metas'
+import { Pessoas } from './screens/Pessoas'
+import { Planejar } from './screens/Planejar'
 import { Recorrentes } from './screens/Recorrentes'
 import { MotionPrefsProvider, reducedFade, useReducedMotion } from './ui/motion'
 import { Sidebar } from './ui/Sidebar'
@@ -29,6 +32,9 @@ const SCREENS: Record<Screen, () => React.JSX.Element> = {
   contas: Contas,
   cartoes: Cartoes,
   recorrentes: Recorrentes,
+  planejar: Planejar,
+  metas: Metas,
+  pessoas: Pessoas,
   configuracoes: Configuracoes
 }
 

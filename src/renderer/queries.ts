@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery, type InfiniteData, type Query } from '@tanstack/react-query'
 import type { ISODate, PeriodKind } from '@shared/dates'
-import type { Transaction, TxFilter } from '@shared/types'
+import type { MonthKey, Transaction, TxFilter } from '@shared/types'
 import { grao } from './api'
 
 /** Cliente único do app: `invalidateAll` precisa chegar nele fora de componentes. */
@@ -26,7 +26,31 @@ export const keys = {
   invoices: (cardId: number) => ['invoices', cardId] as const,
   paymentPreview: (cardId: number, cents: number, date: ISODate) => ['invoices', cardId, 'preview', cents, date] as const,
   calendar: (from: ISODate, to: ISODate) => ['calendar', from, to] as const,
-  daySums: (from: ISODate, to: ISODate) => ['daySums', from, to] as const
+  daySums: (from: ISODate, to: ISODate) => ['daySums', from, to] as const,
+  people: ['people'] as const,
+  budgets: ['budgets'] as const,
+  goals: ['goals'] as const,
+  peopleSummary: (month: MonthKey) => ['people', 'summary', month] as const
+}
+
+/** Os limites do orçamento por categoria. */
+export function useBudgets() {
+  return useQuery({ queryKey: keys.budgets, queryFn: () => grao.budgets.list() })
+}
+
+/** Os planos das contas (meta, rendimento, reserva). */
+export function useGoals() {
+  return useQuery({ queryKey: keys.goals, queryFn: () => grao.goals.list() })
+}
+
+/** As pessoas, por nome. */
+export function usePeople() {
+  return useQuery({ queryKey: keys.people, queryFn: () => grao.people.list() })
+}
+
+/** As contas de cada pessoa no mês. */
+export function usePeopleSummary(month: MonthKey) {
+  return useQuery({ queryKey: keys.peopleSummary(month), queryFn: () => grao.people.summary(month), placeholderData: keepPreviousData })
 }
 
 /**

@@ -1,7 +1,12 @@
 import { addDays, addMonths, isISODate, type ISODate } from '@shared/dates'
 import type { AmountStep, MonthKey, RecurrenceUnit } from '@shared/types'
+import { businessDayOf, validRule } from './businessDays'
 
-export interface Schedule { unit: RecurrenceUnit; every: number; startDate: ISODate; endDate: ISODate | null }
+export interface Schedule {
+  unit: RecurrenceUnit; every: number; startDate: ISODate; endDate: ISODate | null
+  /** Mensal num dia útil: o N-ésimo do mês (1 a 20) ou o último (-1). Só vale com 'mes'. */
+  businessDay?: number | null
+}
 
 const dayNumber = (d: ISODate): number => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86_400_000
 const monthNumber = (d: ISODate): number => +d.slice(0, 4) * 12 + +d.slice(5, 7) - 1
@@ -18,7 +23,11 @@ const validDate = (d: unknown): d is ISODate => typeof d === 'string' && isISODa
 
 /** A k-ésima data (k >= 0); mês e ano contam a partir do início, sem acumular o dia preso. */
 function nth(s: Schedule, k: number): ISODate {
-  if (s.unit === 'mes') return addMonths(s.startDate, k * s.every)
+  if (s.unit === 'mes') {
+    const d = addMonths(s.startDate, k * s.every)
+    // Num dia útil: o mês da k-ésima, o dia pela regra.
+    return s.businessDay != null && validRule(s.businessDay) ? businessDayOf(d.slice(0, 7), s.businessDay) : d
+  }
   if (s.unit === 'ano') return addMonths(s.startDate, k * s.every * 12)
   return addDays(s.startDate, k * s.every * (s.unit === 'semana' ? 7 : 1))
 }
@@ -41,7 +50,8 @@ export function occurrences(s: Schedule, from: ISODate, to: ISODate): ISODate[] 
   for (let k = firstIndex(s, from), n = 0; n < cap; k++, n++) {
     const d = nth(s, k)
     if (d > last) break
-    if (d >= from) out.push(d)
+    // Num dia útil, a do mês do início pode cair antes dele: não conta. (Sem a regra, nunca acontece.)
+    if (d >= from && d >= s.startDate) out.push(d)
   }
   return out
 }
@@ -52,7 +62,7 @@ export function nextOccurrence(s: Schedule, after: ISODate): ISODate | null {
   for (let k = firstIndex(s, after), n = 0; n < 1000; k++, n++) {
     const d = nth(s, k)
     if (s.endDate !== null && d > s.endDate) return null
-    if (d > after) return d
+    if (d > after && d >= s.startDate) return d
   }
   return null
 }
