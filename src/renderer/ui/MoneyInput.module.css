@@ -34,7 +34,8 @@
   color: var(--muted);
 }
 
-.input {
+/* `.field .input`: mais forte que a regra dos campos de 16 px do celular (base.css), para o valor ficar grande. */
+.field .input {
   flex: 1;
   min-width: 0;
   align-self: stretch;

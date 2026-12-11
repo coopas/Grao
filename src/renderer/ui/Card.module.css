@@ -1,6 +1,6 @@
 .card {
   position: relative;
-  padding: var(--s-5) var(--s-6);
+  padding: var(--card-pad-y) var(--card-pad-x);
   border-radius: var(--r-lg);
   background: var(--card);
   border: 1px solid var(--card-edge);

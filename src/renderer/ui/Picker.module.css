@@ -242,3 +242,38 @@
   width: 280px;
   box-shadow: var(--shadow-float), var(--inset-top);
 }
+
+/* Celular: opções da altura de um toque; o filtro abre a lista na largura do bloco dos filtros (que fica com
+   `position: relative`), não presa à pílula, que sairia da tela perto da borda direita. */
+@media (max-width: 720px) {
+  .option {
+    min-height: var(--touch);
+    font-size: var(--fs-lead);
+  }
+
+  .option[data-depth] {
+    font-size: var(--fs-body);
+  }
+
+  .search input {
+    height: var(--touch);
+  }
+
+  .list {
+    max-height: min(320px, 45vh);
+  }
+
+  .root[data-variant='filter'] {
+    position: static;
+  }
+
+  .root[data-variant='filter'] .trigger {
+    height: 40px;
+    font-size: var(--fs-body);
+  }
+
+  .root[data-variant='filter'] .panel {
+    right: 0;
+    width: auto;
+  }
+}
