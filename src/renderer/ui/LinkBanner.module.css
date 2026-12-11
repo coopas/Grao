@@ -1,7 +1,7 @@
 .banner {
   position: fixed;
   z-index: 60;
-  top: calc(var(--titlebar-h) + var(--s-2));
+  top: calc(var(--titlebar-h) + env(safe-area-inset-top, 0px) + var(--s-2));
   left: 50%;
   display: flex;
   align-items: center;

@@ -1,47 +1,76 @@
+/* A barra de baixo do celular: um painel flutuante como o menu do PC, encostado na área segura de baixo. Cinco
+   lugares do mesmo tamanho; o do meio é o "Lançar". A altura (com o respiro) é --bottom-nav-space (tokens). */
 .bar {
   position: fixed;
   z-index: 40;
-  right: var(--s-2);
-  bottom: calc(var(--s-2) + env(safe-area-inset-bottom, 0px));
-  left: var(--s-2);
-  display: flex;
-  justify-content: space-between;
-  gap: 2px;
+  right: max(var(--s-2), env(safe-area-inset-right, 0px));
+  bottom: max(var(--s-2), env(safe-area-inset-bottom, 0px));
+  left: max(var(--s-2), env(safe-area-inset-left, 0px));
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: stretch;
+  height: var(--bottom-nav-h);
   padding: var(--s-1);
   border-radius: var(--r-xl);
   background: var(--panel-fill);
   border: 1px solid var(--panel-edge);
   box-shadow: var(--shadow-rail), var(--inset-top);
-  /* Com muitas telas, a barra rola de lado em vez de espremer os ícones. */
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.bar::-webkit-scrollbar {
-  display: none;
 }
 
 .item {
   display: flex;
-  flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-width: 40px;
-  min-height: 52px;
-  padding: var(--s-1) 0;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 2px;
   border: 0;
   border-radius: var(--r-lg);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.item:active {
+  background: var(--chip);
 }
 
 .item[data-active] {
-  background: var(--pill-solid);
   color: var(--ink);
+}
+
+.icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 28px;
+  border-radius: var(--r-full);
+  transition: background 0.2s;
+}
+
+/* A aberta: o ícone numa pílula clara, como o item ativo do menu do PC. */
+.item[data-active] .icon {
+  background: var(--pill-solid);
   box-shadow: var(--shadow-hairline);
+}
+
+/* Há pendentes: um ponto no canto do ícone (o número fica no nome acessível e na tela). */
+.badge {
+  position: absolute;
+  top: 2px;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--panel-ring);
 }
 
 .label {
@@ -49,6 +78,113 @@
   overflow: hidden;
   font-size: var(--fs-tiny);
   font-weight: var(--fw-medium);
+  line-height: 1.1;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* O "Lançar": o disco ciano, a ação principal do app inteiro, no meio, ao alcance do polegar. */
+.launch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.launchDisc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 44px;
+  border-radius: var(--r-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-button), var(--inset-on-accent);
+  transition:
+    background 0.2s,
+    transform 0.15s;
+}
+
+.launch:active .launchDisc {
+  background: var(--accent-hover);
+  transform: scale(0.94);
+}
+
+.launch:focus-visible {
+  box-shadow: none;
+}
+
+.launch:focus-visible .launchDisc {
+  box-shadow: var(--focus-ring);
+}
+
+/* A folha "Mais": as outras telas em grupos, uma linha alta por tela. */
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding-top: var(--s-1);
+}
+
+.list {
+  margin: 0;
+  padding: var(--s-1);
+  list-style: none;
+  border-radius: var(--r-lg);
+  background: var(--well);
+  border: 1px solid var(--well-edge);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: 52px;
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  font-size: var(--fs-lead);
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.row:active {
+  background: var(--chip);
+}
+
+.row[data-active] {
+  background: var(--pill-solid);
+  font-weight: var(--fw-medium);
+  box-shadow: var(--shadow-hairline);
+}
+
+.rowIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  background: var(--chip);
+  color: var(--ink-soft);
+}
+
+.row[data-active] .rowIcon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.rowLabel {
+  flex: 1;
+  min-width: 0;
 }

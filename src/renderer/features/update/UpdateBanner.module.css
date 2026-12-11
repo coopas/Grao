@@ -58,3 +58,13 @@
   cursor: default;
   opacity: 0.6;
 }
+
+/* Celular: acima da barra de baixo, da largura da tela. */
+@media (max-width: 720px) {
+  .banner {
+    right: var(--s-3);
+    bottom: calc(var(--bottom-nav-space) + var(--s-1));
+    left: var(--s-3);
+    max-width: none;
+  }
+}
