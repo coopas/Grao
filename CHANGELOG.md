@@ -1,8 +1,8 @@
 # Mudanças
 
-## Próxima versão
+## 0.6.1
 
-O Grão no celular revisto, tela por tela.
+O Grão no celular revisto, tela por tela (notas completas em [`docs/notas/v0.6.1.md`](docs/notas/v0.6.1.md)).
 
 - Barra de baixo com cinco lugares e o nome de cada um à vista: Início, Lançamentos, o "Lançar" no meio (o botão
   principal do app, ao alcance do polegar, em todas as telas), Cartões e "Mais", uma folha com as outras telas nos
