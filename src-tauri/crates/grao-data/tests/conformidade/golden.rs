@@ -289,6 +289,7 @@ fn installments_fn(f: &str, a: &[Value]) -> Outcome {
 /// A agenda de um vetor: o objeto `Schedule` (ou a `RecurrenceView`, que o TS passa como agenda).
 fn schedule(v: &Value) -> Option<Schedule> {
     Some(Schedule {
+        business_day: None,
         unit: field(v, "unit")?,
         every: field(v, "every")?,
         start_date: field(v, "startDate")?,

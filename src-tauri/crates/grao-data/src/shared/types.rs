@@ -405,6 +405,9 @@ pub struct Recurrence {
     /// De quem é (migração 3): as cobranças geradas herdam. Some quando é minha.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person_id: Option<i64>,
+    /// Mensal num dia útil (migração 3): o N-ésimo do mês (1 a 20) ou o último (-1). Some sem a regra.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_day: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -431,6 +434,13 @@ pub struct RecurrenceInput {
         skip_serializing_if = "Option::is_none"
     )]
     pub person_id: Option<Option<i64>>,
+    /// Dia útil: ausente = como estava (sem, numa nova); `null` = sem; -1 ou 1 a 20 = a regra.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub business_day: Option<Option<i64>>,
 }
 
 /// `Omit<RecurrenceInput, 'amountCents'>`.
@@ -456,6 +466,13 @@ pub struct RecurrencePatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub person_id: Option<Option<i64>>,
+    /// Dia útil: ausente = como estava (sem, numa nova); `null` = sem; -1 ou 1 a 20 = a regra.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub business_day: Option<Option<i64>>,
 }
 
 /// `Omit<RecurrenceInput, 'endDate'>`: a recorrência nova de um [`RecurrenceMove`].
@@ -481,6 +498,13 @@ pub struct RecurrenceMoveInput {
         skip_serializing_if = "Option::is_none"
     )]
     pub person_id: Option<Option<i64>>,
+    /// Dia útil: ausente = como estava (sem, numa nova); `null` = sem; -1 ou 1 a 20 = a regra.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub business_day: Option<Option<i64>>,
 }
 
 /// "Mudar o dia ou onde cobra" de uma conta fixa que já cobrou: a antiga para em `last_date`, a nova nasce com

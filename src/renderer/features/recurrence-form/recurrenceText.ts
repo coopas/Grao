@@ -1,6 +1,7 @@
 import { addDays, localDate, type ISODate } from '@shared/dates'
 import type { Recurrence, RecurrenceState } from '@shared/types'
 import { occurrences } from '@core/recurrence'
+import { ruleWords } from '@core/businessDays'
 import { dayMonthNear } from '../../dateWords'
 import { relativeDay } from '../../dueText'
 
@@ -11,8 +12,11 @@ const WEEKDAY = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' })
 const dayOfMonth = (d: ISODate): number => Number(d.slice(8, 10))
 
 /** "Todo mês, dia 10" · "Toda semana, terça" · "A cada 2 semanas" · "A cada 10 dias" · "Todo ano, 29/02" */
-export function frequencyText(r: Pick<Recurrence, 'unit' | 'every' | 'startDate'>): string {
+export function frequencyText(r: Pick<Recurrence, 'unit' | 'every' | 'startDate'> & { businessDay?: number | null }): string {
   const day = dayOfMonth(r.startDate)
+  if (r.unit === 'mes' && r.businessDay != null) {
+    return r.every === 1 ? `Todo mês, no ${ruleWords(r.businessDay)}` : `A cada ${r.every} meses, no ${ruleWords(r.businessDay)}`
+  }
   if (r.unit === 'mes') return r.every === 1 ? `Todo mês, dia ${day}` : `A cada ${r.every} meses, dia ${day}`
   if (r.unit === 'semana') {
     if (r.every !== 1) return `A cada ${r.every} semanas`
@@ -65,9 +69,11 @@ export function amountFloor(r: Pick<Recurrence, 'startDate' | 'generatedThrough'
 }
 
 /** As datas de cobrança até `to` (inclusive), a partir do início. */
-export function chargesThrough(r: Pick<Recurrence, 'unit' | 'every' | 'startDate' | 'endDate'>, from: ISODate, to: ISODate): ISODate[] {
+export function chargesThrough(
+  r: Pick<Recurrence, 'unit' | 'every' | 'startDate' | 'endDate'> & { businessDay?: number | null }, from: ISODate, to: ISODate
+): ISODate[] {
   if (to < from) return []
-  return occurrences({ unit: r.unit, every: r.every, startDate: r.startDate, endDate: r.endDate }, from, to)
+  return occurrences({ unit: r.unit, every: r.every, startDate: r.startDate, endDate: r.endDate, businessDay: r.businessDay }, from, to)
 }
 
 /** "10 de outubro e 10 de novembro" · "de 10 de outubro a 10 de dezembro" · "10 de outubro". */
@@ -82,8 +88,8 @@ export function datesSpan(dates: ISODate[], today: ISODate): string {
  * Quando cobra, para a frase de `repeatText`: nada no "todo mês" (a frase já diz o dia); nas outras
  * frequências, "toda semana, terça", "a cada 2 semanas", "todo ano, 29/02".
  */
-export function whenWords(r: Pick<Recurrence, 'unit' | 'every' | 'startDate'>): string | undefined {
-  if (r.unit === 'mes' && r.every === 1) return undefined
+export function whenWords(r: Pick<Recurrence, 'unit' | 'every' | 'startDate'> & { businessDay?: number | null }): string | undefined {
+  if (r.unit === 'mes' && r.every === 1 && r.businessDay == null) return undefined
   const text = frequencyText(r)
   return text.charAt(0).toLowerCase() + text.slice(1)
 }

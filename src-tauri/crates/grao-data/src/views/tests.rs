@@ -106,6 +106,7 @@ fn env() -> Env {
         ..despesa.clone()
     };
     let internet = RecurrenceInput {
+        business_day: None,
         person_id: None,
         kind: TxKind::Despesa,
         account_id: Some(conta),

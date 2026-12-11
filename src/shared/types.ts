@@ -144,6 +144,8 @@ export interface Recurrence {
   amounts: AmountStep[]                              // crescente por fromDate; o primeiro é startDate
   /** De quem é: as cobranças geradas herdam. Ausente: minha. */
   personId?: number
+  /** Mensal num dia útil: o N-ésimo do mês (1 a 20) ou o último (-1). Ausente: no dia da data de início. */
+  businessDay?: number
 }
 export interface RecurrenceInput {
   kind: TxKind; accountId: number | null; cardId: number | null; destAccountId: number | null; categoryId: number | null
@@ -151,6 +153,11 @@ export interface RecurrenceInput {
   auto: boolean; amountCents: number                 // valor a partir de startDate (só na criação)
   /** De quem é: ausente = como estava (minha, numa nova); `null` = minha; um id = da pessoa. */
   personId?: number | null
+  /**
+   * Só no mensal: cobra no N-ésimo dia útil (1 a 20) ou no último (-1); ausente = como estava; `null` = no dia da data
+   * de início. Numa nova, o início vai para a primeira cobrança pela regra (código `dia-util` fora da regra).
+   */
+  businessDay?: number | null
 }
 export type RecurrencePatch = Omit<RecurrenceInput, 'amountCents'>
 /**

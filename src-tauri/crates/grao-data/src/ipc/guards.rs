@@ -271,6 +271,16 @@ fn person(o: &Obj) -> Res<Option<Option<i64>>> {
     }
 }
 
+/// `businessDay` de uma conta fixa (migração 3): ausente → como estava; `null` → sem; inteiro → a regra (a faixa é do
+/// repositório).
+fn business_day(o: &Obj) -> Res<Option<Option<i64>>> {
+    match o.get("businessDay") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        v => int(v, "dia útil").map(|n| Some(Some(n))),
+    }
+}
+
 /// `txFields(o)`: os campos comuns, na ordem do objeto literal do TS.
 fn tx_fields(o: &Obj) -> Res<TransactionInput> {
     Ok(TransactionInput {
@@ -491,6 +501,7 @@ pub fn recurrence_patch(v: Arg) -> Res<RecurrencePatch> {
         end_date: nullable_date(o.get("endDate"), "fim")?,
         auto: bool(o.get("auto"), "lançar automaticamente")?,
         person_id: person(o)?,
+        business_day: business_day(o)?,
     })
 }
 
@@ -513,6 +524,7 @@ pub fn recurrence_input(v: Arg) -> Res<RecurrenceInput> {
         auto: p.auto,
         amount_cents,
         person_id: p.person_id,
+        business_day: p.business_day,
     })
 }
 
@@ -552,6 +564,7 @@ pub fn recurrence_move(v: Arg) -> Res<RecurrenceMove> {
             auto: i.auto,
             amount_cents: i.amount_cents,
             person_id: i.person_id,
+            business_day: i.business_day,
         },
         steps: amount_steps(o.get("steps"), 0)?,
     })
@@ -582,6 +595,10 @@ fn recurrence(v: Arg) -> Res<Recurrence> {
         },
         amounts: amount_steps(o.get("amounts"), 1)?,
         person_id: nullable_id(o.get("personId"), "pessoa")?,
+        business_day: match o.get("businessDay") {
+            None | Some(Value::Null) => None,
+            v => Some(int(v, "dia útil")?),
+        },
     })
 }
 

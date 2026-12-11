@@ -143,6 +143,8 @@ test('frequências em texto', () => {
   expect(frequencyText({ unit: 'ano', every: 1, startDate: '2028-02-29' })).toBe('Todo ano, 29/02')
   expect(frequencyText({ unit: 'dia', every: 10, startDate: '2026-12-01' })).toBe('A cada 10 dias')
   expect(frequencyText({ unit: 'mes', every: 3, startDate: '2026-12-01' })).toBe('A cada 3 meses, dia 1')
+  expect(frequencyText({ unit: 'mes', every: 1, startDate: '2026-12-07', businessDay: 5 })).toBe('Todo mês, no 5º dia útil')
+  expect(frequencyText({ unit: 'mes', every: 1, startDate: '2026-12-30', businessDay: -1 })).toBe('Todo mês, no último dia útil')
   expect(STATE_LABEL).toEqual({ ativa: 'Ativa', pausada: 'Pausada', encerrada: 'Encerrada' })
 })
 
@@ -1137,4 +1139,26 @@ test('transferência na lista: em "Entradas e transferências", com as duas cont
   // O total do mês é só o da Internet (99,90); a transferência de 300,00 não é custo.
   expect(summary).toHaveTextContent(/Neste mês · dezembroR\$\s99,90/)
   expect(summary).not.toHaveTextContent('399,90')
+})
+
+test('salário no 5º dia útil: a primeira cobrança é a primeira pela regra e o pedido leva a regra', async () => {
+  renderScreen()
+  const drawer = await openNew()
+  await userEvent.click(within(drawer).getByRole('radio', { name: 'Receita' }))
+  await userEvent.type(within(drawer).getByLabelText('Valor'), '5.000,00')
+  await userEvent.type(within(drawer).getByLabelText('Descrição'), 'Salário')
+  await pick(drawer, /^Onde/, /Nubank/)
+  await userEvent.click(within(drawer).getByRole('radio', { name: 'Num dia útil' }))
+  expect(within(drawer).queryByLabelText('Dia da cobrança')).toBeNull()
+  // Hoje é 08/12/2026: o 5º dia útil de dezembro (07/12) já passou; o de janeiro é 08/01 (01/01 é feriado).
+  expect(drawer).toHaveTextContent('Primeira cobrança em 8 de janeiro de 2027')
+  await userEvent.selectOptions(within(drawer).getByLabelText('Dia útil'), 'último dia útil')
+  expect(drawer).toHaveTextContent('Primeira cobrança em 30 de dezembro')
+  await userEvent.selectOptions(within(drawer).getByLabelText('Dia útil'), '5º dia útil')
+  expect(drawer).toHaveTextContent('Primeira cobrança em 8 de janeiro de 2027')
+  await pick(drawer, /^Categoria/, /Salário/)
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta fixa' }))
+  expect(api.recurrences.create).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: 'receita', unit: 'mes', every: 1, startDate: '2027-01-08', businessDay: 5 })
+  )
 })

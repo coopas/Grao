@@ -3,6 +3,7 @@
 //! O TS confere a agenda em `validSchedule` (frequência conhecida, `every` inteiro >= 1, datas reais, fim não
 //! antes do início). Aqui a frequência é um enum e `every` é `i64`; sobram `every >= 1` e as datas.
 
+use super::business_days::{business_day_of, valid_rule};
 use crate::shared::dates::{add_days, add_months, day_number, is_iso_date};
 use crate::shared::text::{js_number, js_slice};
 use crate::shared::types::{AmountStep, Recurrence, RecurrenceUnit};
@@ -13,6 +14,8 @@ pub struct Schedule {
     pub every: i64,
     pub start_date: String,
     pub end_date: Option<String>,
+    /// Mensal num dia útil (migração 3): o N-ésimo do mês ou o último (-1). Só vale com `Mes`.
+    pub business_day: Option<i64>,
 }
 
 /// A agenda de uma recorrência (o TS passa a própria `Recurrence` como `Schedule`).
@@ -23,6 +26,7 @@ impl From<&Recurrence> for Schedule {
             every: r.every,
             start_date: r.start_date.clone(),
             end_date: r.end_date.clone(),
+            business_day: r.business_day,
         }
     }
 }
@@ -51,7 +55,14 @@ fn valid_schedule(s: &Schedule) -> bool {
 /// A k-ésima data (k >= 0); mês e ano contam a partir do início, sem acumular o dia preso.
 fn nth(s: &Schedule, k: i64) -> String {
     match s.unit {
-        RecurrenceUnit::Mes => add_months(&s.start_date, k * s.every),
+        RecurrenceUnit::Mes => {
+            let d = add_months(&s.start_date, k * s.every);
+            match s.business_day.filter(|n| valid_rule(*n)) {
+                // Num dia útil: o mês da k-ésima, o dia pela regra.
+                Some(n) => business_day_of(&d[..7], n),
+                None => d,
+            }
+        }
         RecurrenceUnit::Ano => add_months(&s.start_date, k * s.every * 12),
         RecurrenceUnit::Semana => add_days(&s.start_date, k * s.every * 7),
         RecurrenceUnit::Dia => add_days(&s.start_date, k * s.every),
@@ -94,7 +105,8 @@ pub fn occurrences(s: &Schedule, from: &str, to: &str) -> Vec<String> {
         if d.as_str() > last {
             break;
         }
-        if d.as_str() >= from {
+        // Num dia útil, a do mês do início pode cair antes dele: não conta. (Sem a regra, nunca acontece.)
+        if d.as_str() >= from && d >= s.start_date {
             out.push(d);
         }
     }
@@ -111,7 +123,7 @@ pub fn next_occurrence(s: &Schedule, after: &str) -> Option<String> {
         if s.end_date.as_deref().is_some_and(|e| d.as_str() > e) {
             return None;
         }
-        if d.as_str() > after {
+        if d.as_str() > after && d >= s.start_date {
             return Some(d);
         }
     }

@@ -6,7 +6,87 @@ fn monthly(start: &str) -> Schedule {
         every: 1,
         start_date: start.into(),
         end_date: None,
+        business_day: None,
     }
+}
+
+fn on_business_day(start: &str, n: i64) -> Schedule {
+    Schedule {
+        business_day: Some(n),
+        ..monthly(start)
+    }
+}
+
+// Os mesmos vetores de `tests/regras/core/recurrence.test.ts` ("dia útil").
+#[test]
+fn no_quinto_dia_util_e_no_ultimo() {
+    assert_eq!(
+        occurrences(
+            &on_business_day("2026-01-08", 5),
+            "2026-01-01",
+            "2026-03-31"
+        ),
+        ["2026-01-08", "2026-02-06", "2026-03-06"]
+    );
+    assert_eq!(
+        occurrences(
+            &on_business_day("2026-10-30", -1),
+            "2026-10-01",
+            "2026-12-31"
+        ),
+        ["2026-10-30", "2026-11-30", "2026-12-30"]
+    );
+    // Começo no meio do mês: a do mês do início, se cair antes, não conta.
+    assert_eq!(
+        occurrences(
+            &on_business_day("2026-01-20", 5),
+            "2026-01-01",
+            "2026-02-28"
+        ),
+        ["2026-02-06"]
+    );
+    assert_eq!(
+        next_occurrence(&on_business_day("2026-01-20", 5), "2026-01-01"),
+        Some("2026-02-06".to_string())
+    );
+    assert_eq!(
+        next_occurrence(&on_business_day("2026-01-08", 5), "2026-01-08"),
+        Some("2026-02-06".to_string())
+    );
+    // A geração cobra na data do dia útil.
+    let p = due_for_generation(
+        &on_business_day("2026-01-08", 5),
+        Some("2026-01-31"),
+        false,
+        false,
+        "2026-02-06",
+    );
+    assert_eq!(p.create, ["2026-02-06"]);
+    let p = due_for_generation(
+        &on_business_day("2026-01-08", 5),
+        Some("2026-01-31"),
+        false,
+        false,
+        "2026-02-05",
+    );
+    assert!(p.create.is_empty());
+    // A regra só vale no mensal; fora da faixa, ignorada.
+    let weekly = Schedule {
+        unit: RecurrenceUnit::Semana,
+        ..on_business_day("2026-01-08", 5)
+    };
+    assert_eq!(
+        occurrences(&weekly, "2026-01-08", "2026-01-15"),
+        ["2026-01-08", "2026-01-15"]
+    );
+    assert_eq!(
+        occurrences(
+            &on_business_day("2026-01-31", 99),
+            "2026-01-01",
+            "2026-02-28"
+        ),
+        ["2026-01-31", "2026-02-28"]
+    );
 }
 
 #[test]

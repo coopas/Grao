@@ -64,6 +64,7 @@ fn setup(db: Db) -> Env {
     )
     .unwrap();
     let internet = RecurrenceInput {
+        business_day: None,
         person_id: None,
         kind: TxKind::Despesa,
         account_id: Some(conta),
@@ -586,6 +587,7 @@ fn encerrar_antes_de_ontem_ou_antes_do_inicio_recusa_com_fim() {
     // Pela edição: a data final segue a mesma regra.
     let x = e.create(&e.rec(|i| i.description = "Edição".into()), "2027-01-10");
     let patch = |end: Option<&str>| RecurrencePatch {
+        business_day: None,
         person_id: None,
         kind: TxKind::Despesa,
         account_id: e.internet.account_id,
@@ -738,6 +740,7 @@ fn move_plan(e: &Env, last: &str, start: &str, steps: &[(&str, i64)]) -> Recurre
     RecurrenceMove {
         last_date: last.into(),
         input: RecurrenceMoveInput {
+            business_day: None,
             person_id: None,
             kind: i.kind,
             account_id: i.account_id,
@@ -982,6 +985,7 @@ fn mudar_a_frequencia_com_ocorrencia_paga_antes_recusa_com_frequencia_paga() {
     .unwrap();
     let patch = |f: &dyn Fn(&mut RecurrencePatch)| {
         let mut p = RecurrencePatch {
+            business_day: None,
             person_id: None,
             kind: TxKind::Despesa,
             account_id: e.internet.account_id,
@@ -1652,6 +1656,7 @@ fn conta_cartao_ou_categoria_fora_do_tipo_nao_param_a_geracao_nem_os_mutadores()
             "{sql}"
         );
         let patch = RecurrencePatch {
+            business_day: None,
             person_id: None,
             kind: TxKind::Despesa,
             account_id: e.internet.account_id,
@@ -2065,4 +2070,211 @@ fn referencia_que_ainda_falha_na_leitura_vai_para_failed() {
         s.failed
     );
     assert_eq!(e.cursor_of(a.id).as_deref(), Some("2026-12-10"));
+}
+
+// ---- Dia útil (migração 3) ----------------------------------------------------------------------------------
+
+mod dia_util {
+    use crate::clock::FixedClock;
+    use crate::db::connection::Db;
+    use crate::ipc::handlers::call_data;
+    use crate::repo::test_db::mem;
+    use serde_json::{json, Value};
+
+    fn call(db: &Db, now: &str, channel: &str, args: Value) -> Value {
+        let clock = FixedClock::at(now).unwrap();
+        match call_data(Some(db), &clock, channel, args.as_array().unwrap()) {
+            Ok(v) => v,
+            Err(e) => json!({ "rejected": e }),
+        }
+    }
+
+    fn salary(start: &str, rule: Value) -> Value {
+        json!({ "kind": "receita", "accountId": 1, "cardId": null, "destAccountId": null, "categoryId": 25,
+            "description": "Salário", "unit": "mes", "every": 1, "startDate": start, "endDate": null,
+            "auto": true, "amountCents": 500_000, "businessDay": rule })
+    }
+
+    fn setup() -> Db {
+        let db = mem();
+        let v = call(
+            &db,
+            "2026-01-02T09:00:00",
+            "grao:accounts.create",
+            json!([{ "name": "Conta", "type": "corrente", "initialBalanceCents": 0 }]),
+        );
+        assert_eq!(v["ok"], true, "{v}");
+        db
+    }
+
+    fn dates(db: &Db, now: &str) -> Vec<String> {
+        let page = call(
+            db,
+            now,
+            "grao:transactions.list",
+            json!([{ "kind": "receita" }]),
+        );
+        let mut out: Vec<String> = page["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["date"].as_str().unwrap().to_string())
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn no_quinto_dia_util_cobra_na_data_certa() {
+        let db = setup();
+        // Começando em 20/01, o 5º dia útil de janeiro (08/01) já passou: a primeira é a de fevereiro.
+        let r = call(
+            &db,
+            "2026-01-02T09:00:00",
+            "grao:recurrences.create",
+            json!([salary("2026-01-20", json!(5))]),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["value"]["startDate"], "2026-02-06");
+        assert_eq!(r["value"]["businessDay"], 5);
+        assert_eq!(r["value"]["amounts"][0]["fromDate"], "2026-02-06");
+        // Antes do dia, nada; no dia, a cobrança; em março, no 6.
+        assert!(dates(&db, "2026-02-05T09:00:00").is_empty());
+        assert_eq!(dates(&db, "2026-02-06T09:00:00"), ["2026-02-06"]);
+        assert_eq!(
+            dates(&db, "2026-03-10T09:00:00"),
+            ["2026-02-06", "2026-03-06"]
+        );
+        let list = call(
+            &db,
+            "2026-03-10T09:00:00",
+            "grao:recurrences.list",
+            json!([]),
+        );
+        assert_eq!(list[0]["nextDate"], "2026-04-08"); // abril: 1 (qua), 2, 6, 7, 8 (a Sexta-feira Santa é 03/04)
+                                                       // O calendário prevê no dia útil.
+        let cal = call(
+            &db,
+            "2026-03-10T09:00:00",
+            "grao:calendar.get",
+            json!(["2026-04-01", "2026-04-30"]),
+        );
+        let planned: Vec<&str> = cal
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["type"] == "previsto")
+            .map(|i| i["date"].as_str().unwrap())
+            .collect();
+        assert_eq!(planned, ["2026-04-08"]);
+    }
+
+    #[test]
+    fn ultimo_dia_util_e_as_recusas() {
+        let db = setup();
+        let r = call(
+            &db,
+            "2026-01-02T09:00:00",
+            "grao:recurrences.create",
+            json!([salary("2026-01-02", json!(-1))]),
+        );
+        assert_eq!(r["value"]["startDate"], "2026-01-30");
+        assert_eq!(
+            dates(&db, "2026-03-31T09:00:00"),
+            ["2026-01-30", "2026-02-27", "2026-03-31"]
+        );
+        for (unit, rule) in [("semana", json!(1)), ("mes", json!(0)), ("mes", json!(21))] {
+            let mut input = salary("2026-01-02", rule);
+            input["unit"] = json!(unit);
+            let v = call(
+                &db,
+                "2026-01-02T09:00:00",
+                "grao:recurrences.create",
+                json!([input]),
+            );
+            assert_eq!(v["codes"], json!(["dia-util"]), "{unit}: {v}");
+            assert!(v["error"]
+                .as_str()
+                .unwrap()
+                .contains("o dia útil só vale em conta fixa mensal"));
+        }
+        let v = call(
+            &db,
+            "2026-01-02T09:00:00",
+            "grao:recurrences.create",
+            json!([salary("2026-01-02", json!("5"))]),
+        );
+        assert_eq!(v["error"], "Dados inválidos: dia útil.");
+    }
+
+    #[test]
+    fn editar_mudar_o_dia_excluir_e_desfazer_mantem_a_regra() {
+        let db = setup();
+        let now = "2026-01-02T09:00:00";
+        let r = call(
+            &db,
+            now,
+            "grao:recurrences.create",
+            json!([salary("2026-02-01", json!(5))]),
+        )["value"]
+            .clone();
+        let id = r["id"].clone();
+        // Editar sem `businessDay` mantém; `null` tira.
+        let mut patch = salary("2026-02-06", Value::Null);
+        patch.as_object_mut().unwrap().remove("amountCents");
+        patch.as_object_mut().unwrap().remove("businessDay");
+        let v = call(
+            &db,
+            now,
+            "grao:recurrences.update",
+            json!([id, patch.clone()]),
+        );
+        assert_eq!(v["value"]["businessDay"], 5, "{v}");
+        patch["businessDay"] = json!(-1);
+        let v = call(
+            &db,
+            now,
+            "grao:recurrences.update",
+            json!([id, patch.clone()]),
+        );
+        assert_eq!(v["value"]["businessDay"], -1, "{v}");
+        // Deixar de ser mensal sem pedir: a regra sai.
+        patch.as_object_mut().unwrap().remove("businessDay");
+        patch["unit"] = json!("semana");
+        let v = call(&db, now, "grao:recurrences.update", json!([id, patch]));
+        assert!(v["value"].get("businessDay").is_none(), "{v}");
+        // Outra com regra: mudar o dia leva a regra junto; excluir e desfazer, idem.
+        let r = call(
+            &db,
+            now,
+            "grao:recurrences.create",
+            json!([salary("2026-01-02", json!(5))]),
+        )["value"]
+            .clone();
+        let moved = call(
+            &db,
+            "2026-01-10T09:00:00",
+            "grao:recurrences.move",
+            json!([r["id"], { "lastDate": "2026-01-31", "input": {
+                "kind": "receita", "accountId": 1, "cardId": null, "destAccountId": null, "categoryId": 25,
+                "description": "Salário", "unit": "mes", "every": 1, "startDate": "2026-02-01",
+                "auto": true, "amountCents": 500_000 }, "steps": [] }]),
+        );
+        assert_eq!(moved["value"]["businessDay"], 5, "{moved}");
+        assert_eq!(moved["value"]["startDate"], "2026-02-06");
+        let removal = call(
+            &db,
+            "2026-01-10T09:00:00",
+            "grao:recurrences.remove",
+            json!([moved["value"]["id"], false]),
+        );
+        assert_eq!(removal["value"]["recurrence"]["businessDay"], 5);
+        let back = call(
+            &db,
+            "2026-01-10T09:00:00",
+            "grao:recurrences.restore",
+            json!([removal["value"]]),
+        );
+        assert_eq!(back["value"]["businessDay"], 5, "{back}");
+    }
 }

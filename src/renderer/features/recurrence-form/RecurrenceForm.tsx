@@ -5,6 +5,7 @@ import { formatBRL } from '@shared/money'
 import type { RecurrenceSummary, Result } from '@shared/api'
 import type { AmountStep, Recurrence, RecurrenceInput, RecurrencePatch, RecurrenceUnit, TxKind } from '@shared/types'
 import { amountOn } from '@core/recurrence'
+import { BUSINESS_DAY_MAX, firstOnRule, LAST_BUSINESS_DAY, ruleWords } from '@core/businessDays'
 import { RECURRENCE_BACKFILL_DAYS } from '@shared/limits'
 import { validateRecurrence, type RecurrenceError } from '@shared/validate'
 import { callApi, grao } from '../../api'
@@ -121,6 +122,9 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   const [dayText, setDayText] = useState(stored ? String(Number(stored.startDate.slice(8, 10))) : '')
   const [picked, setPicked] = useState<ISODate | null>(null)
   const [auto, setAuto] = useState(stored?.auto ?? false)
+  // Mensal: no dia do mês (o padrão) ou num dia útil (o N-ésimo, ou o último).
+  const [byBusiness, setByBusiness] = useState(stored?.businessDay != null)
+  const [rule, setRule] = useState<number>(stored?.businessDay ?? 5)
   const [personId, setPersonId] = useState<number | null>(stored?.personId ?? null)
   const { data: people = [] } = usePeople()
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({})
@@ -158,11 +162,16 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   // A primeira cobrança: escolhida à mão; ou, todo mês, a próxima no dia escolhido (ao mudar o dia de uma conta
   // mensal, no mês que a antiga ainda ia cobrar); nas outras frequências, a primeira depois de hoje (salvar não
   // cobra nada sem querer). A pergunta do mês e a regra dos meses curtos só valem com a antiga mensal também.
+  const onBusinessDay = monthly && byBusiness && !editing
   const choice =
-    plan?.charged && plan.monthly && stored && monthly && everyN === 1 && !Number.isNaN(day) ? moveStart(stored, day, plan.floor) : null
+    !onBusinessDay && plan?.charged && plan.monthly && stored && monthly && everyN === 1 && !Number.isNaN(day)
+      ? moveStart(stored, day, plan.floor)
+      : null
   // A antiga encerra depois do que ainda vai cobrar: a de hoje, se já entrou, ou a do mês que a nova não pode cobrar.
   const lastDate = choice?.keepUntil ?? plan?.lastDate ?? today
-  const derived: ISODate | null = monthly
+  const derived: ISODate | null = onBusinessDay
+    ? firstOnRule(plan ? plan.floor : today, Number.isNaN(everyN) ? 1 : everyN, rule)
+    : monthly
     ? Number.isNaN(day)
       ? null
       : choice
@@ -175,7 +184,12 @@ export function RecurrenceForm({ mode, onClose }: Props) {
         ? stored.nextDate
         : plan.floor
       : addDays(today, 1)
-  const start = editing ? (stored?.startDate ?? null) : (picked ?? derived)
+  // Num dia útil, a data escolhida à mão vai para a primeira cobrança pela regra dali em diante (como a api grava).
+  const start = editing
+    ? (stored?.startDate ?? null)
+    : picked !== null && onBusinessDay
+      ? firstOnRule(picked, Number.isNaN(everyN) ? 1 : everyN, rule)
+      : (picked ?? derived)
   const startValid = start !== null && isTxDate(start)
   const askMonth = !!choice?.earlier && picked === null
   const catchingUp = askMonth && start === choice?.earlier
@@ -209,7 +223,12 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   const termShown = !moving && !(stored && isEnded(stored, today))
   const termSchedule =
     startValid && !Number.isNaN(editing && stored ? stored.every : everyN)
-      ? { unit: editing && stored ? stored.unit : unit, every: editing && stored ? stored.every : everyN, startDate: start }
+      ? {
+          unit: editing && stored ? stored.unit : unit,
+          every: editing && stored ? stored.every : everyN,
+          startDate: start,
+          businessDay: editing ? (stored?.businessDay ?? null) : onBusinessDay ? rule : null
+        }
       : null
   const times = /^\d{1,3}$/.test(term.times) ? Number(term.times) : Number.NaN
   const timesOk = Number.isInteger(times) && times >= 1 && times <= TERM_TIMES_MAX
@@ -354,6 +373,8 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       // No cartão a cobrança entra sempre sozinha na fatura.
       auto: onCard || auto,
       amountCents: moveAmount ?? cents ?? 0,
+      // Dia útil: só quando escolhido (ou, ao mudar o dia de uma que tinha, para tirar).
+      ...(onBusinessDay ? { businessDay: rule } : moving && stored?.businessDay != null ? { businessDay: null } : {}),
       // Sem pessoas cadastradas o campo nem aparece, e não vai nada.
       ...(transfer || people.length === 0 ? {} : { personId: people.some((p) => p.id === personId) ? personId : null })
     }
@@ -367,7 +388,7 @@ export function RecurrenceForm({ mode, onClose }: Props) {
       today,
       stored: editing ? stored : undefined
     })
-    if (!editing && monthly && Number.isNaN(day)) codes.push('dia')
+    if (!editing && monthly && !onBusinessDay && Number.isNaN(day)) codes.push('dia')
     if (!editing && Number.isNaN(everyN)) codes.push('frequencia')
     if (beforeFloor) codes.push('inicio')
     if (termProblem) codes.push('prazo')
@@ -733,6 +754,53 @@ export function RecurrenceForm({ mode, onClose }: Props) {
           </div>
 
           {monthly && (
+            <div className={styles.field}>
+              <span className={styles.label}>Cobra</span>
+              <div className={styles.kind}>
+                <Segmented
+                  options={[
+                    { value: 'dia', label: 'Num dia do mês' },
+                    { value: 'util', label: 'Num dia útil' }
+                  ]}
+                  value={byBusiness ? 'util' : 'dia'}
+                  onChange={(v) => {
+                    setByBusiness(v === 'util')
+                    setPicked(null)
+                    clear('dia', 'inicio')
+                  }}
+                  label="Cobra"
+                />
+              </div>
+            </div>
+          )}
+
+          {monthly && byBusiness && (
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor={`${ids.day}-util`}>
+                Dia útil
+              </label>
+              <select
+                id={`${ids.day}-util`}
+                className={styles.text}
+                value={rule}
+                onChange={(event) => {
+                  setRule(Number(event.target.value))
+                  setPicked(null)
+                  clear('inicio')
+                }}
+              >
+                {Array.from({ length: BUSINESS_DAY_MAX }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>
+                    {ruleWords(n)}
+                  </option>
+                ))}
+                <option value={LAST_BUSINESS_DAY}>{ruleWords(LAST_BUSINESS_DAY)}</option>
+              </select>
+              <p className={styles.hint}>Segunda a sexta, sem os feriados bancários (Carnaval, Sexta-feira Santa, Corpus Christi…).</p>
+            </div>
+          )}
+
+          {monthly && !byBusiness && (
             <div className={styles.field}>
               <DayStepper
                 id={ids.day}

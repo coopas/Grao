@@ -251,3 +251,19 @@ describe('monthlyTotal', () => {
     expect(monthlyTotal([{ schedule: mensal('2027-03-10'), amounts: a, active: true }], '2027-02')).toBe(0)
   })
 })
+
+describe('dia útil (os mesmos vetores de core/recurrence/tests.rs)', () => {
+  const rule = (startDate: string, businessDay: number) => ({ unit: 'mes' as const, every: 1, startDate, endDate: null, businessDay })
+  test('no 5º dia útil e no último', () => {
+    expect(occurrences(rule('2026-01-08', 5), '2026-01-01', '2026-03-31')).toEqual(['2026-01-08', '2026-02-06', '2026-03-06'])
+    expect(occurrences(rule('2026-10-30', -1), '2026-10-01', '2026-12-31')).toEqual(['2026-10-30', '2026-11-30', '2026-12-30'])
+    expect(occurrences(rule('2026-01-20', 5), '2026-01-01', '2026-02-28')).toEqual(['2026-02-06'])
+    expect(nextOccurrence(rule('2026-01-20', 5), '2026-01-01')).toBe('2026-02-06')
+    expect(nextOccurrence(rule('2026-01-08', 5), '2026-01-08')).toBe('2026-02-06')
+    const r = { schedule: rule('2026-01-08', 5), generatedThrough: '2026-01-31', paused: false, blocked: false }
+    expect(dueForGeneration(r, '2026-02-06').create).toEqual(['2026-02-06'])
+    expect(dueForGeneration(r, '2026-02-05').create).toEqual([])
+    expect(occurrences({ ...rule('2026-01-08', 5), unit: 'semana' }, '2026-01-08', '2026-01-15')).toEqual(['2026-01-08', '2026-01-15'])
+    expect(occurrences(rule('2026-01-31', 99), '2026-01-01', '2026-02-28')).toEqual(['2026-01-31', '2026-02-28'])
+  })
+})
