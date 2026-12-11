@@ -1106,3 +1106,34 @@ fn depois_de_9999_12_o_mes_volta_para_tras() {
     assert_eq!((a.as_str(), b.as_str()), ("10000-0", "1000-01"));
     assert!(a.as_str() <= "9999-12" && b.as_str() <= "9999-12");
 }
+
+#[test]
+fn entradas_e_saidas_de_cada_mes() {
+    let db = crate::repo::test_db::mem();
+    db.exec(
+        "INSERT INTO accounts (id, name, type) VALUES (1, 'Conta', 'corrente');
+         INSERT INTO cards (id, name, closing_day, due_day) VALUES (1, 'Cartão', 1, 10);
+         INSERT INTO invoices (id, card_id, close_month, closing_date, due_date) VALUES (1, 1, '2026-12', '2026-12-01', '2026-12-10');
+         INSERT INTO transactions (kind, status, date, amount_cents, account_id, category_id)
+           VALUES ('receita', 'pago', '2026-10-05', 500000, 1, 25),
+                  ('despesa', 'pago', '2026-10-06', 120000, 1, 1),
+                  ('despesa', 'pendente', '2026-11-06', 99900, 1, 1),
+                  ('despesa', 'pago', '2026-12-02', 30000, 1, 1);
+         INSERT INTO transactions (kind, status, date, amount_cents, card_id, invoice_id, category_id)
+           VALUES ('receita', 'pago', '2026-12-03', 5000, 1, 1, 1);",
+    )
+    .unwrap();
+    let got = super::month_flows(&db, "2026-12", 3).unwrap();
+    assert_eq!(
+        serde_json::to_value(got).unwrap(),
+        serde_json::json!([
+            { "month": "2026-10", "incomeCents": 500000, "expenseCents": 120000 },
+            { "month": "2026-11", "incomeCents": 0, "expenseCents": 0 },
+            { "month": "2026-12", "incomeCents": 0, "expenseCents": 25000 }
+        ])
+    );
+    // Virada de ano.
+    let got = super::month_flows(&db, "2027-01", 2).unwrap();
+    assert_eq!(got[0].month, "2026-12");
+    assert_eq!(got[1].month, "2027-01");
+}

@@ -536,3 +536,37 @@ pub fn recurrence_summaries(db: &Db, today: &str) -> Res<Vec<RecurrenceSummary>>
 
 #[cfg(test)]
 mod tests;
+
+/// As entradas e saídas de um mês (as mesmas de "Entradas e saídas" do Início: pagas, sem transferências; o estorno
+/// no cartão abate as saídas).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthFlow {
+    pub month: String,
+    pub income_cents: i64,
+    pub expense_cents: i64,
+}
+
+/// As entradas e saídas de `count` meses (1 a 24) até o mês `end`, do mais antigo para o mais recente. Lê os
+/// lançamentos uma vez.
+pub fn month_flows(db: &Db, end: &str, count: i64) -> Res<Vec<MonthFlow>> {
+    let txs = all_transactions(db)?;
+    let mut out = Vec::new();
+    for back in (0..count).rev() {
+        let first = crate::shared::dates::add_months(&format!("{end}-01"), -back);
+        let last = add_days(&crate::shared::dates::add_months(&first, 1), -1);
+        let (income_cents, expense_cents) = period_summary(
+            &txs,
+            &Range {
+                from: &first,
+                to: &last,
+            },
+        );
+        out.push(MonthFlow {
+            month: first[..7].to_string(),
+            income_cents,
+            expense_cents,
+        });
+    }
+    Ok(out)
+}

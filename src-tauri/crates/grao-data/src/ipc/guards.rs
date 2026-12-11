@@ -704,6 +704,14 @@ pub fn person_name(v: Arg) -> Res<String> {
     }
 }
 
+/// Quantos meses uma visão mensal cobre: de 1 a 24.
+pub fn month_count(v: Arg) -> Res<i64> {
+    match safe_integer(v) {
+        Some(n) if (1..=24).contains(&n) => Ok(n),
+        _ => bad("quantidade de meses"),
+    }
+}
+
 /// Mês (`AAAA-MM`) de uma visão mensal (pessoas, orçamento, planejamento).
 pub fn month(v: Arg) -> Res<String> {
     month_key(v, "mês")

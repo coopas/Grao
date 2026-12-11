@@ -7,12 +7,13 @@ use super::types::{
 use serde::{Deserialize, Serialize};
 
 /// Chaves de configuração aceitas (lista fechada).
-pub const SETTING_KEYS: [&str; 5] = [
+pub const SETTING_KEYS: [&str; 6] = [
     "ultimaConta",
     "ultimoOnde",
     "periodoInicio",
     "reduzirMovimento",
     "tema",
+    "metaEconomia",
 ];
 
 /// Cartão com a posição de hoje, a fatura aberta e a fatura a pagar (`CardSummary extends Card`).

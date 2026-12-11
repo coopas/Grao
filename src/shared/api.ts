@@ -1,7 +1,7 @@
 import type { ISODate, PeriodKind } from './dates'
 import type {
   Account, AccountPlan, Budget, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Person,
-  PersonSummary, PersonUsage, PlanPatch, Recurrence,
+  MonthFlow, PersonSummary, PersonUsage, PlanPatch, Recurrence,
   RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind,
   YieldEntry
 } from './types'
@@ -149,10 +149,10 @@ export interface Dashboard {
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; codes?: string[] }
 
 /**
- * Chaves de configuração aceitas (lista fechada). `tema`: 'sistema' (o padrão), 'claro' ou 'escuro'. `ultimoOnde`: o último "Onde" do formulário de lançamento,
+ * Chaves de configuração aceitas (lista fechada). `metaEconomia`: quanto guardar por mês, em centavos (texto). `tema`: 'sistema' (o padrão), 'claro' ou 'escuro'. `ultimoOnde`: o último "Onde" do formulário de lançamento,
  * 'conta:<id>' ou 'cartao:<id>'; `ultimaConta` continua com o id da última conta (as transferências).
  */
-export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento', 'tema'] as const
+export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento', 'tema', 'metaEconomia'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 export type AccountInput = Omit<Account, 'id' | 'archived'>
@@ -290,6 +290,11 @@ export interface GraoApi {
      * uma só por conta e mês. Já lançado: o código `rendimento-lancado`, com a frase que diz quando.
      */
     launchYield(accountId: number, month: MonthKey): Promise<Result<Transaction>>
+  }
+  /** O planejamento do mês. */
+  planning: {
+    /** Entradas e saídas de `count` meses (1 a 24) até o mês `end`, do mais antigo para o mais recente. */
+    months(end: MonthKey, count: number): Promise<MonthFlow[]>
   }
   /** Quem usa o meu cartão ou me deve algo. */
   people: {

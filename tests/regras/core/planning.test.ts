@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import type { Category } from '../../../src/shared/types'
-import { budgetLines, budgetTotals, formatPercentBp, goalProgress, monthsUntil, parsePercentBp, yieldCents } from '../../../src/core/planning'
+import {
+  budgetLines, budgetTotals, formatPercentBp, formatTenths, goalProgress, monthsUntil, parsePercentBp, reserveCoverage, savingsProgress, yieldCents
+} from '../../../src/core/planning'
 
 const cat = (id: number, name: string, over: Partial<Category> = {}): Category => ({
   id, name, kind: 'despesa', parentId: null, artKey: null, archived: false, ...over
@@ -109,5 +111,27 @@ describe('metas e caixinhas', () => {
     })
     // Saldo negativo conta como zero guardado.
     expect(goalProgress(-500, 10_000, null, '2026-12-11').percent).toBe(0)
+  })
+})
+
+describe('meta de economia e reserva', () => {
+  test('a sobra do mês contra a meta', () => {
+    expect(savingsProgress(600_000, 450_000, 100_000)).toEqual({ savedCents: 150_000, leftCents: 0, done: true, percent: 150 })
+    expect(savingsProgress(600_000, 560_000, 100_000)).toEqual({ savedCents: 40_000, leftCents: 60_000, done: false, percent: 40 })
+    // Mês no vermelho: falta a meta inteira e mais o buraco; o percentual não fica abaixo de zero.
+    expect(savingsProgress(100_000, 150_000, 100_000)).toEqual({ savedCents: -50_000, leftCents: 150_000, done: false, percent: 0 })
+  })
+
+  test('quantos meses a reserva cobre, em décimos', () => {
+    // Média de 300, 330 e 360 = 330; 1.386 / 330 = 4,2.
+    expect(reserveCoverage(138_600, [30_000, 33_000, 36_000])).toEqual({ averageCents: 33_000, tenths: 42 })
+    // Média arredondada para o centavo mais perto: (1 + 2 + 2) / 3 = 1,67 → 2.
+    expect(reserveCoverage(10, [1, 2, 2]).averageCents).toBe(2)
+    expect(reserveCoverage(10_000, [0, 0, 0])).toEqual({ averageCents: 0, tenths: null })
+    expect(reserveCoverage(10_000, [])).toEqual({ averageCents: 0, tenths: null })
+    expect(reserveCoverage(-5_000, [1_000]).tenths).toBe(0)
+    expect(formatTenths(42)).toBe('4,2')
+    expect(formatTenths(40)).toBe('4')
+    expect(formatTenths(5)).toBe('0,5')
   })
 })

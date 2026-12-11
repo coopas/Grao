@@ -109,3 +109,36 @@ export function goalProgress(balanceCents: number, goalCents: number, goalDate: 
   const perMonthCents = done || monthsLeft === null ? null : monthsLeft <= 0 ? left : Math.ceil(left / monthsLeft)
   return { percent: Math.floor((saved * 100) / goalCents), leftCents: left, done, monthsLeft, perMonthCents }
 }
+
+// ---- Meta de economia e reserva de emergência ----
+
+/** A sobra do mês (entradas − saídas) contra a meta de economia. */
+export function savingsProgress(incomeCents: number, expenseCents: number, goalCents: number): {
+  savedCents: number; leftCents: number; done: boolean; percent: number
+} {
+  const saved = incomeCents - expenseCents
+  const left = Math.max(0, goalCents - saved)
+  return { savedCents: saved, leftCents: left, done: left === 0, percent: Math.max(0, Math.floor((saved * 100) / goalCents)) }
+}
+
+/** A média, para o centavo mais perto (meio sobe), em inteiros. */
+function roundedMean(values: number[]): number {
+  const sum = values.reduce((a, b) => a + b, 0)
+  return Math.floor((2 * sum + values.length) / (2 * values.length))
+}
+
+/**
+ * Quantos meses de gastos a reserva cobre, em décimos (42 = 4,2 meses), arredondado para baixo: reserva ÷ a média
+ * das saídas dos meses dados. Sem gasto nos meses (média zero ou abaixo), `null`.
+ */
+export function reserveCoverage(reserveCents: number, monthlyExpenses: number[]): { averageCents: number; tenths: number | null } {
+  if (monthlyExpenses.length === 0) return { averageCents: 0, tenths: null }
+  const averageCents = roundedMean(monthlyExpenses)
+  if (averageCents <= 0) return { averageCents, tenths: null }
+  return { averageCents, tenths: Math.max(0, Math.floor((reserveCents * 10) / averageCents)) }
+}
+
+/** 42 → "4,2"; 40 → "4"; 5 → "0,5". */
+export function formatTenths(tenths: number): string {
+  return tenths % 10 === 0 ? String(tenths / 10) : `${Math.floor(tenths / 10)},${tenths % 10}`
+}

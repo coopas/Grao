@@ -179,6 +179,8 @@ export interface AccountPlan {
 export type PlanPatch = Partial<Omit<AccountPlan, 'accountId'>>
 /** O rendimento lançado de uma conta num mês. */
 export interface YieldEntry { accountId: number; month: MonthKey; transactionId: number }
+/** As entradas e saídas de um mês (as de "Entradas e saídas" do Início). */
+export interface MonthFlow { month: MonthKey; incomeCents: number; expenseCents: number }
 /** Limite mensal de gasto de uma categoria principal de despesa. */
 export interface Budget { categoryId: number; limitCents: number }
 /** Uma pessoa que usa o cartão ou deve algo. */

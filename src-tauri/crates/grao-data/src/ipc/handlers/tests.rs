@@ -195,7 +195,7 @@ fn pagamento_com_data_futura_tem_codigo_e_explicado_troca_a_frase() {
 
 /// As leituras que geram antes (`fresh()`, `ipc.ts:150-154` e os handlers que a chamam; as oito do TS e as
 /// visões novas que somam lançamentos do mês).
-const GENERATING_READS: [&str; 9] = [
+const GENERATING_READS: [&str; 10] = [
     "grao:accounts.list",
     "grao:transactions.list",
     "grao:transactions.daySums",
@@ -205,6 +205,7 @@ const GENERATING_READS: [&str; 9] = [
     "grao:calendar.get",
     "grao:dashboard.get",
     "grao:people.summary",
+    "grao:planning.months",
 ];
 
 /// Um banco de 08/12 com tudo o que os 46 canais precisam para uma chamada que passa nas guardas: a conta 1 com
@@ -415,6 +416,7 @@ fn valid_args(f: &Fixture, channel: &str) -> Value {
         "grao:goals.list" | "grao:goals.yields" => json!([]),
         "grao:goals.set" => json!([2, { "goalCents": 100000, "yieldBp": 85 }]),
         "grao:goals.launchYield" => json!([2, "2026-12"]),
+        "grao:planning.months" => json!(["2026-12", 6]),
         other => panic!("sem argumentos para {other}"),
     }
 }

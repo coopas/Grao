@@ -9,8 +9,10 @@ const api = vi.hoisted(() => ({
   budgets: { list: vi.fn(), set: vi.fn() },
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
-  accounts: { list: vi.fn(async () => []) },
-  settings: { get: vi.fn(async () => null), set: vi.fn() },
+  accounts: { list: vi.fn() },
+  settings: { get: vi.fn(), set: vi.fn() },
+  goals: { list: vi.fn(), set: vi.fn() },
+  planning: { months: vi.fn() },
   transactions: { list: vi.fn(async () => ({ rows: [], total: 0 })) }
 }))
 vi.hoisted(() => {
@@ -51,6 +53,19 @@ beforeEach(() => {
   api.budgets.set.mockReset().mockResolvedValue({ ok: true, value: null })
   api.categories.list.mockReset().mockResolvedValue(categories)
   api.dashboard.get.mockReset().mockResolvedValue(dash([{ categoryId: 10, cents: 50_000 }, { categoryId: 11, cents: 12_000 }]))
+  api.accounts.list.mockReset().mockResolvedValue([
+    { id: 1, name: 'Corrente', type: 'corrente', initialBalanceCents: 0, archived: false, balanceCents: 200_000 },
+    { id: 2, name: 'Poupança', type: 'poupanca', initialBalanceCents: 0, archived: false, balanceCents: 1_386_000 }
+  ])
+  api.settings.get.mockReset().mockResolvedValue(null)
+  api.settings.set.mockReset().mockResolvedValue(undefined)
+  api.goals.list.mockReset().mockResolvedValue([])
+  api.goals.set.mockReset().mockResolvedValue({ ok: true, value: {} })
+  api.planning.months.mockReset().mockResolvedValue([
+    { month: '2026-09', incomeCents: 0, expenseCents: 300_000 },
+    { month: '2026-10', incomeCents: 0, expenseCents: 330_000 },
+    { month: '2026-11', incomeCents: 0, expenseCents: 360_000 }
+  ])
 })
 
 test('orçamento: as categorias principais de despesa, com o gasto do mês e o limite', async () => {
@@ -83,4 +98,38 @@ test('o mês escolhido é o do gasto', async () => {
   await screen.findAllByText('R$ 500,00 de R$ 800,00')
   await userEvent.click(screen.getByRole('button', { name: 'Mês anterior' }))
   await waitFor(() => expect(api.dashboard.get).toHaveBeenCalledWith('mes', '2026-11-01'))
+})
+
+test('meta de economia: definir guarda os centavos; a sobra do mês contra a meta', async () => {
+  api.dashboard.get.mockResolvedValue({ ...dash([]), incomeCents: 600_000, expenseCents: 560_000 })
+  renderPlanejar()
+  const card = (await screen.findByRole('heading', { name: 'Meta de economia' })).closest('section')!
+  await userEvent.click(within(card).getByRole('button', { name: 'Definir' }))
+  await userEvent.type(within(card).getByLabelText('Guardar por mês'), '1.000,00')
+  await userEvent.click(within(card).getByRole('button', { name: 'Salvar' }))
+  expect(api.settings.set).toHaveBeenCalledWith('metaEconomia', '100000')
+  expect(await within(card).findByText('Faltam R$ 600,00')).toBeInTheDocument()
+  expect(within(card).getByText('R$ 400,00 de R$ 1.000,00')).toBeInTheDocument()
+})
+
+test('meta de economia batida', async () => {
+  api.settings.get.mockImplementation(async (key: string) => (key === 'metaEconomia' ? '50000' : null))
+  api.dashboard.get.mockResolvedValue({ ...dash([]), incomeCents: 600_000, expenseCents: 500_000 })
+  renderPlanejar()
+  const card = (await screen.findByRole('heading', { name: 'Meta de economia' })).closest('section')!
+  expect(await within(card).findByText('Meta batida!')).toBeInTheDocument()
+})
+
+test('reserva: poupança entra por padrão; cobre 4,2 meses; marcar a corrente grava', async () => {
+  renderPlanejar()
+  const card = (await screen.findByRole('heading', { name: 'Reserva de emergência' })).closest('section')!
+  expect(await within(card).findByText(/Cobre 4,2 meses de gastos/)).toBeInTheDocument()
+  expect(within(card).getByText(/O ideal costuma ser de 3 a 6/)).toBeInTheDocument()
+  // Os três meses inteiros antes do de hoje (dezembro).
+  expect(api.planning.months).toHaveBeenCalledWith('2026-11', 3)
+  const switches = within(card).getAllByRole('switch')
+  expect(switches[0]).toHaveAttribute('aria-checked', 'false')
+  expect(switches[1]).toHaveAttribute('aria-checked', 'true')
+  await userEvent.click(switches[0])
+  expect(api.goals.set).toHaveBeenCalledWith(1, { reserve: true })
 })
