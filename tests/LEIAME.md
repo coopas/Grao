@@ -26,7 +26,8 @@ clippy e o `cargo fmt --check` no Windows e no Linux, e a fumaça só no Windows
 Um projeto por pasta, em `vitest.config.ts`. Pasta nova de testes entra lá, senão não roda.
 
 - **`regras/`**: as regras puras que as telas usam, sem DOM. `core/` testa `src/core` (saldos, cartões, ciclo da
-  fatura, parcelas, recorrência, resumos; `fixtures.ts` é o cenário comum), `shared/` testa `src/shared` (datas,
+  fatura, parcelas, recorrência, resumos, dias úteis e planejamento; `fixtures.ts` é o cenário comum; os vetores do
+  rendimento, dos dias úteis e da recorrência no dia útil são os mesmos dos testes do Rust), `shared/` testa `src/shared` (datas,
   dinheiro, validação). Uma falha aqui é uma conta errada na tela.
 - **`telas/`**: as telas e os componentes de `src/renderer`, em jsdom, com um `window.grao` de mentira montado em
   cada arquivo. As subpastas seguem `src/renderer`: `screens/`, `features/` e `ui/`; na raiz ficam o `App` e o

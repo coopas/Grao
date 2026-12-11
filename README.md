@@ -57,8 +57,23 @@ Junto vai o `SHA256SUMS.txt`, com a soma SHA-256 de cada arquivo, para conferir 
 - **Contas fixas:** o que se repete (aluguel, assinatura, salário, transferência para a poupança), gerado na
   data certa, com pausa, mudança de valor e de dia; com prazo ("Até quando": um número de vezes ou até uma
   data), um empréstimo ou um parcelamento no boleto fica só os meses dele e cada cobrança mostra qual é ("2 de 3").
+  A mensal pode cobrar num dia útil: o 5º dia útil (comum no salário) ou o último dia útil do mês, sem os fins de
+  semana e os feriados bancários nacionais (Carnaval, Sexta-feira Santa e Corpus Christi inclusive).
+- **Pessoas:** quem usa o seu cartão ou te deve algo. Uma despesa (em conta ou no cartão, a compra parcelada com
+  todas as parcelas) e uma conta fixa podem ser "De quem é" de uma pessoa; a tela Pessoas mostra, mês a mês, o que
+  cada uma gastou, quanto falta pagar (ou o crédito dela), o que vem nas parcelas futuras e o total, e registra o
+  pagamento dela (uma receita, Reembolso). Lançamentos filtram por pessoa; a fatura diz quanto é de outras pessoas.
+- **Planejar:** orçamento por categoria (um limite por mês, com a barra e "passou R$ X"), meta de economia do mês
+  (entradas menos saídas contra quanto quer guardar) e reserva de emergência (o saldo das contas marcadas, por
+  padrão poupança e investimento, e quantos meses de gastos ele cobre).
+- **Metas:** qualquer conta (uma poupança, uma caixinha) pode ter uma meta com valor, data e ilustração: o Grão
+  mostra quanto falta e quanto guardar por mês até a data. "Guardar" e "Retirar" são transferências; com um
+  rendimento estimado (% ao mês), "Lançar rendimento do mês" lança a receita uma vez por mês.
 - **Calendário:** o mês com o total de cada dia, o que vence e o que entra.
-- **Início:** o resumo do mês, as contas, o que está para pagar e para receber.
+- **Início:** o resumo do mês, as contas, o que está para pagar e para receber, o previsto para o fim do mês
+  ("Sobram R$ X" ou "Faltam R$ X", com a conta aberta), o orçamento do mês (só as categorias com limite) e a
+  evolução da sobra dos últimos 6 meses. Em Cartões, os parcelamentos em andamento: a parcela de hoje, o que
+  falta, a última e quanto se libera quando cada um terminar.
 - **Backup:** um arquivo `.grao` com todos os dados, para guardar ou levar para outro computador; cópias
   automáticas diárias; planilha CSV dos lançamentos para abrir no Excel.
 - **Tema escuro:** Configurações › Preferências › Tema: Sistema (acompanha o claro ou escuro do Windows),
@@ -130,7 +145,9 @@ WebView2), nunca a pasta `grao` com os seus dados.
 - **Importar:** Configurações › Backup › Importar backup. Antes de substituir, o Grão guarda uma cópia dos
   dados atuais (`backups/pre-importacao-*.db`; ficam as 7 mais recentes). Um backup de uma versão anterior do
   Grão é atualizado ao importar; um backup feito numa versão mais nova é recusado (atualize o app para
-  abri-lo). Do backup só entram os dados: eles são copiados para um banco novo, com as regras desta versão; um
+  abri-lo). O backup leva também as pessoas, os limites do orçamento, as metas e os rendimentos lançados; um backup
+  de antes deles importa sem nada disso, e um backup feito com eles é recusado por um Grão mais antigo (versão mais
+  nova). Do backup só entram os dados: eles são copiados para um banco novo, com as regras desta versão; um
   backup com dados que essas regras não aceitam é recusado inteiro, sem mudar nada.
 - **Cópias automáticas:** uma por dia, na pasta `backups` ao lado do `grao.db`: feita ao abrir o app, conferida
   de hora em hora com ele aberto e ao sair, se a do dia estiver faltando. O Grão mantém as 7 mais recentes.
@@ -145,7 +162,8 @@ WebView2), nunca a pasta `grao` com os seus dados.
   - `total_parcelas_restantes`: a soma das parcelas da compra que ainda existem (parcelas apagadas não
     entram);
   - `fatura_movida`: `sim` quando a compra foi mudada de fatura à mão;
-  - `conta_fixa`: o nome da conta fixa que gerou o lançamento.
+  - `conta_fixa`: o nome da conta fixa que gerou o lançamento;
+  - `pessoa` (desde a versão com pessoas): de quem é o lançamento, ou de quem é o pagamento recebido.
 
 **Levar para outro computador.** Os dados não viajam com o programa (nem com o portátil): cada computador tem a
 sua pasta de dados. Exporte um backup no computador de origem, leve o `.grao` (pendrive, nuvem, e-mail) e, no
