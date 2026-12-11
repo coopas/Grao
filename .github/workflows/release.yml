@@ -1,6 +1,9 @@
 # Pacotes de uma versão: o instalador e o portátil do Windows e o AppImage do Linux, e um rascunho de release no
-# GitHub com os três arquivos, o SHA256SUMS.txt e as notas de docs/notas/<tag>.md. Os binários não são
-# assinados. O rascunho só fica público quando alguém o publica à mão.
+# GitHub com os três arquivos, as assinaturas do atualizador (.sig), o latest.json, o SHA256SUMS.txt e as notas de
+# docs/notas/<tag>.md. Os binários não são assinados para o Windows (sem certificado de código); o instalador e o
+# AppImage são assinados para o atualizador do Grão, com a chave privada do secret TAURI_SIGNING_PRIVATE_KEY (a
+# pública está no src-tauri/tauri.conf.json). O rascunho só fica público quando alguém o publica à mão; só então o
+# latest.json passa a valer e os apps instalados se atualizam.
 name: Release
 
 on:
@@ -51,6 +54,14 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: A chave do atualizador está nos secrets
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Falta o secret TAURI_SIGNING_PRIVATE_KEY (a chave privada do atualizador) em Settings › Secrets and variables › Actions. Sem ela o instalador não é assinado e os apps instalados não se atualizam."
+            exit 1
+          fi
 
   windows:
     name: Windows (instalador e portátil)
@@ -71,13 +82,18 @@ jobs:
           workspaces: src-tauri -> target
           key: release
       - run: npm ci
-      # Constrói, confere os bytes (o 7-Zip do executor extrai o instalador) e copia para dist/.
+      # Constrói, assina o instalador para o atualizador, confere os bytes (o 7-Zip do executor extrai o instalador) e a
+      # assinatura, e copia para dist/.
       - run: npm run dist
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
             dist/Grao-${{ needs.versao.outputs.version }}-instalador.exe
+            dist/Grao-${{ needs.versao.outputs.version }}-instalador.exe.sig
             dist/Grao-${{ needs.versao.outputs.version }}-portatil.exe
           if-no-files-found: error
 
@@ -111,11 +127,14 @@ jobs:
       - run: npm run dist
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: |
             dist/Grao-${{ needs.versao.outputs.version }}-linux-x86_64.AppImage
+            dist/Grao-${{ needs.versao.outputs.version }}-linux-x86_64.AppImage.sig
           if-no-files-found: error
 
   release:
@@ -133,18 +152,28 @@ jobs:
         with:
           path: pacotes
           merge-multiple: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # O que o atualizador baixa: a versão, as notas e, por plataforma, o endereço do pacote e a assinatura (conferida
+      # aqui contra a chave pública do tauri.conf.json antes de escrever).
+      - name: latest.json
+        run: |
+          node scripts/latest-json.mjs "$TAG" pacotes
+          cat pacotes/latest.json
+      # Os três pacotes e os dois .sig.
       - name: SHA256SUMS.txt
         working-directory: pacotes
         run: |
           sha256sum Grao-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          test "$(wc -l < SHA256SUMS.txt)" -eq 3
+          test "$(wc -l < SHA256SUMS.txt)" -eq 5
       - name: Rascunho do release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.versao.outputs.version }}
         run: |
-          gh release create "$TAG" pacotes/Grao-* pacotes/SHA256SUMS.txt \
+          gh release create "$TAG" pacotes/Grao-* pacotes/latest.json pacotes/SHA256SUMS.txt \
             --draft \
             --verify-tag \
             --title "Grão $VERSION" \

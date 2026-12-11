@@ -35,6 +35,15 @@ export default defineConfig({
         }
       },
       {
+        // Os scripts de scripts/ (o latest.json do atualizador e a conferência das assinaturas), sem DOM.
+        extends: true,
+        test: {
+          name: 'scripts',
+          environment: 'node',
+          include: ['tests/scripts/**/*.test.{ts,tsx}']
+        }
+      },
+      {
         // As telas e os componentes de src/renderer, em jsdom.
         extends: true,
         test: {

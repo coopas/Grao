@@ -1,10 +1,12 @@
 // `npm run dist`: constrói o app de release com os pacotes deste sistema, confere os bytes do que saiu e copia para
 // dist/ com os nomes de sempre (a versão vem do package.json):
 //   Windows  `tauri build --bundles nsis`
-//            src-tauri/target/release/bundle/nsis/*-setup.exe  → dist/Grao-<versão>-instalador.exe
-//            src-tauri/target/release/grao.exe                 → dist/Grao-<versão>-portatil.exe
+//            src-tauri/target/release/bundle/nsis/*-setup.exe      → dist/Grao-<versão>-instalador.exe
+//            src-tauri/target/release/bundle/nsis/*-setup.exe.sig  → dist/Grao-<versão>-instalador.exe.sig
+//            src-tauri/target/release/grao.exe                     → dist/Grao-<versão>-portatil.exe
 //   Linux    `tauri build --bundles appimage` (com GRAO_DIST_DEB=1, `appimage,deb`)
-//            src-tauri/target/release/bundle/appimage/*.AppImage → dist/Grao-<versão>-linux-x86_64.AppImage
+//            src-tauri/target/release/bundle/appimage/*.AppImage     → dist/Grao-<versão>-linux-x86_64.AppImage
+//            src-tauri/target/release/bundle/appimage/*.AppImage.sig → dist/Grao-<versão>-linux-x86_64.AppImage.sig
 //            src-tauri/target/release/bundle/deb/*.deb           → dist/Grao-<versão>-linux-amd64.deb (só com GRAO_DIST_DEB=1)
 //   macOS    `tauri build --bundles dmg` (nunca rodado: não há build de macOS ainda)
 //            src-tauri/target/release/bundle/dmg/*.dmg           → dist/Grao-<versão>-macos-<arquitetura>.dmg
@@ -22,16 +24,26 @@
 //   macOS    o `.dmg` não é extraído (só os bytes crus e o executável são conferidos, com um aviso)
 // Sem a ferramenta de extração, erro, a não ser com GRAO_DIST_SEM_EXTRAIR=1 (no Windows também vale o nome antigo,
 // GRAO_DIST_SEM_7ZIP=1): então só o executável e os bytes crus dos pacotes são conferidos, com um aviso.
+//
+// A atualização automática: com `bundle.createUpdaterArtifacts` o `tauri build` assina o instalador e o AppImage com a
+// chave privada de TAURI_SIGNING_PRIVATE_KEY (e a senha de TAURI_SIGNING_PRIVATE_KEY_PASSWORD, vazia aqui) e deixa o
+// `.sig` ao lado. Sem a chave, o build falha. Antes de copiar, cada `.sig` é conferido contra o pacote e a chave
+// pública do `tauri.conf.json` (`scripts/updater-sig.mjs`).
+// O portátil é o `grao.exe` de target/release, em que o empacotador gravou o tipo "NSIS" (o
+// `__TAURI_BUNDLE_TYPE_VAR_NSS`) antes de pô-lo no instalador. Na cópia do portátil a marca volta a "desconhecido"
+// (`…_UNK`, do mesmo tamanho): o app não se confunde com o instalado (`src-tauri/src/shell/update.rs`).
 
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkSignature } from './updater-sig.mjs'
 import { countUserPaths } from './user-paths.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const { pubkey } = JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8')).plugins.updater
 const release = join(root, 'src-tauri', 'target', 'release')
 const bundleDir = join(release, 'bundle')
 const outDir = join(root, 'dist')
@@ -196,6 +208,17 @@ function run(command, args) {
 const arch = { x64: { appimage: 'x86_64', deb: 'amd64', mac: 'x64' }, arm64: { appimage: 'aarch64', deb: 'arm64', mac: 'aarch64' } }[process.arch]
 if (!arch) fail(`arquitetura sem nome de pacote: ${process.arch}.`)
 
+/** O `.sig` do atualizador ao lado de `pkg`, conferido contra ele e a chave pública; sem ele, erro. */
+function signatureOf(pkg) {
+  const sig = `${pkg}.sig`
+  if (!existsSync(sig)) {
+    fail(`falta ${relative(root, sig)}: o tauri build assina o pacote com a chave de TAURI_SIGNING_PRIVATE_KEY (veja "Para quem desenvolve" no README).`)
+  }
+  const problem = checkSignature(readFileSync(pkg), readFileSync(sig, 'utf8'), pubkey)
+  if (problem) fail(`${relative(root, sig)}: ${problem}.`)
+  return sig
+}
+
 /** `[origem, nome em dist/]` e a conferência do conteúdo. */
 let copies
 let payloads
@@ -204,12 +227,16 @@ if (platform === 'win32') {
   const zip = sevenZip()
   copies = [
     [installer, `Grao-${version}-instalador.exe`],
+    [signatureOf(installer), `Grao-${version}-instalador.exe.sig`],
     [exe, `Grao-${version}-portatil.exe`]
   ]
   payloads = [payloadLeaks(installer, zip, (out) => run(zip, ['x', installer, `-o${out}`, '-y', '-bso0', '-bsp0']), 'grao.exe')]
 } else if (platform === 'linux') {
   const appImage = onePackage('appimage', '.AppImage')
-  copies = [[appImage, `Grao-${version}-linux-${arch.appimage}.AppImage`]]
+  copies = [
+    [appImage, `Grao-${version}-linux-${arch.appimage}.AppImage`],
+    [signatureOf(appImage), `Grao-${version}-linux-${arch.appimage}.AppImage.sig`]
+  ]
   payloads = []
   if (withDeb) {
     const deb = onePackage('deb', '.deb')
@@ -245,11 +272,27 @@ console.log(
 
 // ---- Cópia ----
 
+/** A marca do tipo de pacote que o empacotador grava no executável, e a de "desconhecido" (do mesmo tamanho). */
+const BUNDLE_NSIS = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_NSS')
+const BUNDLE_UNKNOWN = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK')
+
+/** A cópia do portátil sem a marca de "NSIS" (veja o começo do arquivo). */
+function unmarkPortable(file) {
+  const bytes = readFileSync(file)
+  const at = bytes.indexOf(BUNDLE_NSIS)
+  if (at === -1) return
+  if (bytes.indexOf(BUNDLE_NSIS, at + 1) !== -1) fail(`${relative(root, file)}: a marca do tipo de pacote aparece mais de uma vez.`)
+  BUNDLE_UNKNOWN.copy(bytes, at)
+  writeFileSync(file, bytes)
+}
+
 mkdirSync(outDir, { recursive: true })
 for (const [from, name] of copies) {
   const to = join(outDir, name)
   copyFileSync(from, to)
+  if (name.endsWith('-portatil.exe')) unmarkPortable(to)
   if (platform !== 'win32' && name.endsWith('.AppImage')) chmodSync(to, 0o755)
-  const mb = (statSync(to).size / 1048576).toFixed(1)
-  console.log(`dist: ${relative(root, to)}  ${mb} MB  (de ${relative(root, from)})`)
+  const size = statSync(to).size
+  const shown = size < 1048576 ? `${size} bytes` : `${(size / 1048576).toFixed(1)} MB`
+  console.log(`dist: ${relative(root, to)}  ${shown}  (de ${relative(root, from)})`)
 }

@@ -1,5 +1,6 @@
 // O que roda no Node, sem DOM: as configurações do Vite e do Vitest, as regras (src/core e src/shared, que assim
-// provam não depender do navegador) e os testes delas e do repositório. A interface fica em tsconfig.web.json.
+// provam não depender do navegador) e os testes delas, do repositório e dos scripts. A interface fica em
+// tsconfig.web.json.
 {
   "compilerOptions": {
     "target": "ES2023",
@@ -22,6 +23,7 @@
     "src/shared/**/*",
     "src/core/**/*",
     "tests/regras/**/*",
-    "tests/repositorio/**/*"
+    "tests/repositorio/**/*",
+    "tests/scripts/**/*"
   ]
 }
