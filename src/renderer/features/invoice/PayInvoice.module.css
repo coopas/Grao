@@ -103,3 +103,10 @@
   gap: var(--s-2);
   margin-top: var(--s-1);
 }
+
+/* Celular: o atalho do total com alvo de toque. */
+@media (max-width: 720px) {
+  .chip {
+    height: 36px;
+  }
+}

@@ -298,3 +298,10 @@
     overflow: hidden;
   }
 }
+
+/* Os campos de busca com 16 px no celular (`.search input` empata com a regra de base.css e vem depois). */
+@media (max-width: 720px) {
+  .search input {
+    font-size: 16px;
+  }
+}

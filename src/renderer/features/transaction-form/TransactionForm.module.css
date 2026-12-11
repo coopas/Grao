@@ -531,8 +531,14 @@
   white-space: nowrap;
 }
 
-/* Celular: sem os atalhos de teclado; as duas ações dividem a largura, a principal maior. */
+/* Celular: sem os atalhos de teclado; as duas ações dividem a largura, a principal maior; "Hoje" e "Ontem" com
+   alvo de toque. */
 @media (max-width: 720px) {
+  .chip {
+    height: 40px;
+    padding: 0 var(--s-4);
+  }
+
   .keys {
     display: none;
   }

@@ -535,6 +535,34 @@ async function review(page) {
   }
 }
 
+/**
+ * `--auditoria`: o que a imagem não mostra direito, ao lado de cada captura (`<roteiro>.json`): campos com fonte
+ * menor que 16 px (o iPhone dá zoom), alvos de toque à vista menores que 40 px e o que passa da largura da tela.
+ * Só o que está na camada de cima (o diálogo aberto, senão a tela e a barra).
+ */
+const AUDIT = `(() => {
+  const dialogs = [...document.querySelectorAll('[role="dialog"]')]
+  const scope = dialogs.at(-1) ?? document
+  const visible = (el) => {
+    const r = el.getBoundingClientRect()
+    const s = getComputedStyle(el)
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > 0 && r.top < innerHeight
+  }
+  const name = (el) => (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || el.tagName).trim().slice(0, 40)
+  const small = [...scope.querySelectorAll('input:not([type=checkbox]):not([type=radio]), textarea, select')]
+    .filter(visible).filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16)
+    .map((el) => name(el) + ' ' + getComputedStyle(el).fontSize)
+  const targets = [...scope.querySelectorAll('button, a[href], [role="button"], [role="tab"], [role="radio"], [role="gridcell"], input, select')]
+    .filter(visible)
+    .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ el, r }) => (r.width < 40 || r.height < 40) && !el.closest('[aria-hidden="true"]'))
+    .map(({ el, r }) => name(el) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height))
+  const wide = [...scope.querySelectorAll('*')].filter(visible)
+    .filter((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest('[data-scroll-x]'))
+    .map((el) => el.tagName + '.' + String(el.className).slice(0, 40) + ' ' + Math.round(el.getBoundingClientRect().right))
+  return { campos: small, alvos: [...new Set(targets)], largura: wide.slice(0, 15) }
+})()`
+
 /** Um roteiro da revisão: a tela, o diálogo (se houver) e as alturas roladas. */
 async function reviewShot(page, shot, dir) {
   await goTo(page, shot.label)
@@ -546,6 +574,7 @@ async function reviewShot(page, shot, dir) {
   }
   if (page.errors.length) throw new Error(`na tela ${shot.label}:\n  ${page.errors.join('\n  ')}`)
   await grab(page, join(dir, `${shot.file}.png`))
+  if (process.argv.includes('--auditoria')) writeFileSync(join(dir, `${shot.file}.json`), JSON.stringify(await page.evaluate(AUDIT), null, 1))
   if (shot.scroll !== false) {
     for (let n = 2; n <= 6 && (await scrollDown(page)); n++) {
       await page.settled()

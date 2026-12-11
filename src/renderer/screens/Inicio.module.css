@@ -353,4 +353,9 @@
   .inviteText p {
     margin-inline: auto;
   }
+
+  /* A próxima conta (leva até ela) com alvo de toque. */
+  .next {
+    min-height: 44px;
+  }
 }

@@ -92,7 +92,7 @@
 
 .arts {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--s-2);
 }
 
@@ -123,4 +123,11 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--s-2);
+}
+
+/* Celular: as cinco imagens cabem na largura de 360 px (menos respiro em volta de cada uma). */
+@media (max-width: 720px) {
+  .art {
+    padding: var(--s-1);
+  }
 }

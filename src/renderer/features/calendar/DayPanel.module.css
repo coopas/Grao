@@ -217,3 +217,11 @@
   display: flex;
   justify-content: flex-end;
 }
+
+/* Celular: o link ("Abrir lançamento") com altura de toque, sem mudar o lugar do texto. */
+@media (max-width: 720px) {
+  .link {
+    min-height: 40px;
+    margin: -10px 0;
+  }
+}

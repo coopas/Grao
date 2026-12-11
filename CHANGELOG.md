@@ -1,5 +1,25 @@
 # Mudanças
 
+## Próxima versão
+
+O Grão no celular revisto, tela por tela.
+
+- Barra de baixo com cinco lugares e o nome de cada um à vista: Início, Lançamentos, o "Lançar" no meio (o botão
+  principal do app, ao alcance do polegar, em todas as telas), Cartões e "Mais", uma folha com as outras telas nos
+  grupos do menu do PC. Antes, os dez ícones rolavam de lado e só a tela aberta tinha nome.
+- Gavetas e janelas viram uma folha que sobe de baixo, com a alça (arrastar para baixo fecha), acima do teclado e
+  da área segura do aparelho; ao abrir, o teclado não sobe sozinho. Os atalhos de teclado saem do rodapé.
+- Toque e leitura: botões, opções e filtros com alvo de 44 px; campos com fonte de 16 px (o iPhone não dá zoom ao
+  tocar num campo); os avisos e o aviso de versão ficam acima da barra; cartões com menos respiro.
+- Lançamentos: o mês e a busca na largura toda, a lista de cada filtro embaixo deles, a categoria e a pessoa
+  inteiras (a linha quebra em vez de cortar em "Com…"). Calendário: em cada dia o número e as marcas, sem texto
+  partido; o dia tocado abre o painel com tudo. Planejar: o nome da categoria inteiro. Contas e Cartões: cartões
+  mais baixos. Contas fixas: o nome nunca some atrás do selo. Gráfico de barras: nomes com reticências.
+- Correções: "sobram R$" (era "r$") no previsto com as pessoas pagando; "De outras pessoas" alinhado na lista de
+  compras da fatura.
+- `npm run capturas -- --revisao <pasta>` captura todas as telas e os formulários no celular (dois tamanhos, os
+  dois temas); a semente de demonstração ganha pessoas, metas, limites e mais um parcelamento.
+
 ## 0.6.0
 
 Pessoas, planejamento, metas e atualização automática (notas completas em [`docs/notas/v0.6.0.md`](docs/notas/v0.6.0.md)).

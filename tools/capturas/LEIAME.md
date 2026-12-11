@@ -10,9 +10,9 @@
    falando pela entrada e saída padrão (uma linha JSON por chamada; nenhuma porta, nenhuma rede).
 3. Uma pasta descartável `grao-capturas-*` na pasta temporária do sistema. O servidor recusa qualquer outra pasta
    (fora da temporária, com outro nome ou com algo dentro): a pasta de dados de verdade nunca é aberta.
-4. `semente.mjs` grava os dados de demonstração pelos canais de verdade (os mesmos que a tela usa): três contas,
-   dois cartões, uma compra parcelada, cinco contas fixas (uma delas um empréstimo em 3 vezes) e uns quarenta
-   lançamentos inventados.
+4. `semente.mjs` grava os dados de demonstração pelos canais de verdade (os mesmos que a tela usa): quatro contas
+   (duas com meta), dois cartões, duas compras parceladas, cinco contas fixas (uma delas um empréstimo em 3 vezes),
+   duas pessoas que usam o cartão, quatro limites de categoria e uns quarenta e cinco lançamentos inventados.
 5. Um Chromium sem cabeça (`navegador.mjs`, protocolo de depuração por cano, sem janela em momento nenhum) abre a
    página com um `window.grao` de mesma forma que `src/bridge/tauri.ts` (gerado de `src/bridge/channels.json`), que
    repassa cada chamada ao servidor. Os cliques no menu são sintéticos, dentro da página: nada de teclado ou mouse
@@ -23,6 +23,20 @@
 O relógio fica parado em `AGORA` (`capturar.mjs`), no backend e na página: as imagens saem iguais em qualquer dia.
 As capturas mostram a página sem a moldura da janela (a barra de título nativa do Windows não existe no navegador
 sem cabeça); a faixa de 5 px do topo é a mesma que o app desenha no Windows.
+
+## Celular
+
+`--celular` faz as mesmas cinco imagens na tela de um celular (390×844, toque), em `docs/imagens/celular/` (com
+`--escuro`, `celular-escuro/`). A página faz de conta que está ligada ao PC pelo modo celular (`window.graoLan`),
+como no aparelho de verdade.
+
+`--revisao <pasta>` é a revisão do celular, fora do repositório: cada tela, rolada até o fim (uma imagem por
+altura), e os principais formulários abertos ("Mais", lançar, nova conta, novo cartão, nova conta fixa, nova
+pessoa, nova meta, pagar fatura, o dia do calendário), em 390×844 e 360×780, escala 3, nos dois temas, em
+`<pasta>/<largura>-<tema>/`. Para uma parte só: `--so 390-claro,360-escuro` e `--roteiros inicio,lancar`;
+`--sem-dados` deixa o banco vazio (os estados vazios); `--auditoria` grava, ao lado de cada imagem, um `.json` com
+os campos de fonte menor que 16 px, os alvos de toque menores que 40 px e o que passa da largura da tela. Um
+roteiro que falha é anotado e a revisão segue. Exemplo: `npm run capturas -- --sem-build --revisao %TEMP%\revisao`.
 
 ## Navegador
 
