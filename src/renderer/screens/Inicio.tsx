@@ -162,6 +162,11 @@ function Saldo(props: {
               {data.cardsCommittedCents > 0 && <p>Comprometido em parcelas futuras: {formatBRL(data.cardsCommittedCents)}</p>}
             </div>
           )}
+          {!!data.savedCents && (
+            <div className={styles.parts}>
+              <p>Guardado à parte (fora do saldo): {formatBRL(data.savedCents)}</p>
+            </div>
+          )}
           {next && (
             <button
               type="button"

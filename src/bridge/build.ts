@@ -56,7 +56,8 @@ export function buildApi(call: Call, events: Events): GraoApi {
       repair: (id) => call('recurrences.repair', id),
       settle: (id, occurrence, pay) => call('recurrences.settle', id, occurrence, pay),
       fromTransaction: (txId, auto) => call('recurrences.fromTransaction', txId, auto),
-      remove: (id, removeUnpaid) => call('recurrences.remove', id, removeUnpaid),
+      remove: (id, removeUnpaid, removePaid) =>
+        removePaid === undefined ? call('recurrences.remove', id, removeUnpaid) : call('recurrences.remove', id, removeUnpaid, removePaid),
       restore: (r) => call('recurrences.restore', r)
     },
     people: {

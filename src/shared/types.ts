@@ -181,6 +181,8 @@ export interface RecurrenceRemoval { recurrence: Recurrence; removed: Transactio
 export interface AccountPlan {
   accountId: number; goalCents: number | null; goalDate: ISODate | null; goalArt: string | null
   yieldBp: number | null; reserve: boolean | null
+  /** Dinheiro guardado (caixinha): o saldo fica fora do saldo total e as receitas e despesas dela fora das entradas e saídas. Ausente: não. */
+  saved?: boolean
 }
 /** O que mudar no plano: chave ausente fica como está, `null` limpa. */
 export type PlanPatch = Partial<Omit<AccountPlan, 'accountId'>>

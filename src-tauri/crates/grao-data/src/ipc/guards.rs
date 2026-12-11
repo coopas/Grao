@@ -801,6 +801,13 @@ pub fn plan_patch(v: Arg) -> Res<crate::repo::goals::PlanPatch> {
             b => Some(bool(b, "reserva")?),
         });
     }
+    if present(o, "saved") {
+        // `null` desliga, como `false`.
+        p.saved = Some(match o.get("saved") {
+            Some(Value::Null) => false,
+            b => bool(b, "dinheiro guardado")?,
+        });
+    }
     Ok(p)
 }
 

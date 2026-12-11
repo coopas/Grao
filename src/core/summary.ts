@@ -142,6 +142,7 @@ export function agenda(input: {
  * Ainda a pagar até o fim do mês de `today`, a soma de:
  * - despesas pendentes com data até o fim do mês, inclusive as vencidas de meses anteriores (ainda a pagar),
  *   menos as de contas arquivadas (`hiddenAccounts`);
+ * - despesas pagas em conta com data de amanhã ao fim do mês (o saldo de hoje ainda não as desconta);
  * - despesas previstas de recorrências em conta, de amanhã ao fim do mês (as que ainda não viraram linha);
  * - faturas de cartões ativos: o `dueCents` da fechada a pagar se ela já venceu (mesmo em mês anterior) ou
  *   vence neste mês, e o `dueCents` da aberta se ela vence neste mês.
@@ -176,7 +177,11 @@ export function monthFigures(input: {
   const { from, to } = periodRange('mes', input.today)
   const f: MonthFigures = { toPayCents: 0, payOverdueBeforeMonthCents: 0, toReceiveCents: 0, receiveOverdueBeforeMonthCents: 0 }
   for (const t of input.txs) {
-    if (!pendingShown(t, input.hiddenAccounts) || t.date > to) continue
+    // Pago em conta com data de amanhã ao fim do mês: ainda não saiu (nem entrou) no saldo de hoje, mas sai até o fim
+    // do mês. No cartão fica de fora (entra pela fatura).
+    const paidAhead = t.status === 'pago' && t.date > input.today && t.date <= to && t.cardId === null &&
+      !(t.accountId !== null && input.hiddenAccounts?.has(t.accountId))
+    if (!paidAhead && (!pendingShown(t, input.hiddenAccounts) || t.date > to)) continue
     if (t.kind === 'despesa') {
       f.toPayCents += t.amountCents
       if (t.date < from) f.payOverdueBeforeMonthCents += t.amountCents
@@ -191,9 +196,12 @@ export function monthFigures(input: {
     else f.toReceiveCents += p.amountCents
   }
   for (const v of input.invoices) {
-    // A fechada a pagar conta se venceu (mesmo em outro mês) ou vence neste mês; a aberta, se vence neste mês.
-    if (isDue(v) ? v.dueDate <= to : v.state === 'aberta' && v.dueCents > 0 && v.dueDate >= from && v.dueDate <= to) {
-      f.toPayCents += v.dueCents
+    // A fechada a pagar conta se venceu (mesmo em outro mês) ou vence neste mês; a aberta, se vence neste mês, com as
+    // compras dela de data depois de hoje (a parcela que cai antes do fechamento também vence agora), menos o crédito
+    // que sobrou.
+    const cents = isDue(v) ? v.dueCents : Math.max(0, v.dueCents + (v.laterPurchasesCents ?? 0) - (v.unallocatedCents ?? 0))
+    if (isDue(v) ? v.dueDate <= to : v.state === 'aberta' && cents > 0 && v.dueDate >= from && v.dueDate <= to) {
+      f.toPayCents += cents
       if (isDue(v) && v.dueDate < from) f.payOverdueBeforeMonthCents += v.dueCents
     }
   }

@@ -35,6 +35,7 @@ use crate::repo::cards::{
     list_cards, list_invoices,
 };
 use crate::repo::categories::list_categories;
+use crate::repo::goals::list_plans;
 use crate::repo::recurrences::{list_recurrences, ATTENTION_REASON};
 use crate::repo::transactions::{all_transactions, calendar_rows, day_sums};
 use crate::repo::{AppError, Res};
@@ -44,7 +45,9 @@ use crate::shared::api::{
 };
 use crate::shared::dates::{add_days, period_range, PeriodKind};
 use crate::shared::money::MAX_CENTS;
-use crate::shared::types::{Card, CardPosition, Invoice, InvoiceState, InvoiceView, TxStatus};
+use crate::shared::types::{
+    Card, CardPosition, Invoice, InvoiceState, InvoiceView, Transaction, TxKind, TxStatus,
+};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
@@ -294,7 +297,15 @@ pub fn dashboard(db: &Db, kind: PeriodKind, reference: &str, today: &str) -> Res
     let owed_at =
         |d: &str| -> Res<(i64, i64)> { Ok(cards_owed(&cards, &plain, &card_flows(db, d)?, d)) };
     let (cards_owed_cents, cards_committed_cents) = owed_at(today)?;
-    let accounts_cents = total_balance(&accounts, &txs, today);
+    // Dinheiro guardado: fora do saldo total, da evolução, das entradas e saídas e do a pagar e a receber.
+    let saved = saved_accounts(db)?;
+    let (kept, saved_list): (Vec<_>, Vec<_>) = accounts
+        .iter()
+        .cloned()
+        .partition(|a| !saved.contains(&a.id));
+    let accounts_cents = total_balance(&kept, &txs, today);
+    let saved_cents = total_balance(&saved_list, &txs, today);
+    let flows = outside_saved(&txs, &saved);
     let recurrences = list_recurrences(db, today)?;
     // Pendentes de contas arquivadas não contam como "a pagar" (nem no contador, nem na agenda).
     let hidden: Vec<i64> = accounts
@@ -302,12 +313,20 @@ pub fn dashboard(db: &Db, kind: PeriodKind, reference: &str, today: &str) -> Res
         .filter(|a| a.archived)
         .map(|a| a.id)
         .collect();
-    let month = month_figures(&txs, &recurrences, &views, today, &hidden);
-    let (income_cents, expense_cents) = period_summary(&txs, &range);
-    let by_category = spending_by_category(&txs, &list_categories(db)?, &range);
+    let mut hidden_or_saved = hidden.clone();
+    hidden_or_saved.extend(saved.iter().copied());
+    let everyday_recurrences: Vec<_> = recurrences
+        .iter()
+        .filter(|r| !r.recurrence.account_id.is_some_and(|a| saved.contains(&a)))
+        .cloned()
+        .collect();
+    let month = month_figures(&txs, &everyday_recurrences, &views, today, &hidden_or_saved);
+    let people_expected = people_expected(&txs, &everyday_recurrences, today, &hidden_or_saved);
+    let (income_cents, expense_cents) = period_summary(&flows, &range);
+    let by_category = spending_by_category(&flows, &list_categories(db)?, &range);
     // `netWorthSeries` chama `owedAt` uma vez por mês; o primeiro erro de leitura sai depois da série.
     let failed: RefCell<Option<AppError>> = RefCell::new(None);
-    let net_worth = net_worth_series(&accounts, &txs, 6, today, &|d| match owed_at(d) {
+    let net_worth = net_worth_series(&kept, &txs, 6, today, &|d| match owed_at(d) {
         Ok((owed, _)) => owed,
         Err(e) => {
             failed.borrow_mut().get_or_insert(e);
@@ -350,6 +369,8 @@ pub fn dashboard(db: &Db, kind: PeriodKind, reference: &str, today: &str) -> Res
         net_worth,
         recent,
         pending_count,
+        saved_cents,
+        people_expected,
     })
 }
 
@@ -537,6 +558,67 @@ pub fn recurrence_summaries(db: &Db, today: &str) -> Res<Vec<RecurrenceSummary>>
 #[cfg(test)]
 mod tests;
 
+/// O que entra no "a receber" do mês vindo de cada pessoa: receitas pendentes em conta com a pessoa até o fim do mês
+/// (menos as de contas fora do dia a dia) e as previstas das contas fixas de receita com a pessoa, de amanhã ao fim
+/// do mês. Em ordem de pessoa.
+fn people_expected(
+    txs: &[Transaction],
+    recurrences: &[crate::shared::types::RecurrenceView],
+    today: &str,
+    hidden: &[i64],
+) -> Vec<crate::shared::api::PersonCents> {
+    let (_, to) = period_range(PeriodKind::Mes, today);
+    let mut by: std::collections::BTreeMap<i64, i64> = std::collections::BTreeMap::new();
+    for t in txs {
+        if let Some(p) = t.person_id {
+            if t.kind == TxKind::Receita
+                && t.card_id.is_none()
+                && pending_shown(t, hidden)
+                && t.date <= to
+            {
+                *by.entry(p).or_default() += t.amount_cents;
+            }
+        }
+    }
+    let taken = crate::core::summary::taken_occurrences(txs);
+    for r in recurrences {
+        let Some(p) = r.recurrence.person_id else {
+            continue;
+        };
+        if r.recurrence.kind != TxKind::Receita || r.recurrence.card_id.is_some() {
+            continue;
+        }
+        for item in forecast(std::slice::from_ref(r), &taken, &add_days(today, 1), &to) {
+            if let AgendaItem::Previsto { amount_cents, .. } = item {
+                *by.entry(p).or_default() += amount_cents;
+            }
+        }
+    }
+    by.into_iter()
+        .map(|(person_id, cents)| crate::shared::api::PersonCents { person_id, cents })
+        .collect()
+}
+
+/// Ids das contas marcadas como dinheiro guardado (`account_plans.saved`). Só consulta.
+pub fn saved_accounts(db: &Db) -> Res<Vec<i64>> {
+    Ok(list_plans(db)?
+        .into_iter()
+        .filter(|p| p.saved)
+        .map(|p| p.account_id)
+        .collect())
+}
+
+/// Sem as receitas e despesas lançadas numa conta guardada: elas não são entradas nem saídas do dinheiro do dia a
+/// dia. Transferências ficam (não entram nas entradas e saídas; o saldo de cada lado é da conta dele).
+fn outside_saved(txs: &[Transaction], saved: &[i64]) -> Vec<Transaction> {
+    txs.iter()
+        .filter(|t| {
+            t.kind == TxKind::Transferencia || !t.account_id.is_some_and(|a| saved.contains(&a))
+        })
+        .cloned()
+        .collect()
+}
+
 /// As entradas e saídas de um mês (as mesmas de "Entradas e saídas" do Início: pagas, sem transferências; o estorno
 /// no cartão abate as saídas).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -550,7 +632,7 @@ pub struct MonthFlow {
 /// As entradas e saídas de `count` meses (1 a 24) até o mês `end`, do mais antigo para o mais recente. Lê os
 /// lançamentos uma vez.
 pub fn month_flows(db: &Db, end: &str, count: i64) -> Res<Vec<MonthFlow>> {
-    let txs = all_transactions(db)?;
+    let txs = outside_saved(&all_transactions(db)?, &saved_accounts(db)?);
     let mut out = Vec::new();
     for back in (0..count).rev() {
         let first = crate::shared::dates::add_months(&format!("{end}-01"), -back);

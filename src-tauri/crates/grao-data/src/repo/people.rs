@@ -160,7 +160,8 @@ pub(crate) fn month_bounds(month: &str) -> (String, String) {
 /// As contas de cada pessoa no mês `month`, na ordem de [`list_people`]. Uma consulta para todas.
 pub fn people_summary(db: &Db, month: &str) -> Res<Vec<PersonSummary>> {
     let (first, last) = month_bounds(month);
-    // `charge`: o que a pessoa deve por linha (despesa +, estorno no cartão −); `paid`: o pagamento.
+    // `charge`: o que a pessoa deve por linha (despesa +, estorno no cartão −); `paid`: o pagamento já recebido (uma
+    // receita pendente, como a cobrança de uma conta fixa que ainda não entrou, não abate o que ela deve).
     let mut st = db.conn().prepare(
         "SELECT tp.person_id,
            SUM(CASE WHEN t.date BETWEEN ?1 AND ?2 THEN c.charge ELSE 0 END),
@@ -173,7 +174,7 @@ pub fn people_summary(db: &Db, month: &str) -> Res<Vec<PersonSummary>> {
          JOIN (SELECT id,
                  CASE WHEN kind = 'despesa' THEN amount_cents
                       WHEN kind = 'receita' AND card_id IS NOT NULL THEN -amount_cents ELSE 0 END AS charge,
-                 CASE WHEN kind = 'receita' AND card_id IS NULL THEN amount_cents ELSE 0 END AS paid
+                 CASE WHEN kind = 'receita' AND card_id IS NULL AND status = 'pago' THEN amount_cents ELSE 0 END AS paid
                FROM transactions) c ON c.id = t.id
          GROUP BY tp.person_id",
     )?;

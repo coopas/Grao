@@ -164,6 +164,27 @@ pub struct Dashboard {
     pub net_worth: Vec<NetWorthPoint>,
     pub recent: Vec<Transaction>,
     pub pending_count: i64,
+    /// Saldo das contas marcadas como dinheiro guardado (ativas), que fica fora de `accounts_cents` e do total.
+    /// Zero não vai no JSON.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub saved_cents: i64,
+    /// O que já está em "a receber" vindo de cada pessoa (receitas pendentes e previstas de conta fixa com a pessoa,
+    /// até o fim do mês): o "se as pessoas pagarem" do previsto desconta isto do que ela deve, para não somar duas
+    /// vezes. Vazio não vai no JSON.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub people_expected: Vec<PersonCents>,
+}
+
+/// Centavos de uma pessoa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonCents {
+    pub person_id: i64,
+    pub cents: i64,
+}
+
+fn is_zero(v: &i64) -> bool {
+    *v == 0
 }
 
 #[cfg(test)]

@@ -144,6 +144,16 @@ export interface Dashboard {
   netWorth: { month: string; cents: number }[]      // 6 meses
   recent: Transaction[]                             // 6 últimos pagos
   pendingCount: number                              // todos os pendentes (contador do menu)
+  /**
+   * Saldo das contas marcadas como dinheiro guardado (caixinhas): fica fora de `accountsCents`, do total, da
+   * evolução e das entradas e saídas. Ausente: nenhuma conta guardada (ou saldo zero).
+   */
+  savedCents?: number
+  /**
+   * O que já está em "a receber" vindo de cada pessoa (receitas pendentes e previstas com a pessoa até o fim do mês):
+   * o "se as pessoas pagarem" desconta isto do que ela deve. Ausente: nada.
+   */
+  peopleExpected?: { personId: number; cents: number }[]
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; codes?: string[] }
@@ -282,8 +292,11 @@ export interface GraoApi {
     settle(id: number, occurrence: ISODate, pay: { date: ISODate; accountId: number }): Promise<Result<Transaction>>
     /** "Repetir todo mês" a partir de um lançamento. */
     fromTransaction(txId: number, auto: boolean): Promise<Result<Recurrence>>
-    /** Exclui; com `removeUnpaid`, apaga também os pendentes dela. Devolve tudo para `restore`. */
-    remove(id: number, removeUnpaid: boolean): Promise<Result<RecurrenceRemoval>>
+    /**
+     * Exclui; com `removeUnpaid`, apaga também os pendentes dela; com `removePaid`, também os pagos (o saldo volta a
+     * ser o de antes dela). Devolve tudo para `restore`.
+     */
+    remove(id: number, removeUnpaid: boolean, removePaid?: boolean): Promise<Result<RecurrenceRemoval>>
     /** Desfaz `remove`. Repetir com o mesmo pacote é seguro (a recorrência volta pelo id, sem duplicar), mas a tela usa uma vez só. */
     restore(r: RecurrenceRemoval): Promise<Result<Recurrence>>
   }

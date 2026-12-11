@@ -396,9 +396,29 @@ test('excluir apagando os pendentes e desfazer', async () => {
   const drawer = await openBill('Internet')
   await userEvent.click(within(drawer).getByRole('button', { name: /^Excluir/ }))
   const modal = await screen.findByRole('dialog', { name: 'Excluir “Internet”?' })
-  expect(modal).toHaveTextContent('Os lançamentos pagos ficam')
-  await userEvent.click(await within(modal).findByRole('button', { name: /apagar 1 pendente/ }))
-  expect(api.recurrences.remove).toHaveBeenCalledWith(1, true)
+  expect(modal).toHaveTextContent('os pagos ficam no saldo e em Lançamentos')
+  await userEvent.click(await within(modal).findByRole('button', { name: /apagar 1 pendente/i }))
+  expect(api.recurrences.remove).toHaveBeenCalledWith(1, true, false)
+  await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(api.recurrences.restore).toHaveBeenCalledWith(removal))
+})
+
+test('excluir apagando tudo (pagos inclusive): o saldo volta ao de antes dela, e desfazer', async () => {
+  const paid = { id: 51, kind: 'despesa', status: 'pago', date: '2026-11-13', amountCents: 9_990, accountId: 1, cardId: null,
+    destAccountId: null, destCardId: null, invoiceId: null, invoiceMoved: false, installment: null,
+    recurrence: { id: 1, date: '2026-11-13' }, categoryId: 5, description: 'Internet', notes: '', tags: [] }
+  api.transactions.list.mockResolvedValue({ rows: [], total: 0 })
+  const removal = { recurrence: asRecurrence(internet), removed: [paid], unlinked: [] }
+  api.recurrences.remove.mockResolvedValue(ok(removal))
+  api.recurrences.restore.mockResolvedValue(ok(asRecurrence(internet)))
+  renderScreen()
+  const drawer = await openBill('Internet')
+  await userEvent.click(within(drawer).getByRole('button', { name: /^Excluir/ }))
+  const modal = await screen.findByRole('dialog', { name: 'Excluir “Internet”?' })
+  expect(modal).toHaveTextContent('O saldo das contas volta a ser o de antes dela')
+  await userEvent.click(within(modal).getByRole('button', { name: 'Apagar tudo' }))
+  expect(api.recurrences.remove).toHaveBeenCalledWith(1, true, true)
+  expect(await screen.findByText('“Internet” e 1 lançamento excluídos')).toBeInTheDocument()
   await userEvent.click(await screen.findByRole('button', { name: 'Desfazer' }))
   await waitFor(() => expect(api.recurrences.restore).toHaveBeenCalledWith(removal))
 })

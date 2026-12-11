@@ -373,13 +373,17 @@ function DeleteBody({ bill, busy, run, onClose, onRemoved }: { bill: RecurrenceS
   const complete = !pending.isLoading && pending.rows.length >= pending.total
   const n = own.length
 
-  async function remove(removeUnpaid: boolean): Promise<void> {
+  async function remove(removeUnpaid: boolean, removePaid = false): Promise<void> {
     const ok = await run(
-      () => grao.recurrences.remove(bill.id, removeUnpaid),
-      (removal) => ({
-        message: removal.removed.length > 0 ? `“${bill.description}” e ${removal.removed.length} pendente(s) excluídos` : `“${bill.description}” foi excluída`,
-        undo: { call: () => grao.recurrences.restore(removal), done: `“${bill.description}” voltou` }
-      })
+      () => grao.recurrences.remove(bill.id, removeUnpaid, removePaid),
+      (removal) => {
+        const k = removal.removed.length
+        const what = removePaid ? `${k} lançamento${k === 1 ? '' : 's'}` : `${k} pendente${k === 1 ? '' : 's'}`
+        return {
+          message: k > 0 ? `“${bill.description}” e ${what} excluídos` : `“${bill.description}” foi excluída`,
+          undo: { call: () => grao.recurrences.restore(removal), done: `“${bill.description}” voltou` }
+        }
+      }
     )
     if (ok) onRemoved()
   }
@@ -387,8 +391,24 @@ function DeleteBody({ bill, busy, run, onClose, onRemoved }: { bill: RecurrenceS
   return (
     <>
       <div className={styles.text}>
-        <p>Para de cobrar e sai da lista. Os lançamentos pagos ficam em Lançamentos.</p>
-        {n > 0 && <p>{n === 1 ? 'Há 1 cobrança pendente dela.' : `Há ${n} cobranças pendentes dela.`} Você escolhe se ficam ou não.</p>}
+        <p>Para de cobrar e sai da lista. Você escolhe o que acontece com o que ela já lançou:</p>
+        <ul className={styles.choices}>
+          <li>
+            <strong>Apagar tudo:</strong> some com todos os lançamentos dela, pagos e pendentes. O saldo das contas volta a ser o
+            de antes dela (use quando ela foi cadastrada por engano ou a dívida não existe mais).
+          </li>
+          {(n > 0 || !complete) && (
+            <li>
+              <strong>Apagar os pendentes:</strong>{' '}
+              {complete ? (n === 1 ? 'a cobrança pendente dela sai' : `as ${n} cobranças pendentes dela saem`) : 'as cobranças pendentes dela saem'};
+              os pagos ficam no saldo e em Lançamentos.
+            </li>
+          )}
+          <li>
+            <strong>Manter{n > 0 ? ' tudo' : ''}:</strong> os lançamentos {n > 0 ? 'pagos e pendentes ' : 'pagos '}ficam em Lançamentos e
+            continuam contando no saldo.
+          </li>
+        </ul>
         <p className={styles.quiet}>Para só parar de cobrar e guardar o histórico, use “Encerrar”.</p>
       </div>
       <DialogFooter>
@@ -396,13 +416,16 @@ function DeleteBody({ bill, busy, run, onClose, onRemoved }: { bill: RecurrenceS
           <Button variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void remove(false)}>
+            {n > 0 ? 'Manter tudo' : 'Manter os lançamentos'}
+          </Button>
           {(n > 0 || !complete) && (
             <Button variant="secondary" disabled={busy} onClick={() => void remove(true)}>
-              {complete ? `Excluir e apagar ${n} pendente${n === 1 ? '' : 's'}` : 'Excluir e apagar os pendentes'}
+              {complete ? `Apagar ${n} pendente${n === 1 ? '' : 's'}` : 'Apagar os pendentes'}
             </Button>
           )}
-          <Button variant="primary" disabled={busy} onClick={() => void remove(false)}>
-            {n > 0 ? 'Excluir e manter os pendentes' : 'Excluir'}
+          <Button variant="primary" disabled={busy} onClick={() => void remove(true, true)}>
+            Apagar tudo
           </Button>
         </div>
       </DialogFooter>

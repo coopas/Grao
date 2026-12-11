@@ -1209,3 +1209,139 @@ fn parcelamentos_em_andamento() {
     );
     assert_eq!(sofa["remainingCents"], 60_000);
 }
+
+/// Dinheiro guardado: o saldo da conta marcada sai do total (e da evolução) e vai para `saved_cents`; guardar
+/// (transferir para ela) diminui o total; a receita lançada nela (o rendimento) não é entrada.
+#[test]
+fn conta_guardada_fica_fora_do_saldo_total_e_das_entradas() {
+    use crate::repo::goals::{set_plan, PlanPatch};
+    let e = env();
+    let tx = |i: TransactionInput| create_transaction(&e.db, &i).unwrap();
+    // Guardar 30.000 na Poupança e um rendimento de 250 lançado nela.
+    tx(TransactionInput {
+        kind: TxKind::Transferencia,
+        date: "2026-12-02".into(),
+        amount_cents: 30_000,
+        dest_account_id: Some(e.destino),
+        category_id: None,
+        description: "Guardar".into(),
+        ..e.despesa.clone()
+    });
+    tx(TransactionInput {
+        kind: TxKind::Receita,
+        date: "2026-12-10".into(),
+        amount_cents: 250,
+        account_id: Some(e.destino),
+        category_id: Some(e.salario),
+        description: "Rendimento".into(),
+        ..e.despesa.clone()
+    });
+    let before = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    assert_eq!(
+        (
+            before.accounts_cents,
+            before.saved_cents,
+            before.income_cents
+        ),
+        (100_250, 0, 250)
+    );
+    set_plan(
+        &e.db,
+        e.destino,
+        &PlanPatch {
+            saved: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let d = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    assert_eq!(
+        (d.accounts_cents, d.total_cents, d.saved_cents),
+        (70_000, 70_000, 30_250)
+    );
+    assert_eq!((d.income_cents, d.expense_cents), (0, 0));
+    assert_eq!(net_worth(&d).last().unwrap().1, 70_000);
+    assert_eq!(month_flows(&e.db, "2026-12", 1).unwrap()[0].income_cents, 0);
+    // Desmarcar volta tudo.
+    set_plan(
+        &e.db,
+        e.destino,
+        &PlanPatch {
+            saved: Some(false),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let back = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    assert_eq!((back.accounts_cents, back.saved_cents), (100_250, 0));
+    assert_eq!(one::<i64>(&e.db, "SELECT COUNT(*) FROM account_plans"), 0);
+}
+
+/// Uma despesa (ou receita) lançada como paga com data de amanhã ao fim do mês ainda não mexeu no saldo de hoje: ela
+/// entra no "a pagar" (ou "a receber") do mês, senão o previsto do fim do mês sairia sem ela.
+#[test]
+fn pago_com_data_futura_no_mes_entra_no_a_pagar_e_no_a_receber() {
+    let e = env();
+    let before = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    let tx = |i: TransactionInput| create_transaction(&e.db, &i).unwrap();
+    tx(TransactionInput {
+        date: "2026-12-20".into(),
+        amount_cents: 80_000,
+        description: "Aluguel".into(),
+        ..e.despesa.clone()
+    });
+    tx(TransactionInput {
+        kind: TxKind::Receita,
+        date: "2026-12-28".into(),
+        amount_cents: 5_000,
+        category_id: Some(e.salario),
+        description: "Extra".into(),
+        ..e.despesa.clone()
+    });
+    // Em janeiro: fora do mês.
+    tx(TransactionInput {
+        date: "2027-01-02".into(),
+        amount_cents: 7_000,
+        description: "Janeiro".into(),
+        ..e.despesa.clone()
+    });
+    let d = dashboard(&e.db, PeriodKind::Mes, DEZ15, DEZ15).unwrap();
+    assert_eq!(d.accounts_cents, before.accounts_cents);
+    assert_eq!(d.month_to_pay_cents, before.month_to_pay_cents + 80_000);
+    assert_eq!(
+        d.month_to_receive_cents,
+        before.month_to_receive_cents + 5_000
+    );
+    // No dia, já está no saldo e sai do "a pagar".
+    let day = dashboard(&e.db, PeriodKind::Mes, "2026-12-20", "2026-12-20").unwrap();
+    assert_eq!(day.month_to_pay_cents, before.month_to_pay_cents);
+}
+
+/// A fatura aberta que vence neste mês entra no "a pagar" com as compras dela de data depois de hoje (uma parcela que
+/// cai antes do fechamento também vence agora).
+#[test]
+fn a_pagar_do_mes_inclui_compra_futura_da_fatura_aberta_que_vence_no_mes() {
+    let e = env();
+    let today = "2026-12-05"; // o cartão fecha dia 10 e vence dia 20: a aberta vence em 20/12
+    let before = dashboard(&e.db, PeriodKind::Mes, today, today).unwrap();
+    create_transaction(
+        &e.db,
+        &TransactionInput {
+            date: "2026-12-03".into(),
+            amount_cents: 1_000,
+            ..e.compra.clone()
+        },
+    )
+    .unwrap();
+    create_transaction(
+        &e.db,
+        &TransactionInput {
+            date: "2026-12-08".into(),
+            amount_cents: 20_000,
+            ..e.compra.clone()
+        },
+    )
+    .unwrap();
+    let d = dashboard(&e.db, PeriodKind::Mes, today, today).unwrap();
+    assert_eq!(d.month_to_pay_cents, before.month_to_pay_cents + 21_000);
+}

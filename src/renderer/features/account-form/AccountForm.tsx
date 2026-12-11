@@ -3,12 +3,13 @@ import type { AccountType, Account } from '@shared/types'
 import type { AccountInput } from '@shared/api'
 import { validateAccount, type AccountError } from '@shared/validate'
 import { callApi, grao } from '../../api'
-import { invalidateAll } from '../../queries'
+import { invalidateAll, useGoals } from '../../queries'
 import { Art } from '../../ui/Art'
 import { Button } from '../../ui/Button'
 import { DialogFooter } from '../../ui/DialogFooter'
 import { MoneyInput, type MoneyState } from '../../ui/MoneyInput'
 import { useFocusFirstError } from '../../ui/focusFirstError'
+import { Switch } from '../../ui/Switch'
 import { useToast } from '../../ui/Toast'
 import { ACCOUNT_TYPE_INFO, ACCOUNT_TYPE_ORDER } from './accountTypes'
 import styles from './AccountForm.module.css'
@@ -40,6 +41,11 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
   const [amountState, setAmountState] = useState<MoneyState>(stored === 0 ? 'vazio' : 'ok')
   const [errors, setErrors] = useState<Partial<Record<AccountError, string>>>({})
   const [saving, setSaving] = useState(false)
+  // Dinheiro guardado: fica no plano da conta (`goals`), gravado depois da conta.
+  const plans = useGoals()
+  const storedSaved = !!(account && plans.data?.find((p) => p.accountId === account.id)?.saved)
+  const [savedChoice, setSavedChoice] = useState<boolean | null>(null)
+  const saved = savedChoice ?? storedSaved
   const formRef = useRef<HTMLFormElement>(null)
   const [attempt, setAttempt] = useState(0)
   useFocusFirstError(formRef, attempt)
@@ -75,6 +81,10 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
     try {
       const result = await callApi(() => (account ? grao.accounts.update(account.id, input) : grao.accounts.create(input)))
       if (result.ok) {
+        if (saved !== storedSaved) {
+          const marked = await callApi(() => grao.goals.set(result.value.id, { saved }))
+          if (!marked.ok) toast.show(marked.error)
+        }
         await invalidateAll()
         toast.show(account ? 'Conta atualizada' : 'Conta criada')
         onClose()
@@ -186,6 +196,16 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
             {errors['saldo']}
           </p>
         )}
+      </div>
+
+      <div className={styles.field}>
+        <Switch checked={saved} onChange={setSavedChoice}>
+          Dinheiro guardado (caixinha)
+        </Switch>
+        <p className={styles.hint}>
+          O saldo dela fica fora do saldo total, do previsto e das entradas e saídas: o Início mostra o seu dinheiro do dia a
+          dia e o guardado à parte. Guardar e retirar continuam sendo transferências.
+        </p>
       </div>
 
       <DialogFooter>

@@ -194,6 +194,8 @@ pub const COLUMN_SPEC: &[(&str, &[(&str, ColumnType)])] = &[
             ("goal_art", TextOpt),
             ("yield_bp", IntOpt),
             ("reserve", IntOpt),
+            // Da migração 4.
+            ("saved", IntOpt),
         ],
     ),
     (

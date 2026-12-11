@@ -5,7 +5,7 @@ import type { Account } from '@shared/types'
 import { callApi, grao } from '../api'
 import { ACCOUNT_TYPE_INFO } from '../features/account-form/accountTypes'
 import { AccountForm } from '../features/account-form/AccountForm'
-import { invalidateAll, useAccounts } from '../queries'
+import { invalidateAll, useAccounts, useGoals } from '../queries'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -25,6 +25,8 @@ type DrawerState = null | 'new' | AccountRow
 
 export function Contas() {
   const { data: accounts, isError } = useAccounts()
+  const plans = useGoals()
+  const savedIds = new Set((plans.data ?? []).filter((p) => p.saved).map((p) => p.accountId))
   const toast = useToast()
   const reduced = useReducedMotion()
   const narrow = useNarrow()
@@ -111,7 +113,10 @@ export function Contas() {
                     </div>
                   </div>
                   <h2 className={styles.name}>{account.name}</h2>
-                  <p className={styles.type}>{info.label}</p>
+                  <p className={styles.type}>
+                    {info.label}
+                    {savedIds.has(account.id) ? ' · guardado, fora do saldo total' : ''}
+                  </p>
                   <RollingNumber
                     cents={account.balanceCents}
                     className={`${styles.balance} ${account.balanceCents < 0 ? styles.negative : ''}`}

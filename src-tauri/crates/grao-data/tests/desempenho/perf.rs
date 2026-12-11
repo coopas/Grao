@@ -442,8 +442,8 @@ fn leituras_fazem_os_mesmos_comandos_com_531_ou_20_331_lancamentos() {
 /// Nenhum caminho de leitura abre transação: dados = todos.
 const BOUNDS: &[(&str, usize)] = &[
     ("geração já em dia", 2),
-    ("dashboard.get mes", 26),
-    ("dashboard.get semana", 26),
+    ("dashboard.get mes", 27), // +1 em 2026-12-11: as contas guardadas (`account_plans`)
+    ("dashboard.get semana", 27),
     ("cards.list", 10),
     // 7 desde as pessoas (migração 3): a parte de terceiros de cada fatura, uma consulta.
     ("cards.invoices", 7),

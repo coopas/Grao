@@ -25,7 +25,9 @@ export function ForecastBlock({ data, state, className }: { data: Dashboard | un
   const month = today.slice(0, 7)
   const people = usePeopleSummary(month)
   const [open, setOpen] = useState(false)
-  const f = data ? monthEndForecast(data, (people.data ?? []).map((p) => p.owedCents)) : null
+  // O que a pessoa deve menos o que dela já está em "a receber" (senão o mesmo dinheiro entraria duas vezes).
+  const expected = new Map((data?.peopleExpected ?? []).map((e) => [e.personId, e.cents]))
+  const f = data ? monthEndForecast(data, (people.data ?? []).map((p) => p.owedCents - (expected.get(p.personId) ?? 0))) : null
   return (
     <HomeBlock title="Previsto para o fim do mês" hint={monthWords(month, today)} state={state} className={className}>
       {f && (
@@ -59,6 +61,12 @@ export function ForecastBlock({ data, state, className }: { data: Dashboard | un
                 <dt>= {f.resultCents >= 0 ? 'Sobram' : 'Faltam'}</dt>
                 <dd>{formatBRL(Math.abs(f.resultCents))}</dd>
               </div>
+              {!!data?.savedCents && (
+                <div>
+                  <dt>Guardado à parte (não entra na conta)</dt>
+                  <dd>{formatBRL(data.savedCents)}</dd>
+                </div>
+              )}
             </dl>
           )}
           {f.peopleCents > 0 && (

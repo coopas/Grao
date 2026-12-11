@@ -331,5 +331,22 @@ de antes não mudam. O replay em Rust lê as fixtures pela régua da gravação,
 
 Uma mudança de comportamento veio junto e as fixtures a cobrem: um arquivo carimbado como da v2 com outra forma
 (`backup-arquivo-alheio-e-forma-errada`) era conferido só depois de migrar; agora a abertura confere a forma da versão
-dele antes da cópia e da migração, e o arquivo sai sem nenhum byte mudado, como antes. O texto do esquema da v3 fica
-em `src-tauri/crates/grao-data/tests/banco/esquema-v3.txt`; `schema.snapshot.txt` continua sendo o da v2.
+dele antes da cópia e da migração, e o arquivo sai sem nenhum byte mudado, como antes. O texto do esquema de hoje
+fica em `src-tauri/crates/grao-data/tests/banco/esquema-v4.txt` (era `esquema-v3.txt` até a migração 4);
+`schema.snapshot.txt` continua sendo o da v2.
+
+## Depois da migração 4 (0.7.0)
+
+A migração 4 só acrescenta a coluna `account_plans.saved` (dinheiro guardado) a uma tabela da migração 3, que nas
+fixtures está sempre vazia: as regras acima valem com `userVersion` 4 no lugar de 3 (`as_v2` compara com
+`SCHEMA_VERSION`). O campo novo do painel (`savedCents`, `peopleExpected`) e o do plano (`saved`) só aparecem quando
+têm valor.
+
+Uma decisão do dono mudou o produto, e três vetores de `golden/summary.json` foram editados (os de
+`summary.monthFigures` e `summary.monthToPay` que tinham o caso): o "a pagar" e o "a receber" do mês passaram a contar
+o lançamento **pago** em conta com data de amanhã ao fim do mês (o saldo de hoje ainda não o desconta, e o previsto do
+fim do mês ficava sem ele) e, na fatura aberta que vence no mês, as compras dela com data depois de hoje (a parcela que
+cai antes do fechamento também vence agora). Os resultados novos saíram da própria regra em `src/core/summary.ts`, e
+o Rust dá os mesmos. Pela mesma regra mudou um número de um roteiro: em `transcripts/geracao-e-relogio.json`, passo 36
+(`dashboard.get` em 05/01/2027, com o relógio voltado de março), `monthToPayCents` foi de 27960 para 30960: as três
+cobranças semanais de R$ 10 de 12, 19 e 26/01 já estavam lançadas como pagas e ainda não tinham saído do saldo do dia.

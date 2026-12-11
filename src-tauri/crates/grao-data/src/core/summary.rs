@@ -300,7 +300,14 @@ pub fn month_figures(
     let (from, to) = period_range(PeriodKind::Mes, today);
     let mut f = MonthFigures::default();
     for t in txs {
-        if !pending_shown(t, hidden_accounts) || t.date > to {
+        // Pago em conta com data de amanhã ao fim do mês: ainda não saiu (nem entrou) no saldo de hoje, mas sai até
+        // o fim do mês. No cartão fica de fora (entra pela fatura).
+        let paid_ahead = t.status == TxStatus::Pago
+            && t.date.as_str() > today
+            && t.date <= to
+            && t.card_id.is_none()
+            && !t.account_id.is_some_and(|a| hidden_accounts.contains(&a));
+        if !paid_ahead && (!pending_shown(t, hidden_accounts) || t.date > to) {
             continue;
         }
         let before = t.date < from;
@@ -342,17 +349,24 @@ pub fn month_figures(
     }
     for v in invoices {
         let due = v.invoice.due_date.as_str();
-        // A fechada a pagar conta se venceu (mesmo em outro mês) ou vence neste mês; a aberta, se vence neste mês.
+        // A fechada a pagar conta se venceu (mesmo em outro mês) ou vence neste mês; a aberta, se vence neste mês,
+        // com as compras dela de data depois de hoje (a parcela que cai antes do fechamento também vence agora),
+        // menos o crédito que sobrou.
+        let cents = if is_due(v) {
+            v.due_cents
+        } else {
+            (v.due_cents + v.later_purchases_cents - v.unallocated_cents).max(0)
+        };
         let counts = if is_due(v) {
             due <= to.as_str()
         } else {
             v.state == InvoiceState::Aberta
-                && v.due_cents > 0
+                && cents > 0
                 && due >= from.as_str()
                 && due <= to.as_str()
         };
         if counts {
-            f.to_pay_cents += v.due_cents;
+            f.to_pay_cents += cents;
             if is_due(v) && due < from.as_str() {
                 f.pay_overdue_before_month_cents += v.due_cents;
             }

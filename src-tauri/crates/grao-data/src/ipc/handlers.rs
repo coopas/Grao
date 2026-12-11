@@ -22,7 +22,7 @@ use crate::repo::people::{
 };
 use crate::repo::recurrences::{
     change_amount, create_recurrence, end_recurrence, from_transaction, generate_due,
-    move_recurrence, prepare_archive, prepare_unarchive, remove_recurrence, repair_recurrence,
+    move_recurrence, prepare_archive, prepare_unarchive, remove_recurrence_rows, repair_recurrence,
     restore_recurrence, set_paused, settle_occurrence, update_recurrence,
 };
 use crate::repo::settings::{get_ui_setting, set_setting};
@@ -387,7 +387,12 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
         "grao:recurrences.remove" => {
             let id = guard::id(a(0), "identificador")?;
             let remove_unpaid = guard::bool(a(1), "apagar os pendentes")?;
-            to_json(remove_recurrence(db, id, remove_unpaid)?)
+            // Terceiro argumento opcional: apagar também os pagos (ausente = manter).
+            let remove_paid = match a(2) {
+                None => false,
+                v => guard::bool(v, "apagar os pagos")?,
+            };
+            to_json(remove_recurrence_rows(db, id, remove_unpaid, remove_paid)?)
         }
         "grao:recurrences.restore" => {
             to_json(restore_recurrence(db, &guard::recurrence_removal(a(0))?)?)

@@ -419,3 +419,39 @@ fn fatura_mostra_a_parte_de_terceiros() {
         .filter(|v| v["purchasesCents"] == 0)
         .all(|v| v.get("peopleCents").is_none()));
 }
+
+/// Uma receita pendente marcada com a pessoa (a cobrança de uma conta fixa "ela me paga" que ainda não entrou) não
+/// abate o que ela deve; ao virar paga, abate.
+#[test]
+fn receita_pendente_da_pessoa_nao_conta_como_pagamento() {
+    let env = Env::new();
+    env.spend("2026-12-05", 3000, json!(1));
+    let pay = env.ok(
+        "grao:transactions.create",
+        json!([{ "kind": "receita", "status": "pendente", "date": "2026-12-08", "amountCents": 3000,
+            "accountId": 1, "categoryId": 29, "personId": 1 }]),
+    );
+    let bia = |env: &Env| {
+        env.summary("2026-12")
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "Bia")
+            .unwrap()
+            .clone()
+    };
+    let b = bia(&env);
+    assert_eq!(
+        (b["owedCents"].clone(), b["paidMonthCents"].clone()),
+        (json!(3000), json!(0))
+    );
+    env.ok(
+        "grao:transactions.update",
+        json!([pay["id"], { "kind": "receita", "status": "pago", "date": "2026-12-08", "amountCents": 3000, "accountId": 1, "categoryId": 29, "personId": 1 }]),
+    );
+    let b = bia(&env);
+    assert_eq!(
+        (b["owedCents"].clone(), b["paidMonthCents"].clone()),
+        (json!(0), json!(3000))
+    );
+}

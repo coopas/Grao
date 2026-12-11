@@ -4,3 +4,4 @@
 pub mod m001_init;
 pub mod m002_cartoes;
 pub mod m003_planejamento;
+pub mod m004_guardado;

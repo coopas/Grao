@@ -386,3 +386,16 @@ test('mês de hoje: a pagar e a receber com a parte de antes do mês; outro mês
   ]
   expect(calendarMonthTotals(items, '2027-01')).toEqual({ toPayCents: 100 + 50 + 3_000, toReceiveCents: 400 })
 })
+
+test('mês de hoje: pago em conta com data de amanhã ao fim do mês entra no a pagar e no a receber (o saldo de hoje ainda não o tem)', () => {
+  const lista = [
+    tx({ kind: 'despesa', status: 'pago', date: '2026-12-20', amountCents: 80_000, accountId: A.id }),
+    tx({ kind: 'receita', status: 'pago', date: '2026-12-28', amountCents: 5_000, accountId: A.id }),
+    tx({ kind: 'despesa', status: 'pago', date: '2026-12-15', amountCents: 1, accountId: A.id }), // hoje: já no saldo
+    tx({ kind: 'despesa', status: 'pago', date: '2027-01-02', amountCents: 7_000, accountId: A.id }), // depois do mês
+    tx({ kind: 'despesa', status: 'pago', date: '2026-12-20', amountCents: 300, accountId: null, cardId: 1 }) // cartão: pela fatura
+  ]
+  expect(monthFigures({ txs: lista, recurrences: [], invoices: [], today: '2026-12-15' })).toEqual({
+    toPayCents: 80_000, payOverdueBeforeMonthCents: 0, toReceiveCents: 5_000, receiveOverdueBeforeMonthCents: 0
+  })
+})

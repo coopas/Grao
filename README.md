@@ -54,7 +54,8 @@ o `latest.json` são da atualização automática (veja abaixo); não é preciso
 ## O que o Grão faz
 
 - **Contas:** corrente, poupança, dinheiro, carteira e investimento, com saldo inicial e saldo do dia;
-  arquivar uma conta tira ela da tela sem apagar o histórico.
+  arquivar uma conta tira ela da tela sem apagar o histórico. Uma conta marcada como **dinheiro guardado**
+  (caixinha) fica fora do saldo total, do previsto e das entradas e saídas: o Início mostra o guardado à parte.
 - **Lançamentos:** receitas, despesas e transferências, com categoria, etiquetas, observação e situação
   (pago ou pendente); filtros por período, conta, cartão, categoria, tipo, situação, etiqueta e busca;
   lançamento rápido; desfazer depois de apagar.
@@ -64,6 +65,8 @@ o `latest.json` são da atualização automática (veja abaixo); não é preciso
 - **Contas fixas:** o que se repete (aluguel, assinatura, salário, transferência para a poupança), gerado na
   data certa, com pausa, mudança de valor e de dia; com prazo ("Até quando": um número de vezes ou até uma
   data), um empréstimo ou um parcelamento no boleto fica só os meses dele e cada cobrança mostra qual é ("2 de 3").
+  Excluir uma conta fixa deixa escolher: manter o que ela lançou, apagar os pendentes ou apagar tudo (o saldo volta
+  ao de antes dela).
   A mensal pode cobrar num dia útil: o 5º dia útil (comum no salário) ou o último dia útil do mês, sem os fins de
   semana e os feriados bancários nacionais (Carnaval, Sexta-feira Santa e Corpus Christi inclusive).
 - **Pessoas:** quem usa o seu cartão ou te deve algo. Uma despesa (em conta ou no cartão, a compra parcelada com

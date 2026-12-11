@@ -1635,6 +1635,17 @@ pub fn from_transaction(db: &Db, tx_id: i64, auto: bool, today: &str) -> Res<Rec
 /// Exclui a recorrência. Com `remove_unpaid`, as linhas pendentes dela são apagadas (e devolvidas); as outras
 /// ficam, desligadas pelo banco (`SET NULL`), com a data da ocorrência. Devolve tudo para desfazer.
 pub fn remove_recurrence(db: &Db, id: i64, remove_unpaid: bool) -> Res<RecurrenceRemoval> {
+    remove_recurrence_rows(db, id, remove_unpaid, false)
+}
+
+/// [`remove_recurrence`] que, com `remove_paid`, apaga também as linhas pagas dela (o saldo volta a ser o de
+/// antes da conta fixa). Tudo o que sai vai em `removed`, para o desfazer pôr de volta.
+pub fn remove_recurrence_rows(
+    db: &Db,
+    id: i64,
+    remove_unpaid: bool,
+    remove_paid: bool,
+) -> Res<RecurrenceRemoval> {
     db.transaction(|| {
         let recurrence = get_recurrence(db, id)?;
         let date_of = |t: &Transaction| {
@@ -1648,15 +1659,14 @@ pub fn remove_recurrence(db: &Db, id: i64, remove_unpaid: bool) -> Res<Recurrenc
             .filter(|t| t.recurrence.as_ref().is_some_and(|r| r.id == id))
             .collect();
         linked.sort_by(|a, b| js_cmp(&date_of(a), &date_of(b)).then(a.id.cmp(&b.id)));
-        let removed: Vec<Transaction> = if remove_unpaid {
-            linked
-                .iter()
-                .filter(|t| t.status == TxStatus::Pendente)
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let removed: Vec<Transaction> = linked
+            .iter()
+            .filter(|t| match t.status {
+                TxStatus::Pendente => remove_unpaid,
+                TxStatus::Pago => remove_paid,
+            })
+            .cloned()
+            .collect();
         for t in &removed {
             // Etiquetas em cascata.
             db.run("DELETE FROM transactions WHERE id = ?", [t.id])?;

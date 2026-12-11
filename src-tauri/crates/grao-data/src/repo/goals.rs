@@ -52,6 +52,10 @@ pub struct AccountPlan {
     pub yield_bp: Option<i64>,
     /// `None`: pelo tipo (poupança e investimento entram na reserva).
     pub reserve: Option<bool>,
+    /// Dinheiro guardado (migração 4): o saldo não entra no saldo total e as receitas e despesas dela não entram
+    /// nas entradas e saídas. Falso não vai no JSON (a saída das versões de antes fica igual).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saved: bool,
 }
 
 /// O que mudar no plano: cada campo ausente fica como está; `Some(None)` limpa.
@@ -62,6 +66,7 @@ pub struct PlanPatch {
     pub goal_art: Option<Option<String>>,
     pub yield_bp: Option<Option<i64>>,
     pub reserve: Option<Option<bool>>,
+    pub saved: Option<bool>,
 }
 
 /// O rendimento lançado num mês (para a tela dizer "já lançado").
@@ -93,7 +98,7 @@ pub fn in_reserve(kind: AccountType, reserve: Option<bool>) -> bool {
 
 pub fn list_plans(db: &Db) -> Res<Vec<AccountPlan>> {
     let mut st = db.conn().prepare(
-        "SELECT account_id, goal_cents, goal_date, goal_art, yield_bp, reserve FROM account_plans ORDER BY account_id",
+        "SELECT account_id, goal_cents, goal_date, goal_art, yield_bp, reserve, saved FROM account_plans ORDER BY account_id",
     )?;
     let rows = st.query_map([], |r| {
         Ok(AccountPlan {
@@ -103,6 +108,7 @@ pub fn list_plans(db: &Db) -> Res<Vec<AccountPlan>> {
             goal_art: r.get(3)?,
             yield_bp: r.get(4)?,
             reserve: r.get::<_, Option<i64>>(5)?.map(|v| v == 1),
+            saved: r.get::<_, Option<i64>>(6)? == Some(1),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -141,6 +147,9 @@ pub fn set_plan(db: &Db, account_id: i64, p: &PlanPatch) -> Res<AccountPlan> {
         if let Some(v) = p.reserve {
             plan.reserve = v;
         }
+        if let Some(v) = p.saved {
+            plan.saved = v;
+        }
         let mut errors = Vec::new();
         if plan.goal_cents.is_some_and(|c| !(1..=MAX_CENTS).contains(&c)) {
             errors.push("valor");
@@ -168,22 +177,24 @@ pub fn set_plan(db: &Db, account_id: i64, p: &PlanPatch) -> Res<AccountPlan> {
             && plan.goal_date.is_none()
             && plan.goal_art.is_none()
             && plan.yield_bp.is_none()
-            && plan.reserve.is_none();
+            && plan.reserve.is_none()
+            && !plan.saved;
         db.run(
             "DELETE FROM account_plans WHERE account_id = ?",
             [account_id],
         )?;
         if !empty {
             db.run(
-                "INSERT INTO account_plans (account_id, goal_cents, goal_date, goal_art, yield_bp, reserve)
-           VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO account_plans (account_id, goal_cents, goal_date, goal_art, yield_bp, reserve, saved)
+           VALUES (?, ?, ?, ?, ?, ?, ?)",
                 params![
                     account_id,
                     plan.goal_cents,
                     plan.goal_date,
                     plan.goal_art,
                     plan.yield_bp,
-                    plan.reserve.map(i64::from)
+                    plan.reserve.map(i64::from),
+                    plan.saved.then_some(1i64)
                 ],
             )?;
         }

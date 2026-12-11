@@ -2278,3 +2278,45 @@ mod dia_util {
         assert_eq!(back["value"]["businessDay"], 5, "{back}");
     }
 }
+
+/// "Apagar tudo": as linhas pagas saem também e o saldo volta ao de antes da conta fixa; desfazer devolve tudo.
+#[test]
+fn excluir_apagando_os_pagos_devolve_o_saldo() {
+    use crate::core::balances::account_balance;
+    use crate::repo::accounts::list_accounts;
+    let e = env();
+    let saldo = |db: &Db| {
+        let a = list_accounts(db)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.id == e.conta)
+            .unwrap();
+        account_balance(&a, &all_transactions(db).unwrap(), "2027-02-10")
+    };
+    let antes = saldo(&e.db);
+    // Automática desde outubro: três cobranças pagas até 10/12.
+    let r = e.create(&e.rec(|i| i.start_date = "2026-10-05".into()), "2026-12-10");
+    let rows = e.rows_of(r.id);
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|t| t.status == TxStatus::Pago));
+    assert_eq!(saldo(&e.db), antes - 3 * 9_990);
+    // Excluir mantendo: o saldo continua descontado.
+    let kept = remove_recurrence_rows(&e.db, r.id, true, false).unwrap();
+    assert!(kept.removed.is_empty());
+    assert_eq!(saldo(&e.db), antes - 3 * 9_990);
+    restore_recurrence(&e.db, &kept).unwrap();
+    assert_eq!(e.rows_of(r.id).len(), 3);
+    // Apagando tudo: nenhuma linha fica e o saldo volta.
+    let removal = remove_recurrence_rows(&e.db, r.id, true, true).unwrap();
+    assert_eq!(removal.removed.len(), 3);
+    assert!(removal.unlinked.is_empty());
+    assert_eq!(saldo(&e.db), antes);
+    assert!(all_transactions(&e.db)
+        .unwrap()
+        .iter()
+        .all(|t| t.description != "Internet"));
+    // Desfazer devolve as três, ligadas de novo.
+    restore_recurrence(&e.db, &removal).unwrap();
+    assert_eq!(e.rows_of(r.id).len(), 3);
+    assert_eq!(saldo(&e.db), antes - 3 * 9_990);
+}

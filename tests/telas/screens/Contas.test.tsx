@@ -9,7 +9,8 @@ import type { GraoApi } from '../../../src/shared/api'
 vi.setConfig({ testTimeout: 30_000 })
 
 const api = vi.hoisted(() => ({
-  accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() }
+  accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
+  goals: { list: vi.fn(), set: vi.fn() }
 }))
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
@@ -20,6 +21,7 @@ import { Contas } from '../../../src/renderer/screens/Contas'
 import { ToastProvider } from '../../../src/renderer/ui/Toast'
 
 ;(window as unknown as { grao: Partial<GraoApi> }).grao.accounts = api.accounts as unknown as GraoApi['accounts']
+;(window as unknown as { grao: Partial<GraoApi> }).grao.goals = api.goals as unknown as GraoApi['goals']
 
 const nubank = { id: 1, name: 'Nubank', type: 'corrente', initialBalanceCents: 100000, archived: false, balanceCents: 100000 }
 const carteira = { id: 2, name: 'Carteira', type: 'dinheiro', initialBalanceCents: 5000, archived: true, balanceCents: 5000 }
@@ -39,6 +41,8 @@ beforeEach(() => {
   api.accounts.list.mockReset().mockResolvedValue([])
   api.accounts.create.mockReset()
   api.accounts.update.mockReset()
+  api.goals.list.mockReset().mockResolvedValue([])
+  api.goals.set.mockReset()
 })
 
 test('sem contas mostra o estado vazio com o botão de criar', async () => {
@@ -196,4 +200,34 @@ test('falha no envio leva o foco ao primeiro campo inválido', async () => {
   await userEvent.type(within(drawer).getByLabelText('Nome'), 'Caixa')
   await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
   await waitFor(() => expect(within(drawer).getAllByRole('radio')[0]).toHaveFocus())
+})
+
+test('dinheiro guardado: ligar ao criar grava a marca no plano da conta nova', async () => {
+  api.accounts.create.mockResolvedValue({ ok: true, value: { ...nubank, id: 7, name: 'Caixinha', type: 'poupanca' } })
+  api.goals.set.mockResolvedValue({ ok: true, value: { accountId: 7, goalCents: null, goalDate: null, goalArt: null, yieldBp: null, reserve: null, saved: true } })
+  renderContas()
+  await userEvent.click(await screen.findByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  await userEvent.type(within(drawer).getByLabelText('Nome'), 'Caixinha')
+  await userEvent.click(within(drawer).getByRole('radio', { name: /Poupança/ }))
+  const toggle = within(drawer).getByRole('switch', { name: 'Dinheiro guardado (caixinha)' })
+  expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await userEvent.click(toggle)
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+  await waitFor(() => expect(api.goals.set).toHaveBeenCalledWith(7, { saved: true }))
+})
+
+test('dinheiro guardado: a conta marcada diz que fica fora do saldo total; sem mexer, criar não grava plano', async () => {
+  api.accounts.list.mockResolvedValue([{ ...nubank }])
+  api.goals.list.mockResolvedValue([{ accountId: 1, goalCents: null, goalDate: null, goalArt: null, yieldBp: null, reserve: null, saved: true }])
+  renderContas()
+  expect(await screen.findByText(/guardado, fora do saldo total/)).toBeInTheDocument()
+  api.accounts.create.mockResolvedValue({ ok: true, value: { ...nubank, id: 8, name: 'Caixa' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Nova conta' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Nova conta' })
+  await userEvent.type(within(drawer).getByLabelText('Nome'), 'Caixa')
+  await userEvent.click(within(drawer).getByRole('radio', { name: /Dinheiro/ }))
+  await userEvent.click(within(drawer).getByRole('button', { name: 'Criar conta' }))
+  await waitFor(() => expect(api.accounts.create).toHaveBeenCalled())
+  expect(api.goals.set).not.toHaveBeenCalled()
 })

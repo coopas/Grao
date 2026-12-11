@@ -182,8 +182,10 @@ pub const V3_TABLES: [&str; 7] = [
 /// tabelas novas saem do retrato obtido SE estiverem vazias (um roteiro da v2 nunca grava nelas; uma linha ali
 /// continua aparecendo como diferença) e a versão volta a 2. As tabelas antigas são comparadas como estão.
 pub fn as_v2(got: &Value, expected: &Value) -> Value {
-    if expected["userVersion"] != serde_json::json!(2) || got["userVersion"] != serde_json::json!(3)
-    {
+    // O obtido é da versão de hoje (3 na migração 3, 4 depois da coluna `account_plans.saved`, que vive numa tabela
+    // da v3 e some junto com ela quando vazia).
+    let today = serde_json::json!(grao_data::db::migrate::SCHEMA_VERSION);
+    if expected["userVersion"] != serde_json::json!(2) || got["userVersion"] != today {
         return got.clone();
     }
     let mut out = got.clone();

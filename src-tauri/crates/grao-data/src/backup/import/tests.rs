@@ -564,8 +564,8 @@ const V3_ROWS: &str = "
   INSERT INTO recurrence_people (recurrence_id, person_id) VALUES (4, 7);
   INSERT INTO recurrence_rules (recurrence_id, business_day) VALUES (4, 5);
   INSERT INTO category_budgets (category_id, limit_cents) VALUES (1, 80000);
-  INSERT INTO account_plans (account_id, goal_cents, goal_date, goal_art, yield_bp, reserve)
-    VALUES (1, 1000000, '2027-12-31', 'metas/viagem', 85, 1);
+  INSERT INTO account_plans (account_id, goal_cents, goal_date, goal_art, yield_bp, reserve, saved)
+    VALUES (1, 1000000, '2027-12-31', 'metas/viagem', 85, 1, 1);
   INSERT INTO account_yields (account_id, month, transaction_id) VALUES (1, '2026-12', 2);
 ";
 
@@ -597,7 +597,10 @@ fn backup_da_v3_leva_as_tabelas_novas_e_volta_igual() {
     export_backup(&db, &file, &at(NOW)).unwrap();
     db.close().unwrap();
     match crate::backup::inspect::inspect_backup(&file) {
-        InspectResult::Ok(info) => assert_eq!(info.schema_version, 3),
+        InspectResult::Ok(info) => assert_eq!(
+            info.schema_version,
+            i64::from(crate::db::migrate::SCHEMA_VERSION)
+        ),
         other => panic!("{other:?}"),
     }
     let live = s.join("grao.db");
@@ -639,7 +642,10 @@ fn backup_da_v2_importa_com_as_tabelas_novas_vazias() {
         .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))
         .unwrap();
     db.close().unwrap();
-    assert_eq!((version, accounts), (3, 1));
+    assert_eq!(
+        (version, accounts),
+        (i64::from(crate::db::migrate::SCHEMA_VERSION), 1)
+    );
     for t in v3_tables(&live).as_array().unwrap() {
         assert_eq!(t["rows"], json!([]));
     }
@@ -656,7 +662,11 @@ fn backup_de_uma_versao_depois_da_3_e_recusado_sem_mudar_nada() {
     db.close().unwrap();
     {
         let c = rusqlite::Connection::open(&file).unwrap();
-        c.execute_batch("PRAGMA user_version = 4").unwrap();
+        c.execute_batch(&format!(
+            "PRAGMA user_version = {}",
+            crate::db::migrate::SCHEMA_VERSION + 1
+        ))
+        .unwrap();
     }
     assert_eq!(
         crate::backup::inspect::inspect_backup(&file),
