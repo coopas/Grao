@@ -213,8 +213,9 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     if (!categories.some((c) => c.id === categoryId && !c.archived)) setCategoryId(null)
   }, [stored, categories])
 
-  /** A última conta usada, se ainda ativa; senão a primeira. */
-  const defaultAccount = () => (active.find((a) => a.id === last.accountId) ?? active[0])?.id ?? null
+  /** A última conta usada, se ainda ativa; senão a primeira. Nunca a de destino já escolhida (ex.: "Guardar" de uma meta). */
+  const defaultAccount = () =>
+    (active.find((a) => a.id === last.accountId && a.id !== destId) ?? active.find((a) => a.id !== destId))?.id ?? null
 
   // "Onde" de um lançamento novo: o último usado (cartão ou conta), se ainda ativo; senão a última conta.
   useEffect(() => {

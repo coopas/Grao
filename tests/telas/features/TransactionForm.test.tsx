@@ -1067,3 +1067,16 @@ describe('De quem é', () => {
     await waitFor(() => expect(api.transactions.update).toHaveBeenCalledWith(7, expect.objectContaining({ personId: null })))
   })
 })
+
+test('"Guardar" de uma meta: a transferência já vem para a conta da meta e sai de outra conta', async () => {
+  api.settings.get.mockImplementation(async (key: string) => (key === 'ultimaConta' ? '1' : null))
+  wrap(<TransactionForm preset={{ kind: 'transferencia', destAccountId: 1, description: 'Guardar em Nubank' }} onSaved={noop} onCancel={noop} />)
+  await userEvent.type(await screen.findByLabelText('Valor'), '100,00')
+  await userEvent.click(screen.getByLabelText('Valor'))
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() =>
+    expect(api.transactions.create).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'transferencia', accountId: 2, destAccountId: 1, amountCents: 10_000, description: 'Guardar em Nubank' })
+    )
+  )
+})
