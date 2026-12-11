@@ -35,12 +35,14 @@ test('window.grao tem todos os grupos e métodos da GraoApi', async () => {
     'settings',
     'tags',
     'transactions',
+    'update',
     'window'
   ])
   expect(Object.keys(api.recurrences)).toHaveLength(12)
   expect(Object.keys(api.transactions)).toHaveLength(10)
   expect(Object.keys(api.backup)).toHaveLength(9)
   expect(Object.keys(api.recovery)).toHaveLength(7)
+  expect(Object.keys(api.update)).toHaveLength(6)
 })
 
 test('cada método chama grao_call com o seu canal', async () => {
@@ -141,10 +143,10 @@ function methodsOf(api: object): string[] {
 test('cada método da ponte chama o canal de channels.json, e só os eventos não são canais', async () => {
   const api = window.grao as unknown as Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>
   const methods = methodsOf(api)
-  expect(methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange'])
+  expect(methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange', 'update.onChange'])
   expect(Object.keys(CHANNELS).filter((m) => !methods.includes(m))).toEqual([])
-  expect(Object.keys(CHANNELS)).toHaveLength(67)
-  expect(new Set(Object.values(CHANNELS)).size).toBe(67)
+  expect(Object.keys(CHANNELS)).toHaveLength(72)
+  expect(new Set(Object.values(CHANNELS)).size).toBe(72)
   for (const [method, channel] of Object.entries(CHANNELS)) {
     const [group, name] = method.split('.')
     vi.mocked(invoke).mockClear()
@@ -158,7 +160,7 @@ test('cada método da ponte chama o canal de channels.json, e só os eventos nã
 
 /**
  * Os grupos e membros da `GraoApi`, lidos do texto de `src/shared/api.ts` (o contrato do renderizador): cada grupo
- * é uma linha `  nome: {`; cada membro, uma linha `    nome` dentro dele seguida de `(` (método), `<` (método
+ * é uma linha `  nome: {` (ou `  nome?: {`, o grupo que só a ponte do PC tem); cada membro, uma linha `    nome` dentro dele seguida de `(` (método), `<` (método
  * genérico) ou `:`/`?:` (propriedade, como `nome: () => …`), ou um membro de topo de um grupo numa linha só
  * (`dashboard`, `settings`: `{ get(...): ...; set(...): ... }`). As duas assinaturas de `calendar.get` contam uma vez.
  */
@@ -190,7 +192,7 @@ function graoApiMethods(source: string): { groups: string[]; methods: string[] }
   const methods = new Set<string>()
   let group: string | null = null
   for (const line of lines) {
-    const open = line.match(/^ {2}(\w+): \{(.*)$/)
+    const open = line.match(/^ {2}(\w+)\??: \{(.*)$/)
     if (open) {
       group = open[1]
       groups.push(group)
@@ -204,15 +206,15 @@ function graoApiMethods(source: string): { groups: string[]; methods: string[] }
   return { groups, methods: [...methods] }
 }
 
-test('a ponte implementa toda a GraoApi de src/shared/api.ts, e todo método menos o onDayChange tem canal em channels.json', async () => {
+test('a ponte implementa toda a GraoApi de src/shared/api.ts, e todo método menos os avisos tem canal em channels.json', async () => {
   const contract = graoApiMethods(apiText)
-  expect(contract.groups).toHaveLength(15)
-  expect(contract.methods).toHaveLength(69) // 67 canais + events.onDayChange e events.onDataChange
+  expect(contract.groups).toHaveLength(16)
+  expect(contract.methods).toHaveLength(75) // 72 canais + events.onDayChange, events.onDataChange e update.onChange
   const api = window.grao as unknown as Record<string, Record<string, unknown>>
   expect(Object.keys(api).sort()).toEqual([...contract.groups].sort())
   expect(methodsOf(api).sort()).toEqual([...contract.methods].sort())
   for (const m of contract.methods) expect(typeof api[m.split('.')[0]][m.split('.')[1]], m).toBe('function')
-  expect(contract.methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange'])
+  expect(contract.methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange', 'update.onChange'])
   expect(Object.keys(CHANNELS).filter((m) => !contract.methods.includes(m))).toEqual([])
 })
 
@@ -226,6 +228,25 @@ test('argumentos vão como texto JSON: undefined do meio vira null, os do fim so
   // Metade de um par substituto vai escapada: o JSON chega inteiro ao Rust, que responde com a frase genérica.
   await window.grao.settings.set('periodoInicio' as never, '\ud800')
   expect(invoke).toHaveBeenLastCalledWith('grao_call', { channel: 'grao:settings.set', args: '["periodoInicio","\\ud800"]' })
+})
+
+test('update.onChange ouve grao:update-changed e devolve o parar', async () => {
+  const unlisten = vi.fn()
+  let handler: ((event: { payload: unknown }) => void) | undefined
+  vi.mocked(listen).mockImplementationOnce(async (event, h) => {
+    expect(event).toBe('grao:update-changed')
+    handler = h as typeof handler
+    return unlisten
+  })
+  const seen: unknown[] = []
+  const stop = window.grao.update!.onChange((status) => seen.push(status))
+  await vi.waitFor(() => expect(handler).toBeDefined())
+  handler!({ payload: { state: 'ready', version: '0.6.0' } })
+  expect(seen).toEqual([{ state: 'ready', version: '0.6.0' }])
+  stop()
+  await vi.waitFor(() => expect(unlisten).toHaveBeenCalledTimes(1))
+  handler!({ payload: { state: 'error' } })
+  expect(seen).toHaveLength(1)
 })
 
 test('uma falha ao ouvir a virada do dia não vira rejeição solta', async () => {

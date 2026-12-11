@@ -28,6 +28,7 @@ pub use channels::read_only;
 pub use hub::{system_unix, Changed, UnixClock};
 pub use server::{Assets, OnRemoteChange};
 
+pub use config::write_atomic;
 use config::{Config, DEFAULT_PORT};
 use hub::Hub;
 

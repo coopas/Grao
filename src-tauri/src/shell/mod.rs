@@ -1,6 +1,6 @@
 //! A casca (porta de `src/main/index.ts` e do registro de `src/main/ipc.ts:479-494`): a pasta de dados, o comando
 //! único da ponte (`src/bridge/tauri.ts`) sobre `grao_data::ipc::Api`, os diálogos, a barra de título, o vigia do
-//! dia, a instância única e as caixas de erro da abertura.
+//! dia, a instância única, a atualização automática (`update`) e as caixas de erro da abertura.
 //!
 //! Fios e travas: o laço de eventos (fio principal) nunca espera o `Mutex` do `Api`, a não ser na saída
 //! (`RunEvent::Exit`: cópia do dia e fechamento, como o `will-quit` síncrono do 0.2). `grao_call` é um comando
@@ -15,6 +15,7 @@ mod log;
 #[cfg(debug_assertions)]
 mod smoke;
 mod title_bar;
+mod update;
 mod watch;
 mod webview_guard;
 mod window;
@@ -42,12 +43,17 @@ const TITLE_BAR: &str = "grao:window.titleBar";
 const LOG_REPORT: &str = "grao:log.report";
 /// Todos os canais da casca (a ponte e os testes conferem contra esta lista).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const SHELL_CHANNELS: [&str; 5] = [
+pub const SHELL_CHANNELS: [&str; 10] = [
     TITLE_BAR,
     LOG_REPORT,
     lan::STATUS,
     lan::SET_ENABLED,
     lan::ROTATE_TOKEN,
+    update::STATUS,
+    update::CHECK,
+    update::INSTALL,
+    update::SET_AUTO,
+    update::OPEN_PAGE,
 ];
 /// O aviso para a janela do PC de que um celular mudou os dados (a tela relê).
 const DATA_CHANGED: &str = "grao:data-changed";
@@ -78,9 +84,39 @@ struct Shell {
     api: Arc<Api>,
     watch: Arc<watch::Watch>,
     lan: Arc<lan::Lan>,
+    update: Arc<update::Updater>,
     dev_url: Option<String>,
     /// A janela estava minimizada no último `Resized` (para repintar o WebView quando ela volta).
     minimized: AtomicBool,
+    /// A saída já rodou (pela instalação de uma atualização, antes do `RunEvent::Exit`).
+    closed: ExitOnce,
+}
+
+impl Shell {
+    /// A saída do app, uma vez só: desliga o servidor local, faz a cópia do dia e fecha o banco. Roda no
+    /// `RunEvent::Exit` e, antes, quando uma atualização vai ser instalada (no Windows o atualizador encerra o
+    /// processo sem passar pelo `Exit`).
+    fn close(&self) {
+        self.closed.run(|| {
+            self.lan.shutdown();
+            on_exit(&self.watch, &self.api);
+        });
+    }
+}
+
+/// Algo que roda uma vez só, mesmo chamado de dois lugares (a instalação e o `Exit` que vem depois do reinício).
+#[derive(Default)]
+struct ExitOnce(AtomicBool);
+
+impl ExitOnce {
+    /// Roda `f` se ainda não rodou; devolve se rodou agora.
+    fn run(&self, f: impl FnOnce()) -> bool {
+        if self.0.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        f();
+        true
+    }
 }
 
 /// A resposta para o que não chegou a rodar por uma falha inesperada (argumentos que não dá para ler, um pânico
@@ -166,6 +202,7 @@ async fn grao_call(
 ) -> Result<Value, String> {
     let api = shell.api.clone();
     let lan = shell.lan.clone();
+    let updater = shell.update.clone();
     let dev_url = shell.dev_url.clone();
     let worker_channel = channel.clone();
     let worker = tauri::async_runtime::spawn_blocking(move || {
@@ -181,6 +218,20 @@ async fn grao_call(
             let args = serde_json::from_str::<Vec<Value>>(&args).unwrap_or_default();
             return lan
                 .serve(&worker_channel, &args)
+                .unwrap_or_else(|| unexpected(&worker_channel));
+        }
+        if update::CHANNELS.contains(&worker_channel.as_str()) {
+            if !trusted(&caller, dev_url.as_deref()) {
+                return Err(NOT_TRUSTED.to_string());
+            }
+            let args = serde_json::from_str::<Vec<Value>>(&args).unwrap_or_default();
+            let app = window.app_handle().clone();
+            let close = || {
+                if let Some(shell) = app.try_state::<Shell>() {
+                    shell.close();
+                }
+            };
+            return update::serve(&app, &updater, &worker_channel, &args, close)
                 .unwrap_or_else(|| unexpected(&worker_channel));
         }
         let answer = serve(
@@ -281,6 +332,7 @@ fn open(
     // Se o banco não abrir, `recovery.status()` conta o motivo e a janela mostra só a tela de recuperação.
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let lan_dir = data.clone();
+    let update_dir = data.clone();
     let api = Arc::new(Api::new(data, clock.clone(), ui));
     api.start();
     let now = clock.now();
@@ -301,12 +353,21 @@ fn open(
         remote_change_notice(app),
         Arc::new(lan::system_unix),
     );
+    // Em depuração (o `npm run dev`, a fumaça) o modo é `Off`: nada vai à rede.
+    let updater = update::Updater::new(
+        update::detect(),
+        &app.package_info().version.to_string(),
+        update_dir,
+        update::window_notifier(app),
+    );
     app.manage(Shell {
         api,
         watch,
         lan: lan.clone(),
+        update: updater.clone(),
         dev_url: dev_url.clone(),
         minimized: AtomicBool::new(false),
+        closed: ExitOnce::default(),
     });
 
     #[cfg(debug_assertions)]
@@ -345,6 +406,7 @@ fn open(
     if start_lan {
         lan.start_if_enabled();
     }
+    update::spawn(app.clone(), updater);
     Ok(())
 }
 
@@ -425,6 +487,8 @@ pub fn run() {
         }));
     }
     builder = builder.plugin(tauri_plugin_dialog::init());
+    // O atualizador é chamado só pelo Rust (`shell/update.rs`): a janela não tem nenhuma permissão `updater:*`.
+    builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "macos")]
     {
         builder = builder.menu(window::mac_menu);
@@ -509,8 +573,18 @@ pub fn run() {
         }
         RunEvent::Exit => {
             if let Some(shell) = app.try_state::<Shell>() {
-                shell.lan.shutdown();
-                on_exit(&shell.watch, &shell.api);
+                shell.close();
+                // Uma versão baixada e não instalada ("Depois"): instala agora, com o banco já fechado. No Windows o
+                // instalador abre em modo passivo e não abre o app de novo (a pessoa o fechou).
+                if shell.update.kind() == update::Kind::Install {
+                    if let Some(pending) = shell.update.take_pending() {
+                        if let Err(error) = update::install(pending, false) {
+                            grao_data::report!(
+                                "atualização: a instalação na saída falhou: {error}"
+                            );
+                        }
+                    }
+                }
             }
         }
         _ => {}

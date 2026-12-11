@@ -281,7 +281,7 @@ fn canais_da_ponte_sao_os_do_backend() {
         .collect();
     bridge.sort_unstable();
     backend.sort_unstable();
-    assert_eq!(bridge.len(), 67);
+    assert_eq!(bridge.len(), 72);
     assert_eq!(bridge, backend);
 }
 
@@ -333,6 +333,53 @@ fn saida_faz_a_copia_do_dia_e_fecha_o_banco() {
     assert!(call(&api, "grao:accounts.list", "[]")
         .unwrap_err()
         .contains("manutenção"));
+}
+
+/// A instalação de uma atualização: quando o instalador começa, a cópia do dia já está feita e o banco fechado (no
+/// Windows o atualizador encerra o processo sem passar pelo `RunEvent::Exit`).
+#[test]
+fn instalar_so_depois_da_copia_do_dia_e_do_banco_fechado() {
+    let dir = Temp::new("instalar");
+    let api = api(&dir, true);
+    let created = call(
+        &api,
+        "grao:accounts.create",
+        r#"[{"name":"Conta","type":"corrente","initialBalanceCents":100}]"#,
+    )
+    .unwrap();
+    assert_eq!(created["ok"], json!(true), "{created}");
+    let copy = dir.0.join("backups").join("auto-2026-12-08.db");
+    let watch = watch::Watch::default();
+    let closed = ExitOnce::default();
+    let mut installed = false;
+    let result = update::install_after_closing(
+        || {
+            closed.run(|| on_exit(&watch, &api));
+        },
+        || {
+            assert!(copy.exists(), "a cópia do dia antes de instalar");
+            assert!(
+                api.with_host(|h| h.db().is_none()),
+                "o banco fechado antes de instalar"
+            );
+            installed = true;
+            Ok(())
+        },
+    );
+    assert_eq!(result, Ok(()));
+    assert!(installed);
+    // O `Exit` que vem depois (no Linux, o reinício) não refaz a saída.
+    assert!(!closed.run(|| panic!("a saída rodou duas vezes")));
+}
+
+/// A saída roda uma vez só, venha de onde vier.
+#[test]
+fn a_saida_roda_uma_vez_so() {
+    let once = ExitOnce::default();
+    let mut n = 0;
+    assert!(once.run(|| n += 1));
+    assert!(!once.run(|| n += 1));
+    assert_eq!(n, 1);
 }
 
 /// O relato da página vira uma linha só, sem controle, cortada; o que não é texto vira `?`.

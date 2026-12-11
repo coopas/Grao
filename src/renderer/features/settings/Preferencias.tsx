@@ -6,6 +6,8 @@ import { getThemePref, setThemePref, useThemePref, type ThemePref } from '../../
 import { useToast } from '../../ui/Toast'
 import { saveReduceMotion } from './motionPref'
 import { saveThemePref } from './themePref'
+import { Atualizacoes } from './Atualizacoes'
+import { updateAvailable } from '../update/updateStore'
 import styles from './Preferencias.module.css'
 
 const THEME_OPTIONS: { value: ThemePref; label: string }[] = [
@@ -99,12 +101,15 @@ export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
           <div className={styles.text}>
             <span className={styles.label}>Seus dados ficam neste computador</span>
             <span className={styles.hint}>
-              Nada é enviado pela internet. Na aba Backup você exporta uma cópia e vê as cópias automáticas.
+              Seus dados nunca são enviados pela internet. Na aba Backup você exporta uma cópia e vê as cópias
+              automáticas.
             </span>
           </div>
           {onOpenBackup && <Button onClick={onOpenBackup}>Abrir Backup</Button>}
         </div>
       </section>
+
+      {updateAvailable() && <Atualizacoes />}
     </div>
   )
 }

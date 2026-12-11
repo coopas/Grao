@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { GraoApi } from '@shared/api'
+import type { GraoApi, UpdateStatus } from '@shared/api'
 import { buildApi, type Events, type OnDayChange } from './build'
 
 // A ponte da interface para o Tauri (no lugar do preload do 0.2, em Electron): ao ser importada dentro do Tauri,
@@ -78,7 +78,34 @@ const onDataChange: Events['onDataChange'] = (listener) => {
   }
 }
 
-const api: GraoApi = buildApi(call, { onDayChange, onDataChange })
+/** A atualização mudou de estado (a casca avisa a janela). */
+const UPDATE_CHANGED = 'grao:update-changed'
+
+const onUpdateChange: NonNullable<GraoApi['update']>['onChange'] = (listener) => {
+  let stopped = false
+  const pending = listen<UpdateStatus>(UPDATE_CHANGED, (event) => {
+    if (!stopped) listener(event.payload)
+  })
+  pending.catch((error: unknown) => console.error('atualização:', error))
+  return () => {
+    if (stopped) return
+    stopped = true
+    void pending.then((unlisten) => unlisten()).catch(() => {})
+  }
+}
+
+// A atualização só existe aqui, no PC: a ponte do celular (`ws.ts`) usa o mesmo `buildApi`, sem este grupo.
+const api: GraoApi = {
+  ...buildApi(call, { onDayChange, onDataChange }),
+  update: {
+    status: () => call('update.status'),
+    check: () => call('update.check'),
+    install: () => call('update.install'),
+    setAuto: (auto) => call('update.setAuto', auto),
+    openPage: () => call('update.openPage'),
+    onChange: onUpdateChange
+  }
+}
 
 /** Teclas que recarregam, imprimem, buscam ou abrem as ferramentas do navegador (com Ctrl). */
 const CTRL_KEYS = new Set(['r', 'u', 'p', 'j', 'g'])

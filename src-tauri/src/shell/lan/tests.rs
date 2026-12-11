@@ -180,6 +180,11 @@ fn pela_rede_so_os_canais_de_dados() {
         "grao:log.report",
         "grao:lan.setEnabled",
         "grao:lan.rotateToken",
+        "grao:update.status",
+        "grao:update.check",
+        "grao:update.install",
+        "grao:update.setAuto",
+        "grao:update.openPage",
     ] {
         assert!(!channels::remote_allowed(refused), "{refused}");
     }

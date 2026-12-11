@@ -19,13 +19,14 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "deb", "appimage", "dmg"],
+    "createUpdaterArtifacts": true,
     "category": "Finance",
     "publisher": "coopas",
     "copyright": "© 2026 coopas",
     "homepage": "https://github.com/coopas/Grao",
     "license": "MIT",
-    "shortDescription": "Finanças pessoais no seu computador, sem internet",
-    "longDescription": "O Grão organiza as suas finanças pessoais no seu computador: contas, lançamentos, cartões de crédito com faturas e parcelas, contas fixas, calendário do mês e backup. Os dados ficam só no seu computador; o app não usa a internet.",
+    "shortDescription": "Finanças pessoais no seu computador",
+    "longDescription": "O Grão organiza as suas finanças pessoais no seu computador: contas, lançamentos, cartões de crédito com faturas e parcelas, contas fixas, calendário do mês e backup. Os dados ficam só no seu computador; a internet só é usada para procurar atualizações no GitHub.",
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "nsis": {
@@ -47,5 +48,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU0RkE4MkQ3MEExMTYyQUUKUldTdVloRUsxNEw2Vk5jWVRTOHdockh5NFd0UGFZUGN1MEZEbEZYWjdrbm5sSkFwYnp4eUxkbk4K",
+      "endpoints": ["https://github.com/coopas/Grao/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

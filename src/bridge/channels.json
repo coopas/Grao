@@ -65,5 +65,10 @@
   "log.report": "grao:log.report",
   "lan.status": "grao:lan.status",
   "lan.setEnabled": "grao:lan.setEnabled",
-  "lan.rotateToken": "grao:lan.rotateToken"
+  "lan.rotateToken": "grao:lan.rotateToken",
+  "update.status": "grao:update.status",
+  "update.check": "grao:update.check",
+  "update.install": "grao:update.install",
+  "update.setAuto": "grao:update.setAuto",
+  "update.openPage": "grao:update.openPage"
 }

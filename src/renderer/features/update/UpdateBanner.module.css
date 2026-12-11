@@ -1,0 +1,60 @@
+/* O aviso de versão nova: no canto de baixo, à direita, longe dos avisos (embaixo, no meio) e do menu. */
+.banner {
+  position: fixed;
+  z-index: 55;
+  right: var(--s-6);
+  bottom: var(--s-6);
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: min(520px, calc(100vw - 2 * var(--s-6)));
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--toast);
+  color: var(--toast-ink);
+  box-shadow: var(--shadow-rail);
+  backdrop-filter: blur(20px);
+}
+
+.message {
+  font-size: var(--fs-body);
+  padding: var(--s-1) 0;
+}
+
+.action,
+.later {
+  flex: none;
+  height: 32px;
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--r-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.action {
+  background: var(--toast-action);
+  color: var(--accent-bright);
+}
+
+.action:hover:not(:disabled) {
+  background: var(--toast-action-hover);
+}
+
+.later {
+  background: transparent;
+  color: var(--toast-ink);
+  opacity: 0.8;
+}
+
+.later:hover:not(:disabled) {
+  background: var(--toast-action);
+  opacity: 1;
+}
+
+.action:disabled,
+.later:disabled {
+  cursor: default;
+  opacity: 0.6;
+}

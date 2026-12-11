@@ -175,3 +175,9 @@ test('token recusado: esquece o token, para de tentar e avisa', async () => {
   sockets[0].close()
   expect(sockets).toHaveLength(1)
 })
+
+test('a ponte do celular não tem a atualização automática (é só do PC)', () => {
+  const api = lanApi(makeLink(TOKEN))
+  expect(api.update).toBeUndefined()
+  expect(Object.keys(api)).not.toContain('update')
+})

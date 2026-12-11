@@ -49,5 +49,10 @@ pub fn read_only(channel: &str) -> bool {
                 | "grao:lan.status"
                 | "grao:lan.setEnabled"
                 | "grao:lan.rotateToken"
+                | "grao:update.status"
+                | "grao:update.check"
+                | "grao:update.install"
+                | "grao:update.setAuto"
+                | "grao:update.openPage"
         )
 }

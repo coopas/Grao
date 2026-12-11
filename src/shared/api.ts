@@ -177,6 +177,24 @@ export interface LanStatus {
   error: string | null
 }
 
+/** O estado da atualização automática (Configurações › Preferências e o aviso na tela). */
+export interface UpdateStatus {
+  /** A versão deste app. */
+  current: string
+  /**
+   * `install`: o app instalado (o instalador do Windows ou o AppImage), que baixa e instala sozinho. `notify`: o
+   * portátil, que só avisa e abre a página da versão. `off`: o app de desenvolvimento, que nunca procura.
+   */
+  mode: 'install' | 'notify' | 'off'
+  /** "Atualizar automaticamente": procura sozinho ao abrir e a cada 6 horas. */
+  auto: boolean
+  state: 'idle' | 'checking' | 'downloading' | 'ready' | 'available' | 'up-to-date' | 'error'
+  /** A versão nova (baixando, pronta ou disponível). */
+  version: string | null
+  /** Quando terminou a última procura (segundos unix). */
+  checkedAt: number | null
+}
+
 export interface GraoApi {
   accounts: {
     list(): Promise<(Account & { balanceCents: number })[]>
@@ -315,6 +333,22 @@ export interface GraoApi {
     setEnabled(enabled: boolean): Promise<LanStatus>
     /** Um token novo: o QR antigo deixa de valer e os celulares conectados saem. */
     rotateToken(): Promise<LanStatus>
+  }
+  /**
+   * A atualização automática pelo GitHub. Só no PC: a ponte do celular não tem este grupo (a tela não mostra nada
+   * de atualização lá).
+   */
+  update?: {
+    status(): Promise<UpdateStatus>
+    /** Procura agora, em segundo plano: devolve o estado na hora ("procurando") e o resto chega por `onChange`. */
+    check(): Promise<UpdateStatus>
+    /** Fecha o app (cópia do dia e banco fechado), instala a versão baixada e abre de novo. */
+    install(): Promise<void>
+    setAuto(auto: boolean): Promise<UpdateStatus>
+    /** Abre a página da versão nova no navegador (o portátil baixa por lá). */
+    openPage(): Promise<void>
+    /** O estado mudou (achou, baixou, falhou…). Devolve o "parar de ouvir". */
+    onChange(listener: (status: UpdateStatus) => void): () => void
   }
   log: {
     /** Manda um erro da página para o `grao.log` (uma linha, cortada no Rust). */
