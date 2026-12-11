@@ -16,6 +16,7 @@ use crate::repo::categories::{
     category_usage, create_category, list_categories, remove_category, set_category_archived,
     update_category,
 };
+use crate::repo::goals::{launch_yield, list_plans, list_yields, set_plan};
 use crate::repo::people::{
     create_person, list_people, people_summary, person_usage, remove_person, rename_person,
 };
@@ -40,7 +41,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 /// Os canais simples (`plain` em `buildHandlers`): rejeitam a promessa em vez de devolver envelope.
-pub const PLAIN_CHANNELS: [&str; 15] = [
+pub const PLAIN_CHANNELS: [&str; 17] = [
     "grao:accounts.list",
     "grao:categories.list",
     "grao:transactions.list",
@@ -56,13 +57,15 @@ pub const PLAIN_CHANNELS: [&str; 15] = [
     "grao:people.list",
     "grao:people.summary",
     "grao:budgets.list",
+    "grao:goals.list",
+    "grao:goals.yields",
 ];
 
 /// Quantos dos [`DATA_CHANNELS`] são os do TS (os primeiros); os que vêm depois não têm roteiro gravado.
 pub const TS_DATA_CHANNELS: usize = 46;
 
 /// Todos os canais de dados, na ordem de `buildHandlers` (os novos no fim).
-pub const DATA_CHANNELS: [&str; 54] = [
+pub const DATA_CHANNELS: [&str; 58] = [
     "grao:accounts.list",
     "grao:accounts.create",
     "grao:accounts.update",
@@ -117,6 +120,10 @@ pub const DATA_CHANNELS: [&str; 54] = [
     "grao:people.remove",
     "grao:budgets.list",
     "grao:budgets.set",
+    "grao:goals.list",
+    "grao:goals.set",
+    "grao:goals.yields",
+    "grao:goals.launchYield",
 ];
 
 /// Um canal de `buildHandlers`. `db` `None` = manutenção: todo canal recusa antes de conferir os argumentos
@@ -422,6 +429,17 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
             let id = guard::id(a(0), "categoria")?;
             let limit = guard::nullable_cents(a(1), "limite")?;
             to_json(set_budget(db, id, limit)?)
+        }
+        "grao:goals.list" => to_json(list_plans(db)?),
+        "grao:goals.set" => {
+            let id = guard::id(a(0), "conta")?;
+            to_json(set_plan(db, id, &guard::plan_patch(a(1))?)?)
+        }
+        "grao:goals.yields" => to_json(list_yields(db)?),
+        "grao:goals.launchYield" => {
+            let id = guard::id(a(0), "conta")?;
+            let month = guard::month(a(1))?;
+            to_json(launch_yield(db, id, &month, today)?)
         }
         other => Err(AppError::Internal(format!("canal sem handler: {other}"))),
     }

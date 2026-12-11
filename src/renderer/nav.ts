@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
-import { House, ArrowLeftRight, CalendarDays, Wallet, CreditCard, Repeat, Settings, UsersRound, Target, type LucideIcon } from 'lucide-react'
+import { House, ArrowLeftRight, CalendarDays, Wallet, CreditCard, Repeat, Settings, UsersRound, Target, PiggyBank, type LucideIcon } from 'lucide-react'
 
-export type Screen = 'inicio' | 'lancamentos' | 'calendario' | 'contas' | 'cartoes' | 'recorrentes' | 'planejar' | 'pessoas' | 'configuracoes'
+export type Screen = 'inicio' | 'lancamentos' | 'calendario' | 'contas' | 'cartoes' | 'recorrentes' | 'planejar' | 'metas' | 'pessoas' | 'configuracoes'
 
 export const SCREEN_INFO: Record<Screen, { label: string; icon: LucideIcon }> = {
   inicio: { label: 'Início', icon: House },
@@ -11,6 +11,7 @@ export const SCREEN_INFO: Record<Screen, { label: string; icon: LucideIcon }> = 
   cartoes: { label: 'Cartões', icon: CreditCard },
   recorrentes: { label: 'Contas fixas', icon: Repeat },
   planejar: { label: 'Planejar', icon: Target },
+  metas: { label: 'Metas', icon: PiggyBank },
   pessoas: { label: 'Pessoas', icon: UsersRound },
   configuracoes: { label: 'Configurações', icon: Settings }
 }
@@ -19,7 +20,7 @@ export const SCREEN_INFO: Record<Screen, { label: string; icon: LucideIcon }> = 
 export const MENU_SECTIONS: { label: string; screens: Screen[] }[] = [
   { label: 'Visão', screens: ['inicio', 'lancamentos', 'calendario'] },
   { label: 'Dinheiro', screens: ['contas', 'cartoes', 'recorrentes'] },
-  { label: 'Planejar', screens: ['planejar', 'pessoas'] }
+  { label: 'Planejar', screens: ['planejar', 'metas', 'pessoas'] }
 ]
 
 let current: Screen = 'inicio'

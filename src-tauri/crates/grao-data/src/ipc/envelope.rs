@@ -52,7 +52,7 @@ const CODE_TEXT: [(&str, &str); 24] = [
 
 /// Os códigos que vieram depois do 0.2 (pessoas, orçamento, metas, dia útil), na mesma frase "Confira os dados: …".
 /// Ficam fora de [`CODE_TEXT`], que é conferida contra as frases gravadas do TS.
-const NEW_CODE_TEXT: [(&str, &str); 2] = [
+const NEW_CODE_TEXT: [(&str, &str); 3] = [
     (
         "pessoa",
         "a pessoa é inválida (ela pode ter sido apagada, e transferência não tem pessoa)",
@@ -60,6 +60,10 @@ const NEW_CODE_TEXT: [(&str, &str); 2] = [
     (
         "orcamento",
         "o limite só vale para uma categoria principal de despesa, ativa",
+    ),
+    (
+        "rendimento",
+        "o rendimento precisa ser de 0,01% a 10% ao mês, num mês até o de hoje, sobre um saldo maior que zero no fim do mês anterior",
     ),
 ];
 

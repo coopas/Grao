@@ -8,7 +8,7 @@ import styles from './Planning.module.css'
 const ART_SET = new Set<string>(ART_KEYS)
 
 /** A barra de um valor contra um alvo: cheia em 100% (o que passa fica na frase), com o tom pelo andamento. */
-export function ProgressBar({ percent, label, tone }: { percent: number; label: string; tone?: 'ok' | 'near' | 'over' }) {
+export function ProgressBar({ percent, label, tone }: { percent: number; label: string; tone?: 'ok' | 'near' | 'over' | 'done' }) {
   const shown = Math.max(0, Math.min(100, percent))
   return (
     <div

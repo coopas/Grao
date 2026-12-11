@@ -751,6 +751,34 @@ pub fn day(v: Arg, what: &str) -> Res<String> {
     tx_date(v, what)
 }
 
+/// O que mudar no plano de uma conta: cada chave ausente fica como está, `null` limpa.
+pub fn plan_patch(v: Arg) -> Res<crate::repo::goals::PlanPatch> {
+    let o = obj(v, "plano")?;
+    let mut p = crate::repo::goals::PlanPatch::default();
+    if present(o, "goalCents") {
+        p.goal_cents = Some(nullable_cents(o.get("goalCents"), "meta")?);
+    }
+    if present(o, "goalDate") {
+        p.goal_date = Some(nullable_date(o.get("goalDate"), "data da meta")?);
+    }
+    if present(o, "goalArt") {
+        p.goal_art = Some(match o.get("goalArt") {
+            Some(Value::Null) => None,
+            a => Some(str(a, "ilustração", SETTING_KEY_MAX)?),
+        });
+    }
+    if present(o, "yieldBp") {
+        p.yield_bp = Some(nullable_cents(o.get("yieldBp"), "rendimento")?);
+    }
+    if present(o, "reserve") {
+        p.reserve = Some(match o.get("reserve") {
+            Some(Value::Null) => None,
+            b => Some(bool(b, "reserva")?),
+        });
+    }
+    Ok(p)
+}
+
 /// Centavos ou `null` (tirar): inteiro seguro; a faixa é do repositório.
 pub fn nullable_cents(v: Arg, what: &str) -> Res<Option<i64>> {
     match v {

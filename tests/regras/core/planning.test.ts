@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { Category } from '../../../src/shared/types'
-import { budgetLines, budgetTotals } from '../../../src/core/planning'
+import { budgetLines, budgetTotals, formatPercentBp, goalProgress, monthsUntil, parsePercentBp, yieldCents } from '../../../src/core/planning'
 
 const cat = (id: number, name: string, over: Partial<Category> = {}): Category => ({
   id, name, kind: 'despesa', parentId: null, artKey: null, archived: false, ...over
@@ -60,5 +60,54 @@ describe('orçamento por categoria', () => {
     expect(l.percent).toBe(66)
     const [m] = budgetLines([{ categoryId: 1, limitCents: 99_999_999_999 }], [{ categoryId: 1, cents: 99_999_999_998 }], categories)
     expect(m.percent).toBe(99)
+  })
+})
+
+describe('metas e caixinhas', () => {
+  test('rendimento: os mesmos vetores do Rust (repo::goals::tests::YIELD_VECTORS)', () => {
+    const vectors: [number, number, number][] = [
+      [100_000, 100, 1_000],
+      [123_456, 85, 1_049],
+      [10_050, 50, 50],
+      [10_100, 50, 51],
+      [1, 1, 0],
+      [0, 100, 0],
+      [-5_000, 100, 0],
+      [99_999_999_999, 1_000, 10_000_000_000],
+      [50_000, 0, 0]
+    ]
+    for (const [balance, bp, want] of vectors) expect([balance, bp, yieldCents(balance, bp)]).toEqual([balance, bp, want])
+  })
+
+  test('percentual em centésimos de ponto, sem float', () => {
+    expect(parsePercentBp('0,85')).toBe(85)
+    expect(parsePercentBp('0.5')).toBe(50)
+    expect(parsePercentBp(' 1 % ')).toBe(100)
+    expect(parsePercentBp('10')).toBe(1000)
+    expect(parsePercentBp('')).toBeNull()
+    expect(parsePercentBp('0,855')).toBeNaN()
+    expect(parsePercentBp('abc')).toBeNaN()
+    expect(formatPercentBp(85)).toBe('0,85%')
+    expect(formatPercentBp(100)).toBe('1%')
+    expect(formatPercentBp(150)).toBe('1,5%')
+    expect(formatPercentBp(1005)).toBe('10,05%')
+  })
+
+  test('meses até a data alvo e quanto guardar por mês', () => {
+    expect(monthsUntil('2026-12-11', '2027-12-31')).toBe(12)
+    expect(monthsUntil('2026-12-11', '2026-12-31')).toBe(0)
+    const g = goalProgress(250_000, 1_000_000, '2027-06-30', '2026-12-11')
+    expect(g).toEqual({ percent: 25, leftCents: 750_000, done: false, monthsLeft: 6, perMonthCents: 125_000 })
+    // Para cima: 7.500,00 em 7 meses.
+    expect(goalProgress(250_000, 1_000_000, '2027-07-01', '2026-12-11').perMonthCents).toBe(107_143)
+    // Data no mês de hoje ou já passada: tudo o que falta.
+    expect(goalProgress(0, 10_000, '2026-11-30', '2026-12-11').perMonthCents).toBe(10_000)
+    // Sem data: não diz por mês; batida: 100% ou mais, nada falta.
+    expect(goalProgress(0, 10_000, null, '2026-12-11').perMonthCents).toBeNull()
+    expect(goalProgress(12_000, 10_000, '2027-01-01', '2026-12-11')).toEqual({
+      percent: 120, leftCents: 0, done: true, monthsLeft: 1, perMonthCents: null
+    })
+    // Saldo negativo conta como zero guardado.
+    expect(goalProgress(-500, 10_000, null, '2026-12-11').percent).toBe(0)
   })
 })

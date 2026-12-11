@@ -73,5 +73,9 @@
   "people.usage": "grao:people.usage",
   "people.remove": "grao:people.remove",
   "budgets.list": "grao:budgets.list",
-  "budgets.set": "grao:budgets.set"
+  "budgets.set": "grao:budgets.set",
+  "goals.list": "grao:goals.list",
+  "goals.set": "grao:goals.set",
+  "goals.yields": "grao:goals.yields",
+  "goals.launchYield": "grao:goals.launchYield"
 }

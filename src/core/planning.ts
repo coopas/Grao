@@ -51,3 +51,61 @@ export function budgetTotals(lines: BudgetLine[]): { limitCents: number; spentCe
     { limitCents: 0, spentCents: 0, overCents: 0 }
   )
 }
+
+// ---- Metas e caixinhas ----
+
+/** Rendimento estimado de um mês: `saldo × taxa / 10 000`, para o centavo mais perto (meio sobe), em inteiros. A taxa
+ * é em centésimos de ponto percentual (85 = 0,85% ao mês). Saldo zero ou abaixo: nada. A mesma conta do Rust
+ * (`repo::goals::yield_cents`, com os mesmos vetores). */
+export function yieldCents(balanceCents: number, yieldBp: number): number {
+  if (!(balanceCents > 0) || !(yieldBp > 0)) return 0
+  // saldo até MAX_CENTS (1e11) × taxa até 1 000: 1e14, dentro dos inteiros exatos do JavaScript.
+  return Math.floor((balanceCents * yieldBp + 5_000) / 10_000)
+}
+
+/** "0,85" (ou "0.85", "1", "1,5%") → 85 centésimos de ponto; vazio → null; ilegível ou mais de 2 casas → NaN. */
+export function parsePercentBp(text: string): number | null {
+  const t = text.trim().replace(/%$/, '').trim()
+  if (t === '') return null
+  const m = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(t)
+  if (!m) return Number.NaN
+  return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'))
+}
+
+/** 85 → "0,85%"; 100 → "1%"; 150 → "1,5%". */
+export function formatPercentBp(bp: number): string {
+  const whole = Math.trunc(bp / 100)
+  const frac = String(bp % 100).padStart(2, '0').replace(/0+$/, '')
+  return frac ? `${whole},${frac}%` : `${whole}%`
+}
+
+/** Quantos meses de hoje até o mês da data alvo (o mês de hoje não conta; o da data conta). */
+export function monthsUntil(today: string, target: string): number {
+  const n = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7))
+  return n(target) - n(today)
+}
+
+/** Como vai uma meta. */
+export interface GoalProgress {
+  /** O saldo em % do alvo, inteiro, para baixo (passa de 100 quando passou). */
+  percent: number
+  /** O que falta (zero quando bateu). */
+  leftCents: number
+  done: boolean
+  /** Meses até o mês da data alvo; `null` sem data. */
+  monthsLeft: number | null
+  /**
+   * Quanto guardar por mês para chegar na data (o que falta dividido pelos meses, arredondado para cima); `null` sem
+   * data ou já batida; com a data no mês de hoje ou antes, tudo o que falta.
+   */
+  perMonthCents: number | null
+}
+
+export function goalProgress(balanceCents: number, goalCents: number, goalDate: string | null, today: string): GoalProgress {
+  const saved = Math.max(0, balanceCents)
+  const left = Math.max(0, goalCents - saved)
+  const done = left === 0
+  const monthsLeft = goalDate ? monthsUntil(today, goalDate) : null
+  const perMonthCents = done || monthsLeft === null ? null : monthsLeft <= 0 ? left : Math.ceil(left / monthsLeft)
+  return { percent: Math.floor((saved * 100) / goalCents), leftCents: left, done, monthsLeft, perMonthCents }
+}

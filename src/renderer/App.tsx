@@ -10,6 +10,7 @@ import { Configuracoes } from './screens/Configuracoes'
 import { Contas } from './screens/Contas'
 import { Inicio } from './screens/Inicio'
 import { Lancamentos } from './screens/Lancamentos'
+import { Metas } from './screens/Metas'
 import { Pessoas } from './screens/Pessoas'
 import { Planejar } from './screens/Planejar'
 import { Recorrentes } from './screens/Recorrentes'
@@ -31,6 +32,7 @@ const SCREENS: Record<Screen, () => React.JSX.Element> = {
   cartoes: Cartoes,
   recorrentes: Recorrentes,
   planejar: Planejar,
+  metas: Metas,
   pessoas: Pessoas,
   configuracoes: Configuracoes
 }

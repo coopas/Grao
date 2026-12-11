@@ -29,12 +29,18 @@ export const keys = {
   daySums: (from: ISODate, to: ISODate) => ['daySums', from, to] as const,
   people: ['people'] as const,
   budgets: ['budgets'] as const,
+  goals: ['goals'] as const,
   peopleSummary: (month: MonthKey) => ['people', 'summary', month] as const
 }
 
 /** Os limites do orçamento por categoria. */
 export function useBudgets() {
   return useQuery({ queryKey: keys.budgets, queryFn: () => grao.budgets.list() })
+}
+
+/** Os planos das contas (meta, rendimento, reserva). */
+export function useGoals() {
+  return useQuery({ queryKey: keys.goals, queryFn: () => grao.goals.list() })
 }
 
 /** As pessoas, por nome. */

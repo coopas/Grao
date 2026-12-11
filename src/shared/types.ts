@@ -167,6 +167,18 @@ export interface RecurrenceView extends Recurrence {
 }
 /** O que `removeRecurrence` tirou: a recorrência, as linhas apagadas e os ids das linhas que ficaram desligadas. */
 export interface RecurrenceRemoval { recurrence: Recurrence; removed: Transaction[]; unlinked: number[] }
+/**
+ * O plano de uma conta: a meta (valor, data e ilustração `metas/*`), o rendimento estimado ao mês em centésimos de
+ * ponto percentual (85 = 0,85%) e a reserva de emergência (`null`: pelo tipo, poupança e investimento entram).
+ */
+export interface AccountPlan {
+  accountId: number; goalCents: number | null; goalDate: ISODate | null; goalArt: string | null
+  yieldBp: number | null; reserve: boolean | null
+}
+/** O que mudar no plano: chave ausente fica como está, `null` limpa. */
+export type PlanPatch = Partial<Omit<AccountPlan, 'accountId'>>
+/** O rendimento lançado de uma conta num mês. */
+export interface YieldEntry { accountId: number; month: MonthKey; transactionId: number }
 /** Limite mensal de gasto de uma categoria principal de despesa. */
 export interface Budget { categoryId: number; limitCents: number }
 /** Uma pessoa que usa o cartão ou deve algo. */

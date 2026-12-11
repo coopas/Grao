@@ -1,8 +1,9 @@
 import type { ISODate, PeriodKind } from './dates'
 import type {
-  Account, Budget, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Person,
-  PersonSummary, PersonUsage, Recurrence,
-  RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind
+  Account, AccountPlan, Budget, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Person,
+  PersonSummary, PersonUsage, PlanPatch, Recurrence,
+  RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind,
+  YieldEntry
 } from './types'
 import type { spendingByCategory } from '../core/summary'
 import type { PaymentPreview } from '../core/cards'
@@ -275,6 +276,20 @@ export interface GraoApi {
      * código `orcamento`. Uma categoria que vira subcategoria perde o limite.
      */
     set(categoryId: number, limitCents: number | null): Promise<Result<Budget | null>>
+  }
+  /** Metas e caixinhas: o plano de cada conta e o rendimento do mês. */
+  goals: {
+    /** Os planos (só as contas que têm algum). */
+    list(): Promise<AccountPlan[]>
+    /** Muda o plano (códigos `valor`, `data`, `arte`, `rendimento`); tudo vazio apaga. */
+    set(accountId: number, patch: PlanPatch): Promise<Result<AccountPlan>>
+    /** Os rendimentos já lançados, do mês mais recente para o mais antigo. */
+    yields(): Promise<YieldEntry[]>
+    /**
+     * Lança o rendimento do mês (até o de hoje): uma receita (Rendimentos) de saldo no fim do mês anterior × taxa,
+     * uma só por conta e mês. Já lançado: o código `rendimento-lancado`, com a frase que diz quando.
+     */
+    launchYield(accountId: number, month: MonthKey): Promise<Result<Transaction>>
   }
   /** Quem usa o meu cartão ou me deve algo. */
   people: {
