@@ -71,5 +71,7 @@
   "people.create": "grao:people.create",
   "people.rename": "grao:people.rename",
   "people.usage": "grao:people.usage",
-  "people.remove": "grao:people.remove"
+  "people.remove": "grao:people.remove",
+  "budgets.list": "grao:budgets.list",
+  "budgets.set": "grao:budgets.set"
 }

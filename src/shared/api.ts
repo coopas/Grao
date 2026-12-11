@@ -1,6 +1,6 @@
 import type { ISODate, PeriodKind } from './dates'
 import type {
-  Account, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Person,
+  Account, Budget, Card, CardInput, CardPatch, CardPosition, Category, InvoiceState, InvoiceView, MonthKey, PaymentInput, Person,
   PersonSummary, PersonUsage, Recurrence,
   RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind
 } from './types'
@@ -265,6 +265,16 @@ export interface GraoApi {
     remove(id: number, removeUnpaid: boolean): Promise<Result<RecurrenceRemoval>>
     /** Desfaz `remove`. Repetir com o mesmo pacote é seguro (a recorrência volta pelo id, sem duplicar), mas a tela usa uma vez só. */
     restore(r: RecurrenceRemoval): Promise<Result<Recurrence>>
+  }
+  /** Limite mensal por categoria (o gasto do mês é o de `dashboard.byCategory` no mês). */
+  budgets: {
+    /** Os limites, por categoria. */
+    list(): Promise<Budget[]>
+    /**
+     * Põe o limite (centavos, de 1 a MAX_CENTS) ou tira (`null`). Só categoria principal de despesa e ativa: senão o
+     * código `orcamento`. Uma categoria que vira subcategoria perde o limite.
+     */
+    set(categoryId: number, limitCents: number | null): Promise<Result<Budget | null>>
   }
   /** Quem usa o meu cartão ou me deve algo. */
   people: {

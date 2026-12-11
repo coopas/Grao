@@ -410,6 +410,8 @@ fn valid_args(f: &Fixture, channel: &str) -> Value {
         "grao:people.rename" => json!([1, "Ana Maria"]),
         "grao:people.usage" => json!([1]),
         "grao:people.remove" => json!([1, false]),
+        "grao:budgets.list" => json!([]),
+        "grao:budgets.set" => json!([f.cat, 50000]),
         other => panic!("sem argumentos para {other}"),
     }
 }

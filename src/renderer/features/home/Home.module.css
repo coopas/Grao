@@ -409,3 +409,10 @@
   font-size: var(--fs-small);
   color: var(--accent);
 }
+
+/* Uma linha quieta no pé de um bloco (o resto em outra tela, um total). */
+.quietNote {
+  margin: var(--s-3) 0 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}

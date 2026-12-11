@@ -10,6 +10,7 @@ use crate::clock::Clock;
 use crate::core::balances::account_balance;
 use crate::db::connection::Db;
 use crate::repo::accounts::{create_account, list_accounts, update_account};
+use crate::repo::budgets::{list_budgets, set_budget};
 use crate::repo::cards::{create_card, get_card, update_card};
 use crate::repo::categories::{
     category_usage, create_category, list_categories, remove_category, set_category_archived,
@@ -39,7 +40,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 /// Os canais simples (`plain` em `buildHandlers`): rejeitam a promessa em vez de devolver envelope.
-pub const PLAIN_CHANNELS: [&str; 14] = [
+pub const PLAIN_CHANNELS: [&str; 15] = [
     "grao:accounts.list",
     "grao:categories.list",
     "grao:transactions.list",
@@ -54,13 +55,14 @@ pub const PLAIN_CHANNELS: [&str; 14] = [
     "grao:settings.set",
     "grao:people.list",
     "grao:people.summary",
+    "grao:budgets.list",
 ];
 
 /// Quantos dos [`DATA_CHANNELS`] são os do TS (os primeiros); os que vêm depois não têm roteiro gravado.
 pub const TS_DATA_CHANNELS: usize = 46;
 
 /// Todos os canais de dados, na ordem de `buildHandlers` (os novos no fim).
-pub const DATA_CHANNELS: [&str; 52] = [
+pub const DATA_CHANNELS: [&str; 54] = [
     "grao:accounts.list",
     "grao:accounts.create",
     "grao:accounts.update",
@@ -113,6 +115,8 @@ pub const DATA_CHANNELS: [&str; 52] = [
     "grao:people.rename",
     "grao:people.usage",
     "grao:people.remove",
+    "grao:budgets.list",
+    "grao:budgets.set",
 ];
 
 /// Um canal de `buildHandlers`. `db` `None` = manutenção: todo canal recusa antes de conferir os argumentos
@@ -412,6 +416,12 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
             let remove_payments = guard::bool(a(1), "apagar os pagamentos")?;
             let removed = remove_person(db, id, remove_payments)?;
             Ok(json!({ "removedPayments": removed }))
+        }
+        "grao:budgets.list" => to_json(list_budgets(db)?),
+        "grao:budgets.set" => {
+            let id = guard::id(a(0), "categoria")?;
+            let limit = guard::nullable_cents(a(1), "limite")?;
+            to_json(set_budget(db, id, limit)?)
         }
         other => Err(AppError::Internal(format!("canal sem handler: {other}"))),
     }

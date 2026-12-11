@@ -52,10 +52,16 @@ const CODE_TEXT: [(&str, &str); 24] = [
 
 /// Os códigos que vieram depois do 0.2 (pessoas, orçamento, metas, dia útil), na mesma frase "Confira os dados: …".
 /// Ficam fora de [`CODE_TEXT`], que é conferida contra as frases gravadas do TS.
-const NEW_CODE_TEXT: [(&str, &str); 1] = [(
-    "pessoa",
-    "a pessoa é inválida (ela pode ter sido apagada, e transferência não tem pessoa)",
-)];
+const NEW_CODE_TEXT: [(&str, &str); 2] = [
+    (
+        "pessoa",
+        "a pessoa é inválida (ela pode ter sido apagada, e transferência não tem pessoa)",
+    ),
+    (
+        "orcamento",
+        "o limite só vale para uma categoria principal de despesa, ativa",
+    ),
+];
 
 /// O texto de um código (`CODE_TEXT[code]`, ou um dos códigos novos), se ele tem um.
 pub fn code_text(code: &str) -> Option<&'static str> {

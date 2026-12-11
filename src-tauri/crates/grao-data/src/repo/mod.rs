@@ -3,6 +3,7 @@
 //! marca.
 
 pub mod accounts;
+pub mod budgets;
 pub mod cards;
 pub mod categories;
 pub mod errors;

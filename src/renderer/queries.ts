@@ -28,7 +28,13 @@ export const keys = {
   calendar: (from: ISODate, to: ISODate) => ['calendar', from, to] as const,
   daySums: (from: ISODate, to: ISODate) => ['daySums', from, to] as const,
   people: ['people'] as const,
+  budgets: ['budgets'] as const,
   peopleSummary: (month: MonthKey) => ['people', 'summary', month] as const
+}
+
+/** Os limites do orçamento por categoria. */
+export function useBudgets() {
+  return useQuery({ queryKey: keys.budgets, queryFn: () => grao.budgets.list() })
 }
 
 /** As pessoas, por nome. */

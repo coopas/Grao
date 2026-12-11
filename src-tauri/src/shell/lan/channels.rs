@@ -8,7 +8,7 @@ use grao_data::ipc::handlers::DATA_CHANNELS;
 
 /// Os canais que só leem. Qualquer outro canal que rodou pode ter mudado os dados: depois dele, o servidor confere
 /// os digests.
-pub const READ_ONLY: [&str; 20] = [
+pub const READ_ONLY: [&str; 21] = [
     "grao:accounts.list",
     "grao:categories.list",
     "grao:categories.usage",
@@ -29,6 +29,7 @@ pub const READ_ONLY: [&str; 20] = [
     "grao:people.list",
     "grao:people.summary",
     "grao:people.usage",
+    "grao:budgets.list",
 ];
 
 /// O celular pode chamar este canal.

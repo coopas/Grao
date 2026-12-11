@@ -167,6 +167,8 @@ export interface RecurrenceView extends Recurrence {
 }
 /** O que `removeRecurrence` tirou: a recorrência, as linhas apagadas e os ids das linhas que ficaram desligadas. */
 export interface RecurrenceRemoval { recurrence: Recurrence; removed: Transaction[]; unlinked: number[] }
+/** Limite mensal de gasto de uma categoria principal de despesa. */
+export interface Budget { categoryId: number; limitCents: number }
 /** Uma pessoa que usa o cartão ou deve algo. */
 export interface Person { id: number; name: string }
 /** As contas de uma pessoa num mês (centavos; abaixo de zero, a pessoa tem crédito). */

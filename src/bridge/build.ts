@@ -66,6 +66,10 @@ export function buildApi(call: Call, events: Events): GraoApi {
       usage: (id) => call('people.usage', id),
       remove: (id, removePayments) => call('people.remove', id, removePayments)
     },
+    budgets: {
+      list: () => call('budgets.list'),
+      set: (categoryId, limitCents) => call('budgets.set', categoryId, limitCents)
+    },
     // Duas assinaturas (com e sem `days`); o canal é um só e o backend decide pelos argumentos.
     calendar: { get: ((from: string, to: string, options?: { days?: boolean }) => call('calendar.get', from, to, options)) as GraoApi['calendar']['get'] },
     events,

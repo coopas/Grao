@@ -9,6 +9,7 @@ import { netWorthSeries, periodSummary, spendingByCategory } from '../../../src/
 import { totalBalance } from '../../../src/core/balances'
 
 const api = vi.hoisted(() => ({
+  budgets: { list: vi.fn() },
   accounts: { list: vi.fn(), create: vi.fn(), update: vi.fn() },
   categories: { list: vi.fn() },
   dashboard: { get: vi.fn() },
@@ -175,6 +176,7 @@ beforeEach(() => {
   go('inicio')
   closeCard()
   clearBillFocus()
+  api.budgets.list.mockReset().mockResolvedValue([])
   api.accounts.list.mockReset().mockResolvedValue([{ ...nubank, balanceCents: 100000 }])
   api.categories.list.mockReset().mockResolvedValue(categories)
   api.dashboard.get.mockReset().mockResolvedValue(dashboard())
@@ -746,4 +748,29 @@ test('lançamentos recentes do cartão: compra com o nome do cartão abre o edit
   const pay = screen.getByText('Pagamento da fatura').closest('li') as HTMLElement
   expect(within(pay).queryByRole('button')).toBeNull()
   expect(pay).toHaveTextContent('Nubank → Roxinho')
+})
+
+// ---- planejamento ----
+
+test('orçamento do mês: só as categorias com limite, o que sobra e o que passou; sem limite, o bloco some', async () => {
+  api.budgets.list.mockResolvedValue([
+    { categoryId: 10, limitCents: 200_000 },
+    { categoryId: 11, limitCents: 300_000 }
+  ])
+  renderInicio()
+  const el = await block('Orçamento do mês')
+  // Mercado passou (R$ 2.500,00 de R$ 2.000,00); Restaurante sobra.
+  expect(within(el).getByText('Passou R$ 500,00')).toBeInTheDocument()
+  expect(within(el).getByText('Sobram R$ 1.590,00')).toBeInTheDocument()
+  const bars = within(el).getAllByRole('progressbar')
+  expect(bars[0]).toHaveAttribute('aria-label', 'Mercado: 125% do limite')
+  expect(bars[0]).toHaveAttribute('aria-valuenow', '100')
+  // O gasto do mês é o do painel do mês de hoje.
+  expect(api.dashboard.get).toHaveBeenCalledWith('mes', today)
+})
+
+test('sem nenhum limite, nada de orçamento no Início', async () => {
+  renderInicio()
+  await block('Saldo total')
+  expect(screen.queryByRole('heading', { name: 'Orçamento do mês' })).toBeNull()
 })

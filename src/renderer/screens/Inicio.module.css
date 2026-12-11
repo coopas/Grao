@@ -327,3 +327,16 @@
   gap: var(--s-1);
   vertical-align: bottom;
 }
+
+/* Os blocos do planejamento (orçamento, previsto para o fim do mês, evolução), embaixo da grade principal. Cada um
+   some quando não tem o que mostrar. */
+.extras {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--s-4);
+  margin-top: var(--s-4);
+}
+
+.extras:empty {
+  display: none;
+}

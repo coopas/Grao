@@ -751,6 +751,14 @@ pub fn day(v: Arg, what: &str) -> Res<String> {
     tx_date(v, what)
 }
 
+/// Centavos ou `null` (tirar): inteiro seguro; a faixa é do repositório.
+pub fn nullable_cents(v: Arg, what: &str) -> Res<Option<i64>> {
+    match v {
+        Some(Value::Null) => Ok(None),
+        v => int(v, what).map(Some),
+    }
+}
+
 /// Inteiro (centavos): a faixa é do repositório.
 pub fn cents(v: Arg, what: &str) -> Res<i64> {
     int(v, what)
