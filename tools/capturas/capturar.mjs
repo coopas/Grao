@@ -9,6 +9,11 @@
 //
 // Opções: `--sem-build` pula os dois builds (usa os que já existem); `--escuro` captura no tema escuro, em
 // docs/imagens/escuro/; `--celular`, na tela de um celular, em docs/imagens/celular/.
+//
+// `--revisao <pasta>`: a revisão do celular (fora do repositório). Todas as telas e os principais formulários
+// abertos, em dois celulares (390×844 e 360×780, escala 3, toque) e nos dois temas, uma imagem por altura de tela
+// rolada, em <pasta>/<largura>-<tema>/. Com `--so 390-claro,360-escuro` e `--roteiros inicio,lancar`, só esses;
+// com `--sem-dados`, o banco vazio (os estados vazios).
 
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -25,9 +30,13 @@ const webDir = join(root, 'out', 'renderer')
 // `--escuro`: as mesmas telas no tema escuro (o sistema emulado em escuro, com o tema em Sistema), em
 // docs/imagens/escuro/.
 const dark = process.argv.includes('--escuro')
+const reviewAt = process.argv.indexOf('--revisao')
+/** `--revisao <pasta>`: a pasta da revisão do celular (absoluta ou relativa à pasta atual). */
+const reviewDir = reviewAt >= 0 ? process.argv[reviewAt + 1] : null
+if (reviewAt >= 0 && (!reviewDir || reviewDir.startsWith('--'))) throw new Error('--revisao pede a pasta das imagens')
 // `--celular`: a tela de um celular (390×844, toque), como o Grão aparece pelo servidor local, em
 // docs/imagens/celular/ (com `--escuro`, celular-escuro/).
-const phone = process.argv.includes('--celular')
+const phone = process.argv.includes('--celular') || reviewDir !== null
 const outDir = join(root, 'docs', 'imagens', ...(phone ? [dark ? 'celular-escuro' : 'celular'] : dark ? ['escuro'] : []))
 /** O "agora" das capturas, no backend (relógio parado) e na página (o mesmo dia e hora locais). */
 const AGORA = '2026-12-10T09:30:00'
@@ -42,6 +51,46 @@ const SHOTS = [
   { file: 'cartoes.png', label: 'Cartões', after: openFirstCard },
   { file: 'calendario.png', label: 'Calendário' },
   { file: 'contas-fixas.png', label: 'Contas fixas' }
+]
+/** Os celulares da revisão: largura, altura e tema. */
+const REVIEW_VARIANTS = [
+  { name: '390-claro', width: 390, height: 844, dark: false },
+  { name: '390-escuro', width: 390, height: 844, dark: true },
+  { name: '360-claro', width: 360, height: 780, dark: false },
+  { name: '360-escuro', width: 360, height: 780, dark: true }
+]
+/** O valor de `--nome a,b` como lista; `null` sem a opção. */
+function listOption(name) {
+  const at = process.argv.indexOf(name)
+  return at >= 0 ? (process.argv[at + 1] ?? '').split(',').filter(Boolean) : null
+}
+const onlyVariants = listOption('--so')
+const onlyShots = listOption('--roteiros')
+/**
+ * O roteiro da revisão: cada tela (rolada até o fim, uma imagem por altura) e os formulários abertos. `open` abre
+ * o diálogo (clique sintético num botão pelo texto ou rótulo); `scroll: false` fica só na primeira altura.
+ */
+const REVIEW_SHOTS = [
+  { file: 'inicio', label: 'Início' },
+  { file: 'lancamentos', label: 'Lançamentos' },
+  { file: 'calendario', label: 'Calendário' },
+  { file: 'calendario-dia', label: 'Calendário', open: openToday },
+  { file: 'contas', label: 'Contas' },
+  { file: 'cartoes', label: 'Cartões' },
+  { file: 'cartao', label: 'Cartões', after: openFirstCard },
+  { file: 'pagar-fatura', label: 'Cartões', after: openFirstCard, open: (p) => clickButton(p, ['Pagar fatura', 'Adiantar pagamento']) },
+  { file: 'contas-fixas', label: 'Contas fixas' },
+  { file: 'planejar', label: 'Planejar' },
+  { file: 'metas', label: 'Metas' },
+  { file: 'pessoas', label: 'Pessoas' },
+  { file: 'configuracoes', label: 'Configurações' },
+  { file: 'menu-mais', label: 'Início', open: openMore, scroll: false },
+  { file: 'lancar', label: 'Início', open: (p) => clickButton(p, ['Novo lançamento', 'Lançar']) },
+  { file: 'nova-conta', label: 'Contas', open: (p) => clickButton(p, ['Nova conta']) },
+  { file: 'novo-cartao', label: 'Cartões', open: (p) => clickButton(p, ['Novo cartão']) },
+  { file: 'nova-conta-fixa', label: 'Contas fixas', open: (p) => clickButton(p, ['Nova conta fixa']) },
+  { file: 'nova-pessoa', label: 'Pessoas', open: (p) => clickButton(p, ['Nova pessoa']), scroll: false },
+  { file: 'nova-meta', label: 'Metas', open: (p) => clickButton(p, ['Nova meta']) }
 ]
 const skipBuild = process.argv.includes('--sem-build')
 
@@ -191,10 +240,15 @@ function bridgeScript() {
   const api = { events: { onDayChange: () => () => {} } }
   for (const [name, channel] of Object.entries(channels)) {
     const [space, method] = name.split('.')
+    // Sem atualização automática (o backend das capturas não tem, como o celular): a tela some com o aviso.
+    if (space === 'update') continue
     api[space] ??= {}
     api[space][method] = (...args) => call(channel, args)
   }
   window.grao = api
+  // No celular, a página é a do servidor local do PC: a ligação com ele (sempre conectada aqui) faz a tela ser a
+  // do celular de verdade (sem Backup e Celular nas Configurações, por exemplo).
+  if (${phone}) window.graoLan = { state: 'conectado', subscribe: () => () => {} }
 
   // A faixa do topo como no Windows (fitTitleBar): 5 px abaixo da barra nativa, que a captura não tem.
   const fit = () => document.documentElement?.style.setProperty('--titlebar-h', '5px')
@@ -280,6 +334,7 @@ async function openPage(browser, server) {
   await send('Runtime.addBinding', { name: '__graoPonte' })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: bridgeScript() })
   await send('Emulation.setDeviceMetricsOverride', { ...VIEWPORT, mobile: phone })
+  if (phone) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
   // Sem a barra de rolagem por cima da tela (a captura é da janela inteira, sem rolar).
   await send('Emulation.setScrollbarsHidden', { hidden: true })
   await send('Emulation.setTimezoneOverride', { timezoneId: TIMEZONE })
@@ -316,21 +371,84 @@ async function openPage(browser, server) {
        [...document.images].every((i) => i.complete && i.naturalWidth > 0) &&
        document.getAnimations().every((a) => a.playState !== 'running') &&
        performance.now() - window.__graoUltimaMudanca > 700`
-    )
+    ).catch(async (error) => {
+      // O que não parou, para o erro dizer onde olhar.
+      const why = await evaluate(`JSON.stringify({
+        fontes: document.fonts.status, pendentes: window.__graoPendentes,
+        ocupado: !!document.querySelector('[aria-busy="true"]'),
+        imagens: [...document.images].filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.src).slice(0, 3),
+        animacoes: document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName ?? a.transitionProperty ?? a.id ?? a.constructor.name).slice(0, 5),
+        mudouHa: Math.round(performance.now() - window.__graoUltimaMudanca)
+      })`).catch(() => '?')
+      throw new Error(`${error.message} (${why})`)
+    })
 
   return { send, evaluate, waitFor, settled, errors }
 }
 
-/** Clica (um clique sintético, dentro da página) no item do menu lateral com este rótulo. */
+/**
+ * Clica (um clique sintético, dentro da página) no item do menu com este rótulo. No celular, uma tela que não está
+ * na barra de baixo fica em "Mais": abre a folha e clica nela.
+ */
 async function goTo(page, label) {
+  const name = JSON.stringify(label)
   const clicked = await page.evaluate(`(() => {
-    const b = document.querySelector('nav[aria-label="Menu"] button[aria-label=${JSON.stringify(label)}]')
+    const b = document.querySelector('nav[aria-label="Menu"] button[aria-label=' + ${JSON.stringify(name)} + ']')
     if (!b) return false
     b.click()
     return true
   })()`)
-  if (!clicked) throw new Error(`o menu não tem ${label}`)
-  await page.waitFor(`a tela ${label}`, `document.querySelector('nav[aria-label="Menu"] button[aria-current="page"]')?.getAttribute('aria-label') === ${JSON.stringify(label)}`)
+  if (!clicked) {
+    await openMore(page)
+    const inSheet = await page.evaluate(`(() => {
+      const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.getAttribute('aria-label') === ${name} || x.textContent.trim() === ${name})
+      if (!b) return false
+      b.click()
+      return true
+    })()`)
+    if (!inSheet) throw new Error(`o menu não tem ${label}`)
+  }
+  await page.waitFor(`a tela ${label}`, `document.querySelector('main')?.getAttribute('aria-label') === ${name} && !document.querySelector('[role="dialog"]')`)
+}
+
+/** Abre a folha "Mais" da barra de baixo do celular. */
+async function openMore(page) {
+  const opened = await page.evaluate(`(() => {
+    const b = document.querySelector('nav[aria-label="Menu"] button[aria-label="Mais"]')
+    if (!b) return false
+    b.click()
+    return true
+  })()`)
+  if (!opened) throw new Error('a barra de baixo não tem "Mais"')
+  await page.waitFor('a folha Mais', `!!document.querySelector('[role="dialog"]')`)
+}
+
+/** Clica no primeiro botão da tela com um destes textos ou rótulos e espera um diálogo abrir. */
+async function clickButton(page, names) {
+  const clicked = await page.evaluate(`(() => {
+    const names = ${JSON.stringify(names)}
+    const all = [...document.querySelectorAll('button')]
+    for (const n of names) {
+      const b = all.find((x) => !x.disabled && (x.getAttribute('aria-label') === n || x.textContent.trim() === n))
+      if (b) { b.click(); return true }
+    }
+    return false
+  })()`)
+  if (!clicked) throw new Error(`nenhum botão ${names.join(' / ')}`)
+  await page.waitFor('o diálogo abrir', `!!document.querySelector('[role="dialog"]')`)
+}
+
+/** No Calendário, abre o dia de hoje. */
+async function openToday(page) {
+  const clicked = await page.evaluate(`(() => {
+    const b = document.querySelector('main [aria-current="date"]') ?? document.querySelector('main [data-today]')
+    const target = b?.closest('button') ?? b
+    if (!target) return false
+    target.click()
+    return true
+  })()`)
+  if (!clicked) throw new Error('o calendário não marca hoje')
+  await page.waitFor('o dia abrir', `!!document.querySelector('[role="dialog"]')`)
 }
 
 /** Em Cartões, abre o Cartão Azul (clique sintético no nome): as faturas dele, a aberta à mostra. */
@@ -357,6 +475,86 @@ async function optimise(png) {
 
 // ---- A rodada ----
 
+/** Fecha os diálogos abertos (o X de cada um, de cima para baixo) e espera sumirem. */
+async function closeDialogs(page) {
+  for (let i = 0; i < 4; i++) {
+    const closed = await page.evaluate(`(() => {
+      const all = [...document.querySelectorAll('[role="dialog"] [data-dialog-close]')]
+      const last = all.at(-1)
+      if (!last) return false
+      last.click()
+      return true
+    })()`)
+    if (!closed) break
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
+  await page.waitFor('os diálogos fecharem', `!document.querySelector('[role="dialog"]')`)
+}
+
+/** Uma imagem PNG da tela como está agora (sem otimizar: a revisão não vai para o repositório). */
+async function grab(page, file) {
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+  writeFileSync(file, Buffer.from(data, 'base64'))
+}
+
+/**
+ * Rola o que está à vista (o corpo do diálogo aberto, senão a rolagem da tela) uma altura para baixo; devolve se
+ * andou.
+ */
+async function scrollDown(page) {
+  return page.evaluate(`(() => {
+    const dialogs = [...document.querySelectorAll('[role="dialog"] [data-dialog-body]')]
+    const el = dialogs.at(-1) ?? document.querySelector('main [data-scroll]') ?? document.querySelector('main > div')
+    if (!el) return false
+    const before = el.scrollTop
+    el.scrollTop = before + el.clientHeight - 96
+    return el.scrollTop > before
+  })()`)
+}
+
+/** A revisão do celular: cada variante (tamanho e tema) com todas as telas e formulários. */
+async function review(page) {
+  for (const variant of REVIEW_VARIANTS.filter((v) => !onlyVariants || onlyVariants.includes(v.name))) {
+    const dir = join(reviewDir, variant.name)
+    mkdirSync(dir, { recursive: true })
+    await page.send('Emulation.setDeviceMetricsOverride', { width: variant.width, height: variant.height, deviceScaleFactor: 3, mobile: true })
+    await page.send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-color-scheme', value: variant.dark ? 'dark' : 'light' }] })
+    await page.send('Page.reload', {})
+    await page.waitFor('o app abrir', `!!document.querySelector('nav[aria-label="Menu"]')`)
+    for (const shot of REVIEW_SHOTS.filter((x) => !onlyShots || onlyShots.includes(x.file))) {
+      try {
+        await reviewShot(page, shot, dir)
+      } catch (error) {
+        // Um roteiro que falha não para a revisão: anota, fecha o que ficou aberto e segue.
+        console.error(`capturas: ${variant.name}/${shot.file}: ${error.message}`)
+        page.errors.length = 0
+        await closeDialogs(page).catch(() => {})
+      }
+    }
+    log(`revisão ${variant.name} pronta`)
+  }
+}
+
+/** Um roteiro da revisão: a tela, o diálogo (se houver) e as alturas roladas. */
+async function reviewShot(page, shot, dir) {
+  await goTo(page, shot.label)
+  if (shot.after) await shot.after(page)
+  await page.settled()
+  if (shot.open) {
+    await shot.open(page)
+    await page.settled()
+  }
+  if (page.errors.length) throw new Error(`na tela ${shot.label}:\n  ${page.errors.join('\n  ')}`)
+  await grab(page, join(dir, `${shot.file}.png`))
+  if (shot.scroll !== false) {
+    for (let n = 2; n <= 6 && (await scrollDown(page)); n++) {
+      await page.settled()
+      await grab(page, join(dir, `${shot.file}-${n}.png`))
+    }
+  }
+  if (shot.open) await closeDialogs(page)
+}
+
 async function main() {
   if (!skipBuild) {
     log('build do renderizador (build:web)')
@@ -375,8 +573,11 @@ async function main() {
   opened.server = server
   const call = seedCaller(server)
   if ((await call('grao:recovery.status')) !== null) throw new Error('o banco de demonstração não abriu')
-  await seed(call, AGORA)
-  log('dados de demonstração gravados')
+  // `--sem-dados`: o banco vazio (os estados vazios de cada tela).
+  if (!process.argv.includes('--sem-dados')) {
+    await seed(call, AGORA)
+    log('dados de demonstração gravados')
+  }
 
   const profile = join(opened.tmp, 'navegador')
   mkdirSync(profile)
@@ -386,6 +587,10 @@ async function main() {
   const page = await openPage(browser, server)
   await page.waitFor('o app abrir', `!!document.querySelector('nav[aria-label="Menu"]')`)
 
+  if (reviewDir) {
+    await review(page)
+    return
+  }
   mkdirSync(outDir, { recursive: true })
   for (const shot of SHOTS) {
     await goTo(page, shot.label)
