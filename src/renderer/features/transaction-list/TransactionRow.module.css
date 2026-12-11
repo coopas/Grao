@@ -342,4 +342,30 @@
   .payShort {
     display: none;
   }
+
+  /* Os detalhes quebram em duas linhas em vez de espremer a categoria até "Com…": cada parte inteira enquanto
+     couber, e a que não couber desce. */
+  .meta {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .meta > span {
+    flex: 0 1 auto;
+  }
+
+  .main {
+    padding: var(--s-2) 0;
+  }
+
+  /* "Pagar" (o visto) e as ferramentas com alvo de toque. */
+  .pay {
+    height: 36px;
+    padding: 0 var(--s-3);
+  }
+
+  .tool {
+    width: 40px;
+    height: 40px;
+  }
 }

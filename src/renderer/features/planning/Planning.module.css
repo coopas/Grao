@@ -90,3 +90,15 @@
   color: var(--negative);
   font-weight: var(--fw-medium);
 }
+
+/* Celular: o nome da categoria inteiro numa linha e os valores embaixo (lado a lado, o nome sumia em "Acad…"). */
+@media (max-width: 720px) {
+  .budgetLine {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .budgetName {
+    flex-basis: 100%;
+  }
+}

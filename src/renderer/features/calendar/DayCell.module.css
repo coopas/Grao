@@ -267,17 +267,68 @@
   }
 }
 
-/* Celular: célula estreita, texto menor e cortado com reticências; o dia tocado mostra tudo no painel do dia. */
+/* Celular: a célula (uns 50 px) não tem lugar para nomes e valores, que só viravam pedaços ("−70,0", "Acad…").
+   Fica o número no meio e, embaixo, uma fileira de marcas sem texto, na mesma cor e forma da tela larga (o ponto
+   da conta, o cartão da fatura, o visto do que já foi); o total do dia sai. O dia tocado abre o painel com tudo. */
 @media (max-width: 720px) {
   .day {
-    padding: var(--s-1);
+    align-items: center;
+    gap: 3px;
+    padding: var(--s-1) 2px;
+  }
+
+  .head {
+    position: relative;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .number {
+    min-width: 26px;
+    height: 26px;
+    font-size: var(--fs-body);
+  }
+
+  .closingWord,
+  .more,
+  .marks .label,
+  .marks[data-wrap] .label,
+  .marks .amount,
+  .marks[data-wrap] .mark .amount,
+  .marks .total {
+    display: none;
+  }
+
+  /* "fecha": só o cadeado, ao lado do número. */
+  .closing {
+    position: absolute;
+    left: calc(100% + 1px);
+  }
+
+  .marks,
+  .marks[data-wrap] {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 3px;
   }
 
   .mark,
-  .total {
-    overflow: hidden;
-    font-size: 10px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  .marks[data-wrap] .mark {
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    align-items: center;
+  }
+
+  .marks[data-wrap] .dot,
+  .marks[data-wrap] .icon {
+    margin-top: 0;
+  }
+
+  .mark[data-kind='fatura'] {
+    margin: 0;
+    padding: 1px;
+    border-radius: 3px;
   }
 }

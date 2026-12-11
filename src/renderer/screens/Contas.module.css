@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: var(--s-5) var(--s-6) var(--s-6);
+  padding: var(--card-pad-y) var(--card-pad-x) var(--card-pad-x);
 }
 
 .top {
@@ -150,4 +150,58 @@
   justify-content: flex-end;
   gap: var(--s-2);
   margin-top: var(--s-5);
+}
+
+/* Celular: um cartão baixo por conta. A arte menor à esquerda do nome e do tipo, as ferramentas à direita e o
+   saldo embaixo, na largura toda (antes, a arte grande e o vazio entre ela e o saldo faziam cada conta ocupar
+   meia tela). */
+@media (max-width: 720px) {
+  .grid {
+    gap: var(--s-3);
+  }
+
+  .account {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'art name tools'
+      'art type tools'
+      'balance balance balance';
+    column-gap: var(--s-3);
+    align-items: center;
+  }
+
+  .top {
+    display: contents;
+  }
+
+  .top > :first-child {
+    grid-area: art;
+  }
+
+  .tools {
+    grid-area: tools;
+    align-self: start;
+    margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0 0;
+  }
+
+  .name {
+    grid-area: name;
+    align-self: end;
+  }
+
+  .type {
+    grid-area: type;
+    align-self: start;
+    margin: 0;
+  }
+
+  .balance {
+    grid-area: balance;
+    margin-top: var(--s-3);
+  }
+
+  .archivedRow {
+    flex-wrap: wrap;
+  }
 }
