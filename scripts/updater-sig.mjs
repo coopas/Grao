@@ -55,6 +55,12 @@ export function parseSignature(sig) {
   }
 }
 
+/** A versão gravada no comentário confiável (`…\tversion:0.6.0`), ou `null`. */
+export function signedVersion(trusted) {
+  const field = String(trusted).split('\t').find((f) => f.startsWith('version:'))
+  return field ? field.slice('version:'.length) : null
+}
+
 /**
  * Confere que `sig` (o texto do `.sig`) assina `bytes` com a chave `pubkey` (o texto do `tauri.conf.json`). Devolve
  * `null` se confere, ou o motivo em texto.

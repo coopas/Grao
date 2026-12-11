@@ -7,14 +7,15 @@
 // frações); cada `url` aponta para o arquivo no release da tag e cada `signature` é o conteúdo do `.sig`.
 //
 // Antes de escrever, confere cada `.sig` contra o arquivo e a chave pública do `src-tauri/tauri.conf.json`
-// (`scripts/updater-sig.mjs`): um pacote sem assinatura, ou assinado por outra chave, para o lançamento aqui. O
+// (`scripts/updater-sig.mjs`) e a versão gravada nela: um pacote sem assinatura, assinado por outra chave ou para
+// outra versão para o lançamento aqui. O
 // app instalado baixa este arquivo de `https://github.com/coopas/Grao/releases/latest/download/latest.json`, que só
 // passa a valer quando o rascunho do release é publicado.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { checkSignature } from './updater-sig.mjs'
+import { checkSignature, parseSignature, signedVersion } from './updater-sig.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -70,6 +71,9 @@ export function readSignatures(dir, version, pubkey) {
     const sig = readFileSync(sigFile, 'utf8').trim()
     const problem = checkSignature(readFileSync(file), sig, pubkey)
     if (problem) throw new Error(`${fileName(version)}.sig: ${problem}`)
+    // O app exige que a versão do latest.json seja a gravada na assinatura (`requireSignedVersion`).
+    const signed = signedVersion(parseSignature(sig).trusted)
+    if (signed !== version) throw new Error(`${fileName(version)}.sig: assinado para a versão ${signed ?? '(nenhuma)'}, não ${version}`)
     signatures[platform] = sig
   }
   return { signatures }

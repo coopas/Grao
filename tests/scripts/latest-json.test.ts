@@ -20,7 +20,7 @@ function testKey() {
   return {
     pubkey: Buffer.from(pub).toString('base64'),
     /** O texto de um `.sig` do Tauri: base64 da assinatura minisign (o BLAKE2b-512 do arquivo, algoritmo "ED"). */
-    sign(bytes: Buffer, trusted = 'timestamp:1\tfile:x'): string {
+    sign(bytes: Buffer, trusted = 'timestamp:1\tfile:x\tversion:0.6.0'): string {
       const signature = sign(null, createHash('blake2b512').update(bytes).digest(), privateKey)
       const global = sign(null, Buffer.concat([signature, Buffer.from(trusted)]), privateKey)
       const text =
@@ -57,7 +57,7 @@ test('a assinatura confere com o arquivo e a chave, e só com eles', () => {
   expect(checkSignature(bytes, sig, testKey().pubkey)).toMatch(/^a assinatura é de outra chave/)
   expect(checkSignature(bytes, 'não é base64 de nada', key.pubkey)).toMatch(/formato minisign/)
   // O comentário confiável mexido não passa.
-  const text = Buffer.from(sig, 'base64').toString('utf8').replace('file:x', 'file:y')
+  const text = Buffer.from(sig, 'base64').toString('utf8').replace('version:0.6.0', 'version:9.9.9')
   expect(checkSignature(bytes, Buffer.from(text).toString('base64'), key.pubkey)).toBe('o comentário confiável da assinatura não confere')
 })
 
@@ -112,6 +112,10 @@ test('os pacotes e os .sig da pasta são lidos e conferidos', () => {
   expect(checkSignature(Buffer.from('bytes de Grao-0.6.0-instalador.exe'), signatures['windows-x86_64'], key.pubkey)).toBeNull()
   // Assinado por outra chave (o secret trocado): para aqui.
   expect(() => readSignatures(dir, '0.6.0', testKey().pubkey)).toThrow(/Grao-0\.6\.0-instalador\.exe\.sig: a assinatura é de outra chave/)
+  // Assinado para outra versão (o pacote de uma versão anterior): para aqui.
+  writeFileSync(join(dir, `${names[0]}.sig`), key.sign(Buffer.from(`bytes de ${names[0]}`), 'timestamp:1\tfile:x\tversion:0.5.0'))
+  expect(() => readSignatures(dir, '0.6.0', key.pubkey)).toThrow('Grao-0.6.0-instalador.exe.sig: assinado para a versão 0.5.0, não 0.6.0')
+  writeFileSync(join(dir, `${names[0]}.sig`), key.sign(Buffer.from(`bytes de ${names[0]}`)))
   // Um pacote trocado depois de assinado também.
   writeFileSync(join(dir, names[1]), 'outros bytes')
   expect(() => readSignatures(dir, '0.6.0', key.pubkey)).toThrow('Grao-0.6.0-linux-x86_64.AppImage.sig: a assinatura não confere com o arquivo')

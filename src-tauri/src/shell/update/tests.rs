@@ -115,6 +115,9 @@ fn a_configuracao_aponta_para_o_github_do_grao() {
     assert_eq!(updater["windows"]["installMode"], json!("passive"));
     assert!(updater["pubkey"].as_str().is_some_and(|k| k.len() > 40));
     assert_eq!(conf["bundle"]["createUpdaterArtifacts"], json!(true));
+    // A versão anunciada pelo latest.json (que não é assinado) tem de ser a que está dentro da assinatura: um
+    // latest.json mexido não junta um número de versão novo com um instalador antigo.
+    assert_eq!(updater["requireSignedVersion"], json!(true));
     // Nada de baixar por http nem de aceitar certificado inválido.
     for key in [
         "dangerousInsecureTransportProtocol",
