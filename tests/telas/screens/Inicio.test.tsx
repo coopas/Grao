@@ -799,7 +799,7 @@ test('previsto: faltam, e o que as pessoas devem à parte', async () => {
   renderInicio()
   const el = await block('Previsto para o fim do mês')
   expect(within(el).getByRole('button', { name: /Faltam R\$\s150,00/ })).toBeInTheDocument()
-  expect(await within(el).findByText(/Se as pessoas pagarem o que devem \(R\$ 200,00\): sobram r\$ 50,00/)).toBeInTheDocument()
+  expect(await within(el).findByText(/Se as pessoas pagarem o que devem \(R\$ 200,00\): sobram R\$ 50,00/)).toBeInTheDocument()
   expect(api.people.summary).toHaveBeenCalledWith('2026-12')
 })
 
