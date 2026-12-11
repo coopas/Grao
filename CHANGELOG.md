@@ -1,5 +1,20 @@
 # Mudanças
 
+## 0.7.0
+
+Dinheiro guardado, excluir conta fixa com tudo e quatro contas corrigidas (notas completas em
+[`docs/notas/v0.7.0.md`](docs/notas/v0.7.0.md)).
+
+- Dinheiro guardado: a conta marcada (Contas › Nova conta ou Editar › "Dinheiro guardado (caixinha)") fica fora do
+  saldo total, da evolução, do previsto e das entradas e saídas; o Início mostra o guardado à parte.
+- Excluir conta fixa: "Apagar tudo" apaga também os lançamentos pagos dela, e o saldo volta ao de antes dela (antes
+  só os pendentes podiam sair). Desfazer devolve tudo.
+- Correções: o lançamento pago com data de amanhã ao fim do mês entra no "a pagar"/"a receber" e no previsto; a
+  fatura aberta que vence no mês conta as compras dela com data depois de hoje; em Pessoas, a receita pendente não
+  conta como pagamento; "se as pessoas pagarem" não soma duas vezes o que já está em "a receber".
+- O banco vai para a versão 4 (uma coluna nova; o do 0.6 migra sozinho, com cópia antes). Um backup feito aqui é
+  recusado pelo 0.6.
+
 ## 0.6.1
 
 O Grão no celular revisto, tela por tela (notas completas em [`docs/notas/v0.6.1.md`](docs/notas/v0.6.1.md)).
