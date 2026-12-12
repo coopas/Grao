@@ -93,6 +93,39 @@ export interface DayItem {
   /** O gasto do dia (`spentCents`), para quem lê todo item pelo mesmo campo. */
   amountCents: number
 }
+/**
+ * As verificações de "Verificar dados": `sobras-de-contas-fixas`, lançamentos que ficaram de contas fixas excluídas
+ * (até a 0.7.0 os pagos sempre ficavam), a apagar; `contas-fixas-paradas`, contas fixas com as cobranças em espera
+ * porque o relógio voltou, a fazer voltar a cobrar.
+ */
+export type RepairKey = 'sobras-de-contas-fixas' | 'contas-fixas-paradas'
+
+export interface RepairItem {
+  /** O lançamento (sobras) ou a conta fixa (paradas). */
+  id: number
+  label: string
+  kind: TxKind
+  /** Só nos lançamentos. */
+  date: ISODate | null
+  amountCents: number
+}
+
+export interface RepairFinding {
+  key: RepairKey
+  items: RepairItem[]
+}
+
+export interface RepairFix {
+  key: RepairKey
+  ids: number[]
+}
+
+export interface RepairOutcome {
+  fixed: { key: RepairKey; count: number }[]
+  /** Os lançamentos apagados, para `repair.undo`. */
+  removed: Transaction[]
+}
+
 /** O total de um dia (`transactions.daySums`): os campos de `DayItem` sem o tipo. */
 export type DaySum = Pick<DayItem, 'date' | 'spentCents' | 'receivedCents' | 'count'>
 export type CalendarItem = AgendaItem | ClosingItem
@@ -323,6 +356,18 @@ export interface GraoApi {
      * uma só por conta e mês. Já lançado: o código `rendimento-lancado`, com a frase que diz quando.
      */
     launchYield(accountId: number, month: MonthKey): Promise<Result<Transaction>>
+  }
+  /**
+   * "Verificar dados" (Configurações › Preferências): o que erros de versões antigas deixaram gravado. Os saldos são
+   * sempre calculados na hora; o que se corrige aqui são os dados. Cada verificação tem uma chave fixa.
+   */
+  repair: {
+    /** Roda todas as verificações sem mudar nada; só as que acharam alguma coisa. */
+    check(): Promise<Result<RepairFinding[]>>
+    /** Corrige os itens escolhidos, tudo ou nada; item que já não precisa de correção é pulado. */
+    apply(fixes: RepairFix[]): Promise<Result<RepairOutcome>>
+    /** "Desfazer": põe de volta os lançamentos que `apply` apagou (usar uma vez). */
+    undo(removed: Transaction[]): Promise<Result<Transaction[]>>
   }
   /** O planejamento do mês. */
   planning: {

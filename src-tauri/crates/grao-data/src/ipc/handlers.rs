@@ -17,6 +17,7 @@ use crate::repo::categories::{
     update_category,
 };
 use crate::repo::goals::{launch_yield, list_plans, list_yields, set_plan};
+use crate::repo::maintenance::{apply as repair_apply, check as repair_check};
 use crate::repo::people::{
     create_person, list_people, people_summary, person_usage, remove_person, rename_person,
 };
@@ -29,8 +30,8 @@ use crate::repo::settings::{get_ui_setting, set_setting};
 use crate::repo::tags::{list_tags_with_usage, remove_tag, rename_tag};
 use crate::repo::transactions::{
     all_transactions, create_transaction, day_sums, list_tags, list_transactions, move_to_invoice,
-    pay_invoice, remove_group, remove_transaction, restore_many, restore_transaction, update_group,
-    update_transaction,
+    pay_invoice, remove_group, remove_transaction, restore_leftovers, restore_many,
+    restore_transaction, update_group, update_transaction,
 };
 use crate::repo::{AppError, Res};
 use crate::views::{
@@ -67,7 +68,7 @@ pub const PLAIN_CHANNELS: [&str; 19] = [
 pub const TS_DATA_CHANNELS: usize = 46;
 
 /// Todos os canais de dados, na ordem de `buildHandlers` (os novos no fim).
-pub const DATA_CHANNELS: [&str; 60] = [
+pub const DATA_CHANNELS: [&str; 63] = [
     "grao:accounts.list",
     "grao:accounts.create",
     "grao:accounts.update",
@@ -128,6 +129,9 @@ pub const DATA_CHANNELS: [&str; 60] = [
     "grao:goals.launchYield",
     "grao:planning.months",
     "grao:cards.installments",
+    "grao:repair.check",
+    "grao:repair.apply",
+    "grao:repair.undo",
 ];
 
 /// Um canal de `buildHandlers`. `db` `None` = manutenção: todo canal recusa antes de conferir os argumentos
@@ -456,6 +460,9 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
             to_json(month_flows(fresh(db, today), &end, count)?)
         }
         "grao:cards.installments" => to_json(installments_in_progress(db, today)?),
+        "grao:repair.check" => to_json(repair_check(db, today)?),
+        "grao:repair.apply" => to_json(repair_apply(db, &guard::fixes(a(0))?, today)?),
+        "grao:repair.undo" => to_json(restore_leftovers(db, &guard::leftover_rows(a(0))?)?),
         other => Err(AppError::Internal(format!("canal sem handler: {other}"))),
     }
 }

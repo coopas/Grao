@@ -417,7 +417,9 @@ fn valid_args(f: &Fixture, channel: &str) -> Value {
         "grao:goals.set" => json!([2, { "goalCents": 100000, "yieldBp": 85 }]),
         "grao:goals.launchYield" => json!([2, "2026-12"]),
         "grao:planning.months" => json!(["2026-12", 6]),
-        "grao:cards.installments" => json!([]),
+        "grao:cards.installments" | "grao:repair.check" => json!([]),
+        "grao:repair.apply" => json!([[{ "key": "sobras-de-contas-fixas", "ids": [1] }]]),
+        "grao:repair.undo" => json!([[f.removed_tx]]),
         other => panic!("sem argumentos para {other}"),
     }
 }

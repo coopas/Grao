@@ -2320,3 +2320,88 @@ fn excluir_apagando_os_pagos_devolve_o_saldo() {
     assert_eq!(e.rows_of(r.id).len(), 3);
     assert_eq!(saldo(&e.db), antes - 3 * 9_990);
 }
+
+#[test]
+fn verificar_dados_acha_e_apaga_as_sobras_de_conta_fixa_excluida() {
+    use crate::core::balances::account_balance;
+    use crate::repo::accounts::list_accounts;
+    use crate::repo::maintenance::{apply, check, Fix, LEFTOVERS};
+    use crate::repo::transactions::restore_leftovers;
+    let e = env();
+    let saldo = |db: &Db| {
+        let a = list_accounts(db)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.id == e.conta)
+            .unwrap();
+        account_balance(&a, &all_transactions(db).unwrap(), "2027-02-10")
+    };
+    let antes = saldo(&e.db);
+    assert!(check(&e.db, "2026-12-10").unwrap().is_empty());
+    // Como na 0.6: excluída mantendo as pagas, as três cobranças ficam e o saldo continua descontado.
+    let r = e.create(&e.rec(|i| i.start_date = "2026-10-05".into()), "2026-12-10");
+    remove_recurrence_rows(&e.db, r.id, true, false).unwrap();
+    assert_eq!(saldo(&e.db), antes - 3 * 9_990);
+    let found = check(&e.db, "2026-12-10").unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].key, LEFTOVERS);
+    assert_eq!(found[0].items.len(), 3);
+    assert!(found[0]
+        .items
+        .iter()
+        .all(|i| i.label == "Internet" && i.amount_cents == 9_990));
+    // Corrige duas: o saldo devolve as duas; a terceira continua na lista.
+    let ids: Vec<i64> = found[0].items.iter().take(2).map(|i| i.id).collect();
+    let fix = |ids: Vec<i64>| Fix {
+        key: LEFTOVERS.into(),
+        ids,
+    };
+    let out = apply(&e.db, &[fix(ids.clone())], "2026-12-10").unwrap();
+    assert_eq!(out.fixed[0].count, 2);
+    assert_eq!(out.removed.len(), 2);
+    assert_eq!(saldo(&e.db), antes - 9_990);
+    assert_eq!(check(&e.db, "2026-12-10").unwrap()[0].items.len(), 1);
+    // Aplicar de novo as mesmas não apaga nada.
+    assert_eq!(
+        apply(&e.db, &[fix(ids)], "2026-12-10").unwrap().fixed[0].count,
+        0
+    );
+    // Desfazer: voltam e continuam marcadas como sobra.
+    restore_leftovers(&e.db, &out.removed).unwrap();
+    assert_eq!(saldo(&e.db), antes - 3 * 9_990);
+    assert_eq!(check(&e.db, "2026-12-10").unwrap()[0].items.len(), 3);
+    // Lançamento comum nunca aparece nem é apagado por aqui.
+    let n = all_transactions(&e.db).unwrap().len();
+    let ids: Vec<i64> = all_transactions(&e.db)
+        .unwrap()
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    apply(&e.db, &[fix(ids)], "2026-12-10").unwrap();
+    assert_eq!(all_transactions(&e.db).unwrap().len(), n - 3);
+}
+
+#[test]
+fn verificar_dados_faz_voltar_a_cobrar_a_conta_fixa_parada_pelo_relogio() {
+    use crate::repo::maintenance::{apply, check, Fix, STUCK};
+    let e = env();
+    let r = e.create(&e.rec(|i| i.start_date = "2026-10-05".into()), "2026-12-10");
+    assert!(check(&e.db, "2026-12-10").unwrap().is_empty());
+    // O relógio voltou: a conta fixa pede atenção.
+    let found = check(&e.db, "2026-11-01").unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].key, STUCK);
+    assert_eq!(found[0].items[0].id, r.id);
+    let out = apply(
+        &e.db,
+        &[Fix {
+            key: STUCK.into(),
+            ids: vec![r.id],
+        }],
+        "2026-11-01",
+    )
+    .unwrap();
+    assert_eq!(out.fixed[0].count, 1);
+    assert!(out.removed.is_empty());
+    assert!(check(&e.db, "2026-11-01").unwrap().is_empty());
+}

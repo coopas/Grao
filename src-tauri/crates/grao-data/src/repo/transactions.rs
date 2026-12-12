@@ -1419,6 +1419,57 @@ pub fn remove_transaction(db: &Db, id: i64) -> Res<Transaction> {
 }
 
 /// Etiquetas em uso, em ordem alfabética.
+/// O que ficou de contas fixas excluídas: linhas sem recorrência que guardam a data de uma ocorrência (a exclusão
+/// solta a ligação e mantém a data, ver `remove_recurrence`). Até a 0.7.0, excluir uma conta fixa sempre deixava as
+/// pagas; o "Corrigir saldo" das configurações as mostra para quem quiser apagá-las. Mais recentes primeiro.
+pub fn leftovers(db: &Db) -> Res<Vec<Transaction>> {
+    let rows = tx_rows(
+        db,
+        &format!(
+            "SELECT {COLUMNS} FROM transactions WHERE recurrence_id IS NULL AND recurrence_date IS NOT NULL ORDER BY date DESC, id DESC"
+        ),
+        [],
+    )?;
+    hydrate(db, &rows)
+}
+
+/// Apaga, numa transação, as linhas `ids` que ainda são sobra de conta fixa excluída (ver [`leftovers`]); as que
+/// não são mais (ou sumiram) ficam como estão. Devolve o que apagou, para o "Desfazer" ([`restore_leftovers`]).
+pub fn remove_leftovers(db: &Db, ids: &[i64]) -> Res<Vec<Transaction>> {
+    db.transaction(|| {
+        let mut removed = Vec::new();
+        for &id in ids {
+            let rows = tx_rows(
+                db,
+                &format!(
+                    "SELECT {COLUMNS} FROM transactions WHERE id = ? AND recurrence_id IS NULL AND recurrence_date IS NOT NULL"
+                ),
+                [id],
+            )?;
+            if let Some(t) = hydrate(db, &rows)?.pop() {
+                db.run("DELETE FROM transactions WHERE id = ?", [id])?;
+                removed.push(t);
+            }
+        }
+        Ok(removed)
+    })
+}
+
+/// Desfaz [`remove_leftovers`]: as linhas voltam (ver [`restore_many`]) e continuam marcadas como sobra, com a
+/// própria data no lugar da data da ocorrência (só a marca importa: a conta fixa não existe mais).
+pub fn restore_leftovers(db: &Db, rows: &[Transaction]) -> Res<Vec<Transaction>> {
+    db.transaction(|| {
+        let back = restore_many(db, rows)?;
+        for t in &back {
+            db.run(
+                "UPDATE transactions SET recurrence_date = date WHERE id = ? AND recurrence_id IS NULL",
+                [t.id],
+            )?;
+        }
+        Ok(back)
+    })
+}
+
 pub fn list_tags(db: &Db) -> Res<Vec<String>> {
     let mut st = db.conn().prepare(
         "SELECT name FROM tags WHERE id IN (SELECT tag_id FROM transaction_tags) ORDER BY name COLLATE NOCASE",

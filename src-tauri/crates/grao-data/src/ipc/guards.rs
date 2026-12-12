@@ -383,6 +383,38 @@ pub fn transactions(v: Arg) -> Res<Vec<Transaction>> {
         .collect()
 }
 
+/// As correções escolhidas em "Verificar dados" (`repair.apply`): de 1 a 20 verificações conhecidas, cada uma com
+/// de 1 a `RESTORE_ROWS_MAX` ids.
+pub fn fixes(v: Arg) -> Res<Vec<crate::repo::maintenance::Fix>> {
+    list(v, "correções", 20, 1)?
+        .iter()
+        .map(|f| {
+            let o = obj(Some(f), "correção")?;
+            let key = match o.get("key") {
+                Some(Value::String(k))
+                    if crate::repo::maintenance::CHECKS.contains(&k.as_str()) =>
+                {
+                    k.clone()
+                }
+                _ => return bad("correção"),
+            };
+            let ids = list(o.get("ids"), "itens", RESTORE_ROWS_MAX, 1)?
+                .iter()
+                .map(|i| id(Some(i), "identificador"))
+                .collect::<Res<Vec<i64>>>()?;
+            Ok(crate::repo::maintenance::Fix { key, ids })
+        })
+        .collect()
+}
+
+/// Os lançamentos que "Verificar dados" apagou, de volta (`repair.undo`): de 1 a `RESTORE_ROWS_MAX` lançamentos.
+pub fn leftover_rows(v: Arg) -> Res<Vec<Transaction>> {
+    list(v, "lançamentos", RESTORE_ROWS_MAX, 1)?
+        .iter()
+        .map(|t| transaction(Some(t)))
+        .collect()
+}
+
 /// `-1` ou `1` (o número, em qualquer forma JSON: `1.0` também é `1` no JS).
 pub fn direction(v: Arg) -> Res<i64> {
     let n = number(v);

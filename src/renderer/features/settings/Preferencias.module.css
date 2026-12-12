@@ -20,6 +20,10 @@
   color: var(--muted);
 }
 
+.spaced {
+  margin-top: var(--s-4);
+}
+
 .row {
   display: flex;
   align-items: center;

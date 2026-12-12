@@ -8,6 +8,7 @@ pub mod cards;
 pub mod categories;
 pub mod errors;
 pub mod goals;
+pub mod maintenance;
 pub mod people;
 pub mod recurrences;
 pub mod sequence;

@@ -7,6 +7,7 @@ import { useToast } from '../../ui/Toast'
 import { saveReduceMotion } from './motionPref'
 import { saveThemePref } from './themePref'
 import { Atualizacoes } from './Atualizacoes'
+import { VerificarDados } from './VerificarDados'
 import { updateAvailable } from '../update/updateStore'
 import styles from './Preferencias.module.css'
 
@@ -106,6 +107,9 @@ export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
             </span>
           </div>
           {onOpenBackup && <Button onClick={onOpenBackup}>Abrir Backup</Button>}
+        </div>
+        <div className={styles.spaced}>
+          <VerificarDados />
         </div>
       </section>
 
