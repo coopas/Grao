@@ -1,5 +1,14 @@
 # Mudanças
 
+## 0.7.1
+
+Verificar dados (notas completas em [`docs/notas/v0.7.1.md`](docs/notas/v0.7.1.md)).
+
+- Configurações › Preferências › "Verificar dados": procura o que erros de versões antigas deixaram gravado, mostra
+  item por item e corrige os marcados, com Desfazer. Por enquanto: lançamentos pagos que ficaram de contas fixas
+  excluídas até a 0.7.0 (apagar) e contas fixas paradas porque o relógio voltou (voltar a cobrar). Correções de
+  erros futuros entram no mesmo botão.
+
 ## 0.7.0
 
 Dinheiro guardado, excluir conta fixa com tudo e quatro contas corrigidas (notas completas em

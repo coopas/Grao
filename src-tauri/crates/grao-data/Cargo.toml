@@ -1,6 +1,6 @@
 [package]
 name = "grao-data"
-version = "0.7.0"
+version = "0.7.1"
 description = "Camada de dados do Grão, sem Tauri"
 edition = "2021"
 authors = ["coopas"]
