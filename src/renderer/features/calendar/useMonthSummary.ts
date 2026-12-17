@@ -19,6 +19,8 @@ export interface SummaryFigure {
 export interface MonthSummary {
   toPay: SummaryFigure
   toReceive: SummaryFigure
+  /** O que sobra no mês: a receber menos a pagar (negativo quando falta); `null` até os dois chegarem. */
+  left: SummaryFigure
   /** O próximo a pagar em palavras (ou "nada a pagar…"); espaço guardado enquanto carrega. */
   next: string
   retry(): void
@@ -56,11 +58,18 @@ export function useMonthSummary(
     loaded = entries !== undefined
   }
 
+  // A diferença dos dois números de cima (os mesmos, nada novo somado): só aparece quando os dois chegaram.
+  const left: SummaryFigure = {
+    cents: toPay.cents === null || toReceive.cents === null ? null : toReceive.cents - toPay.cents,
+    beforeCents: 0,
+    failed: toPay.failed || toReceive.failed
+  }
+
   const next = nextItem
     ? nextToPayText(nextItem, today, month)
     : loaded
       ? month < monthOf(today) ? `Nada ficou a pagar em ${words}` : `Nada a pagar pela frente em ${words}`
       : ' '
 
-  return { toPay, toReceive, next, retry: () => void dashboard.refetch() }
+  return { toPay, toReceive, left, next, retry: () => void dashboard.refetch() }
 }

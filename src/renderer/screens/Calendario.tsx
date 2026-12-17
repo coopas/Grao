@@ -206,6 +206,15 @@ export function Calendario() {
             short={beforeMonthNoteShort(summary.toReceive.beforeCents, 'receber')}
             onRetry={summary.retry}
           />
+          {/* A receber menos a pagar: "Sobra no mês" ou, quando o que sai passa do que entra, "Falta no mês". */}
+          <Figure
+            label={summary.left.cents !== null && summary.left.cents < 0 ? 'Falta no mês' : 'Sobra no mês'}
+            figure={summary.left.cents === null ? summary.left : { ...summary.left, cents: Math.abs(summary.left.cents) }}
+            tone={summary.left.cents !== null && summary.left.cents < 0 ? 'negative' : undefined}
+            note="a receber − a pagar"
+            short="receber − pagar"
+            onRetry={summary.retry}
+          />
         </section>
       </div>
 
@@ -303,8 +312,10 @@ export function Calendario() {
  * Um número do resumo, com a parte de antes do mês quando há ("inclui R$ 99,90 vencido antes de dezembro");
  * enquanto carrega, o lugar fica guardado (sem pulo); se falhou, "Tentar de novo".
  */
-function Figure(props: { label: string; figure: SummaryFigure; note: string | null; short: string | null; onRetry(): void }) {
-  const { label, figure, note, short, onRetry } = props
+function Figure(props: {
+  label: string; figure: SummaryFigure; note: string | null; short: string | null; tone?: 'negative'; onRetry(): void
+}) {
+  const { label, figure, note, short, tone, onRetry } = props
   return (
     <div className={styles.figure}>
       <span className={styles.figureLabel}>{label}</span>
@@ -317,7 +328,9 @@ function Figure(props: { label: string; figure: SummaryFigure; note: string | nu
           —
         </span>
       ) : (
-        <span className={styles.figureValue}>{formatBRL(figure.cents)}</span>
+        <span className={styles.figureValue} data-tone={tone}>
+          {formatBRL(figure.cents)}
+        </span>
       )}
       {/* A linha da nota fica sempre reservada: a grade não pula entre meses com e sem ela. */}
       {note ? (

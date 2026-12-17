@@ -705,6 +705,9 @@ test('o mês de hoje: os números da API; os itens do mês mais o que venceu ant
   await waitFor(() => expect(within(resumo).getByText('R$ 2.216,40')).toBeInTheDocument())
   expect(within(resumo).getByText('inclui R$ 99,90 vencido antes de dezembro')).toBeInTheDocument()
   expect(within(resumo).getByText('R$ 6.500,00')).toBeInTheDocument()
+  // A diferença dos dois: 6.500,00 a receber − 2.216,40 a pagar.
+  expect(within(resumo).getByText('Sobra no mês')).toBeInTheDocument()
+  expect(within(resumo).getByText('R$ 4.283,60')).not.toHaveAttribute('data-tone')
   expect(api.dashboard.get).toHaveBeenCalledWith('mes', '2026-12-15')
   // O próximo é de novembro (não está na grade): o mês vem no texto.
   expect(screen.getByText('Internet de novembro venceu há 39 dias · R$ 99,90')).toBeInTheDocument()
@@ -730,8 +733,11 @@ test('outro mês: o que fica a pagar nele (calendarMonthTotals), sem o fechament
   await userEvent.click(screen.getByRole('button', { name: 'Próximo mês' }))
   const resumo = await screen.findByRole('region', { name: 'Resumo de janeiro de 2027' })
   // Internet prevista (99,90) + a fatura aberta do Roxinho que vence em janeiro (289,90).
-  await waitFor(() => expect(within(resumo).getByText('R$ 389,80')).toBeInTheDocument())
+  await waitFor(() => expect(within(resumo).getAllByText('R$ 389,80')).toHaveLength(2))
   expect(within(resumo).getByText('R$ 0,00')).toBeInTheDocument()
+  // Nada a receber: o que sai passa do que entra, "Falta no mês" (em vermelho), sem sinal de menos.
+  expect(within(resumo).getByText('Falta no mês')).toBeInTheDocument()
+  expect(within(resumo).getAllByText('R$ 389,80')[1]).toHaveAttribute('data-tone', 'negative')
   expect(within(resumo).queryByText(/inclui/)).toBeNull()
   expect(screen.getByText('Internet vence em 21 dias · R$ 99,90')).toBeInTheDocument()
 })

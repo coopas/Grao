@@ -90,6 +90,16 @@
   .noteShort {
     display: inline;
   }
+
+  /* Os três números (a pagar, a receber e o que sobra) um degrau menores, sem encostar no "Hoje". */
+  .summary {
+    gap: var(--s-4);
+  }
+
+  .summary .figureValue,
+  .summary .figurePending {
+    font-size: var(--fs-lead);
+  }
 }
 
 .retry {
@@ -130,6 +140,11 @@
 
 .figurePending {
   color: var(--muted);
+}
+
+/* "Falta no mês": o que sai passa do que entra. */
+.figureValue[data-tone='negative'] {
+  color: var(--negative);
 }
 
 /* A grade: um painel claro, com a altura de seis semanas sempre (meses de 4, 5 ou 6 não pulam). */
@@ -233,12 +248,20 @@
 
   .summary {
     flex-basis: 100%;
+    flex-wrap: wrap;
     justify-content: space-between;
+    gap: var(--s-2) var(--s-4);
     margin-left: 0;
   }
 
   .figure {
     align-items: flex-start;
+  }
+
+  /* Três números lado a lado na largura do celular: um degrau menores, para valores grandes não passarem da borda. */
+  .figureValue,
+  .figurePending {
+    font-size: var(--fs-lead);
   }
 }
 
