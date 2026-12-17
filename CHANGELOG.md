@@ -1,5 +1,12 @@
 # Mudanças
 
+## 0.7.2
+
+Sobra no mês no Calendário (notas completas em [`docs/notas/v0.7.2.md`](docs/notas/v0.7.2.md)).
+
+- O resumo do Calendário traz, ao lado de "A pagar no mês" e "A receber", a diferença dos dois: "Sobra no mês" ou,
+  em vermelho, "Falta no mês". Na janela estreita e no celular os três números ficam um degrau menores.
+
 ## 0.7.1
 
 Verificar dados (notas completas em [`docs/notas/v0.7.1.md`](docs/notas/v0.7.1.md)).
