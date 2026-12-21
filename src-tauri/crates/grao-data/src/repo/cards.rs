@@ -388,13 +388,14 @@ pub fn ensure_invoice(db: &Db, card_id: i64, close_month: &str) -> Res<Invoice> 
 }
 
 /// Compras, estornos e pagamentos de cada fatura com movimento, em ordem de fechamento. Estorno ou pagamento com
-/// data depois de `as_of` ainda não abate; compras e abatimentos depois de `as_of` vêm à parte. O TS tem `asOf`
+/// data depois de `as_of` ainda não abate; compras e abatimentos depois de `as_of` vêm à parte. Parcela a partir
+/// da 2ª nunca vem à parte: o banco a lança quando a fatura dela abre, não na data da compra + N meses. O TS tem `asOf`
 /// opcional (`'9999-12-31'`): aqui quem chama passa.
 pub fn invoice_sums(db: &Db, card_id: i64, as_of: &str) -> Res<Vec<InvoiceSums>> {
     let mut st = db.conn().prepare(
         "SELECT t.invoice_id AS invoiceId,
        SUM(CASE WHEN t.kind = 'despesa' THEN t.amount_cents ELSE 0 END) AS purchasesCents,
-       SUM(CASE WHEN t.kind = 'despesa' AND t.date > ? THEN t.amount_cents ELSE 0 END) AS laterPurchasesCents,
+       SUM(CASE WHEN t.kind = 'despesa' AND t.date > ? AND COALESCE(t.installment_number, 1) <= 1 THEN t.amount_cents ELSE 0 END) AS laterPurchasesCents,
        SUM(CASE WHEN t.kind = 'receita' AND t.date <= ? THEN t.amount_cents ELSE 0 END) AS creditsCents,
        SUM(CASE WHEN t.kind = 'transferencia' AND t.date <= ? THEN t.amount_cents ELSE 0 END) AS paymentsCents,
        SUM(CASE WHEN t.kind IN ('receita', 'transferencia') AND t.date > ? THEN t.amount_cents ELSE 0 END) AS laterCreditsCents
@@ -471,7 +472,8 @@ pub fn invoice_credits(db: &Db, card_id: i64, as_of: &str) -> Res<Vec<InvoiceCre
 /// pela data (até `as_of` ou depois).
 pub fn card_flows(db: &Db, as_of: &str) -> Res<Vec<CardFlow>> {
     let mut st = db.conn().prepare(
-        "SELECT i.card_id AS cardId, i.close_month AS closeMonth, (t.date <= ?) AS upToAsOf,
+        "SELECT i.card_id AS cardId, i.close_month AS closeMonth,
+       (t.date <= ? OR (t.kind = 'despesa' AND COALESCE(t.installment_number, 1) > 1)) AS upToAsOf,
        SUM(CASE WHEN t.kind = 'despesa' THEN t.amount_cents ELSE -t.amount_cents END) AS cents
      FROM transactions t
        JOIN invoices i ON i.id = t.invoice_id

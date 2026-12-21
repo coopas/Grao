@@ -586,6 +586,29 @@ fn somas_e_fluxos_separam_o_que_tem_data_depois_de_hoje() {
     assert_eq!(invoice_sums(&e.db, n.id, "9999-12-31").unwrap().len(), 2);
 }
 #[test]
+fn parcela_seguinte_conta_desde_que_a_fatura_abre() {
+    // A 2ª parcela tem a data da compra + 1 mês, mas o banco a lança quando a fatura dela abre: não fica
+    // "com data depois de hoje". A 1ª parcela (a compra em si) com data futura continua de fora.
+    let e = env();
+    let n = e.nubank.clone();
+    let p1 = parcela(&e, &n, "2026-12", "2026-12-08", None, 1);
+    parcela(&e, &n, "2027-01", "2027-01-08", Some(p1), 2);
+    parcela(&e, &n, "2027-01", "2027-01-05", None, 1); // 1ª parcela com data futura
+    let jan = ensure_invoice(&e.db, n.id, "2027-01").unwrap();
+    let s = invoice_sums(&e.db, n.id, "2026-12-21").unwrap();
+    let j = s.iter().find(|x| x.invoice_id == jan.id).unwrap();
+    assert_eq!(j.purchases_cents, 6_000);
+    assert_eq!(j.later_purchases_cents, Some(3_000));
+    let flows: Vec<(bool, i64)> = card_flows(&e.db, "2026-12-21")
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.close_month == "2027-01")
+        .map(|f| (f.up_to_as_of, f.cents))
+        .collect();
+    assert_eq!(flows, [(true, 3_000), (false, 3_000)]);
+}
+
+#[test]
 fn abatimentos_da_mesma_fatura_saem_por_data_e_nao_por_id() {
     let e = env();
     let n = e.nubank.clone();

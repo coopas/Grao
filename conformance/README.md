@@ -350,3 +350,16 @@ cai antes do fechamento também vence agora). Os resultados novos saíram da pr�
 o Rust dá os mesmos. Pela mesma regra mudou um número de um roteiro: em `transcripts/geracao-e-relogio.json`, passo 36
 (`dashboard.get` em 05/01/2027, com o relógio voltado de março), `monthToPayCents` foi de 27960 para 30960: as três
 cobranças semanais de R$ 10 de 12, 19 e 26/01 já estavam lançadas como pagas e ainda não tinham saído do saldo do dia.
+
+## Parcelas seguintes contam desde que a fatura abre (0.8.0)
+
+Uma decisão do dono mudou o produto: a parcela a partir da 2ª (`installment_number` > 1) não fica mais de fora da
+fatura aberta por ter "data depois de hoje". A data dela é a da compra + N meses, mas o banco a lança quando a fatura
+dela abre; antes, a 2ª parcela de uma compra do dia 8 com fechamento no dia 16 aparecia como "ainda não conta" até o
+dia 8 do mês seguinte. Mudaram `invoice_sums` (`laterPurchasesCents`) e `card_flows` (`upToAsOf`) em
+`src-tauri/crates/grao-data/src/repo/cards.rs`; a 1ª parcela e a compra à vista com data futura seguem de fora. Por
+essa regra foram editados, à mão, os `result` de 27 passos (só os campos que ela move: compras que contam, devido,
+comprometido, alocações, crédito e o patrimônio do painel): `transcripts/cartao-compras-parcelas.json` (277),
+`transcripts/faturas-pagamentos-estornos.json` (33–36, 40–44, 47–49, 148–153),
+`transcripts/painel-calendario-agenda.json` (123, 125, 129, 131, 134, 137, 138) e `transcripts/rico-v2.json` (85). Os
+valores novos são os que o Rust dá com a regra nova.
