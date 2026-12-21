@@ -180,7 +180,8 @@ pub const V3_TABLES: [&str; 7] = [
 /// O retrato de um banco da v3 visto como o da v2 que as fixtures congeladas gravaram: as fixtures (de antes da
 /// migração 3) dizem `userVersion` 2 e não têm as tabelas novas. Quando o esperado é da v2 e o obtido é da v3, as
 /// tabelas novas saem do retrato obtido SE estiverem vazias (um roteiro da v2 nunca grava nelas; uma linha ali
-/// continua aparecendo como diferença) e a versão volta a 2. As tabelas antigas são comparadas como estão.
+/// continua aparecendo como diferença) e a versão volta a 2. As tabelas antigas são comparadas como estão, menos a
+/// coluna `accounts.bank` (migração 5), que sai quando é nula em todas as linhas.
 pub fn as_v2(got: &Value, expected: &Value) -> Value {
     // O obtido é da versão de hoje (3 na migração 3, 4 depois da coluna `account_plans.saved`, que vive numa tabela
     // da v3 e some junto com ela quando vazia).
@@ -199,8 +200,37 @@ pub fn as_v2(got: &Value, expected: &Value) -> Value {
                 tables.remove(name);
             }
         }
+        // A coluna `accounts.bank` (migração 5) vive numa tabela da v2: sai do retrato quando nenhuma conta tem banco
+        // (um roteiro da v2 nunca grava nela; um banco gravado continua aparecendo como diferença).
+        if let Some(accounts) = tables.get_mut("accounts") {
+            drop_null_column(accounts, "bank");
+        }
     }
     out
+}
+
+/// Tira a coluna `name` da tabela do retrato (o nome em `columns` e o valor de cada linha) se ela é `null` em todas.
+fn drop_null_column(table: &mut Value, name: &str) {
+    let Some(at) = table["columns"]
+        .as_array()
+        .and_then(|c| c.iter().position(|c| c == name))
+    else {
+        return;
+    };
+    let rows = table["rows"].as_array().cloned().unwrap_or_default();
+    if rows.iter().any(|r| !r[at].is_null()) {
+        return;
+    }
+    if let Some(c) = table["columns"].as_array_mut() {
+        c.remove(at);
+    }
+    if let Some(rows) = table["rows"].as_array_mut() {
+        for r in rows {
+            if let Some(r) = r.as_array_mut() {
+                r.remove(at);
+            }
+        }
+    }
 }
 
 /// A versão do esquema do app quando as fixtures foram gravadas (o 0.2). Ver "Depois da migração 3" em

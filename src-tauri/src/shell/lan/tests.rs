@@ -169,7 +169,8 @@ fn pela_rede_so_os_canais_de_dados() {
     let text = include_str!("../../../../src/bridge/channels.json");
     let map: serde_json::Map<String, Value> = serde_json::from_str(text).unwrap();
     for channel in map.values().map(|v| v.as_str().unwrap()) {
-        let data = grao_data::ipc::handlers::DATA_CHANNELS.contains(&channel);
+        let data = grao_data::ipc::handlers::DATA_CHANNELS.contains(&channel)
+            || grao_data::banks::BANK_CHANNELS.contains(&channel);
         assert_eq!(channels::remote_allowed(channel), data, "{channel}");
     }
     for refused in [
@@ -185,6 +186,8 @@ fn pela_rede_so_os_canais_de_dados() {
         "grao:update.install",
         "grao:update.setAuto",
         "grao:update.openPage",
+        "grao:banks.download",
+        "grao:banks.remove",
     ] {
         assert!(!channels::remote_allowed(refused), "{refused}");
     }

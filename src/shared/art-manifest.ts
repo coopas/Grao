@@ -88,6 +88,12 @@ export const ART_KEYS = [
 
 export type ArtKey = (typeof ART_KEYS)[number];
 
+/** O logo de um banco de `bank-list.json`, baixado pelo dono (não é arquivo de `assets/art/`). */
+export type BankArtKey = `bancos/${string}`;
+
+/** O que o `Art` mostra: uma arte do app ou o logo de um banco. */
+export type ArtName = ArtKey | BankArtKey;
+
 /** Caminho de cada arte, relativo a `assets/art/`. */
 export const ART: Record<ArtKey, string> = Object.fromEntries(
   ART_KEYS.map((key) => [key, `${key}.png`]),

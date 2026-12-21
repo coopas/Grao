@@ -183,7 +183,20 @@ pub fn account_input(v: Arg) -> Res<AccountInput> {
         name: str(o.get("name"), "nome", TEXT_MAX)?,
         type_: one_of::<AccountType>(o.get("type"), &ACCOUNT_TYPES, "tipo")?,
         initial_balance_cents: num(o.get("initialBalanceCents"), "saldo")?,
+        bank: if present(o, "bank") {
+            bank(o.get("bank"))?
+        } else {
+            None
+        },
     })
+}
+
+/// `bank`: `null` ou texto de até 64 (se está na lista, quem confere é a regra da conta, com `banco`).
+fn bank(v: Arg) -> Res<Option<String>> {
+    match v {
+        Some(Value::Null) => Ok(None),
+        v => str(v, "banco", SETTING_KEY_MAX).map(Some),
+    }
 }
 
 pub fn account_patch(v: Arg) -> Res<AccountPatch> {
@@ -200,6 +213,9 @@ pub fn account_patch(v: Arg) -> Res<AccountPatch> {
     }
     if present(o, "archived") {
         p.archived = Some(bool(o.get("archived"), "arquivada")?);
+    }
+    if present(o, "bank") {
+        p.bank = Some(bank(o.get("bank"))?);
     }
     Ok(p)
 }

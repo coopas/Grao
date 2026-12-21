@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { ArrowLeftRight, CreditCard, Lock, Plus, type LucideIcon } from 'lucide-react'
 import type { CalendarItem, CardSummary, DayItem } from '@shared/api'
-import type { ArtKey } from '@shared/art-manifest'
+import type { ArtName } from '@shared/art-manifest'
 import { localDate, type ISODate } from '@shared/dates'
 import { formatBRL } from '@shared/money'
 import type { Account, Category, InvoiceView, Transaction } from '@shared/types'
@@ -17,6 +17,7 @@ import type { TermLookup } from '../recurrence-form/term'
 import { markPaidLabel, type DayActions } from '../agenda/useDayActions'
 import { describeItem, inDayTotal, itemCents, termMark, type ItemContext } from './items'
 import styles from './DayPanel.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 /** "sábado, 5 de dezembro" (com o ano quando não é o ano de hoje). */
@@ -176,9 +177,9 @@ function Happened({ date, total, accounts, categories, cards, invoices, onOpen, 
   )
 }
 
-function itemArt(item: CalendarItem, cards: CardSummary[], categories: Category[]): { art?: ArtKey; icon: LucideIcon } {
+function itemArt(item: CalendarItem, cards: CardSummary[], categories: Category[], banks: ReadonlySet<string>): { art?: ArtName; icon: LucideIcon } {
   if (item.type === 'fatura' || item.type === 'fechamento') {
-    return { art: cardArt(cards.find((c) => c.id === item.cardId)?.artKey ?? null), icon: CreditCard }
+    return { art: cardArt(cards.find((c) => c.id === item.cardId)?.artKey ?? null, banks), icon: CreditCard }
   }
   const kind = item.type === 'lancamento' ? item.tx.kind : item.kind
   const categoryId = item.type === 'lancamento' ? item.tx.categoryId : item.categoryId
@@ -186,7 +187,7 @@ function itemArt(item: CalendarItem, cards: CardSummary[], categories: Category[
   return { art: categoryArt(categories.find((c) => c.id === categoryId), categories), icon: CATEGORY_ICON }
 }
 
-function ItemArt({ art }: { art: { art?: ArtKey; icon: LucideIcon } }) {
+function ItemArt({ art }: { art: { art?: ArtName; icon: LucideIcon } }) {
   if (art.art) return <Art name={art.art} size={36} fallbackIcon={art.icon} label="" className={styles.art} />
   const Icon = art.icon
   return (
@@ -205,10 +206,11 @@ interface DayItemProps {
 }
 
 function DayItemRow({ item, context, cards, categories, actions }: DayItemProps) {
+  const banks = useAvailableBanks()
   const text = describeItem(item, context)
   return (
     <li className={styles.item} aria-label={text.sentence} data-tone={text.tone}>
-      <ItemArt art={itemArt(item, cards, categories)} />
+      <ItemArt art={itemArt(item, cards, categories, banks)} />
       <div className={styles.main}>
         <span className={styles.titleLine}>
           <span className={styles.title}>{text.title}</span>

@@ -13,6 +13,8 @@ import { Art } from './Art'
 import { Drawer } from './Drawer'
 import { SHOW_ALL, type SidebarFit } from './sidebarFit'
 import styles from './SidebarBlocks.module.css'
+import { useAvailableBanks } from '../features/banks/useBanks'
+import { accountArt } from '../features/banks/bankArt'
 
 // Blocos do menu aberto (referência 1: painel denso, com listas e contadores). Os dados são os
 // mesmos do resto do app (contas, cartões e painel do mês), então se atualizam depois de cada gravação.
@@ -51,6 +53,7 @@ export function useSidebarCounts(): { accounts: number; cards: number; monthShow
  * cabeçalho do grupo leva "ver todas (N)" para a tela delas.
  */
 export function AccountsBlock({ fit = SHOW_ALL }: { fit?: SidebarFit }) {
+  const banks = useAvailableBanks()
   const today = useToday()
   const { data: accounts } = useAccounts()
   const { data: cards } = useCards()
@@ -98,7 +101,7 @@ export function AccountsBlock({ fit = SHOW_ALL }: { fit?: SidebarFit }) {
                   aria-label={`${account.name}, ${formatBRL(account.balanceCents)}. Ver lançamentos`}
                   onClick={() => openLancamentosWith({ month: today, filters: { accountId: account.id } })}
                 >
-                  <Art name={info.art} size={24} fallbackIcon={info.icon} label="" className={styles.art} />
+                  <Art name={accountArt(account, banks)} size={24} fallbackIcon={info.icon} label="" className={styles.art} />
                   <span className={styles.name}>{account.name}</span>
                   <span className={styles.balance} data-negative={account.balanceCents < 0 || undefined}>
                     {formatBRL(account.balanceCents)}
@@ -138,7 +141,7 @@ export function AccountsBlock({ fit = SHOW_ALL }: { fit?: SidebarFit }) {
                     aria-label={`${card.name}, cartão, devido hoje ${formatBRL(owed)}. Ver cartão`}
                     onClick={() => openCard(card.id)}
                   >
-                    <Art name={cardArt(card.artKey)} size={24} fallbackIcon={CreditCard} label="" className={styles.art} />
+                    <Art name={cardArt(card.artKey, banks)} size={24} fallbackIcon={CreditCard} label="" className={styles.art} />
                     <span className={styles.name}>{card.name}</span>
                     <span className={styles.balance} data-negative={owed > 0 || undefined}>
                       {formatBRL(-owed)}

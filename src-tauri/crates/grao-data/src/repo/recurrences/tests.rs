@@ -32,6 +32,7 @@ fn setup(db: Db) -> Env {
             name: name.into(),
             type_,
             initial_balance_cents: 0.0,
+            bank: None,
         };
         create_account(&db, &i).unwrap().id
     };

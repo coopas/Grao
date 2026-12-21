@@ -8,6 +8,7 @@ import { Picker } from '../../ui/Picker'
 import { DateField } from '../transaction-form/DateField'
 import { accountOptions } from '../transaction-form/options'
 import styles from './MarkPaid.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 export interface Payment {
   date: ISODate
@@ -49,7 +50,11 @@ export function MarkPaid({ tx, accounts, busy = false, onConfirm, onCancel }: Ma
   const [dateError, setDateError] = useState(false)
 
   // Ativas, mais a arquivada que o lançamento já usa. Numa transferência, a origem não pode ser o destino.
-  const options = useMemo(() => accountOptions(accounts, [tx.accountId]).filter((o) => o.value !== tx.destAccountId), [accounts, tx])
+  const banks = useAvailableBanks()
+  const options = useMemo(
+    () => accountOptions(accounts, [tx.accountId], banks).filter((o) => o.value !== tx.destAccountId),
+    [accounts, tx, banks]
+  )
 
   function submit(event: FormEvent): void {
     event.preventDefault()

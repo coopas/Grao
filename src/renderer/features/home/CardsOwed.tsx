@@ -10,6 +10,7 @@ import { cardBalanceNotes, cardsOwedToday, owedToday, payableDue } from '../card
 import { invoiceTitle } from '../invoice/invoiceText'
 import { HomeBlock, MoreLink, type BlockState } from './HomeBlock'
 import styles from './Home.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 /** Quantos cartões o Início mostra; o resto fica em "Ver todos (N)". */
 const SHOWN_MAX = 3
@@ -50,6 +51,7 @@ export function CardsOwed({ cards, state, className }: { cards: CardSummary[]; s
 }
 
 function CardRow({ card }: { card: CardSummary }) {
+  const banks = useAvailableBanks()
   const today = useToday()
   const owed = owedToday(card)
   const due = payableDue(card)
@@ -69,7 +71,7 @@ function CardRow({ card }: { card: CardSummary }) {
       <button type="button" className={styles.cardRow} onClick={() => openCard(card.id)}>
         {/* A arte acompanha todas as linhas do cartão (nome, fatura, limite e o pago a mais, quando há). */}
         <span className={styles.cardArt} style={{ gridRow: `1 / span ${lines}` }}>
-          <Art name={cardArt(card.artKey)} size={36} fallbackIcon={CreditCard} label="" />
+          <Art name={cardArt(card.artKey, banks)} size={36} fallbackIcon={CreditCard} label="" />
         </span>
         <span className={`${styles.rowTitle} ${styles.cardName}`}>{card.name}</span>
         <span className={styles.cardOwed} data-zero={owed === 0 || undefined}>

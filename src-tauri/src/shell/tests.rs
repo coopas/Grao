@@ -276,6 +276,7 @@ fn canais_da_ponte_sao_os_do_backend() {
     let mut backend: Vec<&str> = DATA_CHANNELS
         .iter()
         .chain(BACKUP_CHANNELS.iter())
+        .chain(grao_data::banks::BANK_CHANNELS.iter())
         .copied()
         .chain(SHELL_CHANNELS)
         .collect();
@@ -283,7 +284,10 @@ fn canais_da_ponte_sao_os_do_backend() {
     backend.sort_unstable();
     assert_eq!(
         bridge.len(),
-        DATA_CHANNELS.len() + BACKUP_CHANNELS.len() + SHELL_CHANNELS.len()
+        DATA_CHANNELS.len()
+            + BACKUP_CHANNELS.len()
+            + grao_data::banks::BANK_CHANNELS.len()
+            + SHELL_CHANNELS.len()
     );
     assert_eq!(bridge, backend);
 }

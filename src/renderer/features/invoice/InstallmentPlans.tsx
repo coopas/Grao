@@ -12,6 +12,7 @@ import { Card } from '../../ui/Card'
 import { cardArt } from '../card-form/cardArt'
 import { ProgressBar } from '../planning/BudgetRows'
 import styles from './InstallmentPlans.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 const MONTH_YEAR = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
 /** "julho de 2027" (o mês do vencimento da última parcela). */
@@ -33,6 +34,7 @@ export function releaseText(plans: InstallmentPlan[]): string | null {
  * hoje, o valor, o que falta e o mês da última —, o total ainda a pagar e quanto se libera quando a próxima terminar.
  */
 export function InstallmentPlans({ cardId }: { cardId?: number }) {
+  const banks = useAvailableBanks()
   const query = useQuery({ queryKey: ['cards', 'installments'], queryFn: () => grao.cards.installments() })
   const { data: cards } = useCards()
   const { data: people } = usePeople()
@@ -57,7 +59,7 @@ export function InstallmentPlans({ cardId }: { cardId?: number }) {
           const person = personOf(p.personId)
           return (
             <li key={p.group} className={styles.row}>
-              <Art name={cardArt(card?.artKey ?? null)} size={28} fallbackIcon={CreditCard} label="" />
+              <Art name={cardArt(card?.artKey ?? null, banks)} size={28} fallbackIcon={CreditCard} label="" />
               <div className={styles.body}>
                 <div className={styles.line}>
                   <span className={styles.name}>{p.description || 'Compra parcelada'}</span>

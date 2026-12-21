@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, Search, type LucideIcon } from 'lucide-react'
-import type { ArtKey } from '@shared/art-manifest'
+import type { ArtName } from '@shared/art-manifest'
 import { Art } from './Art'
 import styles from './Picker.module.css'
 
@@ -8,7 +8,7 @@ export interface PickerOption<V extends string | number = string | number> {
   value: V
   label: string
   /** Arte mostrada à esquerda; sem arte, o ícone em círculo pastel do substituto. */
-  art?: ArtKey
+  art?: ArtName
   icon?: LucideIcon
   /** 1 = subcategoria, recuada sob a mãe. */
   depth?: 0 | 1
@@ -16,6 +16,8 @@ export interface PickerOption<V extends string | number = string | number> {
   hint?: string
   /** Opções com grupo entram sob um título (ex.: "Arquivadas"), no fim da lista. */
   group?: string
+  /** Outros nomes que a busca também acha (ex.: os apelidos de um banco). */
+  keywords?: string[]
 }
 
 interface PickerProps<V extends string | number> {
@@ -72,7 +74,7 @@ export function Picker<V extends string | number>({
   const shown = useMemo(() => {
     const q = fold(query.trim())
     if (!q) return options
-    return options.filter((o) => fold(o.label).includes(q))
+    return options.filter((o) => fold(o.label).includes(q) || (o.keywords ?? []).some((k) => fold(k).includes(q)))
   }, [options, query])
 
   function openList(initialQuery = ''): void {

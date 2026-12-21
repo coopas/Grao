@@ -30,6 +30,7 @@ import { go } from '../nav'
 import { markedPaidText, markPaidLabel } from '../features/transaction-list/paidWords'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Lancamentos.module.css'
+import { useAvailableBanks } from '../features/banks/useBanks'
 
 const SEARCH_DELAY_MS = 250
 const ARCHIVED_GROUP = 'Arquivadas'
@@ -342,17 +343,18 @@ export function Lancamentos() {
   // Opções dos filtros
   // Arquivadas também filtram (lançamentos antigos), num grupo à parte no fim.
   // "Onde": contas e cartões, cada um no seu grupo (sem cartões, só as contas, sem título).
+  const banks = useAvailableBanks()
   const whereChoices = useMemo<PickerOption<string>[]>(() => {
-    const all = accountOptions(accounts ?? [], (accounts ?? []).map((a) => a.id)).map((o) => ({ ...o, value: `conta:${o.value}` }))
+    const all = accountOptions(accounts ?? [], (accounts ?? []).map((a) => a.id), banks).map((o) => ({ ...o, value: `conta:${o.value}` }))
     const allCards = cards ?? []
     const accountGroup = allCards.length > 0 ? ACCOUNTS_GROUP : undefined
     return [
       ...all.filter((o) => !o.hint).map((o) => ({ ...o, group: accountGroup })),
-      ...allCards.filter((c) => !c.archived).map((c) => ({ ...cardOption(c), group: CARDS_GROUP })),
+      ...allCards.filter((c) => !c.archived).map((c) => ({ ...cardOption(c, undefined, banks), group: CARDS_GROUP })),
       ...all.filter((o) => o.hint).map((o) => ({ ...o, hint: undefined, group: ARCHIVED_GROUP })),
-      ...allCards.filter((c) => c.archived).map((c) => ({ ...cardOption(c), group: ARCHIVED_GROUP }))
+      ...allCards.filter((c) => c.archived).map((c) => ({ ...cardOption(c, undefined, banks), group: ARCHIVED_GROUP }))
     ]
-  }, [accounts, cards])
+  }, [accounts, cards, banks])
   const categoryChoices = useMemo(() => {
     const all = categories ?? []
     return [

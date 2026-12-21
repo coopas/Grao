@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { ART, type ArtKey } from '@shared/art-manifest'
+import { ART, type ArtKey, type ArtName } from '@shared/art-manifest'
+import { findBank } from '@shared/banks'
+import { useBankLogo } from '../features/banks/useBanks'
 import styles from './Art.module.css'
 
 const PASTELS = 6
@@ -17,7 +19,7 @@ export function artUrl(name: ArtKey): string {
 }
 
 interface ArtProps {
-  name: ArtKey
+  name: ArtName
   size: number
   fallbackIcon: LucideIcon
   label: string
@@ -30,8 +32,25 @@ interface ArtProps {
  * neutro com a inicial.
  */
 export function Art({ name, size, fallbackIcon: Icon, label, className }: ArtProps) {
-  const [failedName, setFailedName] = useState<ArtKey | null>(null)
+  const [failedName, setFailedName] = useState<ArtName | null>(null)
   const box = { width: size, height: size }
+  // O logo de um banco: baixado pelo dono, chega como `data:` URL. Sem ele (carregando, não baixado, fora da lista),
+  // o substituto de sempre.
+  const bank = name.startsWith('bancos/') ? findBank(name.slice('bancos/'.length)) : undefined
+  const logo = useBankLogo(bank?.id ?? null)
+
+  if (name.startsWith('bancos/')) {
+    if (!logo) return <Fallback name={name} size={size} icon={Icon} label={label} className={className} />
+    return (
+      <span
+        data-bank-tile={bank?.dark ? 'dark' : 'light'}
+        className={[styles.bankTile, bank?.dark ? styles.bankTileDark : null, className].filter(Boolean).join(' ')}
+        style={{ ...box, padding: Math.round(size * 0.12) }}
+      >
+        <img src={logo} alt={label} draggable={false} className={styles.bankLogo} />
+      </span>
+    )
+  }
 
   if (failedName === name && name.startsWith('nino/')) {
     // O Nino ausente vira um círculo neutro com a inicial (assets/art/LEIAME.md).
@@ -47,22 +66,11 @@ export function Art({ name, size, fallbackIcon: Icon, label, className }: ArtPro
     )
   }
 
-  if (failedName === name) {
-    return (
-      <span
-        role="figure"
-        aria-label={label}
-        className={[styles.fallback, className].filter(Boolean).join(' ')}
-        style={{ ...box, background: pastelFor(name) }}
-      >
-        <Icon size={Math.max(12, Math.round(size * 0.46))} strokeWidth={size >= 96 ? 1.25 : 1.6} aria-hidden />
-      </span>
-    )
-  }
+  if (failedName === name) return <Fallback name={name} size={size} icon={Icon} label={label} className={className} />
 
   return (
     <img
-      src={artUrl(name)}
+      src={artUrl(name as ArtKey)}
       alt={label}
       width={size}
       height={size}
@@ -71,5 +79,19 @@ export function Art({ name, size, fallbackIcon: Icon, label, className }: ArtPro
       style={box}
       onError={() => setFailedName(name)}
     />
+  )
+}
+
+/** O círculo pastel com o ícone de linha, no mesmo tamanho da arte. */
+function Fallback({ name, size, icon: Icon, label, className }: { name: string; size: number; icon: LucideIcon; label: string; className?: string }) {
+  return (
+    <span
+      role="figure"
+      aria-label={label}
+      className={[styles.fallback, className].filter(Boolean).join(' ')}
+      style={{ width: size, height: size, background: pastelFor(name) }}
+    >
+      <Icon size={Math.max(12, Math.round(size * 0.46))} strokeWidth={size >= 96 ? 1.25 : 1.6} aria-hidden />
+    </span>
   )
 }

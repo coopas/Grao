@@ -114,6 +114,12 @@ export function buildApi(call: Call, events: Events): GraoApi {
       setEnabled: (enabled) => call('lan.setEnabled', enabled),
       rotateToken: () => call('lan.rotateToken')
     },
+    banks: {
+      available: () => call('banks.available'),
+      logo: (id) => call('banks.logo', id),
+      download: () => call('banks.download'),
+      remove: () => call('banks.remove')
+    },
     log: { report: (text) => call('log.report', text) },
     window: { titleBar: (state, theme) => call('window.titleBar', state, theme) },
     recovery: {

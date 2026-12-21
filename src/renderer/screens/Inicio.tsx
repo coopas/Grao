@@ -33,6 +33,7 @@ import { useReducedMotion } from '../ui/motion'
 import { useToday } from '../today'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Inicio.module.css'
+import { useAvailableBanks } from '../features/banks/useBanks'
 
 const PERIODS: { value: PeriodKind; label: string }[] = [
   { value: 'dia', label: 'Dia' },
@@ -82,13 +83,14 @@ interface RowProps {
 }
 
 function TxRow({ tx, meta, accounts, cards, categories }: RowProps) {
+  const banks = useAvailableBanks()
   const category = tx.categoryId == null ? undefined : categories.find((c) => c.id === tx.categoryId)
   const isTransfer = tx.kind === 'transferencia'
   const title = tx.description || (isTransfer ? 'Transferência' : (category?.name ?? 'Lançamento'))
   // Cartão: a arte pequena e o nome, onde estaria a conta.
   const cardName = (id: number) => (
     <span className={styles.where}>
-      <Art name={cardArt(cards.get(id)?.artKey ?? null)} size={16} fallbackIcon={CreditCard} label="" />
+      <Art name={cardArt(cards.get(id)?.artKey ?? null, banks)} size={16} fallbackIcon={CreditCard} label="" />
       {cards.get(id)?.name ?? 'Cartão'}
     </span>
   )

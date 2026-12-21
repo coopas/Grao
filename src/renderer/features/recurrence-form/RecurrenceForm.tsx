@@ -33,6 +33,7 @@ import { nthCharge, TERM_TIMES_MAX, termDates, termPreview, termTotal } from './
 import { TermField, type TermKind } from './TermField'
 import { useTakenAhead } from './useTerms'
 import styles from './RecurrenceForm.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 /** O que o formulário faz: cria; edita nome, categoria e o lançar sozinho; ou muda o dia (ou onde cobra). */
 export type RecurrenceFormMode =
@@ -298,18 +299,19 @@ export function RecurrenceForm({ mode, onClose }: Props) {
   const invoiceFor = useInvoiceChoices(invoiceCard, catchUpDate ?? today)
   const { data: invoiceViews } = useInvoices(invoiceCard)
 
+  const banks = useAvailableBanks()
   const whereChoices = useMemo(
     () =>
       whereOptions(accounts ?? [], kind === 'receita' ? [] : (cards ?? []), kind, {
         accountId: stored?.accountId ?? null,
         cardId: stored?.cardId ?? null
-      }),
-    [accounts, cards, kind, stored]
+      }, banks),
+    [accounts, cards, kind, stored, banks]
   )
   // Para a conta: contas ativas (a guardada fica, mesmo arquivada), menos a de origem.
   const destChoices = useMemo(
-    () => accountOptions(accounts ?? [], [stored?.destAccountId]).filter((o) => o.value !== parsed?.accountId),
-    [accounts, stored, parsed?.accountId]
+    () => accountOptions(accounts ?? [], [stored?.destAccountId], banks).filter((o) => o.value !== parsed?.accountId),
+    [accounts, stored, parsed?.accountId, banks]
   )
   const categoryChoices = useMemo(
     () => (kind === 'transferencia' ? [] : categoryOptions(categories ?? [], kind, stored?.categoryId)),

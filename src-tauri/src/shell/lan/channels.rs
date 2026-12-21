@@ -1,14 +1,16 @@
 //! O que o celular pode chamar e o que conta como gravação.
 //!
-//! Pela rede só passam os canais de dados (`grao_data::ipc::handlers::DATA_CHANNELS`). Backup, recuperação e os
+//! Pela rede só passam os canais de dados (`grao_data::ipc::handlers::DATA_CHANNELS`) e a leitura dos logos dos bancos
+//! (`grao_data::banks::BANK_CHANNELS`; baixar e apagar são da casca, só do PC). Backup, recuperação e os
 //! canais da casca ficam de fora: abrem diálogos e janelas no PC, trocam o arquivo de dados inteiro ou mexem na
 //! janela.
 
+use grao_data::banks::BANK_CHANNELS;
 use grao_data::ipc::handlers::DATA_CHANNELS;
 
 /// Os canais que só leem. Qualquer outro canal que rodou pode ter mudado os dados: depois dele, o servidor confere
 /// os digests.
-pub const READ_ONLY: [&str; 26] = [
+pub const READ_ONLY: [&str; 28] = [
     "grao:accounts.list",
     "grao:categories.list",
     "grao:categories.usage",
@@ -35,11 +37,13 @@ pub const READ_ONLY: [&str; 26] = [
     "grao:planning.months",
     "grao:cards.installments",
     "grao:repair.check",
+    "grao:banks.available",
+    "grao:banks.logo",
 ];
 
 /// O celular pode chamar este canal.
 pub fn remote_allowed(channel: &str) -> bool {
-    DATA_CHANNELS.contains(&channel)
+    DATA_CHANNELS.contains(&channel) || BANK_CHANNELS.contains(&channel)
 }
 
 /// O canal só lê (não precisa conferir os digests depois).

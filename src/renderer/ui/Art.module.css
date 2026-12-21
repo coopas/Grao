@@ -20,3 +20,28 @@
   color: var(--pastel-ink);
   box-shadow: var(--inset-art);
 }
+
+/* O logo de um banco: fundo claro arredondado (também no tema escuro, onde os logos escuros sumiriam), do mesmo
+   tamanho da arte. Os logos só brancos vão num fundo escuro. */
+.bankTile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 28%;
+  background: #fff;
+  box-shadow: var(--inset-art);
+  overflow: hidden;
+}
+
+.bankTileDark {
+  background: #1f2430;
+}
+
+.bankLogo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

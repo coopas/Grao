@@ -16,7 +16,7 @@ import { Configuracoes } from '../../../src/renderer/screens/Configuracoes'
 import { MotionPrefsProvider } from '../../../src/renderer/ui/motion'
 import { ToastProvider } from '../../../src/renderer/ui/Toast'
 
-test('no celular, as configurações não têm Backup nem Celular', () => {
+test('no celular, as configurações não têm Backup, Bancos nem Celular', () => {
   render(
     <QueryClientProvider client={queryClient}>
       <MotionPrefsProvider>
@@ -30,4 +30,5 @@ test('no celular, as configurações não têm Backup nem Celular', () => {
   expect(tabs).toHaveTextContent('Preferências')
   expect(screen.queryByRole('radio', { name: 'Backup' })).not.toBeInTheDocument()
   expect(screen.queryByRole('radio', { name: 'Celular' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: 'Bancos' })).not.toBeInTheDocument()
 })

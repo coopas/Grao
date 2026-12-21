@@ -70,6 +70,7 @@ pub const COLUMN_SPEC: &[(&str, &[(&str, ColumnType)])] = &[
             ("type", OneOf(ACCOUNT_TYPES)),
             ("initial_balance_cents", CentsSigned),
             ("archived", Bool),
+            ("bank", TextOpt),
         ],
     ),
     (

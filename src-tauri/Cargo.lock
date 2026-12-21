@@ -1470,6 +1470,8 @@ dependencies = [
  "getrandom 0.3.4",
  "grao-data",
  "qrcode",
+ "reqwest",
+ "rustls",
  "serde_json",
  "sha2 0.10.9",
  "tauri",

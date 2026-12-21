@@ -25,6 +25,8 @@ import { RollingNumber } from '../ui/RollingNumber'
 import { useToast } from '../ui/Toast'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Metas.module.css'
+import { accountArt } from '../features/banks/bankArt'
+import { useAvailableBanks } from '../features/banks/useBanks'
 
 /** As ilustrações das metas, na ordem da escolha. */
 export const GOAL_ARTS: { key: ArtKey; label: string }[] = [
@@ -50,6 +52,7 @@ const MONTH_YEAR = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'nume
 function GoalForm({ accounts, account, plan, onDone, onCancel }: {
   accounts: Row[]; account: Row | null; plan: AccountPlan | undefined; onDone(): void; onCancel(): void
 }) {
+  const banks = useAvailableBanks()
   const id = useId()
   const toast = useToast()
   const today = useToday()
@@ -60,7 +63,7 @@ function GoalForm({ accounts, account, plan, onDone, onCancel }: {
   const [rate, setRate] = useState(plan?.yieldBp ? formatPercentBp(plan.yieldBp).replace('%', '') : '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
-  const options: PickerOption<number>[] = accounts.map((a) => ({ value: a.id, label: a.name, art: ACCOUNT_TYPE_INFO[a.type].art }))
+  const options: PickerOption<number>[] = accounts.map((a) => ({ value: a.id, label: a.name, art: accountArt(a, banks) }))
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()

@@ -18,6 +18,8 @@ import { dayMonth } from '../../dateWords'
 import { invoiceName, invoiceRole, payableInvoices } from './invoiceText'
 import { paymentWords } from './statement'
 import styles from './PayInvoice.module.css'
+import { accountArt } from '../banks/bankArt'
+import { useAvailableBanks } from '../banks/useBanks'
 
 type Field = 'conta' | 'valor' | 'data'
 
@@ -38,6 +40,7 @@ interface PayInvoiceProps {
  * (até hoje). Antes de confirmar, uma linha diz o que sai de onde e quando. Enter confirma.
  */
 export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone, onCancel }: PayInvoiceProps) {
+  const banks = useAvailableBanks()
   const id = useId()
   const today = useToday()
   const toast = useToast()
@@ -68,11 +71,11 @@ export function PayInvoice({ card, invoices, invoiceId, onInvoiceChange, onDone,
       active.map((a) => ({
         value: a.id,
         label: a.name,
-        art: ACCOUNT_TYPE_INFO[a.type].art,
+        art: accountArt(a, banks),
         icon: ACCOUNT_TYPE_INFO[a.type].icon,
         hint: formatBRL(a.balanceCents)
       })),
-    [active]
+    [active, banks]
   )
 
   if (!invoice) return null

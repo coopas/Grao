@@ -2,6 +2,7 @@
 
 use super::errors::{AppError, Res};
 use super::JsValue;
+use crate::banks::is_bank_id;
 use crate::db::connection::Db;
 use crate::shared::text::js_trim;
 use crate::shared::types::{Account, AccountType};
@@ -15,6 +16,8 @@ pub struct AccountInput {
     pub name: String,
     pub type_: AccountType,
     pub initial_balance_cents: f64,
+    /// O banco (`bank-list.json`); `None` = sem banco.
+    pub bank: Option<String>,
 }
 
 /// `Partial<Omit<Account, 'id'>>`: `None` = não mexer.
@@ -24,6 +27,8 @@ pub struct AccountPatch {
     pub type_: Option<AccountType>,
     pub initial_balance_cents: Option<f64>,
     pub archived: Option<bool>,
+    /// `Some(None)` limpa o banco; `None` não mexe.
+    pub bank: Option<Option<String>>,
 }
 
 /// `ACCOUNT_TYPES` de `src/shared/validate.ts`, com o texto gravado de cada um.
@@ -54,9 +59,10 @@ struct AccountRow {
     type_: JsValue,
     initial_balance_cents: JsValue,
     archived: JsValue,
+    bank: Option<String>,
 }
 
-const COLUMNS: &str = "id, name, type, initial_balance_cents, archived";
+const COLUMNS: &str = "id, name, type, initial_balance_cents, archived, bank";
 
 fn read_row(r: &Row) -> rusqlite::Result<AccountRow> {
     Ok(AccountRow {
@@ -65,6 +71,8 @@ fn read_row(r: &Row) -> rusqlite::Result<AccountRow> {
         type_: JsValue::at(r, 2)?,
         initial_balance_cents: JsValue::at(r, 3)?,
         archived: JsValue::at(r, 4)?,
+        // Texto ou nulo (a coluna é TEXT sem CHECK): outro tipo vale como sem banco.
+        bank: JsValue::at(r, 5)?.text().map(str::to_string),
     })
 }
 
@@ -86,6 +94,7 @@ fn to_account(r: AccountRow) -> Res<Account> {
             .to_int(&format!("{what}: saldo inicial"))?,
         archived: r.archived.is_one(),
         name: r.name.into_text(&format!("{what}: nome"))?,
+        bank: r.bank,
     })
 }
 
@@ -113,6 +122,7 @@ pub(crate) fn accounts_for_validation(db: &Db) -> Res<Vec<Account>> {
             kind: row_type(&r).unwrap_or(AccountType::Corrente),
             initial_balance_cents: r.initial_balance_cents.to_int("").unwrap_or(0),
             archived: r.archived.is_one(),
+            bank: r.bank,
         })
     })
     .collect()
@@ -134,23 +144,27 @@ fn get_account(db: &Db, id: i64) -> Res<Account> {
 }
 
 pub fn create_account(db: &Db, i: &AccountInput) -> Res<Account> {
-    let errors = validate_account(&i.name, i.initial_balance_cents);
+    let mut errors = validate_account(&i.name, i.initial_balance_cents);
+    if i.bank.as_deref().is_some_and(|b| !is_bank_id(b)) {
+        errors.push("banco");
+    }
     if !errors.is_empty() {
         return Err(AppError::validation(&errors));
     }
     // O saldo já é inteiro (validado): o REAL que o `node:sqlite` passaria vira o mesmo INTEGER na coluna.
     let r = db.run(
-        "INSERT INTO accounts (name, type, initial_balance_cents) VALUES (?, ?, ?)",
+        "INSERT INTO accounts (name, type, initial_balance_cents, bank) VALUES (?, ?, ?, ?)",
         params![
             js_trim(&i.name),
             type_text(i.type_),
-            i.initial_balance_cents as i64
+            i.initial_balance_cents as i64,
+            i.bank
         ],
     )?;
     get_account(db, r.last_insert_rowid)
 }
 
-/// Só `name`, `type`, `initialBalanceCents` e `archived`. Valida a conta inteira como fica (inclusive o tipo e o
+/// Só `name`, `type`, `initialBalanceCents`, `archived` e `bank`. Valida a conta inteira como fica (inclusive o tipo e o
 /// saldo gravados: uma linha fora das regras é recusada com `tipo`/`saldo`, como no TS).
 pub fn update_account(db: &Db, id: i64, p: &AccountPatch) -> Res<Account> {
     let current = get_row(db, id)?;
@@ -167,23 +181,36 @@ pub fn update_account(db: &Db, id: i64, p: &AccountPatch) -> Res<Account> {
         .initial_balance_cents
         .unwrap_or_else(|| current.initial_balance_cents.number());
     let archived = p.archived.unwrap_or_else(|| current.archived.is_one());
+    // Só o banco que veio no pedido é conferido: um gravado que saiu da lista não trava a edição do resto.
+    let bank = match &p.bank {
+        Some(b) => b.clone(),
+        None => current.bank.clone(),
+    };
+    let bad_bank = matches!(&p.bank, Some(Some(b)) if !is_bank_id(b));
     // `validateAccount`: nome, tipo, saldo (o `validate_account` do Rust não tem o tipo: o enum já barra).
     let mut errors = validate_account(&name, balance);
     let Some(type_) = type_ else {
         let at = usize::from(errors.first() == Some(&"nome"));
         errors.insert(at, "tipo");
+        if bad_bank {
+            errors.push("banco");
+        }
         return Err(AppError::validation(&errors));
     };
+    if bad_bank {
+        errors.push("banco");
+    }
     if !errors.is_empty() {
         return Err(AppError::validation(&errors));
     }
     db.run(
-        "UPDATE accounts SET name = ?, type = ?, initial_balance_cents = ?, archived = ? WHERE id = ?",
+        "UPDATE accounts SET name = ?, type = ?, initial_balance_cents = ?, archived = ?, bank = ? WHERE id = ?",
         params![
             js_trim(&name),
             type_text(type_),
             balance as i64,
             i64::from(archived),
+            bank,
             id
         ],
     )?;

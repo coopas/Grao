@@ -363,3 +363,19 @@ comprometido, alocações, crédito e o patrimônio do painel): `transcripts/car
 `transcripts/faturas-pagamentos-estornos.json` (33–36, 40–44, 47–49, 148–153),
 `transcripts/painel-calendario-agenda.json` (123, 125, 129, 131, 134, 137, 138) e `transcripts/rico-v2.json` (85). Os
 valores novos são os que o Rust dá com a regra nova.
+
+## Depois da migração 5 (0.8.0)
+
+A migração 5 acrescenta a coluna `accounts.bank` (o banco da conta, um id de `src/shared/bank-list.json`), numa tabela
+da v2. Nenhuma fixture foi editada:
+
+- **Respostas:** `Account.bank` só aparece quando tem valor (como `personId` na migração 3), e nenhum roteiro grava
+  banco.
+- **Retratos:** `as_v2` (`tests/comum/replay.rs`) tira a coluna `bank` de `accounts` quando ela é `null` em todas as
+  linhas, além das tabelas da v3 vazias.
+- **Esquema:** o texto de `accounts` no `sqlite_master` ganha `, bank TEXT` no fim (o `ALTER TABLE … ADD COLUMN`); o
+  retrato de hoje é `tests/banco/esquema-v5.txt`.
+- **Sondas:** os arquivos-base das sondas por arquivo são da v2 e não têm a coluna; a sonda de `accounts.bank` fica em
+  `LATER_PROBES` (`tests/conformidade/files.rs`), conferida direto no tipo declarado.
+- **Arquivo sem `accounts`:** a migração 5 não faz nada quando a tabela não existe, para um arquivo só com tabelas
+  estranhas continuar recusado com `nao-e-grao` (e não `migracao`), como em `rec/4446e6f335c1.grao`.

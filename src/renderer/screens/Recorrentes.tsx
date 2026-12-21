@@ -27,6 +27,7 @@ import { reducedFade, useReducedMotion } from '../ui/motion'
 import { RollingNumber } from '../ui/RollingNumber'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Recorrentes.module.css'
+import { useAvailableBanks } from '../features/banks/useBanks'
 
 /** A gaveta: o detalhe de uma conta fixa, ou o formulário (nova, editar, mudar o dia). */
 type DrawerState =
@@ -277,7 +278,8 @@ function BillSection({ title, bills, empty, ...ctx }: RowContext & { title: stri
 
 function BillRow({ bill, overdue, accounts, cards, categories, today, onOpen }: RowContext & { bill: RecurrenceSummary }) {
   const late = overdue.get(bill.id)
-  const where = whereInfo(bill, accounts, cards)
+  const banks = useAvailableBanks()
+  const where = whereInfo(bill, accounts, cards, banks)
   const art = billArt(bill, categories)
   const blocked = bill.state === 'pausada' && !bill.attention && bill.pausedReason !== null
 

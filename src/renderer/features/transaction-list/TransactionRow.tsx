@@ -9,6 +9,7 @@ import { termWords, type TermLookup } from '../recurrence-form/term'
 import { amountText } from './amount'
 import { markPaidLabel, markPaidShort } from './paidWords'
 import styles from './TransactionRow.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 export interface RowActions {
   edit(tx: Transaction): void
@@ -44,10 +45,11 @@ interface TransactionRowProps {
 
 /** Nome do cartão com a arte dele, pequena, onde estaria o nome da conta. */
 function CardName({ card, prefix }: { card: Card | undefined; prefix?: string }) {
+  const banks = useAvailableBanks()
   return (
     <span className={styles.where}>
       {prefix && <span className={styles.whereText}>{prefix}</span>}
-      <Art name={cardArt(card?.artKey ?? null)} size={16} fallbackIcon={CreditCard} label="" />
+      <Art name={cardArt(card?.artKey ?? null, banks)} size={16} fallbackIcon={CreditCard} label="" />
       <span className={styles.whereText}>{card?.name ?? 'Cartão'}</span>
     </span>
   )

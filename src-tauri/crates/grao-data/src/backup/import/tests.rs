@@ -651,6 +651,38 @@ fn backup_da_v2_importa_com_as_tabelas_novas_vazias() {
     }
 }
 
+/// Um backup da v4 (sem `accounts.bank`) importa na v5: as contas voltam sem banco, e a coluna nova grava depois.
+#[test]
+fn backup_da_v4_importa_com_as_contas_sem_banco() {
+    let s = Scratch::new("v4-sem-banco");
+    let old = s.join("v4.db");
+    {
+        let db = Db::open(&old).unwrap();
+        crate::db::migrate::migrate(&db, &crate::db::migrate::migrations()[..4]).unwrap();
+        db.exec("INSERT INTO accounts (name, type, initial_balance_cents) VALUES ('Conta', 'corrente', 100)")
+            .unwrap();
+        db.close().unwrap();
+    }
+    let file = s.join("v4.grao");
+    let db = Db::open(&old).unwrap();
+    export_backup(&db, &file, &at(NOW)).unwrap();
+    db.close().unwrap();
+    let live = s.join("grao.db");
+    seed(&live);
+    import_backup(&live, &file, &s.join("backups"), &at(NOW)).unwrap();
+    let db = Db::open(&live).unwrap();
+    let accounts = crate::repo::accounts::list_accounts(&db).unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].bank, None);
+    let p = crate::repo::accounts::AccountPatch {
+        bank: Some(Some("nubank".into())),
+        ..Default::default()
+    };
+    let a = crate::repo::accounts::update_account(&db, accounts[0].id, &p).unwrap();
+    assert_eq!(a.bank.as_deref(), Some("nubank"));
+    db.close().unwrap();
+}
+
 #[test]
 fn backup_de_uma_versao_depois_da_3_e_recusado_sem_mudar_nada() {
     let s = Scratch::new("v4");

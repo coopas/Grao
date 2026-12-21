@@ -1,5 +1,5 @@
 import { ArrowLeftRight, CreditCard, type LucideIcon } from 'lucide-react'
-import type { ArtKey } from '@shared/art-manifest'
+import type { ArtName } from '@shared/art-manifest'
 import type { AgendaItem, CardSummary } from '@shared/api'
 import { formatBRL } from '@shared/money'
 import type { Account, Category } from '@shared/types'
@@ -18,6 +18,7 @@ import { useTerms } from '../recurrence-form/useTerms'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
 import { HomeBlock, MoreLink, type BlockState } from './HomeBlock'
 import styles from './Home.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 type Fatura = Extract<AgendaItem, { type: 'fatura' }>
 
@@ -36,6 +37,7 @@ interface Props {
  * marcar o pendente como pago (ou recebido), abrir a conta fixa prevista.
  */
 export function UpcomingBills({ agenda, state, cards, accounts, categories, className }: Props) {
+  const banks = useAvailableBanks()
   const today = useToday()
   const invoices = useCardInvoices(cards)
   const { actions, dialogs } = useDayActions({ cards, accounts, invoices, closePanel: () => {} })
@@ -58,7 +60,7 @@ export function UpcomingBills({ agenda, state, cards, accounts, categories, clas
               const text = describe(item, today, names, term)
               return (
                 <li key={text.key} className={styles.bill} aria-label={text.sentence} data-overdue={text.overdue || undefined}>
-                  <ItemArt art={itemArt(item, cards, categories)} />
+                  <ItemArt art={itemArt(item, cards, categories, banks)} />
                   <span className={styles.billMain}>
                     <span className={styles.billTitleLine}>
                       <span className={styles.rowTitle}>{text.title}</span>
@@ -178,15 +180,15 @@ export function describe(item: AgendaItem, today: string, names: Names, term?: T
   }
 }
 
-function itemArt(item: AgendaItem, cards: CardSummary[], categories: Category[]): { art?: ArtKey; icon: LucideIcon } {
-  if (item.type === 'fatura') return { art: cardArt(cards.find((c) => c.id === item.cardId)?.artKey ?? null), icon: CreditCard }
+function itemArt(item: AgendaItem, cards: CardSummary[], categories: Category[], banks: ReadonlySet<string>): { art?: ArtName; icon: LucideIcon } {
+  if (item.type === 'fatura') return { art: cardArt(cards.find((c) => c.id === item.cardId)?.artKey ?? null, banks), icon: CreditCard }
   const kind = item.type === 'lancamento' ? item.tx.kind : item.kind
   const categoryId = item.type === 'lancamento' ? item.tx.categoryId : item.categoryId
   if (kind === 'transferencia') return { icon: ArrowLeftRight }
   return { art: categoryArt(categories.find((c) => c.id === categoryId), categories), icon: CATEGORY_ICON }
 }
 
-function ItemArt({ art }: { art: { art?: ArtKey; icon: LucideIcon } }) {
+function ItemArt({ art }: { art: { art?: ArtName; icon: LucideIcon } }) {
   if (art.art) return <Art name={art.art} size={36} fallbackIcon={art.icon} label="" />
   const Icon = art.icon
   return (

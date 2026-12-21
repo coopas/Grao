@@ -2,6 +2,7 @@ import { MAX_CENTS } from './money'
 import { addDays, isTxDate, type ISODate } from './dates'
 import { INSTALLMENTS_MAX, RECURRENCE_BACKFILL_DAYS, RECURRENCE_EVERY_MAX } from './limits'
 import { ART_KEYS } from './art-manifest'
+import { BANK_IDS } from './banks'
 import type {
   Account, AccountType, Card, CardInput, Category, CategoryKind, Invoice, MonthKey, PaymentInput, Recurrence, RecurrenceInput,
   RecurrenceUnit, Transaction, TransactionInput
@@ -9,7 +10,7 @@ import type {
 
 export type TxError = 'valor' | 'data' | 'conta' | 'destino' | 'categoria' | 'descricao' | 'cartao' | 'fatura' | 'parcelas'
 export type PaymentError = 'valor' | 'data' | 'conta' | 'cartao' | 'fatura'
-export type AccountError = 'nome' | 'tipo' | 'saldo'
+export type AccountError = 'nome' | 'tipo' | 'saldo' | 'banco'
 export type CategoryError = 'nome' | 'pai'
 export type CardError = 'nome' | 'limite' | 'fechamento' | 'vencimento' | 'conta' | 'arte'
 export type RecurrenceError =
@@ -25,6 +26,11 @@ export const NAME_MAX = 60
 export const DESCRIPTION_MAX = 140
 /** Artes que um cartão pode usar: as dos tipos de conta. */
 export const CARD_ART_KEYS: readonly string[] = ART_KEYS.filter((k) => k.startsWith('contas/'))
+
+/** A arte de um cartão: uma de `CARD_ART_KEYS` ou o logo de um banco da lista (`bancos/<id>`). */
+export function isCardArt(key: string): boolean {
+  return CARD_ART_KEYS.includes(key) || (key.startsWith('bancos/') && BANK_IDS.has(key.slice('bancos/'.length)))
+}
 
 /** Erro de validação com a lista de códigos que o motivaram. */
 export class ValidationError<C extends string = string> extends Error {
@@ -174,7 +180,7 @@ export function validateCard(i: CardInput, ctx: { accounts: Account[]; stored?: 
     const a = ctx.accounts.find((x) => x.id === i.payAccountId)
     if (!a || (a.archived && i.payAccountId !== ctx.stored?.payAccountId)) errors.push('conta')
   }
-  if (i.artKey != null && !CARD_ART_KEYS.includes(i.artKey)) errors.push('arte')
+  if (i.artKey != null && !isCardArt(i.artKey)) errors.push('arte')
   return errors
 }
 

@@ -8,6 +8,7 @@
 //! que o foco da janela só acorda. Nada que segura o `Mutex` espera o fio principal: os diálogos abrem sem ele e o
 //! `reload` só agenda a recarga num fio à parte.
 
+mod banks;
 mod data_dir;
 mod dialogs;
 mod lan;
@@ -43,7 +44,7 @@ const TITLE_BAR: &str = "grao:window.titleBar";
 const LOG_REPORT: &str = "grao:log.report";
 /// Todos os canais da casca (a ponte e os testes conferem contra esta lista).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const SHELL_CHANNELS: [&str; 10] = [
+pub const SHELL_CHANNELS: [&str; 12] = [
     TITLE_BAR,
     LOG_REPORT,
     lan::STATUS,
@@ -54,6 +55,8 @@ pub const SHELL_CHANNELS: [&str; 10] = [
     update::INSTALL,
     update::SET_AUTO,
     update::OPEN_PAGE,
+    banks::DOWNLOAD,
+    banks::REMOVE,
 ];
 /// O aviso para a janela do PC de que um celular mudou os dados (a tela relê).
 const DATA_CHANGED: &str = "grao:data-changed";
@@ -85,6 +88,8 @@ struct Shell {
     watch: Arc<watch::Watch>,
     lan: Arc<lan::Lan>,
     update: Arc<update::Updater>,
+    /// A pasta de dados (os logos dos bancos ficam em `bancos/`).
+    data: PathBuf,
     dev_url: Option<String>,
     /// A janela estava minimizada no último `Resized` (para repintar o WebView quando ela volta).
     minimized: AtomicBool,
@@ -203,6 +208,7 @@ async fn grao_call(
     let api = shell.api.clone();
     let lan = shell.lan.clone();
     let updater = shell.update.clone();
+    let data = shell.data.clone();
     let dev_url = shell.dev_url.clone();
     let worker_channel = channel.clone();
     let worker = tauri::async_runtime::spawn_blocking(move || {
@@ -218,6 +224,14 @@ async fn grao_call(
             let args = serde_json::from_str::<Vec<Value>>(&args).unwrap_or_default();
             return lan
                 .serve(&worker_channel, &args)
+                .unwrap_or_else(|| unexpected(&worker_channel));
+        }
+        if banks::CHANNELS.contains(&worker_channel.as_str()) {
+            if !trusted(&caller, dev_url.as_deref()) {
+                return Err(NOT_TRUSTED.to_string());
+            }
+            let args = serde_json::from_str::<Vec<Value>>(&args).unwrap_or_default();
+            return banks::serve(&data, &worker_channel, &args)
                 .unwrap_or_else(|| unexpected(&worker_channel));
         }
         if update::CHANNELS.contains(&worker_channel.as_str()) {
@@ -333,6 +347,7 @@ fn open(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let lan_dir = data.clone();
     let update_dir = data.clone();
+    let banks_dir = data.clone();
     let api = Arc::new(Api::new(data, clock.clone(), ui));
     api.start();
     let now = clock.now();
@@ -365,6 +380,7 @@ fn open(
         watch,
         lan: lan.clone(),
         update: updater.clone(),
+        data: banks_dir,
         dev_url: dev_url.clone(),
         minimized: AtomicBool::new(false),
         closed: ExitOnce::default(),

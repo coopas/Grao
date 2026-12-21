@@ -3,7 +3,10 @@ import { ART_KEYS, type ArtKey } from '@shared/art-manifest'
 import type { Account, Card, Category, CategoryKind, Transaction, TxKind } from '@shared/types'
 import type { PickerOption } from '../../ui/Picker'
 import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
-import { cardArt } from '../card-form/cardArt'
+import { accountArt, cardArt } from '../banks/bankArt'
+
+/** Sem logos baixados (o padrão dos helpers: quem tem a lista passa `useAvailableBanks()`). */
+const NO_BANKS: ReadonlySet<string> = new Set()
 
 const ART_SET = new Set<string>(ART_KEYS)
 
@@ -47,13 +50,15 @@ export function categoryOptions(categories: Category[], kind: CategoryKind, keep
 }
 
 /** Contas ativas; uma arquivada só aparece se for a que o lançamento em edição já usa. */
-export function accountOptions(accounts: Account[], keepIds: (number | null | undefined)[] = []): PickerOption<number>[] {
+export function accountOptions(
+  accounts: Account[], keepIds: (number | null | undefined)[] = [], banks: ReadonlySet<string> = NO_BANKS
+): PickerOption<number>[] {
   return accounts
     .filter((a) => !a.archived || keepIds.includes(a.id))
     .map((a) => ({
       value: a.id,
       label: a.name,
-      art: ACCOUNT_TYPE_INFO[a.type].art,
+      art: accountArt(a, banks),
       icon: ACCOUNT_TYPE_INFO[a.type].icon,
       hint: a.archived ? 'arquivada' : undefined
     }))
@@ -127,8 +132,8 @@ export function readLastWhere(
 }
 
 /** O cartão com a arte dele (a escolhida ou a padrão) e o substituto do ícone de cartão. */
-export function cardOption(c: Card, hint?: string): PickerOption<string> {
-  return { value: `cartao:${c.id}`, label: c.name, art: cardArt(c.artKey), icon: CreditCard, hint }
+export function cardOption(c: Card, hint?: string, banks: ReadonlySet<string> = NO_BANKS): PickerOption<string> {
+  return { value: `cartao:${c.id}`, label: c.name, art: cardArt(c.artKey, banks), icon: CreditCard, hint }
 }
 
 /**
@@ -137,12 +142,13 @@ export function cardOption(c: Card, hint?: string): PickerOption<string> {
  * Sem nenhum cartão para mostrar, a lista fica como antes, só de contas e sem títulos.
  */
 export function whereOptions(
-  accounts: Account[], cards: Card[], kind: TxKind, keep: { accountId: number | null; cardId: number | null }
+  accounts: Account[], cards: Card[], kind: TxKind, keep: { accountId: number | null; cardId: number | null },
+  banks: ReadonlySet<string> = NO_BANKS
 ): PickerOption<string>[] {
   const shownCards = kind === 'transferencia' ? [] : cards.filter((c) => !c.archived || c.id === keep.cardId)
   const accountGroup = shownCards.length > 0 ? ACCOUNTS_GROUP : undefined
   return [
-    ...accountOptions(accounts, [keep.accountId]).map((o) => ({ ...o, value: `conta:${o.value}`, group: accountGroup })),
-    ...shownCards.map((c) => ({ ...cardOption(c, c.archived ? 'arquivado' : `fecha dia ${c.closingDay}`), group: CARDS_GROUP }))
+    ...accountOptions(accounts, [keep.accountId], banks).map((o) => ({ ...o, value: `conta:${o.value}`, group: accountGroup })),
+    ...shownCards.map((c) => ({ ...cardOption(c, c.archived ? 'arquivado' : `fecha dia ${c.closingDay}`, banks), group: CARDS_GROUP }))
   ]
 }

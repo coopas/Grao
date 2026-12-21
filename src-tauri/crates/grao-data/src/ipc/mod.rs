@@ -116,6 +116,9 @@ impl Api {
         if BACKUP_CHANNELS.contains(&channel) {
             return backup_handlers::call(self, channel, args);
         }
+        if crate::banks::BANK_CHANNELS.contains(&channel) {
+            return crate::banks::call(&self.data_dir, channel, args);
+        }
         Err(format!("Canal desconhecido: {channel}"))
     }
 

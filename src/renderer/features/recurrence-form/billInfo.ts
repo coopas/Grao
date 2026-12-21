@@ -1,33 +1,35 @@
 import { ArrowLeftRight, CreditCard, type LucideIcon } from 'lucide-react'
-import type { ArtKey } from '@shared/art-manifest'
+import type { ArtName } from '@shared/art-manifest'
 import type { CardSummary, RecurrenceSummary } from '@shared/api'
 import type { Account, Category } from '@shared/types'
 import { ACCOUNT_TYPE_INFO } from '../account-form/accountTypes'
-import { cardArt } from '../card-form/cardArt'
+import { accountArt, cardArt } from '../banks/bankArt'
 import { CATEGORY_ICON, categoryArt } from '../transaction-form/options'
 import { dateWords } from './recurrenceText'
 import { isTerm } from './term'
 
 /** Onde a conta fixa cobra: a conta ou o cartão, com a arte (transferência: "Nubank → Reserva"). */
 export function whereInfo(
-  r: Pick<RecurrenceSummary, 'kind' | 'accountId' | 'cardId' | 'destAccountId'>, accounts: Account[], cards: CardSummary[]
-): { name: string; art?: ArtKey; icon: LucideIcon } {
+  r: Pick<RecurrenceSummary, 'kind' | 'accountId' | 'cardId' | 'destAccountId'>, accounts: Account[], cards: CardSummary[],
+  banks: ReadonlySet<string>
+): { name: string; art?: ArtName; icon: LucideIcon } {
   if (r.cardId != null) {
     const card = cards.find((c) => c.id === r.cardId)
-    return { name: card?.name ?? 'Cartão', art: cardArt(card?.artKey ?? null), icon: CreditCard }
+    return { name: card?.name ?? 'Cartão', art: cardArt(card?.artKey ?? null, banks), icon: CreditCard }
   }
   const account = accounts.find((a) => a.id === r.accountId)
   const info = account ? ACCOUNT_TYPE_INFO[account.type] : undefined
+  const art = account ? accountArt(account, banks) : undefined
   const name = account?.name ?? 'Conta'
   if (r.kind === 'transferencia') {
     const dest = accounts.find((a) => a.id === r.destAccountId)
-    return { name: `${name} → ${dest?.name ?? 'conta'}`, art: info?.art, icon: ArrowLeftRight }
+    return { name: `${name} → ${dest?.name ?? 'conta'}`, art, icon: ArrowLeftRight }
   }
-  return { name, art: info?.art, icon: info?.icon ?? CreditCard }
+  return { name, art, icon: info?.icon ?? CreditCard }
 }
 
 /** A arte da linha: a da categoria (ou o ícone de transferência). */
-export function billArt(r: Pick<RecurrenceSummary, 'kind' | 'categoryId'>, categories: Category[]): { art?: ArtKey; icon: LucideIcon } {
+export function billArt(r: Pick<RecurrenceSummary, 'kind' | 'categoryId'>, categories: Category[]): { art?: ArtName; icon: LucideIcon } {
   if (r.kind === 'transferencia') return { icon: ArrowLeftRight }
   return { art: categoryArt(categories.find((c) => c.id === r.categoryId), categories), icon: CATEGORY_ICON }
 }

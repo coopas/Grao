@@ -13,6 +13,7 @@ import { cardArt } from '../card-form/cardArt'
 import { dayMonth } from '../../dateWords'
 import { invoiceName } from '../invoice/invoiceText'
 import styles from './TransactionForm.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 interface WhereFieldProps {
   labelId: string
@@ -185,11 +186,12 @@ export function InvoiceLine({ card, kind, date, chosen, onChoose, stored, change
 
 /** Parcela em edição: o cartão e o número da parcela, sem como trocar. */
 export function LockedCard({ card, n, children }: { card: CardSummary | undefined; n: { number: number; count: number }; children?: ReactNode }) {
+  const banks = useAvailableBanks()
   return (
     <div className={styles.field} data-field>
       <span className={styles.label}>Onde</span>
       <div className={styles.locked}>
-        <Art name={cardArt(card?.artKey ?? null)} size={28} fallbackIcon={CreditCard} label="" />
+        <Art name={cardArt(card?.artKey ?? null, banks)} size={28} fallbackIcon={CreditCard} label="" />
         <span className={styles.lockedName}>{card?.name ?? 'Cartão'}</span>
         <span className={styles.lockedCount}>
           Parcela {n.number} de {n.count}

@@ -6,6 +6,7 @@ fn input(name: &str, type_: AccountType, cents: f64) -> AccountInput {
         name: name.into(),
         type_,
         initial_balance_cents: cents,
+        bank: None,
     }
 }
 
@@ -88,7 +89,8 @@ fn nome_e_gravado_sem_espacos_nas_pontas() {
             name: "Conta".into(),
             kind: AccountType::Corrente,
             initial_balance_cents: 150_000,
-            archived: false
+            archived: false,
+            bank: None,
         }
     );
     assert_eq!(one::<String>(&db, "SELECT name FROM accounts"), "Conta");
@@ -258,5 +260,92 @@ fn nome_que_nao_e_utf8_ou_e_blob_le_como_no_ts() {
     assert_eq!(
         codes(update_account(&db, 2, &AccountPatch::default())),
         ["nome"]
+    );
+}
+
+#[test]
+fn conta_com_banco_grava_e_devolve_o_banco() {
+    let db = mem();
+    let mut i = input("Nu", AccountType::Corrente, 0.0);
+    i.bank = Some("nubank".into());
+    let a = create_account(&db, &i).unwrap();
+    assert_eq!(a.bank.as_deref(), Some("nubank"));
+    assert_eq!(serde_json::to_value(&a).unwrap()["bank"], "nubank");
+    assert_eq!(one::<String>(&db, "SELECT bank FROM accounts"), "nubank");
+    assert_eq!(list_accounts(&db).unwrap(), [a]);
+}
+
+#[test]
+fn conta_sem_banco_nao_tem_a_chave_bank() {
+    let db = mem();
+    let a = create_account(&db, &input("Carteira", AccountType::Dinheiro, 0.0)).unwrap();
+    assert_eq!(a.bank, None);
+    let v = serde_json::to_value(&a).unwrap();
+    assert!(v.get("bank").is_none(), "{v}");
+}
+
+#[test]
+fn banco_fora_da_lista_recusa_com_banco() {
+    let db = mem();
+    let mut i = input("X", AccountType::Corrente, 0.0);
+    i.bank = Some("nao-existe".into());
+    assert_eq!(codes(create_account(&db, &i)), ["banco"]);
+    let a = create_account(&db, &input("X", AccountType::Corrente, 0.0)).unwrap();
+    let p = AccountPatch {
+        bank: Some(Some("nao-existe".into())),
+        ..Default::default()
+    };
+    assert_eq!(codes(update_account(&db, a.id, &p)), ["banco"]);
+    // Junto com os outros códigos, no fim.
+    let mut i = input("", AccountType::Corrente, 0.5);
+    i.bank = Some("??".into());
+    assert_eq!(codes(create_account(&db, &i)), ["nome", "saldo", "banco"]);
+}
+
+#[test]
+fn editar_troca_limpa_ou_mantem_o_banco() {
+    let db = mem();
+    let a = create_account(&db, &input("Conta", AccountType::Corrente, 0.0)).unwrap();
+    let set = AccountPatch {
+        bank: Some(Some("inter".into())),
+        ..Default::default()
+    };
+    assert_eq!(
+        update_account(&db, a.id, &set).unwrap().bank.as_deref(),
+        Some("inter")
+    );
+    let rename = AccountPatch {
+        name: Some("Outra".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        update_account(&db, a.id, &rename).unwrap().bank.as_deref(),
+        Some("inter")
+    );
+    let clear = AccountPatch {
+        bank: Some(None),
+        ..Default::default()
+    };
+    assert_eq!(update_account(&db, a.id, &clear).unwrap().bank, None);
+}
+
+#[test]
+fn banco_gravado_que_saiu_da_lista_ainda_lista_e_nao_trava_a_edicao() {
+    let db = mem();
+    let a = create_account(&db, &input("Conta", AccountType::Corrente, 0.0)).unwrap();
+    db.run("UPDATE accounts SET bank = 'sumiu' WHERE id = ?", [a.id])
+        .unwrap();
+    assert_eq!(
+        list_accounts(&db).unwrap()[0].bank.as_deref(),
+        Some("sumiu")
+    );
+    // Editar outra coisa não exige trocar o banco gravado.
+    let p = AccountPatch {
+        name: Some("Nova".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        update_account(&db, a.id, &p).unwrap().bank.as_deref(),
+        Some("sumiu")
     );
 }

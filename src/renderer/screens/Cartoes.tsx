@@ -26,11 +26,13 @@ import { RollingNumber } from '../ui/RollingNumber'
 import { useToast } from '../ui/Toast'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Cartoes.module.css'
+import { useAvailableBanks } from '../features/banks/useBanks'
 
 /** `null` fecha a gaveta; `'new'` cria; um cartão edita. */
 type DrawerState = null | 'new' | CardSummary
 
 export function Cartoes() {
+  const banks = useAvailableBanks()
   const { data: cards, isError } = useCards()
   // Sem nenhuma conta, o primeiro passo é a conta que paga a fatura.
   const { data: accounts } = useAccounts()
@@ -157,7 +159,7 @@ export function Cartoes() {
                   >
                     {archived.map((card) => (
                       <li key={card.id} className={styles.archivedRow}>
-                        <Art name={cardArt(card.artKey)} size={40} fallbackIcon={CreditCard} label="" />
+                        <Art name={cardArt(card.artKey, banks)} size={40} fallbackIcon={CreditCard} label="" />
                         <div className={styles.archivedText}>
                           <span>{card.name}</span>
                           <small>
@@ -223,6 +225,7 @@ interface CardTileProps {
 }
 
 function CardTile({ card, onEdit, onArchive }: CardTileProps) {
+  const banks = useAvailableBanks()
   const today = useToday()
   const { owedCents, committedCents, availableCents } = card.position
   // Pago a mais: o devido fica em zero e o que passou vai para "Adiantado" e "Crédito no cartão" (da API).
@@ -247,7 +250,7 @@ function CardTile({ card, onEdit, onArchive }: CardTileProps) {
   return (
     <Card className={styles.tile}>
       <div className={styles.top}>
-        <Art name={cardArt(card.artKey)} size={narrow ? 44 : 56} fallbackIcon={CreditCard} label="" />
+        <Art name={cardArt(card.artKey, banks)} size={narrow ? 44 : 56} fallbackIcon={CreditCard} label="" />
         <div className={styles.tools}>
           <button type="button" className={styles.tool} aria-label={`Editar ${card.name}`} onClick={onEdit}>
             <Pencil size={16} strokeWidth={1.75} aria-hidden />

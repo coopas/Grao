@@ -34,6 +34,7 @@ import { TagsInput } from './TagsInput'
 import { InvoiceLine, LockedCard, useInvoiceChoices, WhereField } from './WhereField'
 import { PersonField } from './PersonField'
 import styles from './TransactionForm.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 
 const FIELD_MESSAGES: Record<TxError, string> = {
@@ -227,15 +228,19 @@ export function TransactionForm({ stored, preset, onSaved, onCancel, onDirtyChan
     if (pick) setWhere(pick)
   }, [stored, where, accounts, cards, active, activeCards, last, lastFetched, kind])
 
+  const banks = useAvailableBanks()
   const whereChoices = useMemo(
     () =>
       whereOptions(accounts ?? [], cards ?? [], kind, {
         accountId: stored?.accountId ?? null,
         cardId: stored?.cardId ?? null
-      }),
-    [accounts, cards, kind, stored]
+      }, banks),
+    [accounts, cards, kind, stored, banks]
   )
-  const accountChoices = useMemo(() => accountOptions(accounts ?? [], [stored?.accountId, stored?.destAccountId]), [accounts, stored])
+  const accountChoices = useMemo(
+    () => accountOptions(accounts ?? [], [stored?.accountId, stored?.destAccountId], banks),
+    [accounts, stored, banks]
+  )
   const destChoices = useMemo(() => accountChoices.filter((o) => o.value !== accountId), [accountChoices, accountId])
   // Estorno no cartão abate o gasto: as categorias são as de despesa (um estorno antigo mantém a dele).
   const refund = onCard && kind === 'receita'

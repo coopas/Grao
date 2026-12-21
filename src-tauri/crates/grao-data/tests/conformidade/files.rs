@@ -1464,6 +1464,13 @@ enum Probe {
 
 const MAX: i64 = 99_999_999_999;
 
+/// As sondas das colunas que vieram depois da v2 em tabelas da v2 (os arquivos-base das sondas por arquivo são da
+/// v2 e não têm a coluna): conferidas direto no tipo declarado, em `cada_sonda_e_recusada_pelo_tipo_declarado`.
+const LATER_PROBES: &[(&str, &str, &[Probe])] = {
+    use Probe::*;
+    &[("accounts", "bank", &[Blob, Int(1), Real(1.5)])]
+};
+
 /// As sondas de cada coluna (menos as chaves `INTEGER PRIMARY KEY`, que não guardam outro tipo; ids além de 2^53 são
 /// `named/id-2a53`). Onde o tipo tem faixa ou lista: uma de classe errada e uma logo fora da faixa ou da lista.
 /// Todas recusam no TS (`importBackup` nos mesmos arquivos) com
@@ -1652,12 +1659,15 @@ fn as_sondas_cobrem_toda_coluna_menos_as_chaves_inteiras() {
     // Só os nomes (não os tipos) vêm do spec aqui.
     let mut want: Vec<(String, String)> = Vec::new();
     for (table, cols) in grao_data::backup::columns::COLUMN_SPEC {
-        // As tabelas da migração 3 têm as sondas delas em `V3_PROBES`.
+        // As tabelas da migração 3 não têm sondas por arquivo (os arquivos-base são da v2).
         if comum::replay::V3_TABLES.contains(table) {
             continue;
         }
         for (column, _) in *cols {
-            if !(*column == "id" && *table != "transaction_tags") {
+            let later = LATER_PROBES
+                .iter()
+                .any(|(t, c, _)| t == table && c == column);
+            if !(*column == "id" && *table != "transaction_tags") && !later {
                 want.push((table.to_string(), column.to_string()));
             }
         }
@@ -1669,6 +1679,14 @@ fn as_sondas_cobrem_toda_coluna_menos_as_chaves_inteiras() {
     want.sort();
     got.sort();
     assert_eq!(got, want);
+    // E cada coluna de `LATER_PROBES` existe no spec.
+    for (table, column, _) in LATER_PROBES {
+        let spec = grao_data::backup::columns::COLUMN_SPEC
+            .iter()
+            .find(|(t, _)| t == table)
+            .unwrap();
+        assert!(spec.1.iter().any(|(c, _)| c == column), "{table}.{column}");
+    }
 }
 
 /// Cada sonda, direto no tipo declarado: `bad_column` recusa (o `badColumn` do TS recusou as mesmas 123, com os
@@ -1679,7 +1697,7 @@ fn cada_sonda_e_recusada_pelo_tipo_declarado() {
     use grao_data::backup::columns::bad_column;
     use rusqlite::types::ValueRef;
     let mut accepted = Vec::new();
-    for (table, column, probes) in PROBES {
+    for (table, column, probes) in PROBES.iter().chain(LATER_PROBES) {
         for p in *probes {
             let blob = [0xffu8, 0x00];
             let v = match p {

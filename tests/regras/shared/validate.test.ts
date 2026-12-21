@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { validateAccount, validateCard, validatePayment, validateTransaction } from '../../../src/shared/validate'
+import { isCardArt, validateAccount, validateCard, validatePayment, validateTransaction } from '../../../src/shared/validate'
 import { MAX_CENTS } from '../../../src/shared/money'
 import type { Account, Card, CardInput, Category, Invoice, PaymentInput, Transaction, TransactionInput } from '../../../src/shared/types'
 
@@ -141,6 +141,16 @@ describe('validateCard', () => {
     ['limite', { limitCents: NaN }], ['fechamento', { closingDay: 0 }], ['fechamento', { closingDay: 10.5 }], ['vencimento', { dueDay: 32 }],
     ['vencimento', { dueDay: 2.5 }], ['conta', { payAccountId: 9999 }], ['conta', { payAccountId: arquivadaId }], ['arte', { artKey: 'contas/nada' }]
   ])('cartão: %s em %o', (code, patch) => expect(validateCard({ ...cartaoInput, ...patch } as CardInput, ctx)).toContain(code))
+  test('arte: o logo de um banco da lista vale; fora da lista, não', () => {
+    for (const ok of ['contas/poupanca', 'bancos/nubank', 'bancos/itau']) {
+      expect(isCardArt(ok)).toBe(true)
+      expect(validateCard({ ...cartaoInput, artKey: ok }, ctx)).toEqual([])
+    }
+    for (const bad of ['bancos/nao-existe', 'bancos/', 'bancos', 'categorias/mercado']) {
+      expect(isCardArt(bad)).toBe(false)
+      expect(validateCard({ ...cartaoInput, artKey: bad }, ctx)).toEqual(['arte'])
+    }
+  })
   test('fechamento e vencimento no mesmo dia valem (o vencimento cai no mês seguinte)', () =>
     expect(validateCard({ ...cartaoInput, closingDay: 30, dueDay: 30 }, ctx)).toEqual([]))
   test('conta arquivada vale só se já era a do cartão', () => {

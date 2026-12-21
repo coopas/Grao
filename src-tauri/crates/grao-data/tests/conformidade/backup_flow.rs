@@ -404,15 +404,18 @@ fn todo_canal_da_api_menos_os_da_casca_e_refeito_em_rust() {
     let mut rust: Vec<String> = DATA_CHANNELS
         .iter()
         .chain(BACKUP_CHANNELS.iter())
+        .chain(grao_data::banks::BANK_CHANNELS.iter())
         .map(|c| c.to_string())
         .collect();
-    // Da casca: a barra de título, o relato de erros e o servidor local.
+    // Da casca: a barra de título, o relato de erros, o servidor local e baixar/apagar os logos dos bancos.
     for shell in [
         "grao:window.titleBar",
         "grao:log.report",
         "grao:lan.status",
         "grao:lan.setEnabled",
         "grao:lan.rotateToken",
+        "grao:banks.download",
+        "grao:banks.remove",
     ] {
         rust.push(shell.to_string());
     }
@@ -426,6 +429,16 @@ fn todo_canal_da_api_menos_os_da_casca_e_refeito_em_rust() {
     assert_eq!(
         api.call("grao:window.titleBar", &[json!("normal")]),
         Err("Canal desconhecido: grao:window.titleBar".to_string())
+    );
+    // A leitura dos logos é do núcleo (sem logos baixados: nenhum); baixar é da casca.
+    assert_eq!(api.call("grao:banks.available", &[]), Ok(json!([])));
+    assert_eq!(
+        api.call("grao:banks.logo", &[json!("nubank")]),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        api.call("grao:banks.download", &[]),
+        Err("Canal desconhecido: grao:banks.download".to_string())
     );
 }
 

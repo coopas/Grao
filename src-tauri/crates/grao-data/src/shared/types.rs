@@ -23,6 +23,9 @@ pub struct Account {
     pub kind: AccountType,
     pub initial_balance_cents: i64,
     pub archived: bool,
+    /// O banco (`src/shared/bank-list.json`), só quando a conta tem um (migração 5): sem ele a chave não aparece.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

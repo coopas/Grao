@@ -1,7 +1,11 @@
 import type { ISODate } from './dates'
 
 export type AccountType = 'corrente' | 'poupanca' | 'dinheiro' | 'carteira' | 'investimento'
-export interface Account { id: number; name: string; type: AccountType; initialBalanceCents: number; archived: boolean }
+export interface Account {
+  id: number; name: string; type: AccountType; initialBalanceCents: number; archived: boolean
+  /** O banco (`bank-list.json`), só quando a conta tem um. Um id que saiu da lista vale como sem banco na tela. */
+  bank?: string
+}
 export type CategoryKind = 'despesa' | 'receita'
 export interface Category { id: number; name: string; kind: CategoryKind; parentId: number | null; artKey: string | null; archived: boolean }
 export type TxKind = 'despesa' | 'receita' | 'transferencia'

@@ -20,12 +20,14 @@ import { Configuracoes } from '../../../src/renderer/screens/Configuracoes'
 import { SavedMotionPref } from '../../../src/renderer/features/settings/motionPref'
 import { MOTION_MIRROR_KEY, MotionPrefsProvider } from '../../../src/renderer/ui/motion'
 import { ToastProvider } from '../../../src/renderer/ui/Toast'
+import { openSettings } from '../../../src/renderer/features/settings/settingsTab'
 
 Object.assign((window as unknown as { grao: Partial<GraoApi> }).grao, {
   categories: api.categories,
   settings: api.settings,
   backup: api.backup,
-  lan: api.lan
+  lan: api.lan,
+  banks: { available: async () => [], logo: async () => null, download: async () => ({ saved: 0, failed: [] }), remove: async () => {} }
 })
 
 const cat = (id: number, name: string, kind: Category['kind'], parentId: number | null = null, extra: Partial<Category> = {}): Category => ({
@@ -344,4 +346,19 @@ test('Celular: gerar novo QR troca o token', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Gerar novo QR' }))
   expect(api.lan.rotateToken).toHaveBeenCalledTimes(1)
   expect(await screen.findByText('Nenhum celular conectado.')).toBeInTheDocument()
+})
+
+test('no PC, a aba Bancos fica depois de Preferências e mostra o download dos logos', async () => {
+  renderScreen()
+  const tabs = screen.getAllByRole('radio').map((r) => r.textContent)
+  expect(tabs.indexOf('Bancos')).toBe(tabs.indexOf('Preferências') + 1)
+  await userEvent.click(screen.getByRole('radio', { name: 'Bancos' }))
+  expect(await screen.findByRole('button', { name: 'Baixar logos' })).toBeInTheDocument()
+})
+
+test('o atalho do campo do banco abre Configurações direto na aba Bancos', async () => {
+  openSettings('bancos')
+  renderScreen()
+  expect(screen.getByRole('radio', { name: 'Bancos' })).toHaveAttribute('aria-checked', 'true')
+  expect(await screen.findByRole('button', { name: 'Baixar logos' })).toBeInTheDocument()
 })

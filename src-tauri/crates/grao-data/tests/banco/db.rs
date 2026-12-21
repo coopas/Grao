@@ -70,13 +70,13 @@ fn no_sidecars(path: &Path) {
 
 #[test]
 fn o_esquema_das_migracoes_bate_com_o_retrato_versionado() {
-    // As migrações 1 e 2, contra o retrato das fixtures; a 3 e a 4 (sem contrapartida no TS), contra o retrato do esquema de hoje.
+    // As migrações 1 e 2, contra o retrato das fixtures; da 3 à 5 (sem contrapartida no TS), contra o retrato do esquema de hoje.
     let snap = std::fs::read_to_string(conformance_dir().join("schema.snapshot.txt"))
         .unwrap()
         .replace("\r\n", "\n");
     assert_eq!(v2_schema().join("\n"), snap.trim_end());
     let snap3 = std::fs::read_to_string(
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/banco/esquema-v4.txt"),
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/banco/esquema-v5.txt"),
     )
     .unwrap()
     .replace("\r\n", "\n");
@@ -87,10 +87,10 @@ fn o_esquema_das_migracoes_bate_com_o_retrato_versionado() {
 #[test]
 fn banco_novo_tem_carimbo_versao_e_32_categorias() {
     let db = Db::open_memory().unwrap();
-    assert_eq!(migrate(&db, migrations()).unwrap(), (0, 4));
-    assert_eq!(SCHEMA_VERSION, 4);
+    assert_eq!(migrate(&db, migrations()).unwrap(), (0, 5));
+    assert_eq!(SCHEMA_VERSION, 5);
     assert_eq!(int(&db, "PRAGMA application_id"), APP_ID);
-    assert_eq!(int(&db, "PRAGMA user_version"), 4);
+    assert_eq!(int(&db, "PRAGMA user_version"), 5);
     assert_eq!(int(&db, "SELECT COUNT(*) FROM categories"), 32);
     assert_eq!(
         int(&db, "SELECT COUNT(*) FROM categories WHERE kind='despesa'"),
@@ -102,7 +102,7 @@ fn banco_novo_tem_carimbo_versao_e_32_categorias() {
     );
     assert_eq!(int(&db, "PRAGMA foreign_keys"), 1);
     // Migrar de novo não faz nada (e não abre transação: nada é escrito).
-    assert_eq!(migrate(&db, migrations()).unwrap(), (4, 4));
+    assert_eq!(migrate(&db, migrations()).unwrap(), (5, 5));
     assert_eq!(int(&db, "SELECT COUNT(*) FROM categories"), 32);
     assert!(db.conn().is_autocommit());
 }
@@ -186,10 +186,18 @@ fn o_texto_guardado_no_sqlite_master_e_o_mesmo_do_banco_feito_pelo_ts() {
     let v2_db = Db::open_memory().unwrap();
     migrate(&v2_db, v2()).unwrap();
     assert_eq!(texts(&v2_db, sql), from_ts);
-    // A migração 3 só acrescenta: o texto de cada objeto da v2 continua o mesmo.
+    // As migrações 3 e 4 só acrescentam: o texto de cada objeto da v2 continua o mesmo, menos o de `accounts`, em que
+    // a migração 5 pôs a coluna `bank` no fim (o `ALTER TABLE … ADD COLUMN` do SQLite).
     let (db, _clock) = fresh_db();
     let now = texts(&db, sql);
-    assert!(from_ts.iter().all(|o| now.contains(o)));
+    for o in &from_ts {
+        if o.starts_with("table accounts accounts: ") {
+            let altered = format!("{}, bank TEXT)", o.strip_suffix(')').unwrap());
+            assert!(now.contains(&altered), "{altered}");
+        } else {
+            assert!(now.contains(o), "{o}");
+        }
+    }
     // E o banco que sai do Rust passa nas duas conferências.
     assert_eq!(schema_problem(db.conn()).unwrap(), None);
     assert_eq!(structure_problem(db.conn(), migrations()).unwrap(), None);
@@ -216,7 +224,7 @@ fn v2_do_ts_abre_no_rust_com_a_mesma_forma_e_o_mesmo_retrato() {
     let dir = TempDir::new("v2");
     let path = dir.copy_fixture("named/v2-rico.grao", "grao.db");
     let db = Db::open(&path).unwrap();
-    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 4));
+    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 5));
     assert_eq!(structure_problem(db.conn(), migrations()).unwrap(), None);
     assert_eq!(
         db.conn()
@@ -234,7 +242,7 @@ fn v1_do_ts_migra_para_o_mesmo_retrato() {
     let path = dir.copy_fixture("named/v1-com-etiquetas.grao", "grao.db");
     let db = Db::open(&path).unwrap();
     assert_eq!(int(&db, "PRAGMA user_version"), 1);
-    assert_eq!(migrate(&db, migrations()).unwrap(), (1, 4));
+    assert_eq!(migrate(&db, migrations()).unwrap(), (1, 5));
     assert_dump_eq(
         &dump(db.conn(), false).unwrap(),
         &named_dump("v1-com-etiquetas.migrated.dump.json"),
@@ -314,14 +322,15 @@ fn migracao_que_falha_em_memoria_desfaz_a_tabela_e_o_carimbo() {
         migrations()[1],
         migrations()[2],
         migrations()[3],
+        migrations()[4],
         Migration {
-            version: 5,
+            version: 6,
             up: bad,
         },
     ];
     let err = migrate(&db, &list).unwrap_err();
-    assert_eq!(err.to_string(), "Falha na migração 5: quebrou");
-    assert_eq!(int(&db, "PRAGMA user_version"), 4);
+    assert_eq!(err.to_string(), "Falha na migração 6: quebrou");
+    assert_eq!(int(&db, "PRAGMA user_version"), 5);
     assert_eq!(
         int(&db, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'x'"),
         0
@@ -400,18 +409,18 @@ fn lista_de_migracoes_invalida() {
 fn banco_mais_novo_e_banco_alheio_sao_recusados_sem_escrever() {
     let dir = TempDir::new("recusa");
     let path = wal_copy(&dir, "v3-do-futuro.grao");
-    // Gravado quando o app estava na v2: a versão depois da de hoje é a 5.
+    // Gravado quando o app estava na v2: a versão depois da de hoje é a 6.
     Db::open(&path)
         .unwrap()
-        .exec("PRAGMA user_version = 5")
+        .exec("PRAGMA user_version = 6")
         .unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let db = Db::open(&path).unwrap();
     let err = migrate(&db, migrations()).unwrap_err();
-    assert!(matches!(err, MigrateError::Newer(5)), "{err:?}");
+    assert!(matches!(err, MigrateError::Newer(6)), "{err:?}");
     assert_eq!(
         err.to_string(),
-        "Banco na versão 5, mais nova que a deste app"
+        "Banco na versão 6, mais nova que a deste app"
     );
     db.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);

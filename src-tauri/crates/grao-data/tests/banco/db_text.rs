@@ -117,7 +117,7 @@ fn byte_invalido_no_texto_do_esquema_abre_como_no_ts() {
             format!("faltando ou diferente: {invoices}; a mais ou diferente: {invoices}").as_str()
         )
     );
-    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 4));
+    assert_eq!(migrate(&db, migrations()).unwrap(), (2, 5));
     // O texto lido tem o U+FFFD no lugar do byte.
     let sql: String = db
         .conn()
@@ -257,21 +257,22 @@ fn migracao_que_falha_no_ultimo_passo_nao_deixa_o_carimbo() {
         migrations()[1],
         migrations()[2],
         migrations()[3],
+        migrations()[4],
         Migration {
-            version: 5,
+            version: 6,
             up: falha_no_commit,
         },
     ];
     let err = migrate(&db, &list).unwrap_err();
     assert!(
-        matches!(err, MigrateError::Failed { version: 5, .. }),
+        matches!(err, MigrateError::Failed { version: 6, .. }),
         "{err:?}"
     );
     assert_eq!(
         err.to_string(),
-        "Falha na migração 5: FOREIGN KEY constraint failed"
+        "Falha na migração 6: FOREIGN KEY constraint failed"
     );
-    assert_eq!(int(db.conn(), "PRAGMA user_version"), 4);
+    assert_eq!(int(db.conn(), "PRAGMA user_version"), 5);
     assert_eq!(
         int(
             db.conn(),

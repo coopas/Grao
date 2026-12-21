@@ -20,6 +20,7 @@ fn setup(db: Db) -> Env {
             name: "Conta".into(),
             type_: AccountType::Corrente,
             initial_balance_cents: 0.0,
+            bank: None,
         },
     )
     .unwrap();
@@ -182,6 +183,7 @@ fn cria_lista_e_le_com_nome_aparado_e_recusa_o_invalido() {
             name: "Antiga".into(),
             type_: AccountType::Dinheiro,
             initial_balance_cents: 0.0,
+            bank: None,
         },
     )
     .unwrap();
@@ -652,6 +654,7 @@ fn conta_que_paga_gravada_fora_do_tipo_segue_como_no_ts() {
                 name: "A".into(),
                 type_: AccountType::Corrente,
                 initial_balance_cents: 0.0,
+                bank: None,
             },
         )
         .unwrap();
@@ -796,4 +799,32 @@ fn lancamento_com_valor_ou_data_fora_do_tipo_nas_somas_como_no_ts() {
     // TS: trocar o fechamento realoca lendo essas linhas sem falhar.
     update_card(&e.db, n.id, &patch_closing(25), "2026-11-01").unwrap();
     assert_eq!(month_of(&e, 21), "2026-12");
+}
+
+#[test]
+fn arte_do_cartao_aceita_o_logo_de_um_banco_da_lista() {
+    let e = env();
+    let card = |art: &str| CardInput {
+        name: "Cartão".into(),
+        limit_cents: 0,
+        closing_day: 10,
+        due_day: 20,
+        pay_account_id: None,
+        art_key: Some(art.into()),
+    };
+    for ok in ["contas/poupanca", "bancos/nubank", "bancos/itau"] {
+        assert_eq!(
+            create_card(&e.db, &card(ok)).unwrap().art_key.as_deref(),
+            Some(ok)
+        );
+    }
+    for bad in [
+        "bancos/nao-existe",
+        "bancos/",
+        "bancos",
+        "categorias/mercado",
+        "bancos/../x",
+    ] {
+        assert_eq!(codes(create_card(&e.db, &card(bad))), ["arte"], "{bad}");
+    }
 }

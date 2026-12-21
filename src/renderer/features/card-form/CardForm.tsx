@@ -17,8 +17,10 @@ import { useFocusFirstError } from '../../ui/focusFirstError'
 import { useToast } from '../../ui/Toast'
 import { accountOptions } from '../transaction-form/options'
 import { DEFAULT_CARD_ART } from './cardArt'
+import { BankPicker } from '../banks/BankPicker'
 import { cycleChange, cycleText, shortMonthText } from './cardText'
 import styles from './CardForm.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 const FIELD_MESSAGES: Record<CardError, string> = {
   nome: 'Dê um nome ao cartão (até 60 caracteres)',
@@ -54,7 +56,7 @@ export function CardForm({ card, onClose }: CardFormProps) {
   const { data: accounts = [] } = useAccounts()
   const ids = {
     name: useId(), limit: useId(), closing: useId(), due: useId(), days: useId(), account: useId(), art: useId(), error: useId(),
-    form: useId()
+    form: useId(), bank: useId()
   }
 
   const [name, setName] = useState(card?.name ?? '')
@@ -75,8 +77,9 @@ export function CardForm({ card, onClose }: CardFormProps) {
   const daysOk = validDay(closingDay) && validDay(dueDay)
   const change = card && daysOk ? cycleChange(card, card.current, closingDay, dueDay, today) : null
 
+  const banks = useAvailableBanks()
   const options: PickerOption<number>[] = [
-    ...accountOptions(accounts, [card?.payAccountId]),
+    ...accountOptions(accounts, [card?.payAccountId], banks),
     { value: NO_ACCOUNT, label: 'Nenhuma: escolher ao pagar', icon: CreditCard }
   ]
 
@@ -274,6 +277,18 @@ export function CardForm({ card, onClose }: CardFormProps) {
             )
           })}
         </div>
+        <span className={styles.label} id={ids.bank}>
+          Ou o logo do banco
+        </span>
+        <BankPicker
+          value={artKey?.startsWith('bancos/') ? artKey.slice('bancos/'.length) : null}
+          labelledBy={ids.bank}
+          onChange={(id) => {
+            // "Nenhum" volta para a imagem padrão.
+            setArtKey(id ? `bancos/${id}` : null)
+            clear('arte')
+          }}
+        />
         {fieldError('arte')}
       </div>
 

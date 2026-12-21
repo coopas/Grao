@@ -22,6 +22,14 @@ pub const CARD_ART_KEYS: [&str; 5] = [
     "contas/investimento",
 ];
 
+/// A arte de um cartão: uma de [`CARD_ART_KEYS`] ou o logo de um banco da lista (`bancos/<id>`).
+pub fn is_card_art(art: &str) -> bool {
+    CARD_ART_KEYS.contains(&art)
+        || art
+            .strip_prefix("bancos/")
+            .is_some_and(crate::banks::is_bank_id)
+}
+
 /// Lista de códigos que não repete (o `push` com `includes` do TS).
 struct Codes(Vec<&'static str>);
 
@@ -342,7 +350,7 @@ pub fn validate_card(
         }
     }
     if let Some(art) = &i.art_key {
-        if !CARD_ART_KEYS.contains(&art.as_str()) {
+        if !is_card_art(art) {
             errors.push("arte");
         }
     }

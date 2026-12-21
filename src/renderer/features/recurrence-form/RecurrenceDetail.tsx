@@ -3,7 +3,7 @@ import {
   AlertCircle, CalendarClock, CirclePause, CirclePlay, CircleStop, Pencil, RotateCcw, Trash2, Wallet, type LucideIcon
 } from 'lucide-react'
 import { addDays } from '@shared/dates'
-import type { ArtKey } from '@shared/art-manifest'
+import type { ArtName } from '@shared/art-manifest'
 import { formatBRL } from '@shared/money'
 import type { CardSummary, RecurrenceSummary } from '@shared/api'
 import type { Account, Category } from '@shared/types'
@@ -20,6 +20,7 @@ import { chargesThrough, dateWords, frequencyText, whenWords } from './recurrenc
 import { termEndedText, termInfo, termLeftText, termWords } from './term'
 import { useTakenAhead } from './useTerms'
 import styles from './RecurrenceDetail.module.css'
+import { useAvailableBanks } from '../banks/useBanks'
 
 interface Props {
   bill: RecurrenceSummary
@@ -37,7 +38,8 @@ interface Props {
 /** Uma conta fixa por inteiro: quanto, quando, onde, como entra, e as ações com o que cada uma faz. */
 export function RecurrenceDetail({ bill, overdue = null, accounts, cards, categories, onAction, onEdit, onMove, onClose }: Props) {
   const today = useToday()
-  const where = whereInfo(bill, accounts, cards)
+  const banks = useAvailableBanks()
+  const where = whereInfo(bill, accounts, cards, banks)
   const art = billArt(bill, categories)
   const onCard = bill.cardId != null
   // Encerrada, ou com a última cobrança hoje e nada pela frente: as ações são as das encerradas.
@@ -177,7 +179,7 @@ export function RecurrenceDetail({ bill, overdue = null, accounts, cards, catego
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** A arte da categoria; sem ela, o ícone num círculo quieto (como nas linhas de lançamento). */
-export function BillArt({ art, size }: { art: { art?: ArtKey; icon: LucideIcon }; size: number }) {
+export function BillArt({ art, size }: { art: { art?: ArtName; icon: LucideIcon }; size: number }) {
   if (art.art) return <Art name={art.art} size={size} fallbackIcon={art.icon} label="" />
   const Icon = art.icon
   return (

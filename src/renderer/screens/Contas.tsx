@@ -18,12 +18,15 @@ import { RollingNumber } from '../ui/RollingNumber'
 import { useToast } from '../ui/Toast'
 import { ScreenHeader } from './ScreenHeader'
 import styles from './Contas.module.css'
+import { accountArt } from '../features/banks/bankArt'
+import { useAvailableBanks } from '../features/banks/useBanks'
 
 type AccountRow = Account & { balanceCents: number }
 /** `null` fecha a gaveta; `'new'` cria; uma conta edita. */
 type DrawerState = null | 'new' | AccountRow
 
 export function Contas() {
+  const banks = useAvailableBanks()
   const { data: accounts, isError } = useAccounts()
   const plans = useGoals()
   const savedIds = new Set((plans.data ?? []).filter((p) => p.saved).map((p) => p.accountId))
@@ -92,7 +95,7 @@ export function Contas() {
               <li key={account.id}>
                 <Card className={styles.account}>
                   <div className={styles.top}>
-                    <Art name={info.art} size={narrow ? 48 : 64} fallbackIcon={info.icon} label={info.label} />
+                    <Art name={accountArt(account, banks)} size={narrow ? 48 : 64} fallbackIcon={info.icon} label={info.label} />
                     <div className={styles.tools}>
                       <button
                         type="button"
@@ -154,7 +157,7 @@ export function Contas() {
                   const info = ACCOUNT_TYPE_INFO[account.type]
                   return (
                     <li key={account.id} className={styles.archivedRow}>
-                      <Art name={info.art} size={40} fallbackIcon={info.icon} label={info.label} />
+                      <Art name={accountArt(account, banks)} size={40} fallbackIcon={info.icon} label={info.label} />
                       <div className={styles.archivedText}>
                         <span>{account.name}</span>
                         <small>{info.label}</small>

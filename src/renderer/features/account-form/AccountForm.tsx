@@ -12,12 +12,15 @@ import { useFocusFirstError } from '../../ui/focusFirstError'
 import { Switch } from '../../ui/Switch'
 import { useToast } from '../../ui/Toast'
 import { ACCOUNT_TYPE_INFO, ACCOUNT_TYPE_ORDER } from './accountTypes'
+import { BankPicker } from '../banks/BankPicker'
+import { findBank } from '@shared/banks'
 import styles from './AccountForm.module.css'
 
 const FIELD_MESSAGES: Record<AccountError, string> = {
   nome: 'Dê um nome à conta (até 60 caracteres)',
   tipo: 'Escolha um tipo',
-  saldo: 'Saldo fora do limite'
+  saldo: 'Saldo fora do limite',
+  banco: 'Esse banco não está na lista'
 }
 const UNREADABLE = 'Valor inválido'
 
@@ -31,11 +34,12 @@ interface AccountFormProps {
 
 export function AccountForm({ account, onClose }: AccountFormProps) {
   const toast = useToast()
-  const ids = { name: useId(), balance: useId(), nameError: useId(), form: useId() }
+  const ids = { name: useId(), balance: useId(), nameError: useId(), form: useId(), bank: useId() }
   const stored = account?.initialBalanceCents ?? 0
 
   const [name, setName] = useState(account?.name ?? '')
   const [type, setType] = useState<AccountType | null>(account?.type ?? null)
+  const [bank, setBank] = useState<string | null>(account?.bank ?? null)
   const [cents, setCents] = useState<number | null>(stored === 0 ? null : Math.abs(stored))
   const [negative, setNegative] = useState(stored < 0)
   const [amountState, setAmountState] = useState<MoneyState>(stored === 0 ? 'vazio' : 'ok')
@@ -66,7 +70,10 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
     const input = {
       name: name.trim(),
       type: type as AccountType,
-      initialBalanceCents: negative && amount > 0 ? -amount : amount
+      initialBalanceCents: negative && amount > 0 ? -amount : amount,
+      // Só quando o banco mudou (`null` limpa; ausente não mexe): um banco gravado que saiu da lista não é reenviado
+      // ao editar o resto da conta.
+      ...(bank !== (account?.bank ?? null) ? { bank } : {})
     } satisfies AccountInput
     const local: Partial<Record<AccountError, string>> = Object.fromEntries(
       validateAccount({ ...input, type: type ?? '' }).map((code) => [code, FIELD_MESSAGES[code]])
@@ -158,6 +165,27 @@ export function AccountForm({ account, onClose }: AccountFormProps) {
         {errors['tipo'] && (
           <p className={styles.error} role="alert" data-field-error>
             {errors['tipo']}
+          </p>
+        )}
+      </div>
+
+      <div className={styles.field}>
+        <span className={styles.label} id={ids.bank}>
+          Banco (opcional)
+        </span>
+        <BankPicker
+          value={bank}
+          labelledBy={ids.bank}
+          onChange={(id) => {
+            setBank(id)
+            clear('banco')
+            // Conta nova sem nome: o nome do banco. Um nome já digitado fica.
+            if (!account && id && name.trim() === '') setName(findBank(id)?.name ?? '')
+          }}
+        />
+        {errors['banco'] && (
+          <p className={styles.error} role="alert" data-field-error>
+            {errors['banco']}
           </p>
         )}
       </div>

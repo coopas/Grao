@@ -198,8 +198,10 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: string; cod
 export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento', 'tema', 'metaEconomia'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
-export type AccountInput = Omit<Account, 'id' | 'archived'>
-export type AccountPatch = Partial<Omit<Account, 'id'>>
+/** `bank`: o id de um banco de `bank-list.json`; `null` (ou ausente) = sem banco. Fora da lista: erro `banco`. */
+export type AccountInput = Omit<Account, 'id' | 'archived' | 'bank'> & { bank?: string | null }
+/** `bank: null` tira o banco; ausente não mexe. */
+export type AccountPatch = Partial<Omit<Account, 'id' | 'bank'>> & { bank?: string | null }
 export type CategoryInput = Omit<Category, 'id' | 'archived'>
 export type CategoryPatch = Partial<Omit<Category, 'id' | 'kind'>>
 
@@ -238,6 +240,12 @@ export interface UpdateStatus {
   version: string | null
   /** Quando terminou a última procura (segundos unix). */
   checkedAt: number | null
+}
+
+/** O resultado de `banks.download`. */
+export interface BankDownload {
+  saved: number
+  failed: string[]
 }
 
 export interface GraoApi {
@@ -433,6 +441,20 @@ export interface GraoApi {
     /** Pasta dos dados (onde ficam o banco e as cópias). */
     folder(): Promise<string>
     openFolder(): Promise<void>
+  }
+  /**
+   * Os logos dos bancos (Configurações › Bancos), baixados do Bancos-em-SVG para a pasta de dados. `available` e
+   * `logo` valem também no celular; `download` e `remove` só no PC (o celular recebe a recusa).
+   */
+  banks: {
+    /** Os ids da lista (`src/shared/bank-list.json`) cujo logo está baixado. */
+    available(): Promise<string[]>
+    /** O texto do SVG do banco, ou null se não está baixado (ou o arquivo não passou na conferência). */
+    logo(id: string): Promise<string | null>
+    /** Baixa (de novo) todos os logos: quantos foram gravados e os ids que falharam. */
+    download(): Promise<BankDownload>
+    /** Apaga os logos baixados. */
+    remove(): Promise<void>
   }
   /** O servidor local para o celular (Configurações › Celular). Só no PC. */
   lan: {
