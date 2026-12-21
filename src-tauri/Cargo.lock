@@ -1463,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "grao"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -1487,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "grao-data"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "rusqlite",

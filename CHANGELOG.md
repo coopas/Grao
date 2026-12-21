@@ -1,5 +1,16 @@
 # Mudanças
 
+## 0.8.0
+
+Logos dos bancos e parcelas na fatura aberta (notas completas em [`docs/notas/v0.8.0.md`](docs/notas/v0.8.0.md)).
+
+- Configurações › Bancos baixa os logos de 85 bancos (do repositório Bancos-em-SVG) para este computador; a conta
+  ganha o campo "Banco (opcional)" e o cartão, "Ou o logo do banco". O logo aparece onde aparecia a imagem da conta
+  ou do cartão; sem ele, a imagem de sempre. Os logos não vão para o backup.
+- A 2ª parcela em diante de uma compra parcelada conta na fatura aberta desde que ela abre (antes esperava o dia da
+  compra no mês).
+- Banco de dados na versão 5 (`accounts.bank`).
+
 ## 0.7.2
 
 Sobra no mês no Calendário (notas completas em [`docs/notas/v0.7.2.md`](docs/notas/v0.7.2.md)).

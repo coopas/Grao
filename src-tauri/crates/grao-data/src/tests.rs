@@ -1,4 +1,4 @@
 #[test]
 fn version_e_a_do_app() {
-    assert_eq!(super::version(), "0.7.2");
+    assert_eq!(super::version(), "0.8.0");
 }
