@@ -26,7 +26,7 @@
     "homepage": "https://github.com/coopas/Grao",
     "license": "MIT",
     "shortDescription": "Finanças pessoais no seu computador",
-    "longDescription": "O Grão organiza as suas finanças pessoais no seu computador: contas, lançamentos, cartões de crédito com faturas e parcelas, contas fixas, calendário do mês e backup. Os dados ficam só no seu computador; a internet só é usada para procurar atualizações no GitHub.",
+    "longDescription": "O Grão organiza as suas finanças pessoais no seu computador: contas, lançamentos, cartões de crédito com faturas e parcelas, contas fixas, calendário do mês e backup. Os dados ficam no seu computador; a internet só é usada para baixar atualizações e logos de bancos. Um programa de IA só lê os dados se você ligar esse acesso.",
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "nsis": {

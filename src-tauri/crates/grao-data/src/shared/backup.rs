@@ -162,6 +162,9 @@ pub struct AutoBackup {
     /// Data no nome posterior a hoje (relógio do computador mudou?): listada, mas nunca "mais recente".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub future: Option<bool>,
+    /// A cópia de antes da primeira alteração da IA no dia, e não a automática. Ausente: automática.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_ai: Option<bool>,
 }
 
 impl AsRef<AutoBackup> for AutoBackup {
@@ -226,9 +229,12 @@ pub enum CopyKind {
     PreImportacao,
     Anterior,
     PreMigracao,
+    /// Antes da primeira alteração da IA no dia.
+    AntesIa,
 }
 
 impl CopyKind {
+    /// Os tipos que o 0.2 já tinha.
     pub const ALL: [CopyKind; 4] = [
         Self::Auto,
         Self::PreImportacao,
@@ -244,6 +250,7 @@ pub fn copy_kind_text(kind: CopyKind) -> &'static str {
         CopyKind::PreImportacao => "Antes de uma importação",
         CopyKind::Anterior => "Antes de uma restauração",
         CopyKind::PreMigracao => "Antes de uma atualização",
+        CopyKind::AntesIa => "Antes de a IA alterar",
     }
 }
 

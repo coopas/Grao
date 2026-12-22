@@ -90,3 +90,14 @@ fn sem_webview2_avisa_em_portugues() {
     assert_eq!(startup_blocker(Err("x".into())), Some(NO_WEBVIEW2));
     assert!(startup_blocker(Ok("157.0".into())).is_none());
 }
+
+/// A janela só aparece na primeira carga; aberta só no ícone (ou na fumaça), nem nela.
+#[test]
+fn so_a_primeira_carga_mostra_a_janela() {
+    let pending = AtomicBool::new(true);
+    assert!(shows_on_load(Presentation::Normal, &pending));
+    assert!(!shows_on_load(Presentation::Normal, &pending));
+    let hidden_start = AtomicBool::new(false);
+    assert!(!shows_on_load(Presentation::Normal, &hidden_start));
+    assert!(!shows_on_load(Presentation::Hidden, &AtomicBool::new(true)));
+}

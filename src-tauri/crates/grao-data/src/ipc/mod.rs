@@ -138,6 +138,11 @@ impl Api {
         lock(&self.host).auto_backup(&now)
     }
 
+    /// O relógio (as ferramentas da IA usam o mesmo dos canais).
+    pub(crate) fn clock(&self) -> &dyn Clock {
+        self.clock.as_ref()
+    }
+
     /// O dono da conexão, travado durante `f` (para a casca e os testes lerem o estado).
     pub fn with_host<R>(&self, f: impl FnOnce(&DataHost) -> R) -> R {
         f(&lock(&self.host))

@@ -3,6 +3,7 @@
 //! automáticas.
 
 use super::auto::list_auto_backups;
+use super::before_ai;
 use super::inspect::inspect_backup;
 use crate::shared::backup::{AutoBackup, CopyKind, InspectResult, KeptCopy};
 use chrono::{DateTime, Datelike, Local, Timelike};
@@ -114,9 +115,16 @@ pub fn list_kept_copies(
     backups_dir: &Path,
     today: &str,
 ) -> io::Result<Vec<KeptCopy>> {
-    let mut copies: Vec<KeptCopy> = list_auto_backups(backups_dir, today)?
+    let dated = list_auto_backups(backups_dir, today)?
         .into_iter()
-        .map(|b| {
+        .map(|b| (b, CopyKind::Auto))
+        .chain(
+            before_ai::list(backups_dir, today)?
+                .into_iter()
+                .map(|b| (b, CopyKind::AntesIa)),
+        );
+    let mut copies: Vec<KeptCopy> = dated
+        .map(|(b, kind)| {
             let mut at = format!("{}T00:00:00", b.date);
             // A hora vem do arquivo; a data, do nome.
             if let Ok(m) = mtime_at(Path::new(&b.path)) {
@@ -126,7 +134,7 @@ pub fn list_kept_copies(
             }
             KeptCopy {
                 backup: b,
-                kind: CopyKind::Auto,
+                kind,
                 at,
             }
         })
@@ -146,6 +154,7 @@ pub fn list_kept_copies(
                 date,
                 check,
                 future,
+                before_ai: None,
             },
             kind,
             at,

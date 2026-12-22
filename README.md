@@ -32,7 +32,7 @@ o `latest.json` são da atualização automática (veja abaixo); não é preciso
 
 - **Atualização automática.** O Grão instalado (o instalador do Windows e o AppImage do Linux) se atualiza
   sozinho a partir da versão que vem depois da 0.5.0: procura uma versão nova ao abrir e a cada 6 horas, baixa
-  em segundo plano e avisa "pronto para instalar"; você reinicia na hora ou ele instala quando você fechar o app.
+  em segundo plano e avisa "pronto para instalar"; você reinicia na hora ou ele instala quando você sair do Grão.
   **Quem está na 0.5.0 ou antes precisa baixar e instalar a próxima versão à mão uma vez** (por cima da que já
   está, sem desinstalar: os dados ficam). Dali em diante, ela chega sozinha. O portátil não se atualiza sozinho:
   ele avisa que há versão nova e abre a página para baixar. Para desligar, veja "Tudo local", logo abaixo.
@@ -86,13 +86,19 @@ o `latest.json` são da atualização automática (veja abaixo); não é preciso
   falta, a última e quanto se libera quando cada um terminar.
 - **Backup:** um arquivo `.grao` com todos os dados, para guardar ou levar para outro computador; cópias
   automáticas diárias; planilha CSV dos lançamentos para abrir no Excel.
+- **Segundo plano (Windows):** fechar a janela deixa o Grão no ícone perto do relógio; clique nele para abrir de
+  novo, ou com o botão direito › **Sair** para encerrar. Em Configurações › Preferências › Segundo plano dá para
+  desligar isso e para ligar **Abrir com o Windows** (abre só no ícone; vem desligado).
 - **Tema escuro:** Configurações › Preferências › Tema: Sistema (acompanha o claro ou escuro do Windows),
   Claro ou Escuro.
 - **No celular:** Configurações › Celular liga um servidor na rede local; o celular lê o QR e abre o Grão no
   navegador, usando os dados deste computador ao vivo (veja [Usar no celular](#usar-no-celular)).
+- **Com IA:** Configurações › IA deixa um programa de IA do seu computador (como o Claude) consultar os seus dados
+  e, se você liberar, lançar e editar (veja [Usar com IA](#usar-com-ia)). Vem desligado.
 
-**Tudo local.** Os dados ficam só no seu computador e nunca vão para a internet: o Grão não tem conta, nuvem,
-propaganda nem telemetria. A página do app só conversa com o próprio app (a política de segurança da página, em
+**Tudo local.** Os dados ficam só no seu computador e o Grão não os envia pela internet: ele não tem conta, nuvem,
+propaganda nem telemetria. A exceção é escolha sua: se você ligar o acesso da IA, o que ela consultar vai para a
+empresa dela (veja [Usar com IA](#usar-com-ia)). A página do app só conversa com o próprio app (a política de segurança da página, em
 `src/renderer/index.html`, só permite `connect-src 'self'` e o canal local do Tauri). O que vai à rede, e só ao
 GitHub do Grão:
 
@@ -109,8 +115,8 @@ GitHub do Grão:
   versão nova no navegador.
 - **A instalação no Windows sem o WebView2:** o instalador baixa o WebView2 da Microsoft.
 
-A única porta que o Grão abre é a do modo celular, e só se você ligar (Configurações › Celular; vem desligado):
-ela atende só a rede local.
+O Grão só abre uma porta se você ligar: a do modo celular (Configurações › Celular), que atende só a rede local, e a
+do acesso da IA (Configurações › IA), que atende só o próprio computador. As duas vêm desligadas.
 
 ## Usar no celular
 
@@ -144,6 +150,40 @@ Como funciona, e o que protege:
   precisar. O computador guarda os instantes das mudanças dos últimos 30 dias em `sincronizacao.json`, na pasta
   dos dados; um celular que ficou fora mais tempo que isso relê tudo.
 
+## Usar com IA
+
+O Grão fala [MCP](https://modelcontextprotocol.io), o protocolo com que programas de IA usam outros programas. Dá para
+pedir, em português: "quanto gastei com mercado este mês, comparado com o passado?", "se eu comprar isto em 10 vezes,
+como ficam as faturas?", "lança estas compras".
+
+1. Em **Configurações › IA**, ligue **Permitir que uma IA use o Grão** e escolha **Só consultar** (o padrão) ou
+   **Consultar e alterar**.
+2. **Claude Code:** copie o comando da tela e rode uma vez no terminal. É este, com o caminho do seu Grão:
+   `claude mcp add --scope user grao "C:\...\grao.exe" mcp`.
+   **Claude Desktop:** copie a configuração da tela para o arquivo que ele abre em Configurações › Desenvolvedor ›
+   Editar configuração.
+   Outros programas podem usar o endereço e a chave que a tela mostra (MCP por HTTP, só neste computador).
+3. No Windows, se o Grão estiver fechado, a IA o abre só no ícone perto do relógio. No Linux, deixe o Grão aberto.
+
+Reconecte o Grão na IA depois de mudar o que ela pode fazer e depois de uma atualização do Grão, que derruba a
+conexão. Se mudar o portátil de pasta, conecte de novo: o caminho é outro.
+
+O que saber antes de ligar:
+
+- **Privacidade.** O que a IA consulta (valores, descrições, nomes) vai para a empresa dela pela internet. O Grão não
+  controla o que acontece lá.
+- **Só consultar** não muda os dados. As cobranças de contas fixas que venceram entram, como ao abrir uma tela.
+- **Consultar e alterar.** Antes da primeira alteração do dia o Grão guarda uma cópia (`backups/antes-ia-*.db`; ficam
+  as 7 mais recentes), que aparece em Configurações › Backup. Vários lançamentos num pedido entram todos ou nenhum, e
+  um parecido com outro que já existe é recusado até você dizer que não é repetido.
+- **Excluir** mostra antes o que vai sair e pede confirmação. Se o programa de IA sabe perguntar, a pergunta aparece
+  para você; se não sabe, o Grão depende de a IA mostrar a prévia e esperar o seu sim. Prefira **Só consultar** num
+  programa em que você não confia.
+- **Desfazer** traz de volta a última exclusão de lançamentos ou de conta fixa feita pela IA, até o Grão fechar.
+  Categoria, etiqueta e pessoa excluídas só voltam pela cópia.
+- **Fora do alcance da IA:** backup, importação, restauração, atualização, o modo celular e o próprio acesso da IA.
+- **A chave** fica em `ia.json`, na pasta dos dados, e não vai para os backups. **Gerar nova chave** troca na hora.
+
 ## Onde ficam os dados
 
 Os dados ficam no arquivo `grao.db`, na pasta de dados do Grão (a mesma desde a versão 0.1):
@@ -158,7 +198,8 @@ Abrir a pasta**. Dentro dela: `grao.db` (com `grao.db-wal` e `grao.db-shm` enqua
 `backups/` e, se algum dia o Grão precisou recuperar o banco, arquivos `anterior-….db` e `corrompido-….db`.
 Nada disso deve ser apagado à mão. Com o modo celular, também `lan.json` (a chave do QR) e
 `sincronizacao.json` (o registro das mudanças); apagar os dois só desfaz o pareamento. Se você mexeu no
-interruptor das atualizações, `atualizacao.json` guarda a escolha (apagar volta ao padrão, ligado).
+interruptor das atualizações, `atualizacao.json` guarda a escolha (apagar volta ao padrão, ligado). `segundo-plano.json` guarda
+as escolhas do segundo plano e `ia.json`, as do acesso da IA (com a chave dele); "Abrir com o Windows" fica no próprio Windows, e o desinstalador a remove.
 
 O arquivo `grao.log` (e o anterior, `grao.log.1`) é o diário de erros do app: data, hora e o que deu errado,
 sem nenhum dado financeiro, nome ou descrição; um caminho de arquivo aparece só pelo nome do arquivo (ou como
@@ -182,6 +223,8 @@ WebView2), nunca a pasta `grao` com os seus dados.
   backup com dados que essas regras não aceitam é recusado inteiro, sem mudar nada.
 - **Cópias automáticas:** uma por dia, na pasta `backups` ao lado do `grao.db`: feita ao abrir o app, conferida
   de hora em hora com ele aberto e ao sair, se a do dia estiver faltando. O Grão mantém as 7 mais recentes.
+- **Antes da IA:** se uma IA altera os dados, uma cópia de antes da primeira alteração do dia
+  (`backups/antes-ia-*.db`; ficam as 7 mais recentes). Aparece na mesma lista, marcada.
 - **Planilha:** Configurações › Backup › Exportar CSV gera os lançamentos para abrir no Excel (separador `;`,
   vírgula decimal, datas dd/mm/aaaa, despesas com sinal de menos). Colunas, nesta ordem: `data`, `tipo`,
   `situacao`, `descricao`, `categoria`, `conta`, `conta_destino`, `valor`, `etiquetas`, `observacao` e, desde a

@@ -64,7 +64,9 @@ pontos de falha só existem no teste da própria biblioteca. `src-tauri/src/shel
 passos da fumaça em vários dias, com relógio parado. `src-tauri/src/shell/lan/tests.rs` confere o servidor do
 celular: o filtro da rede local, o token, os digests SHA-256, o registro de 30 dias e, de ponta a ponta, um
 WebSocket de verdade no `127.0.0.1` (porta livre) que pareia, chama, é recusado no backup e recebe o aviso da
-gravação. `src-tauri/src/shell/update/tests.rs` confere a atualização automática sem ir à rede: quem se atualiza
+gravação. O acesso da IA tem os seus em `src-tauri/crates/grao-data/src/ai/tests.rs` (as ferramentas, as proteções e o
+mapa que obriga todo canal de dados a ter ferramenta ou motivo) e em `src-tauri/src/shell/ai/tests.rs` (a chave, o
+protocolo, a pergunta de confirmação e a ponte). `src-tauri/src/shell/update/tests.rs` confere a atualização automática sem ir à rede: quem se atualiza
 sozinho (o instalado do Windows, pelo tipo gravado no executável e o desinstalador ao lado; o AppImage) e quem só
 avisa (o portátil), que a depuração nunca procura, a preferência em `atualizacao.json`, os estados da procura, a
 página da versão e a configuração do `tauri.conf.json`. Em `src-tauri/src/shell/tests.rs`, a instalação só começa
@@ -131,7 +133,11 @@ de título, os diálogos de salvar e abrir do sistema, o "Abrir a pasta", a segu
 primeira janela para a frente, as caixas de erro da abertura (inclusive a de WebView2 faltando), a virada do dia
 com o app aberto e a cópia automática de hora em hora; arrastar um arquivo para a janela, Ctrl+clique e clique do
 meio não fazem nada; a janela inicial aparece só depois de a página carregar, centralizada, com 1280×820 e no
-mínimo 1040×680; e fechar o app pelo desligamento ou pela saída do Windows. Também à mão: a janela preta (a
+mínimo 1040×680; e fechar o app pelo desligamento ou pela saída do Windows. O segundo plano: o ícone perto do relógio e o menu
+dele, a janela que volta pintada, "Abrir com o Windows" depois de reiniciar o computador (os testes usam uma
+inicialização de mentira e nunca tocam o registro) e o estado no Gerenciador de Tarefas. O acesso da IA: um programa
+de IA de verdade conectado (os testes falam o protocolo com o servidor e com a ponte, mas sem o executável), a pergunta
+de confirmação na tela dele e a ponte abrindo o Grão fechado só no ícone. Também à mão: a janela preta (a
 guarda do WebView2), o tema seguindo o Windows ao vivo e o modo celular num aparelho de verdade (o firewall do
 Windows, a página servida pelo executável, o QR). E a atualização automática de ponta a ponta (procurar no
 GitHub, baixar, conferir a assinatura, instalar e abrir de novo): nenhum teste vai à rede nem roda um instalador, e

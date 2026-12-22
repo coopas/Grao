@@ -7,7 +7,9 @@ import { useToast } from '../../ui/Toast'
 import { saveReduceMotion } from './motionPref'
 import { saveThemePref } from './themePref'
 import { Atualizacoes } from './Atualizacoes'
+import { SegundoPlano } from './SegundoPlano'
 import { VerificarDados } from './VerificarDados'
+import { backgroundAvailable } from '../background/backgroundAvailable'
 import { updateAvailable } from '../update/updateStore'
 import styles from './Preferencias.module.css'
 
@@ -102,7 +104,7 @@ export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
           <div className={styles.text}>
             <span className={styles.label}>Seus dados ficam neste computador</span>
             <span className={styles.hint}>
-              Seus dados nunca são enviados pela internet. Na aba Backup você exporta uma cópia e vê as cópias
+              O Grão não envia os seus dados pela internet. Só uma IA que você ligar na aba IA pode lê-los. Na aba Backup você exporta uma cópia e vê as cópias
               automáticas.
             </span>
           </div>
@@ -112,6 +114,8 @@ export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
           <VerificarDados />
         </div>
       </section>
+
+      {backgroundAvailable() && <SegundoPlano />}
 
       {updateAvailable() && <Atualizacoes />}
     </div>

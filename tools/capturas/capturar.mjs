@@ -240,8 +240,8 @@ function bridgeScript() {
   const api = { events: { onDayChange: () => () => {} } }
   for (const [name, channel] of Object.entries(channels)) {
     const [space, method] = name.split('.')
-    // Sem atualização automática (o backend das capturas não tem, como o celular): a tela some com o aviso.
-    if (space === 'update') continue
+    // O que é da casca do PC (o backend das capturas não tem, como o celular): a tela some com cada parte.
+    if (['update', 'background', 'ai'].includes(space)) continue
     api[space] ??= {}
     api[space][method] = (...args) => call(channel, args)
   }

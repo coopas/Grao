@@ -1,5 +1,6 @@
 //! Camada de dados do Grão: tudo o que tem regra, sem Tauri.
 
+pub mod ai;
 pub mod backup;
 pub mod banks;
 pub mod clock;

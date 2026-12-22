@@ -113,14 +113,14 @@ test('baixada: o aviso no canto oferece reiniciar agora', async () => {
   expect(within(banner).getByRole('button', { name: 'Reiniciando…' })).toBeDisabled()
 })
 
-test('"Depois" tira o aviso e conta que instala ao fechar', async () => {
+test('"Depois" tira o aviso e conta que instala ao sair', async () => {
   renderAll()
   await screen.findByText('Grão 0.5.0')
   notify(status({ state: 'ready', version: '0.6.0' }))
   const banner = screen.getByRole('status', { name: 'Atualização do Grão' })
   await userEvent.click(within(banner).getByRole('button', { name: 'Depois' }))
   expect(screen.queryByRole('status', { name: 'Atualização do Grão' })).not.toBeInTheDocument()
-  expect(await screen.findByText('O Grão 0.6.0 vai ser instalado quando você fechar o app.')).toBeInTheDocument()
+  expect(await screen.findByText('O Grão 0.6.0 vai ser instalado quando você sair do Grão.')).toBeInTheDocument()
   // Em Configurações continua dando para reiniciar.
   expect(screen.getByText(/O Grão 0.6.0 está pronto/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Reiniciar agora' })).toBeInTheDocument()
@@ -182,6 +182,6 @@ test('as frases e o aviso de cada estado', () => {
   expect(bannerFor(status({ mode: 'notify', state: 'ready', version: '0.6.0' }))).toBeNull()
   expect(bannerFor(status({ state: 'downloading', version: '0.6.0' }))).toBeNull()
   expect(updateText(status({ state: 'ready', version: '0.6.0' }))).toBe(
-    'O Grão 0.6.0 está pronto. Ele é instalado quando você reiniciar ou fechar o app.'
+    'O Grão 0.6.0 está pronto. Ele é instalado quando você reiniciar ou sair do Grão.'
   )
 })

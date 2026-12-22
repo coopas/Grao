@@ -8,6 +8,8 @@
 //! que o foco da janela só acorda. Nada que segura o `Mutex` espera o fio principal: os diálogos abrem sem ele e o
 //! `reload` só agenda a recarga num fio à parte.
 
+mod ai;
+mod background;
 mod banks;
 mod data_dir;
 mod dialogs;
@@ -44,7 +46,7 @@ const TITLE_BAR: &str = "grao:window.titleBar";
 const LOG_REPORT: &str = "grao:log.report";
 /// Todos os canais da casca (a ponte e os testes conferem contra esta lista).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const SHELL_CHANNELS: [&str; 12] = [
+pub const SHELL_CHANNELS: [&str; 21] = [
     TITLE_BAR,
     LOG_REPORT,
     lan::STATUS,
@@ -57,8 +59,17 @@ pub const SHELL_CHANNELS: [&str; 12] = [
     update::OPEN_PAGE,
     banks::DOWNLOAD,
     banks::REMOVE,
+    background::STATUS,
+    background::SET_KEEP,
+    background::SET_AUTOSTART,
+    background::HIDE,
+    background::QUIT,
+    ai::STATUS,
+    ai::SET_ENABLED,
+    ai::SET_WRITE,
+    ai::ROTATE_KEY,
 ];
-/// O aviso para a janela do PC de que um celular mudou os dados (a tela relê).
+/// O aviso para a janela do PC de que um celular ou a IA mudou os dados (a tela relê).
 const DATA_CHANGED: &str = "grao:data-changed";
 /// O tamanho máximo de um relato da página no log (o resto é cortado).
 const LOG_REPORT_MAX: usize = 2000;
@@ -88,6 +99,8 @@ struct Shell {
     watch: Arc<watch::Watch>,
     lan: Arc<lan::Lan>,
     update: Arc<update::Updater>,
+    background: Arc<background::Background>,
+    ai: Arc<ai::Ai>,
     /// A pasta de dados (os logos dos bancos ficam em `bancos/`).
     data: PathBuf,
     dev_url: Option<String>,
@@ -98,11 +111,12 @@ struct Shell {
 }
 
 impl Shell {
-    /// A saída do app, uma vez só: desliga o servidor local, faz a cópia do dia e fecha o banco. Roda no
+    /// A saída do app, uma vez só: desliga os servidores locais, faz a cópia do dia e fecha o banco. Roda no
     /// `RunEvent::Exit` e, antes, quando uma atualização vai ser instalada (no Windows o atualizador encerra o
     /// processo sem passar pelo `Exit`).
     fn close(&self) {
         self.closed.run(|| {
+            self.ai.shutdown();
             self.lan.shutdown();
             on_exit(&self.watch, &self.api);
         });
@@ -209,6 +223,8 @@ async fn grao_call(
     let lan = shell.lan.clone();
     let updater = shell.update.clone();
     let data = shell.data.clone();
+    let background = shell.background.clone();
+    let ai = shell.ai.clone();
     let dev_url = shell.dev_url.clone();
     let worker_channel = channel.clone();
     let worker = tauri::async_runtime::spawn_blocking(move || {
@@ -226,6 +242,15 @@ async fn grao_call(
                 .serve(&worker_channel, &args)
                 .unwrap_or_else(|| unexpected(&worker_channel));
         }
+        if ai::CHANNELS.contains(&worker_channel.as_str()) {
+            if !trusted(&caller, dev_url.as_deref()) {
+                return Err(NOT_TRUSTED.to_string());
+            }
+            let args = serde_json::from_str::<Vec<Value>>(&args).unwrap_or_default();
+            return ai
+                .serve(&worker_channel, &args)
+                .unwrap_or_else(|| unexpected(&worker_channel));
+        }
         if banks::CHANNELS.contains(&worker_channel.as_str()) {
             if !trusted(&caller, dev_url.as_deref()) {
                 return Err(NOT_TRUSTED.to_string());
@@ -233,6 +258,21 @@ async fn grao_call(
             let args = serde_json::from_str::<Vec<Value>>(&args).unwrap_or_default();
             return banks::serve(&data, &worker_channel, &args)
                 .unwrap_or_else(|| unexpected(&worker_channel));
+        }
+        if background::CHANNELS.contains(&worker_channel.as_str()) {
+            if !trusted(&caller, dev_url.as_deref()) {
+                return Err(NOT_TRUSTED.to_string());
+            }
+            let args = serde_json::from_str::<Vec<Value>>(&args).unwrap_or_default();
+            let Some((answer, effect)) = background.serve(&worker_channel, &args) else {
+                return unexpected(&worker_channel);
+            };
+            match effect {
+                background::Effect::None => {}
+                background::Effect::Hide => hide(&window),
+                background::Effect::Quit => window.app_handle().exit(0),
+            }
+            return answer;
         }
         if update::CHANNELS.contains(&worker_channel.as_str()) {
             if !trusted(&caller, dev_url.as_deref()) {
@@ -242,6 +282,7 @@ async fn grao_call(
             let app = window.app_handle().clone();
             let close = || {
                 if let Some(shell) = app.try_state::<Shell>() {
+                    shell.background.show_next_open();
                     shell.close();
                 }
             };
@@ -286,6 +327,24 @@ fn bring_to_front(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        // Escondida, a superfície do WebView2 pode ter se perdido (como ao minimizar).
+        webview_guard::repaint(&window);
+    }
+}
+
+/// Fecha para o ícone: a janela some (também da barra de tarefas) e a página continua carregada.
+fn hide(window: &WebviewWindow) {
+    if let Err(error) = window.hide() {
+        grao_data::report!("segundo plano: não deu para esconder a janela: {error}");
+    }
+}
+
+/// Cria o ícone perto do relógio. Sem ele, fechar encerra o app.
+#[cfg(windows)]
+fn create_tray(app: &AppHandle, background: &background::Background) {
+    match background::tray::create(app, bring_to_front) {
+        Ok(()) => background.tray_ready(),
+        Err(error) => grao_data::report!("segundo plano: não deu para criar o ícone: {error}"),
     }
 }
 
@@ -348,10 +407,14 @@ fn open(
     let lan_dir = data.clone();
     let update_dir = data.clone();
     let banks_dir = data.clone();
+    let background_dir = data.clone();
+    let ai_dir = data.clone();
     let api = Arc::new(Api::new(data, clock.clone(), ui));
     api.start();
     let now = clock.now();
-    if let Some(status) = api.with_host(|host| host.status(&now)) {
+    let recovery = api.with_host(|host| host.status(&now));
+    let db_open = recovery.is_none();
+    if let Some(status) = recovery {
         let status = serde_json::to_value(&status).unwrap_or(Value::Null);
         grao_data::report!(
             "banco: {}: {}",
@@ -375,11 +438,38 @@ fn open(
         update_dir,
         update::window_notifier(app),
     );
+    // Na fumaça não há ícone (nada aparece na tela de quem usa o computador): fechar encerra.
+    #[cfg(debug_assertions)]
+    let in_background = smoke.is_none();
+    #[cfg(not(debug_assertions))]
+    let in_background = true;
+    let background = Arc::new(background::Background::new(
+        background_dir,
+        std::env::current_exe().unwrap_or_default(),
+        in_background.then(background::startup::system).flatten(),
+    ));
+    #[cfg(windows)]
+    if in_background {
+        create_tray(app, &background);
+    }
+    let ai = Arc::new(ai::Ai::new(
+        ai_dir,
+        api.clone(),
+        ai::own_exe(),
+        ai_change_notice(app, &lan),
+        lan::system_unix,
+    ));
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let start_hidden = background.start_hidden(&args, db_open);
     app.manage(Shell {
         api,
         watch,
         lan: lan.clone(),
         update: updater.clone(),
+        background: background.clone(),
+        ai: ai.clone(),
         data: banks_dir,
         dev_url: dev_url.clone(),
         minimized: AtomicBool::new(false),
@@ -403,6 +493,7 @@ fn open(
         // dados; com `GRAO_USER_DATA` (depuração), dentro da pasta descartável.
         data_directory: user_data.map(|dir| PathBuf::from(dir).join("webview")),
         dev_url,
+        start_hidden,
     };
     let window = window::create(app, options, on_load).map_err(|e| e.to_string())?;
     webview_guard::install(&window);
@@ -414,13 +505,14 @@ fn open(
         _ => WindowTheme::Light,
     });
     title_bar::apply(&window, TitleBarState::Normal, theme);
-    // Na fumaça o servidor local nunca liga (a pasta é descartável, e nada abre porta num teste).
+    // Na fumaça os servidores locais nunca ligam (a pasta é descartável, e nada abre porta num teste).
     #[cfg(debug_assertions)]
     let start_lan = smoke.is_none();
     #[cfg(not(debug_assertions))]
     let start_lan = true;
     if start_lan {
         lan.start_if_enabled();
+        ai.start_if_enabled();
     }
     update::spawn(app.clone(), updater);
     Ok(())
@@ -447,6 +539,18 @@ fn remote_change_notice(app: &AppHandle) -> lan::OnRemoteChange {
     })
 }
 
+/// A IA mudou os dados: avisa a janela do PC e os celulares, que releem.
+fn ai_change_notice(app: &AppHandle, lan: &Arc<lan::Lan>) -> ai::OnChange {
+    let (app, lan) = (app.clone(), lan.clone());
+    Arc::new(move || {
+        let payload = json!({ "ts": lan::system_unix(), "tables": null });
+        if let Err(error) = app.emit_to(MAIN, DATA_CHANGED, payload) {
+            grao_data::report!("ia: não deu para avisar a janela: {error}");
+        }
+        lan.after_local_write();
+    })
+}
+
 /// A configuração `tema` salva, se o banco abriu.
 fn shell_theme_setting(app: &AppHandle) -> Option<String> {
     let shell = app.try_state::<Shell>()?;
@@ -459,6 +563,10 @@ fn shell_theme_setting(app: &AppHandle) -> Option<String> {
 
 /// Monta o app e roda até a janela fechar (ou a fumaça terminar). Não volta.
 pub fn run() {
+    // Aberto por um cliente de IA: só a ponte, antes e sem nada do app.
+    if ai::bridge::wanted(std::env::args_os().map(|a| a.to_string_lossy().into_owned())) {
+        ai::bridge::run();
+    }
     #[cfg(debug_assertions)]
     let smoke = smoke::from_env().map(smoke::Smoke::new);
     #[cfg(debug_assertions)]
@@ -498,8 +606,11 @@ pub fn run() {
     // Registrada antes de o `setup` abrir o banco (o Tauri inicia os plugins no `build`): a camada de dados não trava
     // o arquivo, e só isso impede dois processos de abrirem a mesma pasta.
     if single_instance {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            bring_to_front(app)
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            // Quem abriu com o Windows e achou o Grão já aberto não põe a janela na frente de ninguém.
+            if !background::has_flag(&args) {
+                bring_to_front(app)
+            }
         }));
     }
     builder = builder.plugin(tauri_plugin_dialog::init());
@@ -560,6 +671,31 @@ pub fn run() {
         Err(error) => failure.unexpected(&error.to_string()),
     };
     app.run(|app, event| match event {
+        // Fechar: encerra, explica (a primeira vez) ou deixa só o ícone.
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == MAIN => {
+            let (Some(shell), Some(window)) =
+                (app.try_state::<Shell>(), app.get_webview_window(MAIN))
+            else {
+                return;
+            };
+            match shell.background.close_requested() {
+                background::CloseAction::Exit => {}
+                background::CloseAction::Hide => {
+                    api.prevent_close();
+                    hide(&window);
+                }
+                background::CloseAction::Notice => {
+                    api.prevent_close();
+                    if let Err(error) = app.emit_to(MAIN, background::NOTICE, ()) {
+                        grao_data::report!("segundo plano: não deu para avisar a janela: {error}");
+                    }
+                }
+            }
+        }
         // Janela em foco: confere a virada do dia na hora (só acorda o vigia).
         RunEvent::WindowEvent {
             label,
@@ -592,7 +728,10 @@ pub fn run() {
                 shell.close();
                 // Uma versão baixada e não instalada ("Depois"): instala agora, com o banco já fechado. No Windows o
                 // instalador abre em modo passivo e não abre o app de novo (a pessoa o fechou).
-                if shell.update.kind() == update::Kind::Install {
+                // Com o Windows desligando, não: o instalador seria cortado no meio. A versão é achada de novo depois.
+                if shell.update.kind() == update::Kind::Install
+                    && !background::system_shutting_down()
+                {
                     if let Some(pending) = shell.update.take_pending() {
                         if let Err(error) = update::install(pending, false) {
                             grao_data::report!(

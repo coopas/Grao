@@ -224,6 +224,38 @@ export interface LanStatus {
   error: string | null
 }
 
+/** O segundo plano (Configurações › Preferências › Segundo plano). */
+export interface BackgroundStatus {
+  /** Há o ícone perto do relógio (só no Windows): sem ele, fechar encerra o app e nada disto aparece. */
+  supported: boolean
+  /** "Continuar em segundo plano ao fechar". */
+  keep: boolean
+  /** "Abrir com o Windows", como está no Windows. `blocked`: desativado no Gerenciador de Tarefas. */
+  autostart: 'on' | 'off' | 'blocked' | 'unavailable'
+}
+
+/** O acesso de uma IA aos dados deste computador (Configurações › IA). */
+export interface AiStatus {
+  /** Ligado nas configurações (liga sozinho ao abrir o app). */
+  enabled: boolean
+  /** "Consultar e alterar"; falso, "Só consultar". */
+  write: boolean
+  /** Atendendo agora. */
+  running: boolean
+  /** O endereço para programas que conectam por HTTP, só neste computador. */
+  url: string
+  /** A chave desse endereço. */
+  key: string
+  /** O executável do Grão, para o programa da IA abrir. */
+  command: string
+  /** Com o Grão fechado, a IA consegue abri-lo (só no Windows). */
+  opensApp: boolean
+  /** O último pedido atendido, em segundos unix. */
+  lastAccess: number | null
+  /** A falha ao abrir a porta, se houve. */
+  error: string | null
+}
+
 /** O estado da atualização automática (Configurações › Preferências e o aviso na tela). */
 export interface UpdateStatus {
   /** A versão deste app. */
@@ -478,6 +510,28 @@ export interface GraoApi {
     openPage(): Promise<void>
     /** O estado mudou (achou, baixou, falhou…). Devolve o "parar de ouvir". */
     onChange(listener: (status: UpdateStatus) => void): () => void
+  }
+  /** O ícone perto do relógio e a abertura com o Windows. Só no PC: a ponte do celular não tem este grupo. */
+  background?: {
+    /** Também diz à casca que esta página sabe mostrar o aviso de `onCloseNotice`. */
+    status(): Promise<BackgroundStatus>
+    setKeep(keep: boolean): Promise<BackgroundStatus>
+    setAutostart(on: boolean): Promise<BackgroundStatus>
+    /** Esconde a janela (o app segue no ícone) e não mostra mais o aviso. */
+    hide(): Promise<void>
+    /** Encerra o app de verdade. */
+    quit(): Promise<void>
+    /** A pessoa fechou a janela pela primeira vez: explique o ícone. Devolve o "parar de ouvir". */
+    onCloseNotice(listener: () => void): () => void
+  }
+  /** O acesso de uma IA aos dados. Só no PC: a ponte do celular não tem este grupo. */
+  ai?: {
+    status(): Promise<AiStatus>
+    setEnabled(on: boolean): Promise<AiStatus>
+    /** Verdadeiro: a IA também altera. */
+    setWrite(on: boolean): Promise<AiStatus>
+    /** Uma chave nova: a antiga deixa de valer na hora. */
+    rotateKey(): Promise<AiStatus>
   }
   log: {
     /** Manda um erro da página para o `grao.log` (uma linha, cortada no Rust). */

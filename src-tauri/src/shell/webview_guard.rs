@@ -105,7 +105,15 @@ fn act(window: &WebviewWindow, kind: i32) {
             }
         }
         // `request_restart` passa pelo `RunEvent::Exit`: a cópia do dia e o fechamento do banco rodam antes.
-        Action::Restart => window.app_handle().request_restart(),
+        Action::Restart => {
+            // O reinício repete os argumentos: se a janela estava à vista, volta à vista mesmo aberta com o Windows.
+            if window.is_visible().unwrap_or(false) {
+                if let Some(shell) = window.app_handle().try_state::<super::Shell>() {
+                    shell.background.show_next_open();
+                }
+            }
+            window.app_handle().request_restart()
+        }
     }
 }
 

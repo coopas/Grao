@@ -105,7 +105,8 @@ export function Backup() {
         </h2>
         <p className={styles.intro}>
           Ao abrir, o Grão guarda uma cópia por dia e mantém as 7 mais recentes; se nenhuma delas tiver dados, guarda também a última
-          que tem. {SAME_DAY_NOTE} Antes de uma mudança grande
+          que tem. {SAME_DAY_NOTE} Se uma IA altera os seus dados (Configurações › IA), o Grão
+          guarda outra cópia antes da primeira alteração do dia. Antes de uma mudança grande
           (importar, apagar muita coisa), use Exportar backup.
         </p>
         {autos.isError && <p className={styles.hint}>Não foi possível listar as cópias.</p>}
@@ -122,12 +123,13 @@ export function Backup() {
                   <span className={styles.copyInfo}>{copySummary(copy)}</span>
                 </span>
                 {copy === best && <span className={styles.badge}>mais recente</span>}
+                {copy.beforeAi && <span className={styles.badgeMuted}>antes de a IA alterar</span>}
                 {copy.future && <span className={styles.badgeMuted}>data no futuro</span>}
                 {copy.check.ok && (
                   <Button
                     variant="ghost"
                     className={styles.copyAction}
-                    aria-label={`Restaurar a cópia de ${longDate(copy.date)}`}
+                    aria-label={`Restaurar a cópia de ${longDate(copy.date)}${copy.beforeAi ? ', antes de a IA alterar' : ''}`}
                     onClick={() => setDialog({ kind: 'restore', copy })}
                   >
                     Restaurar
@@ -276,7 +278,8 @@ function RestoreBody({ copy, onClose }: { copy: AutoBackup; onClose(): void }) {
   return (
     <>
       <p className={styles.body}>
-        Os seus dados voltam a ser como estavam em <strong>{longDate(copy.date)}</strong> ({inlineSummary(copy)}). {SAME_DAY_NOTE}{' '}
+        Os seus dados voltam a ser como estavam em <strong>{longDate(copy.date)}</strong> ({inlineSummary(copy)}).{' '}
+        {copy.beforeAi ? 'A cópia é de antes da primeira alteração da IA nesse dia: o que foi lançado depois disso não está nela.' : SAME_DAY_NOTE}{' '}
         Antes, o Grão guarda uma cópia de segurança do estado atual na pasta backups.
       </p>
       {replace.error && (

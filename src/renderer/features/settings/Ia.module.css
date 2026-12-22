@@ -1,0 +1,36 @@
+.way {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  margin-bottom: var(--s-5);
+}
+
+.code {
+  align-self: stretch;
+  margin: var(--s-2) 0;
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--chip);
+  color: var(--ink);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.copyNote {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  margin-top: var(--s-4);
+}
+
+.copyNote > :first-child {
+  flex: 1;
+}
+
+.copyNote > :last-child {
+  flex: none;
+}

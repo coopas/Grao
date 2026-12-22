@@ -23,6 +23,7 @@ import { ToastProvider } from './ui/Toast'
 import { useTitleBar } from './theme'
 import { DataChangeSync } from './remote'
 import { LinkBanner } from './ui/LinkBanner'
+import { CloseNotice } from './features/background/CloseNotice'
 import { UpdateBanner } from './features/update/UpdateBanner'
 import styles from './App.module.css'
 
@@ -97,6 +98,7 @@ function Shell() {
       {narrow && <BottomNav />}
       <LinkBanner />
       <UpdateBanner />
+      <CloseNotice />
     </div>
   )
 }

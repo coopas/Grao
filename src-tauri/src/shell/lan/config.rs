@@ -24,7 +24,7 @@ pub fn new_token() -> String {
 }
 
 /// Um token que parece válido (64 caracteres hexadecimais).
-fn valid_token(token: &str) -> bool {
+pub fn valid_token(token: &str) -> bool {
     token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())
 }
 

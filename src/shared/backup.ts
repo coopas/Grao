@@ -27,6 +27,8 @@ export interface AutoBackup {
   check: InspectResult
   /** Data no nome posterior a hoje (relógio do computador mudou?): listada, mas nunca "mais recente". */
   future?: boolean
+  /** A cópia de antes da primeira alteração da IA no dia, e não a automática. */
+  beforeAi?: boolean
 }
 
 /** A cópia tem contas ou lançamentos. */
@@ -58,13 +60,14 @@ export function copiesToPrune(list: PruneCandidate[], keep: number): string[] {
 }
 
 /** Que tipo de cópia guardada é, pelo nome do arquivo. */
-export type CopyKind = 'auto' | 'pre-importacao' | 'anterior' | 'pre-migracao'
+export type CopyKind = 'auto' | 'pre-importacao' | 'anterior' | 'pre-migracao' | 'antes-ia'
 
 export const COPY_KIND_TEXT: Record<CopyKind, string> = {
   auto: 'Cópia automática',
   'pre-importacao': 'Antes de uma importação',
   anterior: 'Antes de uma restauração',
-  'pre-migracao': 'Antes de uma atualização'
+  'pre-migracao': 'Antes de uma atualização',
+  'antes-ia': 'Antes de a IA alterar'
 }
 
 /**

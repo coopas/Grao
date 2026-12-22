@@ -28,9 +28,10 @@ pub use channels::read_only;
 pub use hub::{system_unix, Changed, UnixClock};
 pub use server::{Assets, OnRemoteChange};
 
-pub use config::write_atomic;
+pub use config::{new_token, valid_token, write_atomic};
 use config::{Config, DEFAULT_PORT};
 use hub::Hub;
+pub use net::same_secret;
 
 /// Os canais da casca que controlam o servidor (só a janela do PC chama).
 pub const STATUS: &str = "grao:lan.status";

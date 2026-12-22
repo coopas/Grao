@@ -22,6 +22,8 @@ test('window.grao tem todos os grupos e métodos da GraoApi', async () => {
   const api = window.grao as unknown as Record<string, Record<string, unknown>>
   expect(Object.keys(api).sort()).toEqual([
     'accounts',
+    'ai',
+    'background',
     'backup',
     'banks',
     'budgets',
@@ -149,10 +151,10 @@ function methodsOf(api: object): string[] {
 test('cada método da ponte chama o canal de channels.json, e só os eventos não são canais', async () => {
   const api = window.grao as unknown as Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>
   const methods = methodsOf(api)
-  expect(methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange', 'update.onChange'])
+  expect(methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange', 'update.onChange', 'background.onCloseNotice'])
   expect(Object.keys(CHANNELS).filter((m) => !methods.includes(m))).toEqual([])
-  expect(Object.keys(CHANNELS)).toHaveLength(93)
-  expect(new Set(Object.values(CHANNELS)).size).toBe(93)
+  expect(Object.keys(CHANNELS)).toHaveLength(102)
+  expect(new Set(Object.values(CHANNELS)).size).toBe(102)
   for (const [method, channel] of Object.entries(CHANNELS)) {
     const [group, name] = method.split('.')
     vi.mocked(invoke).mockClear()
@@ -214,13 +216,13 @@ function graoApiMethods(source: string): { groups: string[]; methods: string[] }
 
 test('a ponte implementa toda a GraoApi de src/shared/api.ts, e todo método menos os avisos tem canal em channels.json', async () => {
   const contract = graoApiMethods(apiText)
-  expect(contract.groups).toHaveLength(22)
-  expect(contract.methods).toHaveLength(96) // 93 canais + events.onDayChange, events.onDataChange e update.onChange
+  expect(contract.groups).toHaveLength(24)
+  expect(contract.methods).toHaveLength(106) // 102 canais + events.onDayChange, events.onDataChange, update.onChange e background.onCloseNotice
   const api = window.grao as unknown as Record<string, Record<string, unknown>>
   expect(Object.keys(api).sort()).toEqual([...contract.groups].sort())
   expect(methodsOf(api).sort()).toEqual([...contract.methods].sort())
   for (const m of contract.methods) expect(typeof api[m.split('.')[0]][m.split('.')[1]], m).toBe('function')
-  expect(contract.methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange', 'update.onChange'])
+  expect(contract.methods.filter((m) => !(m in CHANNELS))).toEqual(['events.onDayChange', 'events.onDataChange', 'update.onChange', 'background.onCloseNotice'])
   expect(Object.keys(CHANNELS).filter((m) => !contract.methods.includes(m))).toEqual([])
 })
 
@@ -253,6 +255,25 @@ test('update.onChange ouve grao:update-changed e devolve o parar', async () => {
   await vi.waitFor(() => expect(unlisten).toHaveBeenCalledTimes(1))
   handler!({ payload: { state: 'error' } })
   expect(seen).toHaveLength(1)
+})
+
+test('background.onCloseNotice ouve grao:background-notice e devolve o parar', async () => {
+  const unlisten = vi.fn()
+  let handler: (() => void) | undefined
+  vi.mocked(listen).mockImplementationOnce(async (event, h) => {
+    expect(event).toBe('grao:background-notice')
+    handler = h as unknown as typeof handler
+    return unlisten
+  })
+  const seen = vi.fn()
+  const stop = window.grao.background!.onCloseNotice(seen)
+  await vi.waitFor(() => expect(handler).toBeDefined())
+  handler!()
+  expect(seen).toHaveBeenCalledTimes(1)
+  stop()
+  await vi.waitFor(() => expect(unlisten).toHaveBeenCalledTimes(1))
+  handler!()
+  expect(seen).toHaveBeenCalledTimes(1)
 })
 
 test('uma falha ao ouvir a virada do dia não vira rejeição solta', async () => {

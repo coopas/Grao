@@ -5,6 +5,7 @@ import { takeSettingsTab } from '../features/settings/settingsTab'
 import { Categorias } from '../features/settings/Categorias'
 import { Celular } from '../features/settings/Celular'
 import { Etiquetas } from '../features/settings/Etiquetas'
+import { Ia } from '../features/settings/Ia'
 import { Preferencias } from '../features/settings/Preferencias'
 import { isRemote } from '../remote'
 import { Segmented } from '../ui/Segmented'
@@ -17,11 +18,13 @@ const TABS = [
   { value: 'preferencias', label: 'Preferências' },
   { value: 'bancos', label: 'Bancos' },
   { value: 'backup', label: 'Backup' },
-  { value: 'celular', label: 'Celular' }
+  { value: 'celular', label: 'Celular' },
+  { value: 'ia', label: 'IA' }
 ]
 
-/** No celular, Bancos, Backup e Celular ficam de fora: são do computador (baixam arquivos, abrem diálogos e mexem no servidor). */
-const REMOTE_TABS = TABS.filter((t) => t.value !== 'bancos' && t.value !== 'backup' && t.value !== 'celular')
+/** Só no computador: baixam arquivos, abrem diálogos e mexem nos servidores dele. */
+const PC_ONLY = ['bancos', 'backup', 'celular', 'ia']
+const REMOTE_TABS = TABS.filter((t) => !PC_ONLY.includes(t.value))
 
 export function Configuracoes() {
   const remote = isRemote()
@@ -34,7 +37,7 @@ export function Configuracoes() {
     <>
       <ScreenHeader
         title="Configurações"
-        subtitle={remote ? 'Categorias, etiquetas e preferências' : 'Categorias, etiquetas, preferências, bancos, backup e celular'}
+        subtitle={remote ? 'Categorias, etiquetas e preferências' : 'Categorias, etiquetas, preferências, bancos, backup, celular e IA'}
       />
       <div className={styles.tabs}>
         <Segmented options={remote ? REMOTE_TABS : TABS} value={tab} onChange={setTab} label="Seções das configurações" />
@@ -45,6 +48,7 @@ export function Configuracoes() {
       {tab === 'bancos' && !remote && <Bancos />}
       {tab === 'backup' && !remote && <Backup />}
       {tab === 'celular' && !remote && <Celular />}
+      {tab === 'ia' && !remote && <Ia onOpenBackup={() => setTab('backup')} />}
     </>
   )
 }

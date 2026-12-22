@@ -37,6 +37,8 @@ pub struct DataHost {
     failure: Option<Failure>,
     /// Aviso de uma troca que deixou o arquivo estragado: (frase, cópia de logo antes). Vale até o banco abrir de novo.
     at_risk: Option<(String, String)>,
+    /// Quantas vezes o banco abriu: muda a cada troca do arquivo.
+    opened: u64,
 }
 
 impl DataHost {
@@ -47,7 +49,14 @@ impl DataHost {
             current: None,
             failure: None,
             at_risk: None,
+            opened: 0,
         }
+    }
+
+    /// Muda sempre que o banco é aberto de novo. Quem guarda algo sobre os dados na memória (o desfazer e as prévias
+    /// da IA) confere por aqui se ainda fala do mesmo arquivo.
+    pub fn opened(&self) -> u64 {
+        self.opened
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -108,6 +117,7 @@ impl DataHost {
         match s {
             Ok(Startup::Ok(db)) => {
                 self.current = Some(db);
+                self.opened += 1;
                 self.failure = None;
                 self.at_risk = None;
             }

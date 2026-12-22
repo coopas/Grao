@@ -67,5 +67,14 @@ pub fn read_only(channel: &str) -> bool {
                 | "grao:update.install"
                 | "grao:update.setAuto"
                 | "grao:update.openPage"
+                | "grao:background.status"
+                | "grao:background.setKeep"
+                | "grao:background.setAutostart"
+                | "grao:background.hide"
+                | "grao:background.quit"
+                | "grao:ai.status"
+                | "grao:ai.setEnabled"
+                | "grao:ai.setWrite"
+                | "grao:ai.rotateKey"
         )
 }

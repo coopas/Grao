@@ -6,6 +6,7 @@ use super::envelope::{failure, ok, plain_error};
 use super::guards::{chosen_path, listed_path};
 use super::{lock, Api, SaveKind};
 use crate::backup::auto::list_auto_backups;
+use crate::backup::before_ai;
 use crate::backup::csv::transactions_csv;
 use crate::backup::export::export_backup;
 use crate::backup::files::{
@@ -21,7 +22,8 @@ use crate::db::connection::Db;
 use crate::repo::errors::RiskStage;
 use crate::repo::{AppError, Res};
 use crate::shared::backup::{
-    fresh_start_allowed, InspectResult, PickResult, RecoveryReason, RecoveryStatus, RefusalReason,
+    fresh_start_allowed, AutoBackup, InspectResult, PickResult, RecoveryReason, RecoveryStatus,
+    RefusalReason,
 };
 use crate::startup::DB_FILE;
 use serde::Serialize;
@@ -105,6 +107,20 @@ fn safe(r: Res<Value>, fallback: &str) -> Result<Value, String> {
 /// `plain`: o valor, ou a rejeição.
 fn plain(r: Res<Value>) -> Result<Value, String> {
     r.map_err(|e| plain_error(&e))
+}
+
+/// As cópias da aba Backup: a automática de cada dia e a de antes da IA, da mais recente para a mais antiga (no mesmo
+/// dia, a automática primeiro; as com data no futuro no fim).
+fn day_copies(backups_dir: &Path, today: &str) -> std::io::Result<Vec<AutoBackup>> {
+    let mut copies = list_auto_backups(backups_dir, today)?;
+    copies.extend(before_ai::list(backups_dir, today)?);
+    copies.sort_by(|a, b| {
+        a.future
+            .is_some()
+            .cmp(&b.future.is_some())
+            .then_with(|| b.date.cmp(&a.date))
+    });
+    Ok(copies)
 }
 
 fn guard(message: &str) -> AppError {
@@ -349,7 +365,7 @@ pub(super) fn call(api: &Api, channel: &str, args: &[Value]) -> Result<Value, St
         "grao:backup.listAuto" => {
             let host = lock(&api.host);
             plain(
-                list_auto_backups(&host.backups_dir(), &today)
+                day_copies(&host.backups_dir(), &today)
                     .map_err(AppError::from)
                     .and_then(to_json),
             )
@@ -359,7 +375,7 @@ pub(super) fn call(api: &Api, channel: &str, args: &[Value]) -> Result<Value, St
             let mut host = lock(&api.host);
             let r = (|| -> Res<Value> {
                 not_while_locked(&host, "restaurar")?;
-                let listed: Vec<String> = list_auto_backups(&host.backups_dir(), &now.date)?
+                let listed: Vec<String> = day_copies(&host.backups_dir(), &now.date)?
                     .into_iter()
                     .map(|b| b.path)
                     .collect();

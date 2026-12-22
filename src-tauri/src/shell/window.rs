@@ -3,10 +3,11 @@
 //! na janela, e o menu (só no macOS, `app-menu.ts`).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
-use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// Rótulo da janela; a capability `main` vale só para ela, e o comando só atende ela.
 pub const MAIN: &str = "main";
@@ -111,6 +112,14 @@ pub struct Options {
     pub data_directory: Option<PathBuf>,
     /// A origem do servidor de desenvolvimento, se o app roda dele (ver [`dev_url`]).
     pub dev_url: Option<String>,
+    /// Abre só no ícone (`background`): a página carrega, mas a janela não aparece.
+    pub start_hidden: bool,
+}
+
+/// Se esta carga de página mostra a janela: só a primeira, e só na abertura à vista. As outras (a página que
+/// recarregou) não mexem: a pessoa pode ter fechado a janela para o ícone. `pending` guarda a primeira.
+pub fn shows_on_load(presentation: Presentation, pending: &AtomicBool) -> bool {
+    pending.swap(false, Ordering::Relaxed) && presentation == Presentation::Normal
 }
 
 /// Cria a janela `main`. `on_load` roda a cada carga de página terminada.
@@ -120,6 +129,7 @@ where
 {
     let presentation = options.presentation;
     let dev_url = options.dev_url;
+    let pending_show = AtomicBool::new(!options.start_hidden);
     let mut builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("")
         .inner_size(1280.0, 820.0)
@@ -146,9 +156,13 @@ where
         .disable_drag_drop_handler()
         .on_page_load(move |window, payload| {
             if payload.event() != PageLoadEvent::Finished {
+                // Uma página nova: só volta a saber explicar o ícone quando perguntar o estado.
+                if let Some(shell) = window.app_handle().try_state::<super::Shell>() {
+                    shell.background.page_loading();
+                }
                 return;
             }
-            if presentation == Presentation::Normal && !window.is_visible().unwrap_or(false) {
+            if shows_on_load(presentation, &pending_show) && !window.is_visible().unwrap_or(false) {
                 if let Err(error) = window.show() {
                     grao_data::report!("grao: não deu para mostrar a janela: {error}");
                 }

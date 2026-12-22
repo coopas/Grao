@@ -9,7 +9,7 @@ import styles from './UpdateBanner.module.css'
 /**
  * O aviso discreto de versão nova, no canto da tela: "pronto para instalar" (o app instalado, já baixado) ou
  * "disponível" (o portátil, que baixa pela página). "Depois" some com o aviso desta versão até o app abrir de novo;
- * no instalado, a versão é instalada quando o app fechar. No celular nunca aparece.
+ * no instalado, a versão é instalada quando o app encerrar. No celular nunca aparece.
  */
 export function UpdateBanner() {
   const status = useUpdate()
@@ -35,7 +35,7 @@ export function UpdateBanner() {
 
   function later(): void {
     setDismissed(key)
-    if (banner?.kind === 'ready') toast.show(`O Grão ${banner.version} vai ser instalado quando você fechar o app.`)
+    if (banner?.kind === 'ready') toast.show(`O Grão ${banner.version} vai ser instalado quando você sair do Grão.`)
   }
 
   return (

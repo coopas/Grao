@@ -70,8 +70,17 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # nada novo no Cargo.lock.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# O acesso da IA (`shell/ai`): o protocolo MCP, pela rede do próprio computador e pela entrada e saída padrão. Sem as
+# macros nem o cliente.
+rmcp = { version = "3.12", default-features = false, features = ["server", "elicitation", "transport-io", "transport-streamable-http-server"] }
+# A pasta de configuração fora do Tauri (a ponte da IA roda sem ele). A mesma versão que o Tauri usa, já no Cargo.lock.
+dirs = "7"
 
 [target.'cfg(windows)'.dependencies]
+# O ícone perto do relógio (`shell/background`), só no Windows: no Linux o recurso pediria outra biblioteca do sistema.
+tauri = { version = "2", features = ["tray-icon"] }
+# "Abrir com o Windows" (`shell/background/startup.rs`). Já no Cargo.lock.
+windows-registry = "0.6"
 # A cor da barra nativa (DwmSetWindowAttribute) e a caixa de erro da abertura (MessageBoxW, antes de haver janela).
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
 # A guarda do WebView2 (`shell/webview_guard.rs`): ouvir as quedas dos processos e repintar ao restaurar. A mesma

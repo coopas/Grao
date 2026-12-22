@@ -75,7 +75,7 @@ export function Atualizacoes() {
             <span className={styles.label}>Atualizar automaticamente</span>
             <span className={styles.hint}>
               {status.mode === 'install'
-                ? 'Procura uma versão nova no GitHub ao abrir o app e a cada 6 horas, baixa sozinho e instala quando você reiniciar ou fechar o Grão.'
+                ? 'Procura uma versão nova no GitHub ao abrir o app e a cada 6 horas, baixa sozinho e instala quando você reiniciar ou sair do Grão.'
                 : 'Procura uma versão nova no GitHub ao abrir o app e a cada 6 horas e avisa. A versão portátil não se atualiza sozinha.'}{' '}
               Só a procura e o instalador passam pela internet; seus dados, não.
             </span>

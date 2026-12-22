@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn nome_da_automatica() {
-    assert_eq!(auto_date("auto-2026-12-07.db"), Some("2026-12-07"));
+    assert_eq!(date_in("auto-2026-12-07.db", PREFIX), Some("2026-12-07"));
     for n in [
         "auto-2026-12-7.db",
         "auto-2026-12-07.db-wal",
@@ -12,6 +12,6 @@ fn nome_da_automatica() {
         "auto-２026-12-07.db",
         "xauto-2026-12-07.db",
     ] {
-        assert_eq!(auto_date(n), None, "{n}");
+        assert_eq!(date_in(n, PREFIX), None, "{n}");
     }
 }

@@ -610,7 +610,7 @@ pub fn saved_accounts(db: &Db) -> Res<Vec<i64>> {
 
 /// Sem as receitas e despesas lançadas numa conta guardada: elas não são entradas nem saídas do dinheiro do dia a
 /// dia. Transferências ficam (não entram nas entradas e saídas; o saldo de cada lado é da conta dele).
-fn outside_saved(txs: &[Transaction], saved: &[i64]) -> Vec<Transaction> {
+pub(crate) fn outside_saved(txs: &[Transaction], saved: &[i64]) -> Vec<Transaction> {
     txs.iter()
         .filter(|t| {
             t.kind == TxKind::Transferencia || !t.account_id.is_some_and(|a| saved.contains(&a))

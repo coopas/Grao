@@ -219,3 +219,13 @@ test('sem outras cópias, a linha não aparece', async () => {
   await screen.findByRole('list', { name: 'Cópias automáticas' })
   expect(screen.queryByText(/Há também/)).not.toBeInTheDocument()
 })
+
+test('a cópia de antes da IA aparece marcada, e a restauração diz de quando ela é', async () => {
+  api.backup.listAuto.mockResolvedValue([AUTOS[0], { ...AUTOS[0], path: 'C:/dados/backups/antes-ia.db', beforeAi: true }])
+  renderTab()
+  const rows = within(await screen.findByRole('list', { name: 'Cópias automáticas' })).getAllByRole('listitem')
+  expect(rows[0]).not.toHaveTextContent('antes de a IA alterar')
+  expect(rows[1]).toHaveTextContent('antes de a IA alterar')
+  await userEvent.click(within(rows[1]).getByRole('button', { name: /antes de a IA alterar/ }))
+  expect(await screen.findByText(/antes da primeira alteração da IA nesse dia/)).toBeInTheDocument()
+})

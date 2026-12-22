@@ -94,7 +94,24 @@ const onUpdateChange: NonNullable<GraoApi['update']>['onChange'] = (listener) =>
   }
 }
 
-// A atualização só existe aqui, no PC: a ponte do celular (`ws.ts`) usa o mesmo `buildApi`, sem este grupo.
+/** A pessoa fechou a janela pela primeira vez (a casca pede o aviso). */
+const CLOSE_NOTICE = 'grao:background-notice'
+
+const onCloseNotice: NonNullable<GraoApi['background']>['onCloseNotice'] = (listener) => {
+  let stopped = false
+  const pending = listen(CLOSE_NOTICE, () => {
+    if (!stopped) listener()
+  })
+  pending.catch((error: unknown) => console.error('segundo plano:', error))
+  return () => {
+    if (stopped) return
+    stopped = true
+    void pending.then((unlisten) => unlisten()).catch(() => {})
+  }
+}
+
+// A atualização, o segundo plano e o acesso da IA só existem aqui, no PC: a ponte do celular (`ws.ts`) usa o mesmo `buildApi`, sem
+// estes grupos.
 const api: GraoApi = {
   ...buildApi(call, { onDayChange, onDataChange }),
   update: {
@@ -104,6 +121,20 @@ const api: GraoApi = {
     setAuto: (auto) => call('update.setAuto', auto),
     openPage: () => call('update.openPage'),
     onChange: onUpdateChange
+  },
+  background: {
+    status: () => call('background.status'),
+    setKeep: (keep) => call('background.setKeep', keep),
+    setAutostart: (on) => call('background.setAutostart', on),
+    hide: () => call('background.hide'),
+    quit: () => call('background.quit'),
+    onCloseNotice
+  },
+  ai: {
+    status: () => call('ai.status'),
+    setEnabled: (on) => call('ai.setEnabled', on),
+    setWrite: (on) => call('ai.setWrite', on),
+    rotateKey: () => call('ai.rotateKey')
   }
 }
 

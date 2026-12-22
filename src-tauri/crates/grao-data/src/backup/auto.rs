@@ -15,9 +15,11 @@ use std::path::{Path, PathBuf};
 /// Quantas cópias automáticas ficam guardadas.
 pub const AUTO_KEEP: usize = 7;
 
-/// `^auto-(\d{4}-\d{2}-\d{2})\.db$` → a data.
-fn auto_date(name: &str) -> Option<&str> {
-    let date = name.strip_prefix("auto-")?.strip_suffix(".db")?;
+const PREFIX: &str = "auto-";
+
+/// `^<prefixo>(\d{4}-\d{2}-\d{2})\.db$` → a data.
+fn date_in<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
+    let date = name.strip_prefix(prefix)?.strip_suffix(".db")?;
     let b = date.as_bytes();
     let shape = b.len() == 10
         && b.iter().enumerate().all(|(i, c)| {
@@ -30,9 +32,9 @@ fn auto_date(name: &str) -> Option<&str> {
     shape.then_some(date)
 }
 
-/// Cópias `auto-AAAA-MM-DD.db` pelo nome, da mais recente para a mais antiga, sem abrir nenhuma. Pasta que não
+/// Cópias `<prefixo>AAAA-MM-DD.db` pelo nome, da mais recente para a mais antiga, sem abrir nenhuma. Pasta que não
 /// existe: nenhuma. Um arquivo no lugar da pasta, ou pasta que não se lê: erro (o `readdirSync` do TS lança).
-fn auto_files(backups_dir: &Path) -> io::Result<Vec<(PathBuf, String)>> {
+fn dated_files(backups_dir: &Path, prefix: &str) -> io::Result<Vec<(PathBuf, String)>> {
     if !backups_dir.exists() {
         return Ok(Vec::new());
     }
@@ -40,7 +42,7 @@ fn auto_files(backups_dir: &Path) -> io::Result<Vec<(PathBuf, String)>> {
     for entry in fs::read_dir(backups_dir)? {
         let name = entry?.file_name();
         let name = name.to_string_lossy();
-        if let Some(date) = auto_date(&name) {
+        if let Some(date) = date_in(&name, prefix) {
             list.push((backups_dir.join(name.as_ref()), date.to_string()));
         }
     }
@@ -50,14 +52,19 @@ fn auto_files(backups_dir: &Path) -> io::Result<Vec<(PathBuf, String)>> {
 }
 
 /// As cópias com o caminho de verdade (o `path` de [`AutoBackup`] é texto).
-fn checked(backups_dir: &Path, today: &str) -> io::Result<Vec<(PathBuf, AutoBackup)>> {
-    let all: Vec<(PathBuf, AutoBackup)> = auto_files(backups_dir)?
+fn checked(
+    backups_dir: &Path,
+    prefix: &str,
+    today: &str,
+) -> io::Result<Vec<(PathBuf, AutoBackup)>> {
+    let all: Vec<(PathBuf, AutoBackup)> = dated_files(backups_dir, prefix)?
         .into_iter()
         .map(|(path, date)| {
             let b = AutoBackup {
                 path: path.to_string_lossy().into_owned(),
                 check: inspect_backup(&path),
                 future: (date.as_str() > today).then_some(true),
+                before_ai: None,
                 date,
             };
             (path, b)
@@ -70,7 +77,16 @@ fn checked(backups_dir: &Path, today: &str) -> io::Result<Vec<(PathBuf, AutoBack
 /// Cópias automáticas conferidas (resumo de cada uma; as que não abrem vêm com o motivo), da mais recente para a
 /// mais antiga. As com data depois de `today` vão para o fim, marcadas `future`. As `pre-*` ficam de fora.
 pub fn list_auto_backups(backups_dir: &Path, today: &str) -> io::Result<Vec<AutoBackup>> {
-    Ok(checked(backups_dir, today)?
+    copies_with_prefix(backups_dir, PREFIX, today)
+}
+
+/// O mesmo de [`list_auto_backups`] para as cópias de outro prefixo.
+pub(super) fn copies_with_prefix(
+    backups_dir: &Path,
+    prefix: &str,
+    today: &str,
+) -> io::Result<Vec<AutoBackup>> {
+    Ok(checked(backups_dir, prefix, today)?
         .into_iter()
         .map(|(_, b)| b)
         .collect())
@@ -101,7 +117,7 @@ pub fn run_auto_backup(db: &Db, backups_dir: &Path, now: &LocalNow) -> Res<Optio
 /// nunca sai se todas as mais novas forem vazias ou inutilizáveis; e as com data no futuro não contam nem saem.
 /// Para no primeiro arquivo que não sai (ocupado, sem permissão), como o `rmSync` do TS.
 pub fn prune_auto_backups(backups_dir: &Path, today: &str) -> io::Result<()> {
-    let list = checked(backups_dir, today)?;
+    let list = checked(backups_dir, PREFIX, today)?;
     let candidates: Vec<PruneCandidate> = list
         .iter()
         .map(|(_, b)| PruneCandidate {

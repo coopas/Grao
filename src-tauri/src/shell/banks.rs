@@ -102,10 +102,9 @@ async fn fetch(client: &reqwest::Client, path: &str) -> Result<Vec<u8>, String> 
     Ok(bytes.to_vec())
 }
 
-/// Todos os logos da lista, [`PARALLEL`] por vez, na ordem da lista.
-async fn fetch_all() -> Vec<(String, Result<Vec<u8>, String>)> {
-    // O reqwest daqui não traz o provedor de criptografia (o mesmo arranjo do atualizador): instala o `ring` se
-    // ninguém instalou ainda.
+/// O reqwest daqui não traz o provedor de criptografia (o mesmo arranjo do atualizador), e sem ele nenhum cliente
+/// abre: instala o `ring` se ninguém instalou ainda.
+pub fn install_crypto() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         // O mesmo provedor que o `tauri-plugin-updater` instala neste processo (o primeiro a instalar vale para os
         // dois). Obsoleto desde o rustls 0.23.48 só por não ter algoritmos pós-quânticos; trocar pediria o aws-lc-rs,
@@ -114,6 +113,11 @@ async fn fetch_all() -> Vec<(String, Result<Vec<u8>, String>)> {
         let provider = rustls::crypto::ring::default_provider();
         let _ = provider.install_default();
     }
+}
+
+/// Todos os logos da lista, [`PARALLEL`] por vez, na ordem da lista.
+async fn fetch_all() -> Vec<(String, Result<Vec<u8>, String>)> {
+    install_crypto();
     let client = match reqwest::Client::builder()
         .timeout(TIMEOUT)
         .user_agent(concat!("Grao/", env!("CARGO_PKG_VERSION")))

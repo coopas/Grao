@@ -3,6 +3,7 @@
 //! importação (o tipo de cada coluna, a reconstrução num banco novo e a troca) e a recuperação.
 
 pub mod auto;
+pub mod before_ai;
 pub mod columns;
 pub mod csv;
 pub mod export;

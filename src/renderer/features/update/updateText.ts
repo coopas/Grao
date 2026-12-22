@@ -9,7 +9,7 @@ export function updateText(status: UpdateStatus): string {
     case 'downloading':
       return `Baixando o Grão ${version}…`
     case 'ready':
-      return `O Grão ${version} está pronto. Ele é instalado quando você reiniciar ou fechar o app.`
+      return `O Grão ${version} está pronto. Ele é instalado quando você reiniciar ou sair do Grão.`
     case 'available':
       return `O Grão ${version} está disponível. Esta é a versão portátil: baixe a nova na página do Grão.`
     case 'up-to-date':
