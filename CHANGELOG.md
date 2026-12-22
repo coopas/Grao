@@ -1,5 +1,20 @@
 # Mudanças
 
+## 0.9.0
+
+Segundo plano e uso com IA (notas completas em [`docs/notas/v0.9.0.md`](docs/notas/v0.9.0.md)).
+
+- Segundo plano, no Windows: fechar a janela deixa o Grão no ícone perto do relógio (na primeira vez, um aviso
+  explica). Configurações › Preferências › Segundo plano liga "Abrir com o Windows" (desligado por padrão) e desliga
+  "Continuar em segundo plano ao fechar".
+- Usar com IA: Configurações › IA deixa um programa de IA do computador (Claude Code, Claude Desktop e outros que
+  falam MCP) usar o Grão. Vem desligado e, ligado, começa em "Só consultar"; "Consultar e alterar" libera lançar,
+  editar e excluir, com prévia e confirmação nas exclusões. São 34 ferramentas: visão geral, busca, análise de
+  gastos, calendário, faturas, contas fixas, pessoas, planejamento, simulação de compra, cadastros e correções. O que
+  a IA consulta vai para a empresa dela.
+- Uma cópia dos dados antes da primeira alteração da IA no dia, em Configurações › Backup.
+- Uma atualização deixada para "Depois" é instalada ao sair do Grão, e não mais com o Windows desligando.
+
 ## 0.8.0
 
 Logos dos bancos e parcelas na fatura aberta (notas completas em [`docs/notas/v0.8.0.md`](docs/notas/v0.8.0.md)).
