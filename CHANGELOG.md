@@ -1,5 +1,19 @@
 # Mudanças
 
+## 0.10.0
+
+Caixinhas, renda fixa pelo CDI e "Meu mês" (notas completas em [`docs/notas/v0.10.0.md`](docs/notas/v0.10.0.md)).
+
+- Tela Investimentos: caixinhas com saldo manual, CDB e RDB por percentual do CDI, com bruto, IOF, imposto de renda e
+  líquido estimados por aplicação, o que dá para resgatar hoje, gráfico, conferência com o extrato e histórico.
+- Aportes e resgates ligados aos lançamentos: planejados, parciais, a caminho, a conciliar e revertidos. Um pedido
+  repetido não grava duas vezes.
+- "Meu mês" no Início: contas do mês, aporte e livre para gastar, com a conta de cada número. Simuladores de meta, de
+  resgate e de compra.
+- As taxas do CDI vêm do Banco Central, só com uma caixinha que as use; dá para desligar.
+- Usar com IA: 10 ferramentas novas (44 ao todo).
+- Banco de dados na versão 6. Backups das versões anteriores continuam entrando.
+
 ## 0.9.0
 
 Segundo plano e uso com IA (notas completas em [`docs/notas/v0.9.0.md`](docs/notas/v0.9.0.md)).
