@@ -216,7 +216,7 @@ fn item_id(about: &str) -> Field {
     required("id", integer(about))
 }
 
-pub const TOOLS: [Tool; 34] = [
+pub const TOOLS: [Tool; 44] = [
     Tool {
         name: "visao_geral",
         title: "Visão geral",
@@ -320,7 +320,7 @@ pub const TOOLS: [Tool; 34] = [
     Tool {
         name: "simular_compra",
         title: "Simular uma compra",
-        about: "O que uma compra mudaria, à vista ou parcelada, sem gravar nada: saldo total, a pagar no mês, limite disponível e as faturas afetadas, antes e depois.",
+        about: "O que uma compra mudaria, à vista ou parcelada, sem gravar nada: saldo total, a pagar no mês, limite disponível, as faturas afetadas e o livre para gastar (month), antes e depois.",
         kind: Kind::Read,
         fields: || vec![
             required("amountReais", money("Valor total")),
@@ -328,6 +328,7 @@ pub const TOOLS: [Tool; 34] = [
             optional("accountId", integer("Conta")),
             optional("installments", between("Parcelas, só no cartão", 1, 24)),
             optional("date", date("Data da compra. Ausente: hoje")),
+            optional("reduceContributionOf", integer("Tira a compra do aporte planejado desta caixinha (só se a pessoa quiser). Ausente: o aporte fica como está")),
         ],
     },
     Tool {
@@ -621,4 +622,181 @@ pub const TOOLS: [Tool; 34] = [
             required("ids", list("Os itens", integer("Id"), 1, 5000)),
         ]), 1, 2))],
     },
+    Tool {
+        name: "listar_investimentos",
+        title: "Listar caixinhas e investimentos",
+        about: "As caixinhas de hoje: principal, bruto e líquido estimados, o que dá para resgatar, o que está bloqueado ou a caminho, a meta, a situação das taxas, a reserva em meses, os planos de aporte e os avisos. Estimativas não estão no saldo do livro.",
+        kind: Kind::Read,
+        fields: || vec![optional("accountId", integer("Só esta caixinha"))],
+    },
+    Tool {
+        name: "detalhar_caixinha",
+        title: "Detalhar uma caixinha",
+        about: "As aplicações (lotes), os movimentos com IOF e IR, as conferências com o banco, o plano de aportes e, com range, a curva do principal e do bruto.",
+        kind: Kind::Read,
+        fields: || vec![
+            required("accountId", integer("Conta da caixinha")),
+            optional("page", between("Página dos movimentos, 50 em cada. Ausente: 1", 1, 10_000)),
+            optional("range", one_of("A curva de quanto tempo", &["30d", "6m", "1a", "tudo"])),
+        ],
+    },
+    Tool {
+        name: "resumo_mensal",
+        title: "Meu mês",
+        about: "Quanto há nas contas do dia a dia, as contas a pagar, o aporte planejado, feito e o que falta, e o livre para gastar hoje. Entradas futuras vêm à parte e não contam no livre.",
+        kind: Kind::Read,
+        fields: || vec![optional("horizon", one_of("Reservar até o fim do mês ou até a véspera da próxima renda. Ausente: o que a pessoa escolheu", &["mes", "proxima-renda"]))],
+    },
+    Tool {
+        name: "consultar_cdi",
+        title: "Consultar o CDI",
+        about: "As taxas do CDI guardadas (Banco Central, série 4389, % ao ano na base 252), a última data e os dias que faltam. Não busca na internet.",
+        kind: Kind::Read,
+        fields: || vec![
+            optional("from", date("De. Ausente: 30 dias atrás")),
+            optional("to", date("Até. Ausente: hoje")),
+        ],
+    },
+    Tool {
+        name: "simular_resgate",
+        title: "Simular um resgate",
+        about: "Quanto cairia na conta num resgate, com custo, bruto, IOF, IR, prazo, hipóteses e o mesmo resgate depois da próxima queda de imposto. Não grava.",
+        kind: Kind::Read,
+        fields: redemption,
+    },
+    Tool {
+        name: "simular_meta",
+        title: "Simular uma meta",
+        about: "Quanto falta por mês até a data (sem contar rendimento) e quando a meta é alcançada, sem rendimento e com uma taxa anual constante. Não grava.",
+        kind: Kind::Read,
+        fields: || vec![
+            optional("accountId", integer("Caixinha: a meta, o saldo e o plano dela valem para o que não for informado")),
+            optional("goalReais", money("Meta")),
+            optional("goalDate", date("Data da meta")),
+            optional("monthlyReais", money("Aporte por mês, no lugar do plano")),
+            optional("annualPct", text("Taxa em % ao ano, com ponto (\"13.65\"). Ausente: a última do CDI, mantida constante")),
+        ],
+    },
+    Tool {
+        name: "salvar_plano_aporte",
+        title: "Salvar o plano de aportes",
+        about: "Define quanto guardar por mês numa conta de dinheiro guardado, muda ou pula um mês, adia ou tira o plano. Não movimenta dinheiro nem marca nada como feito.",
+        kind: Kind::Confirm,
+        fields: || vec![
+            required("accountId", integer("Conta que recebe os aportes")),
+            optional("action", one_of("Ausente: salvar", &["salvar", "mudar-mes", "adiar", "remover"])),
+            optional("sourceAccountId", integer("Conta de onde sai o dinheiro (salvar)")),
+            optional("day", between("Dia do mês (salvar)", 1, 31)),
+            optional("policy", one_of("Em dia não útil (salvar). Ausente: antes", &["antes", "depois", "mesmo"])),
+            optional("steps", list("Os valores deste mês em diante (salvar)", object(vec![
+                required("fromMonth", month("A partir de")),
+                required("amountReais", money("Por mês; zero não aporta")),
+            ]), 1, 120)),
+            optional("month", month("O mês (mudar-mes, adiar)")),
+            optional("amountReais", money("O valor novo do mês; zero pula (mudar-mes)")),
+            optional("following", boolean("Vale também para os meses seguintes (mudar-mes)")),
+        ],
+    },
+    Tool {
+        name: "registrar_aporte",
+        title: "Registrar um aporte",
+        about: "Registra dinheiro que já foi aplicado numa caixinha: uma transferência da conta para ela. Se a transferência já existe em Lançamentos, use transactionId para ligar em vez de duplicar.",
+        kind: Kind::Confirm,
+        fields: || vec![
+            required("accountId", integer("Caixinha")),
+            optional("sourceAccountId", integer("Conta de onde saiu. Dispensada com transactionId")),
+            required("amountReais", money("Valor")),
+            optional("date", date("Quando saiu da conta, até hoje. Ausente: hoje")),
+            optional("yieldStart", date("Quando começa a render. Ausente: a data, ou o próximo dia útil")),
+            optional("transactionId", integer("Transferência já lançada")),
+            optional("allowNegative", boolean("Aceita deixar a conta negativa. Ausente: não")),
+            optional("note", text("Observação")),
+            request_id(),
+            expected_version(),
+        ],
+    },
+    Tool {
+        name: "registrar_resgate",
+        title: "Registrar um resgate",
+        about: "Registra um resgate feito no banco. Com o comprovante, informe effective. Sem settledOn, fica a caminho e não entra na conta. Com onlyCredit, amountReais é o que caiu e o resto fica a conciliar.",
+        kind: Kind::Confirm,
+        fields: || {
+            let mut fields = redemption();
+            fields.extend([
+                required("destAccountId", integer("Conta onde o dinheiro cai")),
+                optional("settledOn", date("Quando caiu. Ausente: ainda a caminho")),
+                optional("effective", effective()),
+                optional("onlyCredit", boolean("Só se sabe quanto caiu. Ausente: não")),
+                optional("note", text("Observação")),
+                request_id(),
+                expected_version(),
+            ]);
+            fields
+        },
+    },
+    Tool {
+        name: "conciliar_investimento",
+        title: "Conciliar um investimento",
+        about: "Confere o saldo do banco com o do Grão (conferir), marca que um resgate caiu (liquidar), explica um resgate a conciliar (conciliar) ou reverte um movimento (reverter). Uma diferença nunca vira rendimento.",
+        kind: Kind::Confirm,
+        fields: || vec![
+            required("action", one_of("O que fazer", &["conferir", "liquidar", "conciliar", "reverter"])),
+            optional("accountId", integer("Caixinha (conferir)")),
+            optional("date", date("Data do extrato ou do crédito. Ausente: hoje")),
+            optional("basis", one_of("O saldo do extrato é bruto ou líquido (conferir)", &["bruto", "liquido"])),
+            optional("valueReais", money("Saldo do extrato (conferir)")),
+            optional("eventId", integer("Movimento (liquidar, conciliar, reverter); veja detalhar_caixinha")),
+            optional("effective", effective()),
+            optional("total", boolean("O resgate foi de tudo (conciliar)")),
+            optional("grossReais", money("Bruto do comprovante (conciliar)")),
+            optional("iofReais", money("IOF do comprovante (conciliar)")),
+            optional("irReais", money("IR do comprovante (conciliar)")),
+            optional("lotOrder", lot_order()),
+            optional("reason", text("Motivo")),
+            expected_version(),
+        ],
+    },
 ];
+
+/// O que um resgate pede, na simulação e no registro.
+fn redemption() -> Vec<Field> {
+    vec![
+        required("accountId", integer("Caixinha")),
+        optional("date", date("Data do resgate. Ausente: hoje")),
+        required(
+            "want",
+            one_of(
+                "Tudo, um valor bruto ou o que deve cair na conta",
+                &["total", "bruto", "liquido"],
+            ),
+        ),
+        optional("amountReais", money("O valor, quando não é total")),
+        optional("lotOrder", lot_order()),
+    ]
+}
+
+fn lot_order() -> Value {
+    list(
+        "De quais aplicações tirar, em ordem. Ausente: as mais antigas primeiro",
+        integer("Id da aplicação"),
+        1,
+        500,
+    )
+}
+
+/// O comprovante de um resgate.
+fn effective() -> Value {
+    object(vec![
+        required("netReais", money("O que caiu na conta")),
+        optional("grossReais", money("Bruto")),
+        optional("iofReais", money("IOF")),
+        optional("irReais", money("IR")),
+    ])
+}
+
+fn expected_version() -> Field {
+    optional(
+        "expectedVersion",
+        integer("A version da caixinha que você viu: se ela mudou, nada é gravado"),
+    )
+}

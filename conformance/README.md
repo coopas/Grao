@@ -374,8 +374,18 @@ da v2. Nenhuma fixture foi editada:
 - **Retratos:** `as_v2` (`tests/comum/replay.rs`) tira a coluna `bank` de `accounts` quando ela é `null` em todas as
   linhas, além das tabelas da v3 vazias.
 - **Esquema:** o texto de `accounts` no `sqlite_master` ganha `, bank TEXT` no fim (o `ALTER TABLE … ADD COLUMN`); o
-  retrato de hoje é `tests/banco/esquema-v5.txt`.
+  retrato de hoje (já com a migração 6) é `tests/banco/esquema-v6.txt`.
 - **Sondas:** os arquivos-base das sondas por arquivo são da v2 e não têm a coluna; a sonda de `accounts.bank` fica em
   `LATER_PROBES` (`tests/conformidade/files.rs`), conferida direto no tipo declarado.
 - **Arquivo sem `accounts`:** a migração 5 não faz nada quando a tabela não existe, para um arquivo só com tabelas
   estranhas continuar recusado com `nao-e-grao` (e não `migracao`), como em `rec/4446e6f335c1.grao`.
+
+## Depois da migração 6 (0.10.0)
+
+A migração 6 só cria tabelas (as caixinhas, as aplicações, os movimentos, as conferências, os planos de aporte e as
+taxas do CDI); nenhuma tabela da v2 muda e nenhuma fixture foi editada:
+
+- **Respostas:** `Dashboard.savedEstimatedCents` só aparece com alguma caixinha do CDI, e nenhum roteiro cria uma.
+- **Retratos:** `as_v2` tira as tabelas da v6 quando estão vazias, como as da v3.
+- **Sondas:** as tabelas novas não existem nos arquivos-base (v2) e ficam de fora das sondas por arquivo; a ida e volta
+  delas pelo backup é conferida em `src/backup/import/tests.rs`.

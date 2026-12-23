@@ -6,6 +6,7 @@ pub mod backup_handlers;
 pub mod envelope;
 pub mod guards;
 pub mod handlers;
+mod invest;
 
 pub use backup_handlers::{BACKUP_CHANNELS, BACKUP_ENVELOPE_CHANNELS};
 
@@ -139,7 +140,7 @@ impl Api {
     }
 
     /// O relógio (as ferramentas da IA usam o mesmo dos canais).
-    pub(crate) fn clock(&self) -> &dyn Clock {
+    pub fn clock(&self) -> &dyn Clock {
         self.clock.as_ref()
     }
 

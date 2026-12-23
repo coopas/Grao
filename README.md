@@ -79,6 +79,15 @@ o `latest.json` são da atualização automática (veja abaixo); não é preciso
 - **Metas:** qualquer conta (uma poupança, uma caixinha) pode ter uma meta com valor, data e ilustração: o Grão
   mostra quanto falta e quanto guardar por mês até a data. "Guardar" e "Retirar" são transferências; com um
   rendimento estimado (% ao mês), "Lançar rendimento do mês" lança a receita uma vez por mês.
+- **Investimentos (caixinhas):** o dinheiro guardado num lugar só. Uma caixinha pode ter saldo manual (você confere
+  com o banco) ou ser um **CDB ou RDB que rende um percentual do CDI**: o Grão estima o bruto, o IOF, o imposto de
+  renda e o líquido de cada aplicação, diz o que dá para resgatar hoje e o que está bloqueado, e simula um resgate
+  antes de você pedir. Aporte e resgate registram o que você já fez no banco; o Grão nunca movimenta dinheiro. O que
+  falta saber (a data de uma aplicação, uma taxa) aparece como falta, não como zero. Os números são estimativas: o
+  valor certo é o do extrato.
+- **Meu mês:** no Início, três números: as contas do mês, o aporte planejado e o **livre para gastar** (o saldo das
+  contas do dia a dia menos o que ainda vence, o aporte que falta e a margem que você quiser proteger). Tocar em cada
+  um mostra a conta. Uma simulação de compra diz quanto o livre e a meta mudam.
 - **Calendário:** o mês com o total de cada dia, o que vence e o que entra.
 - **Início:** o resumo do mês, as contas, o que está para pagar e para receber, o previsto para o fim do mês
   ("Sobram R$ X" ou "Faltam R$ X", com a conta aberta), o orçamento do mês (só as categorias com limite) e a
@@ -99,10 +108,16 @@ o `latest.json` são da atualização automática (veja abaixo); não é preciso
 **Tudo local.** Os dados ficam só no seu computador e o Grão não os envia pela internet: ele não tem conta, nuvem,
 propaganda nem telemetria. A exceção é escolha sua: se você ligar o acesso da IA, o que ela consultar vai para a
 empresa dela (veja [Usar com IA](#usar-com-ia)). A página do app só conversa com o próprio app (a política de segurança da página, em
-`src/renderer/index.html`, só permite `connect-src 'self'` e o canal local do Tauri). O que vai à rede, e só ao
-GitHub do Grão:
+`src/renderer/index.html`, só permite `connect-src 'self'` e o canal local do Tauri). O que vai à
+rede:
 
-- **A procura de atualização** (Configurações › Preferências › Atualizações). Uns segundos depois de abrir o app,
+- **A taxa do CDI** (só se alguma caixinha rende pelo CDI). Uns segundos depois de abrir o app, e depois a cada 4
+  horas, o lado em Rust pede ao Banco Central (`https://api.bcb.gov.br`, série 4389) as taxas dos dias que faltam.
+  O pedido leva o número da série e as datas de começo e fim, e o nome e a versão do Grão; nenhum valor, nome ou
+  conta. A data de começo é a mais antiga em que falta taxa, perto da sua primeira aplicação. Sem internet, o cálculo
+  para na última taxa recebida e a tela diz até que dia ele vai. Para desligar: Configurações › Preferências ›
+  **Buscar o CDI pela internet**.
+- **A procura de atualização**, no GitHub do Grão (Configurações › Preferências › Atualizações). Uns segundos depois de abrir o app,
   e depois a cada 6 horas com ele aberto, o lado em Rust baixa um arquivo pequeno,
   `https://github.com/coopas/Grao/releases/latest/download/latest.json`, que diz qual é a última versão. Se ela
   for mais nova, o app instalado baixa o instalador dela do mesmo lugar e confere a assinatura antes de usar (um
@@ -172,6 +187,9 @@ O que saber antes de ligar:
 
 - **Privacidade.** O que a IA consulta (valores, descrições, nomes) vai para a empresa dela pela internet. O Grão não
   controla o que acontece lá.
+- **Investimentos.** A IA consulta as caixinhas, o mês e o CDI, simula resgate, compra e meta e, em **Consultar e
+  alterar**, salva o plano e registra aportes e resgates já feitos. Mudar o contrato de uma caixinha (percentual,
+  vencimento, vínculo com a conta) é só na tela.
 - **Só consultar** não muda os dados. As cobranças de contas fixas que venceram entram, como ao abrir uma tela.
 - **Consultar e alterar.** Antes da primeira alteração do dia o Grão guarda uma cópia (`backups/antes-ia-*.db`; ficam
   as 7 mais recentes), que aparece em Configurações › Backup. Vários lançamentos num pedido entram todos ou nenhum, e

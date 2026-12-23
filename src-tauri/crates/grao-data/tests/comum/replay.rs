@@ -177,6 +177,23 @@ pub const V3_TABLES: [&str; 7] = [
     "transaction_people",
 ];
 
+/// As tabelas que a migração 6 criou (fora das fixtures, que são da v2).
+pub const V6_TABLES: [&str; 13] = [
+    "contribution_amounts",
+    "contribution_plans",
+    "investment_alerts",
+    "investment_events",
+    "investment_lots",
+    "investment_postings",
+    "investment_profiles",
+    "investment_snapshots",
+    "investment_terms",
+    "market_checks",
+    "market_rate_history",
+    "market_rates",
+    "redemption_allocations",
+];
+
 /// O retrato de um banco da v3 visto como o da v2 que as fixtures congeladas gravaram: as fixtures (de antes da
 /// migração 3) dizem `userVersion` 2 e não têm as tabelas novas. Quando o esperado é da v2 e o obtido é da v3, as
 /// tabelas novas saem do retrato obtido SE estiverem vazias (um roteiro da v2 nunca grava nelas; uma linha ali
@@ -192,7 +209,7 @@ pub fn as_v2(got: &Value, expected: &Value) -> Value {
     let mut out = got.clone();
     out["userVersion"] = serde_json::json!(2);
     if let Some(tables) = out["tables"].as_object_mut() {
-        for name in V3_TABLES {
+        for name in V3_TABLES.iter().chain(V6_TABLES.iter()).copied() {
             let empty = tables
                 .get(name)
                 .is_some_and(|t| t["rows"].as_array().is_some_and(|r| r.is_empty()));

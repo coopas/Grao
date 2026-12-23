@@ -5,6 +5,12 @@ import type {
   RecurrenceInput, RecurrenceMove, RecurrencePatch, RecurrenceRemoval, RecurrenceView, Transaction, TransactionInput, TxFilter, TxKind,
   YieldEntry
 } from './types'
+import type {
+  ChangeRateInput, Checked, CheckInput, ContributeInput, ContributionPlan, CurveRange, EditInvestInput, GoalInput, GoalSimulation, Horizon,
+  InvestAlert, InvestCurve, InvestDetail, InvestOverview, LinkInput, LinkPreview, MonthAmountInput, MonthSummary, Moved, PlanInput, PlanView,
+  Position, PurchaseInput, PurchaseSimulation, RatesStatus, ReconcileInput, RedeemInput, RefreshOutcome, SettleInput, SimulateInput, Simulation,
+  Verified
+} from './invest'
 import type { spendingByCategory } from '../core/summary'
 import type { PaymentPreview } from '../core/cards'
 export type { PaymentPreview }
@@ -182,6 +188,8 @@ export interface Dashboard {
    * evolução e das entradas e saídas. Ausente: nenhuma conta guardada (ou saldo zero).
    */
   savedCents?: number
+  /** `savedCents` com o rendimento estimado das caixinhas do CDI (bruto). Ausente: nenhuma caixinha rende pelo CDI. */
+  savedEstimatedCents?: number
   /**
    * O que já está em "a receber" vindo de cada pessoa (receitas pendentes e previstas com a pessoa até o fim do mês):
    * o "se as pessoas pagarem" desconta isto do que ela deve. Ausente: nada.
@@ -194,8 +202,13 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: string; cod
 /**
  * Chaves de configuração aceitas (lista fechada). `metaEconomia`: quanto guardar por mês, em centavos (texto). `tema`: 'sistema' (o padrão), 'claro' ou 'escuro'. `ultimoOnde`: o último "Onde" do formulário de lançamento,
  * 'conta:<id>' ou 'cartao:<id>'; `ultimaConta` continua com o id da última conta (as transferências).
+ * `ocultarValores`: 'sim' esconde os valores de Investimentos e do "Meu mês". `margemProtegida` e `gastoEssencial`: centavos (texto).
+ * `horizonteLivre`: 'mes' (o padrão) ou 'proxima-renda'. `avisosInvestimentos` e `atualizarCdi`: 'nao' desliga.
  */
-export const SETTING_KEYS = ['ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento', 'tema', 'metaEconomia'] as const
+export const SETTING_KEYS = [
+  'ultimaConta', 'ultimoOnde', 'periodoInicio', 'reduzirMovimento', 'tema', 'metaEconomia',
+  'ocultarValores', 'margemProtegida', 'horizonteLivre', 'gastoEssencial', 'avisosInvestimentos', 'atualizarCdi'
+] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 /** `bank`: o id de um banco de `bank-list.json`; `null` (ou ausente) = sem banco. Fora da lista: erro `banco`. */
@@ -408,6 +421,56 @@ export interface GraoApi {
     apply(fixes: RepairFix[]): Promise<Result<RepairOutcome>>
     /** "Desfazer": põe de volta os lançamentos que `apply` apagou (usar uma vez). */
     undo(removed: Transaction[]): Promise<Result<Transaction[]>>
+  }
+  /** Caixinhas e investimentos. O Grão só registra: nenhum dinheiro é movimentado. */
+  investments: {
+    overview(): Promise<Result<InvestOverview>>
+    /** `page` dos movimentos, a partir de 0. */
+    detail(accountId: number, page?: number): Promise<Result<InvestDetail>>
+    /** `null`: todas as caixinhas. */
+    curve(accountId: number | null, range: CurveRange): Promise<Result<InvestCurve>>
+    /** O que `link` faria, sem gravar. */
+    previewLink(i: LinkInput): Promise<Result<LinkPreview>>
+    link(i: LinkInput): Promise<Result<Position>>
+    edit(i: EditInvestInput): Promise<Result<Position>>
+    /** Passa do CDI para o saldo manual, com o saldo do extrato (ou o estimado). */
+    toManual(accountId: number, verified?: Verified | null): Promise<Result<Position>>
+    unlink(accountId: number): Promise<Result<void>>
+    setClosed(accountId: number, closed: boolean): Promise<Result<Position>>
+    contribute(i: ContributeInput): Promise<Result<Moved>>
+    simulate(i: SimulateInput): Promise<Result<Simulation>>
+    redeem(i: RedeemInput): Promise<Result<Moved>>
+    /** O resgate a caminho caiu na conta. */
+    settle(i: SettleInput): Promise<Result<Moved>>
+    reconcile(i: ReconcileInput): Promise<Result<Moved>>
+    revert(eventId: number, reason: string, expectedVersion?: number | null): Promise<Result<Moved>>
+    check(i: CheckInput): Promise<Result<Checked>>
+    changeRate(i: ChangeRateInput): Promise<Result<Position>>
+    simulateGoal(i: GoalInput): Promise<Result<GoalSimulation>>
+    alerts(): Promise<Result<InvestAlert[]>>
+    dismissAlert(key: string): Promise<Result<void>>
+  }
+  /** Os planos de aporte. */
+  contributions: {
+    list(accountId: number, month: MonthKey, count: number): Promise<Result<PlanView>>
+    save(i: PlanInput): Promise<Result<ContributionPlan>>
+    setMonth(i: MonthAmountInput): Promise<Result<ContributionPlan>>
+    /** O que falta no mês passa para o seguinte. */
+    postpone(accountId: number, month: MonthKey): Promise<Result<ContributionPlan>>
+    remove(accountId: number): Promise<Result<void>>
+  }
+  /** "Meu mês": contas, aportes e o livre para gastar. */
+  month: {
+    /** Sem `horizon`: o guardado em `horizonteLivre`. */
+    summary(horizon?: Horizon): Promise<Result<MonthSummary>>
+    simulatePurchase(i: PurchaseInput): Promise<Result<PurchaseSimulation>>
+  }
+  /** As taxas do CDI (Banco Central, série 4389). */
+  rates: {
+    status(): Promise<Result<RatesStatus>>
+    list(from: ISODate, to: ISODate): Promise<Result<{ date: ISODate; annualPct: string; revision: number }[]>>
+    /** Busca o que falta na internet. Só no PC (o celular recebe a recusa). */
+    refresh(): Promise<RefreshOutcome>
   }
   /** O planejamento do mês. */
   planning: {

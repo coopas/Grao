@@ -8,6 +8,7 @@ pub mod core;
 pub mod data_host;
 pub mod day_watch;
 pub mod db;
+pub mod invest;
 pub mod ipc;
 pub mod log;
 pub mod repo;

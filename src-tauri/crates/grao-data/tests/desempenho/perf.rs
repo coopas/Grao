@@ -442,8 +442,8 @@ fn leituras_fazem_os_mesmos_comandos_com_531_ou_20_331_lancamentos() {
 /// Nenhum caminho de leitura abre transação: dados = todos.
 const BOUNDS: &[(&str, usize)] = &[
     ("geração já em dia", 2),
-    ("dashboard.get mes", 27), // +1 em 2026-12-11: as contas guardadas (`account_plans`)
-    ("dashboard.get semana", 27),
+    ("dashboard.get mes", 28), // +1 em 2026-12-11: as contas guardadas (`account_plans`); +1 em 2026-12-22: as caixinhas do CDI
+    ("dashboard.get semana", 28),
     ("cards.list", 10),
     // 7 desde as pessoas (migração 3): a parte de terceiros de cada fatura, uma consulta.
     ("cards.invoices", 7),
@@ -821,4 +821,92 @@ fn conferencia_de_tipos_da_abertura_com_531_ou_20_331_lancamentos() {
     assert_eq!((few, many), (8, 8));
     // Folgado: medido em milissegundos.
     assert!(t_many < Duration::from_secs(10), "{t_many:?}");
+}
+
+/// O tamanho do plano das caixinhas: 100 caixinhas, 2.000 aplicações e cinco anos de taxas. As telas que somam tudo
+/// (a visão geral, a curva de todas, o "Meu mês" e o painel) rodam com poucos comandos, sem crescer com as
+/// caixinhas nem com as aplicações.
+fn invest_db(boxes: i64, lots_each: i64) -> (Db, Counter) {
+    let (db, counter) = counted_db();
+    db.transaction(|| -> Result<(), rusqlite::Error> {
+        let c = db.conn();
+        c.execute("INSERT INTO accounts (id, name, type, initial_balance_cents) VALUES (1, 'Conta', 'corrente', 0)", [])?;
+        let mut day = "2021-12-22".to_string();
+        while day.as_str() < "2026-12-22" {
+            if grao_data::core::di::is_di_day(&day) {
+                c.execute(
+                    "INSERT INTO market_rates (series, date, value, unit, source, fetched_at, revision) VALUES (4389, ?, '13.65', 'PCT_AA_252', 'BCB/SGS', 'x', 1)",
+                    [&day],
+                )?;
+            }
+            day = add_days(&day, 1);
+        }
+        for b in 0..boxes {
+            let account = 10 + b;
+            c.execute("INSERT INTO accounts (id, name, type, initial_balance_cents) VALUES (?, ?, 'investimento', 0)", rusqlite::params![account, format!("Caixinha {b}")])?;
+            c.execute("INSERT INTO account_plans (account_id, goal_cents, saved) VALUES (?, 1000000, 1)", [account])?;
+            c.execute(
+                "INSERT INTO investment_profiles (account_id, mode, product, institution, objective, liquidity, settle_days, partial, cdi_bp, cut_date, cut_tx_id, state, tax_rule, version)
+           VALUES (?, 'cdi', 'cdb', '', '', 'diaria', 0, 1, 10000, '2021-12-22', 0, 'ativa', 'pf-renda-fixa-2026', 1)",
+                [account],
+            )?;
+            for l in 0..lots_each {
+                let date = add_days("2021-12-22", l * 1800 / lots_each + b % 7);
+                c.execute(
+                    "INSERT INTO transactions (kind, status, date, amount_cents, account_id, dest_account_id, description) VALUES ('transferencia', 'pago', ?, 10000, 1, ?, 'Aporte')",
+                    rusqlite::params![date, account],
+                )?;
+                let tx = c.last_insert_rowid();
+                c.execute(
+                    "INSERT INTO investment_events (account_id, kind, state, requested_on, settled_on, amount_cents, note, reason) VALUES (?, 'aporte', 'confirmado', ?, ?, 10000, '', '')",
+                    rusqlite::params![account, date, date],
+                )?;
+                let event = c.last_insert_rowid();
+                c.execute("INSERT INTO investment_postings (transaction_id, event_id, role, linked) VALUES (?, ?, 'aporte', 0)", [tx, event])?;
+                c.execute(
+                    "INSERT INTO investment_lots (account_id, event_id, acquired_on, yield_start, cost_cents, base_cents, book_cents) VALUES (?, ?, ?, ?, 10000, 10000, 10000)",
+                    rusqlite::params![account, event, date, date],
+                )?;
+                let lot = c.last_insert_rowid();
+                c.execute("INSERT INTO investment_terms (lot_id, from_date, cdi_bp) VALUES (?, ?, 10000)", rusqlite::params![lot, date])?;
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    (db, counter)
+}
+
+#[test]
+fn caixinhas_em_volume() {
+    let clock = FixedClock::at("2026-12-22T09:00:00").unwrap();
+    let calls = [
+        ("grao:investments.overview", json!([])),
+        ("grao:investments.curve", json!([null, "tudo"])),
+        ("grao:investments.detail", json!([10])),
+        ("grao:month.summary", json!([])),
+        ("grao:investments.alerts", json!([])),
+        ("grao:dashboard.get", json!(["mes", "2026-12-22"])),
+    ];
+    let run = |boxes: i64, lots: i64| -> Vec<(usize, Duration)> {
+        let (db, counter) = invest_db(boxes, lots);
+        calls
+            .iter()
+            .map(|(channel, args)| {
+                let start = Instant::now();
+                let (got, stmts) = counter.measure(|| {
+                    call_data(Some(&db), &clock, channel, args.as_array().unwrap()).unwrap()
+                });
+                assert_ne!(got["ok"], false, "{channel}: {got}");
+                (stmts.data(), start.elapsed())
+            })
+            .collect()
+    };
+    let small = run(3, 2);
+    let big = run(100, 20);
+    for (((channel, _), (few, _)), (many, took)) in calls.iter().zip(&small).zip(&big) {
+        println!("{channel}: {many} comandos, {took:?}");
+        assert_eq!(few, many, "{channel}");
+        assert!(*took < Duration::from_secs(20), "{channel}: {took:?}");
+    }
 }

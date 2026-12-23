@@ -1668,6 +1668,8 @@ pub fn remove_recurrence_rows(
             .cloned()
             .collect();
         for t in &removed {
+            // O que virou aporte de uma caixinha só sai por lá.
+            crate::invest::store::assert_free(db, t.id)?;
             // Etiquetas em cascata.
             db.run("DELETE FROM transactions WHERE id = ?", [t.id])?;
         }

@@ -6,6 +6,7 @@ use crate::db::migrations::m002_cartoes::MIGRATION_002;
 use crate::db::migrations::m003_planejamento::MIGRATION_003;
 use crate::db::migrations::m004_guardado::MIGRATION_004;
 use crate::db::migrations::m005_banco::MIGRATION_005;
+use crate::db::migrations::m006_investimentos::MIGRATION_006;
 use std::fmt;
 
 /// O carimbo do Grão no cabeçalho do arquivo ('GRAO').
@@ -24,12 +25,13 @@ pub struct Migration {
 // - Apertar uma restrição (um CHECK, um NOT NULL, um tipo) exige consertar as linhas que não passam nela na
 //   MESMA migração, antes de criar a restrição: um banco antigo com uma linha fora da regra não pode deixar de abrir.
 // - Coluna nova também entra em `COLUMN_SPEC` (backup/columns), o tipo que a importação confere.
-static MIGRATIONS: [Migration; 5] = [
+static MIGRATIONS: [Migration; 6] = [
     MIGRATION_001,
     MIGRATION_002,
     MIGRATION_003,
     MIGRATION_004,
     MIGRATION_005,
+    MIGRATION_006,
 ];
 
 /// As migrações do app, em ordem.
@@ -38,7 +40,7 @@ pub fn migrations() -> &'static [Migration] {
 }
 
 /// A maior versão de [`migrations`] (um teste confere).
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// Por que o `migrate` recusou ou falhou. O `Display` é o `message` do erro TS correspondente.
 #[derive(Debug)]

@@ -215,7 +215,7 @@ fn argumento_errado_diz_qual() {
 /// Cada canal de dados das telas tem uma ferramenta que o alcança, ou um motivo para ficar de fora.
 #[test]
 fn nenhum_canal_de_dados_esquecido() {
-    let covered: [(&str, &str); 60] = [
+    let covered: [(&str, &str); 81] = [
         ("grao:accounts.list", "listar_cadastros"),
         ("grao:accounts.create", "salvar_conta"),
         ("grao:accounts.update", "salvar_conta"),
@@ -276,13 +276,43 @@ fn nenhum_canal_de_dados_esquecido() {
         ("grao:repair.check", "verificar_dados"),
         ("grao:repair.apply", "corrigir_dados"),
         ("grao:repair.undo", "desfazer"),
+        ("grao:investments.overview", "listar_investimentos"),
+        ("grao:investments.alerts", "listar_investimentos"),
+        ("grao:investments.detail", "detalhar_caixinha"),
+        ("grao:investments.curve", "detalhar_caixinha"),
+        ("grao:investments.simulate", "simular_resgate"),
+        ("grao:investments.simulateGoal", "simular_meta"),
+        ("grao:investments.contribute", "registrar_aporte"),
+        ("grao:investments.redeem", "registrar_resgate"),
+        ("grao:investments.check", "conciliar_investimento"),
+        ("grao:investments.settle", "conciliar_investimento"),
+        ("grao:investments.reconcile", "conciliar_investimento"),
+        ("grao:investments.revert", "conciliar_investimento"),
+        ("grao:contributions.list", "salvar_plano_aporte"),
+        ("grao:contributions.save", "salvar_plano_aporte"),
+        ("grao:contributions.setMonth", "salvar_plano_aporte"),
+        ("grao:contributions.postpone", "salvar_plano_aporte"),
+        ("grao:contributions.remove", "salvar_plano_aporte"),
+        ("grao:month.summary", "resumo_mensal"),
+        ("grao:month.simulatePurchase", "simular_compra"),
+        ("grao:rates.status", "consultar_cdi"),
+        ("grao:rates.list", "consultar_cdi"),
     ];
     // O total por dia vem no `calendario`; das preferências de tela, só a meta de economia é dado financeiro, e ela
-    // entra em `planejamento` e `definir_planejamento`.
+    // entra em `planejamento` e `definir_planejamento`. O contrato de uma caixinha (vincular, editar, mudar o
+    // percentual, encerrar) é decidido na tela, com a prévia dos saldos; dispensar um aviso é da pessoa.
     let excluded = [
         "grao:transactions.daySums",
         "grao:settings.get",
         "grao:settings.set",
+        "grao:investments.previewLink",
+        "grao:investments.link",
+        "grao:investments.edit",
+        "grao:investments.toManual",
+        "grao:investments.unlink",
+        "grao:investments.setClosed",
+        "grao:investments.changeRate",
+        "grao:investments.dismissAlert",
     ];
     for channel in DATA_CHANNELS {
         let tool = covered.iter().find(|(c, _)| *c == channel);
@@ -1106,4 +1136,90 @@ fn consulta_que_lanca_cobranca_conta_como_mudanca() {
     app.clock.set("2027-01-01T08:00:00").unwrap();
     assert!(app.call("visao_geral", json!({})).changed);
     assert!(!app.call("visao_geral", json!({})).changed);
+}
+
+/// T16 e T11 pela IA: os mesmos centavos da tela, em reais; a prévia não grava, a confirmação grava uma vez e a
+/// reversão volta tudo.
+#[test]
+fn caixinhas_pela_ia() {
+    let app = app("ia-caixinhas");
+    let made = app.channel(
+        "grao:investments.link",
+        json!([{ "name": "Reserva", "profile": { "product": "cdb", "liquidity": "diaria", "cdiBp": 11000 },
+            "goalCents": 1_000_000, "goalDate": "2027-12-31" }]),
+    );
+    let id = made["accountId"].clone();
+    let plan = json!({ "accountId": id, "sourceAccountId": 1, "day": 28, "steps": [{ "fromMonth": "2026-12", "amountReais": "800.00" }] });
+    let v = app.confirmed("salvar_plano_aporte", plan);
+    assert_eq!(v["schedule"][0]["targetReais"], "800.00");
+    let before = app.dump();
+    let put = json!({ "accountId": id, "sourceAccountId": 1, "amountReais": "300.00", "allowNegative": true, "requestId": "p1" });
+    let preview = app.ok("registrar_aporte", put.clone());
+    assert_eq!(app.dump(), before, "a prévia não grava");
+    assert!(preview["message"].as_str().unwrap().contains("R$ 300,00"));
+    let done = app.confirmed("registrar_aporte", put.clone());
+    assert_eq!(done["event"]["accountName"], "Reserva");
+    // O mesmo pedido de novo: nada além do que já estava.
+    let rows = app.count();
+    assert_eq!(app.confirmed("registrar_aporte", put)["repeated"], true);
+    assert_eq!(app.count(), rows);
+    let month = app.ok("resumo_mensal", json!({}));
+    assert_eq!(month["plannedContributionReais"], "800.00");
+    assert_eq!(month["confirmedContributionReais"], "300.00");
+    assert_eq!(month["remainingContributionReais"], "500.00");
+    assert_eq!(month["status"], "parcial");
+    let screen = app.channel("grao:month.summary", json!([]));
+    assert_eq!(
+        month["freeTodayReais"],
+        money::to_reais(screen)["freeTodayReais"]
+    );
+    let list = app.ok("listar_investimentos", json!({ "accountId": id }));
+    let p = &list["positions"][0];
+    assert_eq!(
+        (&p["grossReais"], &p["netReais"], &p["netReason"]),
+        (&json!("300.00"), &json!("300.00"), &Value::Null)
+    );
+    assert_eq!(p["cdiPercent"], "110.00");
+    let sim = app.ok(
+        "simular_resgate",
+        json!({ "accountId": id, "want": "liquido", "amountReais": "100.00" }),
+    );
+    assert_eq!(sim["grossReais"], "100.00");
+    let goal = app.ok("simular_meta", json!({ "accountId": id }));
+    assert_eq!(
+        (&goal["leftReais"], &goal["withYield"]),
+        (&json!("9700.00"), &Value::Null)
+    );
+    let check = app.confirmed(
+        "conciliar_investimento",
+        json!({ "action": "conferir", "accountId": id, "basis": "bruto", "valueReais": "300.07" }),
+    );
+    assert_eq!(check["differenceReais"], "0.07");
+    let out = app.confirmed(
+        "registrar_resgate",
+        json!({ "accountId": id, "destAccountId": 1, "want": "total", "settledOn": "2026-12-22" }),
+    );
+    assert_eq!(out["position"]["grossReais"], "0.00");
+    let e = app.refused(
+        "conciliar_investimento",
+        json!({ "action": "reverter", "eventId": done["event"]["id"] }),
+    );
+    assert_eq!(e["codes"], json!(["sem-cobertura"]));
+    for event in [&out, &done] {
+        app.confirmed(
+            "conciliar_investimento",
+            json!({ "action": "reverter", "eventId": event["event"]["id"], "reason": "teste" }),
+        );
+    }
+    assert_eq!(app.count(), rows - 1);
+    let detail = app.ok(
+        "detalhar_caixinha",
+        json!({ "accountId": id, "range": "30d" }),
+    );
+    assert_eq!(
+        (&detail["eventsTotal"], &detail["events"][0]["state"]),
+        (&json!(2), &json!("revertido"))
+    );
+    assert!(detail["curve"]["points"].is_array());
+    assert_eq!(app.ok("consultar_cdi", json!({}))["rates"], json!([]));
 }

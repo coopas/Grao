@@ -614,6 +614,75 @@ fn backup_da_v3_leva_as_tabelas_novas_e_volta_igual() {
     );
 }
 
+/// Uma linha em cada tabela da migração 6, sobre o banco de [`seed`].
+const V6_ROWS: &str = "
+  INSERT INTO accounts (id, name, type, initial_balance_cents) VALUES (90, 'Reserva', 'investimento', 0);
+  INSERT INTO transactions (id, kind, status, date, amount_cents, account_id, dest_account_id, description)
+    VALUES (900, 'transferencia', 'pago', '2026-12-01', 50000, 1, 90, 'Aporte');
+  INSERT INTO investment_profiles (account_id, mode, product, institution, objective, liquidity, settle_days, partial, cdi_bp, cut_date, cut_tx_id, state, tax_rule, version)
+    VALUES (90, 'cdi', 'cdb', 'Banco', 'Reserva', 'diaria', 0, 1, 10000, '2026-12-01', 0, 'ativa', 'pf-renda-fixa-2026', 3);
+  INSERT INTO investment_events (id, account_id, kind, state, requested_on, settled_on, amount_cents, counter_account_id, request_id, request_data, note, reason)
+    VALUES (1, 90, 'aporte', 'confirmado', '2026-12-01', '2026-12-01', 50000, 1, 'a', '{}', '', ''),
+           (2, 90, 'resgate', 'transito', '2026-12-02', '2026-12-03', 9000, 1, NULL, NULL, '', '');
+  INSERT INTO investment_lots (id, account_id, event_id, acquired_on, yield_start, cost_cents, base_cents, book_cents)
+    VALUES (5, 90, 1, '2026-12-01', '2026-12-01', 50000, 50000, 50000);
+  INSERT INTO investment_terms (lot_id, from_date, cdi_bp) VALUES (5, '2026-12-01', 10000);
+  INSERT INTO investment_postings (transaction_id, event_id, role, linked) VALUES (900, 1, 'aporte', 0);
+  INSERT INTO redemption_allocations (event_id, lot_id, cost_cents, base_cents, book_cents, gross_cents, iof_cents, ir_cents, source)
+    VALUES (2, 5, 9000, 9000, 9000, 9000, 0, 0, 'estimado');
+  INSERT INTO market_rates (series, date, value, unit, source, fetched_at, revision)
+    VALUES (4389, '2026-12-01', '13.65', 'PCT_AA_252', 'BCB/SGS', '2026-12-02T10:00:00Z', 2);
+  INSERT INTO market_rate_history (series, date, revision, value, fetched_at, replaced_at)
+    VALUES (4389, '2026-12-01', 1, '13.60', '2026-12-01T10:00:00Z', '2026-12-02T10:00:00Z');
+  INSERT INTO investment_snapshots (account_id, date, basis, value_cents, expected_cents, last_rate_date, reason)
+    VALUES (90, '2026-12-02', 'bruto', 50030, 50025, '2026-12-01', 'extrato');
+  INSERT INTO contribution_plans (account_id, source_account_id, day, policy) VALUES (90, 1, 5, 'antes');
+  INSERT INTO contribution_amounts (account_id, month, once, amount_cents) VALUES (90, '2026-12', 0, 80000), (90, '2027-01', 1, 0);
+  INSERT INTO investment_alerts (key) VALUES ('saldo:2026-12');
+  INSERT INTO market_checks (series, checked_at) VALUES (4389, '2026-12-02T10:00:00Z');
+";
+
+#[test]
+fn backup_da_v6_leva_as_caixinhas_e_volta_igual() {
+    let tables = |path: &Path| {
+        let db = Db::open(path).unwrap();
+        let d = crate::db::dump::dump(db.conn(), false).unwrap();
+        db.close().unwrap();
+        let names = [
+            "contribution_amounts",
+            "contribution_plans",
+            "investment_alerts",
+            "investment_events",
+            "investment_lots",
+            "investment_postings",
+            "investment_profiles",
+            "investment_snapshots",
+            "investment_terms",
+            "market_checks",
+            "market_rate_history",
+            "market_rates",
+            "redemption_allocations",
+        ];
+        names.map(|n| {
+            let rows = d["tables"][n]["rows"].clone();
+            assert!(rows.as_array().is_some_and(|r| !r.is_empty()), "{n} vazia");
+            rows
+        })
+    };
+    let s = Scratch::new("v6-ida-e-volta");
+    let source = s.join("origem.db");
+    seed(&source);
+    let db = Db::open(&source).unwrap();
+    db.exec(V6_ROWS).unwrap();
+    let file = s.join("v6.grao");
+    export_backup(&db, &file, &at(NOW)).unwrap();
+    db.close().unwrap();
+    let live = s.join("grao.db");
+    seed(&live);
+    import_backup(&live, &file, &s.join("backups"), &at(NOW)).unwrap();
+    assert_eq!(tables(&live), tables(&source));
+}
+
 #[test]
 fn backup_da_v2_importa_com_as_tabelas_novas_vazias() {
     let s = Scratch::new("v2-sem-tabelas-novas");

@@ -197,6 +197,7 @@ fn pela_rede_so_os_canais_de_dados() {
         "grao:ai.rotateKey",
         "grao:banks.download",
         "grao:banks.remove",
+        "grao:rates.refresh",
     ] {
         assert!(!channels::remote_allowed(refused), "{refused}");
     }

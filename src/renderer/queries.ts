@@ -1,6 +1,8 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { keepPreviousData, QueryClient, useInfiniteQuery, useQuery, type InfiniteData, type Query } from '@tanstack/react-query'
+import type { Result, SettingKey } from '@shared/api'
 import type { ISODate, PeriodKind } from '@shared/dates'
+import type { CurveRange, GoalInput, Horizon, LinkInput, PurchaseInput, SimulateInput } from '@shared/invest'
 import type { MonthKey, Transaction, TxFilter } from '@shared/types'
 import { grao } from './api'
 
@@ -30,7 +32,94 @@ export const keys = {
   people: ['people'] as const,
   budgets: ['budgets'] as const,
   goals: ['goals'] as const,
+  setting: (key: SettingKey) => ['settings', key] as const,
+  invest: ['invest'] as const,
+  investDetail: (accountId: number, page: number) => ['invest', 'detail', accountId, page] as const,
+  investCurve: (accountId: number | null, range: CurveRange) => ['invest', 'curve', accountId, range] as const,
   peopleSummary: (month: MonthKey) => ['people', 'summary', month] as const
+}
+
+/** O valor de uma resposta em envelope; uma recusa vira o erro da consulta, com a frase do backend. */
+export function unwrap<T>(result: Result<T>): T {
+  if (!result.ok) throw new Error(result.error)
+  return result.value
+}
+
+/** Uma configuração guardada (texto), ou `null`. */
+export function useSetting(key: SettingKey) {
+  return useQuery({ queryKey: keys.setting(key), queryFn: () => grao.settings.get(key), retry: false })
+}
+
+/** As caixinhas de hoje, os totais, a reserva e a situação das taxas. */
+export function useInvestOverview(enabled = true) {
+  return useQuery({ queryKey: keys.invest, queryFn: async () => unwrap(await grao.investments.overview()), retry: false, enabled })
+}
+
+/** Uma caixinha: aplicações, movimentos (50 por página), conferências e o plano. */
+export function useInvestDetail(accountId: number, page: number) {
+  return useQuery({
+    queryKey: keys.investDetail(accountId, page),
+    queryFn: async () => unwrap(await grao.investments.detail(accountId, page)),
+    placeholderData: keepPreviousData,
+    retry: false
+  })
+}
+
+/** A curva do principal e do bruto; só é pedida com o gráfico aberto. */
+export function useInvestCurve(accountId: number | null, range: CurveRange) {
+  return useQuery({
+    queryKey: keys.investCurve(accountId, range),
+    queryFn: async () => unwrap(await grao.investments.curve(accountId, range)),
+    placeholderData: keepPreviousData,
+    retry: false
+  })
+}
+
+export function useInvestAlerts() {
+  return useQuery({ queryKey: ['invest', 'alerts'], queryFn: async () => unwrap(await grao.investments.alerts()), retry: false })
+}
+
+/** Uma simulação de resgate; `null`: ainda falta algo no pedido. */
+export function useRedeemSimulation(input: SimulateInput | null) {
+  return useQuery({
+    queryKey: ['invest', 'simulate', input],
+    queryFn: async () => unwrap(await grao.investments.simulate(input as SimulateInput)),
+    enabled: input !== null,
+    retry: false
+  })
+}
+
+export function useGoalSimulation(input: GoalInput | null) {
+  return useQuery({
+    queryKey: ['invest', 'goal', input],
+    queryFn: async () => unwrap(await grao.investments.simulateGoal(input as GoalInput)),
+    enabled: input !== null,
+    retry: false
+  })
+}
+
+export function usePurchaseSimulation(input: PurchaseInput | null) {
+  return useQuery({
+    queryKey: ['invest', 'purchase', input],
+    queryFn: async () => unwrap(await grao.month.simulatePurchase(input as PurchaseInput)),
+    enabled: input !== null,
+    retry: false
+  })
+}
+
+/** A prévia de um vínculo: os saldos antes e depois. */
+export function useLinkPreview(input: LinkInput | null) {
+  return useQuery({
+    queryKey: ['invest', 'preview', input],
+    queryFn: async () => unwrap(await grao.investments.previewLink(input as LinkInput)),
+    enabled: input !== null,
+    retry: false
+  })
+}
+
+/** "Meu mês". Sem `horizon`, vale o escolhido em Configurações. */
+export function useMyMonth(horizon?: Horizon, enabled = true) {
+  return useQuery({ queryKey: ['invest', 'month', horizon ?? null], queryFn: async () => unwrap(await grao.month.summary(horizon)), retry: false, enabled })
 }
 
 /** Os limites do orçamento por categoria. */

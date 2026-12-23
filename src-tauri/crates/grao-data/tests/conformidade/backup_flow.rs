@@ -407,7 +407,7 @@ fn todo_canal_da_api_menos_os_da_casca_e_refeito_em_rust() {
         .chain(grao_data::banks::BANK_CHANNELS.iter())
         .map(|c| c.to_string())
         .collect();
-    // Da casca: a barra de título, o relato de erros, o servidor local e baixar/apagar os logos dos bancos.
+    // Da casca: a barra de título, o relato de erros, o servidor local e baixar/apagar os logos dos bancos e buscar o CDI.
     for shell in [
         "grao:window.titleBar",
         "grao:log.report",
@@ -416,6 +416,7 @@ fn todo_canal_da_api_menos_os_da_casca_e_refeito_em_rust() {
         "grao:lan.rotateToken",
         "grao:banks.download",
         "grao:banks.remove",
+        "grao:rates.refresh",
     ] {
         rust.push(shell.to_string());
     }

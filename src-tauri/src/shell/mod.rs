@@ -15,6 +15,7 @@ mod data_dir;
 mod dialogs;
 mod lan;
 mod log;
+mod rates;
 #[cfg(debug_assertions)]
 mod smoke;
 mod title_bar;
@@ -46,7 +47,7 @@ const TITLE_BAR: &str = "grao:window.titleBar";
 const LOG_REPORT: &str = "grao:log.report";
 /// Todos os canais da casca (a ponte e os testes conferem contra esta lista).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const SHELL_CHANNELS: [&str; 21] = [
+pub const SHELL_CHANNELS: [&str; 22] = [
     TITLE_BAR,
     LOG_REPORT,
     lan::STATUS,
@@ -68,6 +69,7 @@ pub const SHELL_CHANNELS: [&str; 21] = [
     ai::SET_ENABLED,
     ai::SET_WRITE,
     ai::ROTATE_KEY,
+    rates::REFRESH,
 ];
 /// O aviso para a janela do PC de que um celular ou a IA mudou os dados (a tela relê).
 const DATA_CHANGED: &str = "grao:data-changed";
@@ -101,6 +103,7 @@ struct Shell {
     update: Arc<update::Updater>,
     background: Arc<background::Background>,
     ai: Arc<ai::Ai>,
+    rates: Arc<rates::Rates>,
     /// A pasta de dados (os logos dos bancos ficam em `bancos/`).
     data: PathBuf,
     dev_url: Option<String>,
@@ -116,6 +119,7 @@ impl Shell {
     /// processo sem passar pelo `Exit`).
     fn close(&self) {
         self.closed.run(|| {
+            self.rates.stop();
             self.ai.shutdown();
             self.lan.shutdown();
             on_exit(&self.watch, &self.api);
@@ -225,6 +229,7 @@ async fn grao_call(
     let data = shell.data.clone();
     let background = shell.background.clone();
     let ai = shell.ai.clone();
+    let rates = shell.rates.clone();
     let dev_url = shell.dev_url.clone();
     let worker_channel = channel.clone();
     let worker = tauri::async_runtime::spawn_blocking(move || {
@@ -250,6 +255,12 @@ async fn grao_call(
             return ai
                 .serve(&worker_channel, &args)
                 .unwrap_or_else(|| unexpected(&worker_channel));
+        }
+        if worker_channel == rates::REFRESH {
+            if !trusted(&caller, dev_url.as_deref()) {
+                return Err(NOT_TRUSTED.to_string());
+            }
+            return Ok(rates.refresh(true));
         }
         if banks::CHANNELS.contains(&worker_channel.as_str()) {
             if !trusted(&caller, dev_url.as_deref()) {
@@ -459,6 +470,12 @@ fn open(
         ai_change_notice(app, &lan),
         lan::system_unix,
     ));
+    // Na fumaça nada vai à rede.
+    #[cfg(debug_assertions)]
+    let online = smoke.is_none();
+    #[cfg(not(debug_assertions))]
+    let online = true;
+    let rates = rates::Rates::new(api.clone(), online, ai_change_notice(app, &lan));
     let args: Vec<String> = std::env::args_os()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
@@ -470,6 +487,7 @@ fn open(
         update: updater.clone(),
         background: background.clone(),
         ai: ai.clone(),
+        rates: rates.clone(),
         data: banks_dir,
         dev_url: dev_url.clone(),
         minimized: AtomicBool::new(false),
@@ -515,6 +533,7 @@ fn open(
         ai.start_if_enabled();
     }
     update::spawn(app.clone(), updater);
+    rates::spawn(rates);
     Ok(())
 }
 
@@ -539,13 +558,13 @@ fn remote_change_notice(app: &AppHandle) -> lan::OnRemoteChange {
     })
 }
 
-/// A IA mudou os dados: avisa a janela do PC e os celulares, que releem.
-fn ai_change_notice(app: &AppHandle, lan: &Arc<lan::Lan>) -> ai::OnChange {
+/// A IA (ou uma taxa nova do CDI) mudou os dados: avisa a janela do PC e os celulares, que releem.
+fn ai_change_notice(app: &AppHandle, lan: &Arc<lan::Lan>) -> Arc<dyn Fn() + Send + Sync> {
     let (app, lan) = (app.clone(), lan.clone());
     Arc::new(move || {
         let payload = json!({ "ts": lan::system_unix(), "tables": null });
         if let Err(error) = app.emit_to(MAIN, DATA_CHANGED, payload) {
-            grao_data::report!("ia: não deu para avisar a janela: {error}");
+            grao_data::report!("dados: não deu para avisar a janela: {error}");
         }
         lan.after_local_write();
     })

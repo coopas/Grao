@@ -18,7 +18,9 @@ const api = vi.hoisted(() => ({
   cards: { list: vi.fn(), invoices: vi.fn(), pay: vi.fn() },
   recurrences: { list: vi.fn(), settle: vi.fn() },
   transactions: { update: vi.fn(), remove: vi.fn() },
-  settings: { get: vi.fn(), set: vi.fn() }
+  settings: { get: vi.fn(), set: vi.fn() },
+  investments: { overview: vi.fn() },
+  month: { summary: vi.fn() }
 }))
 vi.hoisted(() => {
   ;(window as unknown as { grao: unknown }).grao = {}
@@ -186,6 +188,8 @@ beforeEach(() => {
   api.dashboard.get.mockReset().mockResolvedValue(dashboard())
   api.settings.get.mockReset().mockResolvedValue(null)
   api.settings.set.mockReset().mockResolvedValue(undefined)
+  api.investments.overview.mockReset().mockResolvedValue({ ok: false, error: 'sem caixinhas neste teste' })
+  api.month.summary.mockReset().mockResolvedValue({ ok: false, error: 'sem mês neste teste' })
   api.cards.list.mockReset().mockResolvedValue([])
   api.cards.invoices.mockReset().mockImplementation(async (id: number) => ok(INVOICES[id] ?? []))
   api.cards.pay.mockReset().mockResolvedValue(ok(tx({ id: 95, kind: 'transferencia', status: 'pago', amountCents: 42_230, destCardId: 2, invoiceId: 21 })))
@@ -441,7 +445,7 @@ test('sem cartão, "Próximas contas" vem antes do mês (logo depois do saldo)',
   renderInicio()
   await block('Saldo total')
   const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-  expect(titles.slice(0, 3)).toEqual(['Saldo total', 'Próximas contas', 'Entradas e saídas'])
+  expect(titles.slice(0, 3)).toEqual(['Meu mês', 'Saldo total', 'Próximas contas'])
   const grid = card$('Saldo total').parentElement as HTMLElement
   expect(grid).not.toHaveAttribute('data-cards')
 })

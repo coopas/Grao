@@ -5,7 +5,7 @@ import { formatBRL } from '@shared/money'
 import type { AccountType } from '@shared/types'
 import { formatTenths, reserveCoverage } from '@core/planning'
 import { callApi, grao } from '../../api'
-import { invalidateAll, useAccounts, useGoals } from '../../queries'
+import { invalidateAll, useAccounts, useGoals, useInvestOverview } from '../../queries'
 import { useToday } from '../../today'
 import { Card } from '../../ui/Card'
 import { Switch } from '../../ui/Switch'
@@ -37,8 +37,16 @@ export function Reserve() {
   const months = useQuery({ queryKey: ['planning', 'months', end, 3], queryFn: () => grao.planning.months(end, 3) })
   const active = useMemo(() => (accounts ?? []).filter((a) => !a.archived), [accounts])
   const marked = (a: (typeof active)[number]) => inReserve(a.type, plans.data?.find((p) => p.accountId === a.id)?.reserve)
-  const total = active.filter(marked).reduce((sum, a) => sum + a.balanceCents, 0)
-  const coverage = months.data ? reserveCoverage(total, months.data.map((m) => m.expenseCents)) : null
+  // Com caixinhas, a reserva é a de Investimentos: o que dá para usar hoje, já sem imposto e sem o que está bloqueado.
+  const invest = useInvestOverview().data
+  const real = invest && invest.positions.length > 0 ? invest.reserve : null
+  const total = real ? real.accessibleCents : active.filter(marked).reduce((sum, a) => sum + a.balanceCents, 0)
+  const coverage = real
+    ? { averageCents: real.monthlyCents ?? 0, tenths: real.tenths }
+    : months.data
+      ? reserveCoverage(total, months.data.map((m) => m.expenseCents))
+      : null
+  const basis = real?.monthlySource === 'informado' ? 'o gasto essencial informado' : 'a média dos últimos 3 meses'
 
   async function toggle(accountId: number, value: boolean): Promise<void> {
     const result = await callApi(() => grao.goals.set(accountId, { reserve: value }))
@@ -61,7 +69,7 @@ export function Reserve() {
             : ' '
           : coverage.tenths === null
             ? 'Sem gastos nos últimos 3 meses para comparar.'
-            : `Cobre ${formatTenths(coverage.tenths)} ${coverage.tenths === 10 ? 'mês' : 'meses'} de gastos (a média dos últimos 3 meses é ${formatBRL(coverage.averageCents)}). O ideal costuma ser de 3 a 6.`}
+            : `Cobre ${formatTenths(coverage.tenths)} ${coverage.tenths === 10 ? 'mês' : 'meses'} de gastos (${basis} é ${formatBRL(coverage.averageCents)}). O ideal costuma ser de 3 a 6.`}
       </p>
       <ul className={own.list}>
         {active.map((a) => (

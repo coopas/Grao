@@ -10,7 +10,9 @@ import { ACCOUNT_TYPE_INFO } from '../features/account-form/accountTypes'
 import { ProgressBar } from '../features/planning/BudgetRows'
 import { openQuickEntry } from '../features/transaction-form/QuickEntry'
 import { monthLabel } from '../features/transaction-list/days'
-import { invalidateAll, useAccounts, useGoals } from '../queries'
+import type { Position } from '@shared/invest'
+import { openInvestment } from '../nav'
+import { invalidateAll, useAccounts, useGoals, useInvestOverview } from '../queries'
 import { useToday } from '../today'
 import { Art } from '../ui/Art'
 import { Button } from '../ui/Button'
@@ -49,8 +51,8 @@ const hasGoal = (p: AccountPlan | undefined) => !!p && (p.goalCents !== null || 
 const MONTH_YEAR = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
 
 /** O formulário da meta: conta (só na nova), valor, data, ilustração e rendimento. */
-function GoalForm({ accounts, account, plan, onDone, onCancel }: {
-  accounts: Row[]; account: Row | null; plan: AccountPlan | undefined; onDone(): void; onCancel(): void
+function GoalForm({ accounts, account, plan, cdi, onDone, onCancel }: {
+  accounts: Row[]; account: Row | null; plan: AccountPlan | undefined; cdi: Set<number>; onDone(): void; onCancel(): void
 }) {
   const banks = useAvailableBanks()
   const id = useId()
@@ -63,12 +65,14 @@ function GoalForm({ accounts, account, plan, onDone, onCancel }: {
   const [rate, setRate] = useState(plan?.yieldBp ? formatPercentBp(plan.yieldBp).replace('%', '') : '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  // Um CDB ou RDB já rende pelo CDI em Investimentos: aqui não se informa taxa.
+  const byCdi = accountId !== null && cdi.has(accountId)
   const options: PickerOption<number>[] = accounts.map((a) => ({ value: a.id, label: a.name, art: accountArt(a, banks) }))
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
     const found: Record<string, string> = {}
-    const bp = parsePercentBp(rate)
+    const bp = byCdi ? null : parsePercentBp(rate)
     if (accountId === null) found.conta = 'Escolha a conta onde o dinheiro fica'
     if (goal === null && bp === null) found.valor = 'Diga quanto quer juntar (ou o rendimento da conta)'
     if (bp !== null && (Number.isNaN(bp) || bp < 1 || bp > 1000)) found.rendimento = 'De 0,01% a 10% ao mês, até duas casas'
@@ -138,7 +142,7 @@ function GoalForm({ accounts, account, plan, onDone, onCancel }: {
           ))}
         </div>
       </fieldset>
-      <div className={styles.field}>
+      {!byCdi && (<div className={styles.field}>
         <label className={styles.label} htmlFor={`${id}-rendimento`}>
           Rende ao mês, mais ou menos (opcional)
         </label>
@@ -157,7 +161,7 @@ function GoalForm({ accounts, account, plan, onDone, onCancel }: {
         </div>
         {err('rendimento')}
         <p className={styles.hint}>Uma estimativa: o Grão não busca taxas. Com ela, dá para lançar o rendimento de cada mês.</p>
-      </div>
+      </div>)}
       <div className={styles.actions}>
         <Button variant="ghost" onClick={onCancel}>
           Cancelar
@@ -171,12 +175,15 @@ function GoalForm({ accounts, account, plan, onDone, onCancel }: {
 }
 
 /** Um cartão de meta: saldo, andamento, o que falta, quanto guardar por mês e o rendimento estimado. */
-function GoalCard({ account, plan, onEdit, onRemove, onYield }: {
-  account: Row; plan: AccountPlan; onEdit(): void; onRemove(): void; onYield(): void
+function GoalCard({ account, plan, box, onEdit, onRemove, onYield }: {
+  account: Row; plan: AccountPlan; box: Position | undefined; onEdit(): void; onRemove(): void; onYield(): void
 }) {
   const today = useToday()
   const name = account.name
-  const progress = plan.goalCents !== null ? goalProgress(account.balanceCents, plan.goalCents, plan.goalDate, today) : null
+  // Numa caixinha do CDI conta o líquido estimado (ou, sem ele, o aplicado), não o saldo do livro.
+  const cdi = box?.mode === 'cdi'
+  const saved = cdi ? (box.netCents ?? box.principalCents ?? account.balanceCents) : account.balanceCents
+  const progress = plan.goalCents !== null ? goalProgress(saved, plan.goalCents, plan.goalDate, today) : null
   const estimate = plan.yieldBp ? yieldCents(account.balanceCents, plan.yieldBp) : 0
   const art = (plan.goalArt ?? 'metas/outro') as ArtKey
   return (
@@ -196,7 +203,8 @@ function GoalCard({ account, plan, onEdit, onRemove, onYield }: {
           </button>
         </div>
       </div>
-      <RollingNumber cents={account.balanceCents} className={styles.balance} />
+      <RollingNumber cents={saved} className={styles.balance} />
+      {cdi && <p className={styles.note}>{box.netCents !== null ? 'Líquido estimado, pelo CDI.' : 'O aplicado: falta estimar o imposto.'}</p>}
       {progress && plan.goalCents !== null && (
         <div className={styles.progress}>
           <div className={styles.progressLine}>
@@ -222,18 +230,18 @@ function GoalCard({ account, plan, onEdit, onRemove, onYield }: {
         <Button
           variant="secondary"
           icon={ArrowDownToLine}
-          onClick={() => openQuickEntry({ kind: 'transferencia', destAccountId: account.id, description: `Guardar em ${name}` })}
+          onClick={() => box ? openInvestment(account.id, 'aporte') : openQuickEntry({ kind: 'transferencia', destAccountId: account.id, description: `Guardar em ${name}` })}
         >
           Guardar
         </Button>
         <Button
           variant="ghost"
           icon={ArrowUpFromLine}
-          onClick={() => openQuickEntry({ kind: 'transferencia', accountId: account.id, destAccountId: null, description: `Retirar de ${name}` })}
+          onClick={() => box ? openInvestment(account.id, 'resgate') : openQuickEntry({ kind: 'transferencia', accountId: account.id, destAccountId: null, description: `Retirar de ${name}` })}
         >
           Retirar
         </Button>
-        {plan.yieldBp !== null && (
+        {plan.yieldBp !== null && !cdi && (
           <Button variant="ghost" icon={Sparkles} onClick={onYield}>
             Lançar rendimento do mês
           </Button>
@@ -248,6 +256,9 @@ export function Metas() {
   const toast = useToast()
   const { data: accounts, isError } = useAccounts()
   const plans = useGoals()
+  const invest = useInvestOverview()
+  const boxOf = (id: number) => invest.data?.positions.find((p) => p.accountId === id)
+  const cdi = new Set(invest.data?.positions.filter((p) => p.mode === 'cdi').map((p) => p.accountId))
   const [drawer, setDrawer] = useState<null | 'new' | Row>(null)
   const [removing, setRemoving] = useState<Row | null>(null)
 
@@ -255,7 +266,10 @@ export function Metas() {
   const active = useMemo(() => (accounts ?? []).filter((a) => !a.archived), [accounts])
   const goals = active.filter((a) => hasGoal(planOf(a.id)))
   const free = active.filter((a) => !hasGoal(planOf(a.id)))
-  const saved = goals.reduce((sum, a) => sum + Math.max(0, a.balanceCents), 0)
+  const saved = goals.reduce((sum, a) => {
+    const box = boxOf(a.id)
+    return sum + Math.max(0, box?.mode === 'cdi' ? (box.netCents ?? box.principalCents ?? a.balanceCents) : a.balanceCents)
+  }, 0)
   const loaded = !!accounts && plans.isSuccess
 
   async function launchYield(account: Row): Promise<void> {
@@ -308,7 +322,7 @@ export function Metas() {
         <ul className={styles.grid}>
           {goals.map((a) => (
             <li key={a.id}>
-              <GoalCard account={a} plan={planOf(a.id)!} onEdit={() => setDrawer(a)} onRemove={() => setRemoving(a)} onYield={() => void launchYield(a)} />
+              <GoalCard account={a} plan={planOf(a.id)!} box={boxOf(a.id)} onEdit={() => setDrawer(a)} onRemove={() => setRemoving(a)} onYield={() => void launchYield(a)} />
             </li>
           ))}
         </ul>
@@ -320,6 +334,7 @@ export function Metas() {
             key={drawer === 'new' ? 'new' : drawer.id}
             accounts={drawer === 'new' ? free : active}
             account={drawer === 'new' ? null : drawer}
+            cdi={cdi}
             plan={drawer === 'new' ? undefined : planOf(drawer.id)}
             onDone={() => setDrawer(null)}
             onCancel={() => setDrawer(null)}

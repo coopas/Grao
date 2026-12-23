@@ -18,6 +18,7 @@ use super::sequence::{keep_sequence_above, next_in_sequence};
 use crate::core::cycle::{add_months_to_key, invoice_choices, invoice_month_for, StoredCycle};
 use crate::core::installments::plan_installments;
 use crate::db::connection::Db;
+use crate::invest::store::assert_free;
 use crate::shared::api::DaySum;
 use crate::shared::dates::{add_months, is_iso_date, is_tx_date, TX_DATE_MAX};
 use crate::shared::limits::INSTALLMENTS_MAX;
@@ -866,6 +867,7 @@ pub fn update_transaction(db: &Db, id: i64, i: &TransactionInput) -> Res<Transac
         if stored.dest_card_id.is_some() {
             return Err(AppError::validation(&["fatura"]));
         }
+        assert_free(db, id)?;
         assert_valid(db, i, Some(&stored))?;
         let person = person_for(db, i.kind, i.person_id, stored.person_id)?;
         let mut place = None;
@@ -1412,6 +1414,7 @@ pub fn restore_transaction(db: &Db, t: &Transaction) -> Res<Transaction> {
 pub fn remove_transaction(db: &Db, id: i64) -> Res<Transaction> {
     db.transaction(|| {
         let t = get_transaction(db, id)?.ok_or(AppError::NotFound("Lançamento"))?;
+        assert_free(db, id)?;
         // `transaction_tags` some em cascata.
         db.run("DELETE FROM transactions WHERE id = ?", [id])?;
         Ok(t)
@@ -1447,6 +1450,7 @@ pub fn remove_leftovers(db: &Db, ids: &[i64]) -> Res<Vec<Transaction>> {
                 [id],
             )?;
             if let Some(t) = hydrate(db, &rows)?.pop() {
+                assert_free(db, id)?;
                 db.run("DELETE FROM transactions WHERE id = ?", [id])?;
                 removed.push(t);
             }

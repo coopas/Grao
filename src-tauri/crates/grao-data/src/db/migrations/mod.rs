@@ -6,3 +6,4 @@ pub mod m002_cartoes;
 pub mod m003_planejamento;
 pub mod m004_guardado;
 pub mod m005_banco;
+pub mod m006_investimentos;

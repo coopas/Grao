@@ -94,6 +94,9 @@
   --chart-fill: var(--grey-500);
   --chart-dot-ring: var(--grey-0);
   --chart-dot-muted: var(--grey-400);
+  /* As duas linhas de Investimentos (conferidas para daltonismo e contraste; a do principal é também tracejada). */
+  --series-bruto: #007a9b;
+  --series-principal: #b45309;
   /* O fundo do QR do pareamento: branco nos dois temas (a câmera lê preto no branco). */
   --qr-paper: #ffffff;
 
@@ -334,6 +337,8 @@
   --chart-fill: #8d8d94;
   --chart-dot-ring: #2a2b2f;
   --chart-dot-muted: #6a6b72;
+  --series-bruto: #1b95b2;
+  --series-principal: #c47a1c;
 
   --shadow-panel: 0 40px 80px -24px rgba(0, 0, 0, 0.6), 0 14px 28px -12px rgba(0, 0, 0, 0.4);
   --shadow-rail: 0 30px 60px -18px rgba(0, 0, 0, 0.7), 0 10px 20px -8px rgba(0, 0, 0, 0.5);

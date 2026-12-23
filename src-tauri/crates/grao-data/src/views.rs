@@ -370,6 +370,7 @@ pub fn dashboard(db: &Db, kind: PeriodKind, reference: &str, today: &str) -> Res
         recent,
         pending_count,
         saved_cents,
+        saved_estimated_cents: crate::invest::overview::saved_estimated(db, today)?,
         people_expected,
     })
 }

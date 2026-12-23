@@ -13,6 +13,8 @@ pub mod balances;
 pub mod business_days;
 pub mod cards;
 pub mod cycle;
+pub mod di;
 pub mod installments;
 pub mod recurrence;
 pub mod summary;
+pub mod tax;

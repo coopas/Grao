@@ -282,7 +282,25 @@ fn simulate(cx: &Cx, args: &Value) -> Done {
             })
         })
         .collect();
-    Ok(json!({ "saved": false, "before": before, "after": after, "invoices": invoices }))
+    // O efeito no livre de cada mês (e no aporte, se pedido). Num cartão, o mês é o do vencimento da fatura.
+    let first = invoices
+        .first()
+        .and_then(|i| i["dueDate"].as_str())
+        .map(|d| month_key(d).to_string())
+        .filter(|m| m.as_str() >= month_key(&cx.today));
+    let mut purchase = json!({
+        "amountCents": args["amountCents"],
+        "installments": args["installments"].as_i64().unwrap_or(1),
+        "reduceContribution": !args["reduceContributionOf"].is_null(),
+        "accountId": args["reduceContributionOf"],
+    });
+    if let Some(first) = first {
+        purchase["firstMonth"] = json!(first);
+    }
+    let month = cx.call("grao:month.simulatePurchase", json!([purchase]))?;
+    Ok(
+        json!({ "saved": false, "before": before, "after": after, "invoices": invoices, "month": month }),
+    )
 }
 
 /// Os campos de id e o nome que cada um ganha ao lado.

@@ -203,6 +203,9 @@ pub fn update_account(db: &Db, id: i64, p: &AccountPatch) -> Res<Account> {
     if !errors.is_empty() {
         return Err(AppError::validation(&errors));
     }
+    if archived && !current.archived.is_one() {
+        crate::invest::moves::assert_archivable(db, id)?;
+    }
     db.run(
         "UPDATE accounts SET name = ?, type = ?, initial_balance_cents = ?, archived = ?, bank = ? WHERE id = ?",
         params![

@@ -50,7 +50,8 @@ const SHOTS = [
   { file: 'lancamentos.png', label: 'Lançamentos' },
   { file: 'cartoes.png', label: 'Cartões', after: openFirstCard },
   { file: 'calendario.png', label: 'Calendário' },
-  { file: 'contas-fixas.png', label: 'Contas fixas' }
+  { file: 'contas-fixas.png', label: 'Contas fixas' },
+  { file: 'investimentos.png', label: 'Investimentos' }
 ]
 /** Os celulares da revisão: largura, altura e tema. */
 const REVIEW_VARIANTS = [
@@ -82,6 +83,11 @@ const REVIEW_SHOTS = [
   { file: 'contas-fixas', label: 'Contas fixas' },
   { file: 'planejar', label: 'Planejar' },
   { file: 'metas', label: 'Metas' },
+  { file: 'investimentos', label: 'Investimentos' },
+  { file: 'caixinha', label: 'Investimentos', after: openFirstBox },
+  { file: 'resgate', label: 'Investimentos', open: (p) => clickButton(p, ['Resgate']) },
+  { file: 'aporte', label: 'Investimentos', open: (p) => clickButton(p, ['Aporte']) },
+  { file: 'nova-caixinha', label: 'Investimentos', open: (p) => clickButton(p, ['Nova caixinha']) },
   { file: 'pessoas', label: 'Pessoas' },
   { file: 'configuracoes', label: 'Configurações' },
   { file: 'menu-mais', label: 'Início', open: openMore, scroll: false },
@@ -214,8 +220,9 @@ function bridgeScript() {
   window.__graoVolta = (id, ok, text) => {
     const w = waiting.get(id)
     waiting.delete(id)
-    window.__graoPendentes--
+    // A resposta de um pedido feito antes de a página recarregar não é desta conta.
     if (!w) return
+    window.__graoPendentes--
     if (ok) w.resolve(JSON.parse(text))
     else w.reject(new Error(text))
   }
@@ -436,6 +443,15 @@ async function clickButton(page, names) {
   })()`)
   if (!clicked) throw new Error(`nenhum botão ${names.join(' / ')}`)
   await page.waitFor('o diálogo abrir', `!!document.querySelector('[role="dialog"]')`)
+}
+
+/** Em Investimentos, abre a primeira caixinha, com o gráfico. */
+async function openFirstBox(page) {
+  await page.waitFor('as caixinhas', `!!document.querySelector('main h2 button')`)
+  await page.evaluate(`document.querySelector('main h2 button').click()`)
+  await page.waitFor('a caixinha', `document.querySelector('main')?.textContent.includes('Plano de aportes')`)
+  await page.evaluate(`[...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === 'Ver gráfico').click()`)
+  await page.waitFor('o gráfico', `!!document.querySelector('main [role="slider"] svg')`)
 }
 
 /** No Calendário, abre o dia de hoje. */

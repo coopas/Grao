@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use grao_data::clock::FixedClock;
+use grao_data::invest::rates::store_payload;
 use grao_data::ipc::envelope::{plain_error, GENERIC};
 use grao_data::ipc::guards::title_bar_state;
 use grao_data::ipc::{has_envelope, Api, BackupUi, SaveKind};
@@ -30,6 +31,8 @@ use serde_json::{json, Value};
 const ROOT_PREFIX: &str = "grao-capturas-";
 /// O canal que no app é da casca, não do `Api` (a cor da barra nativa): aqui só a guarda.
 const TITLE_BAR: &str = "grao:window.titleBar";
+/// Só daqui: as taxas do CDI inventadas pela semente, no formato do Banco Central (no app, quem busca é a casca).
+const CDI: &str = "capturas:cdi";
 
 /// Sem diálogos nem janela: salvar e abrir respondem "cancelou"; abrir pasta e recarregar não fazem nada.
 struct NoUi;
@@ -87,6 +90,19 @@ fn serve(api: &Api, channel: &str, args_json: &str) -> Result<Value, String> {
     if channel == TITLE_BAR {
         title_bar_state(args.first()).map_err(|e| plain_error(&e))?;
         return Ok(Value::Null);
+    }
+    if channel == CDI {
+        let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or_default();
+        let stored = api
+            .with_host(|host| {
+                host.db()
+                    .map(|db| store_payload(db, text(0), text(1), text(2)))
+            })
+            .and_then(Result::ok)
+            .and_then(Result::ok);
+        return stored
+            .map(|s| json!(s.added))
+            .ok_or_else(|| "taxas recusadas".to_string());
     }
     api.call(channel, &args)
 }

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
-import { House, ArrowLeftRight, CalendarDays, Wallet, CreditCard, Repeat, Settings, UsersRound, Target, PiggyBank, type LucideIcon } from 'lucide-react'
+import { House, ArrowLeftRight, CalendarDays, Wallet, CreditCard, Repeat, Settings, UsersRound, Target, PiggyBank, Sprout, type LucideIcon } from 'lucide-react'
 
-export type Screen = 'inicio' | 'lancamentos' | 'calendario' | 'contas' | 'cartoes' | 'recorrentes' | 'planejar' | 'metas' | 'pessoas' | 'configuracoes'
+export type Screen = 'inicio' | 'lancamentos' | 'calendario' | 'contas' | 'cartoes' | 'recorrentes' | 'investimentos' | 'planejar' | 'metas' | 'pessoas' | 'configuracoes'
 
 export const SCREEN_INFO: Record<Screen, { label: string; icon: LucideIcon }> = {
   inicio: { label: 'Início', icon: House },
@@ -10,6 +10,7 @@ export const SCREEN_INFO: Record<Screen, { label: string; icon: LucideIcon }> = 
   contas: { label: 'Contas', icon: Wallet },
   cartoes: { label: 'Cartões', icon: CreditCard },
   recorrentes: { label: 'Contas fixas', icon: Repeat },
+  investimentos: { label: 'Investimentos', icon: Sprout },
   planejar: { label: 'Planejar', icon: Target },
   metas: { label: 'Metas', icon: PiggyBank },
   pessoas: { label: 'Pessoas', icon: UsersRound },
@@ -19,7 +20,7 @@ export const SCREEN_INFO: Record<Screen, { label: string; icon: LucideIcon }> = 
 /** Seções do menu lateral. Só entram telas que já existem. */
 export const MENU_SECTIONS: { label: string; screens: Screen[] }[] = [
   { label: 'Visão', screens: ['inicio', 'lancamentos', 'calendario'] },
-  { label: 'Dinheiro', screens: ['contas', 'cartoes', 'recorrentes'] },
+  { label: 'Dinheiro', screens: ['contas', 'cartoes', 'recorrentes', 'investimentos'] },
   { label: 'Planejar', screens: ['planejar', 'metas', 'pessoas'] }
 ]
 
@@ -75,6 +76,42 @@ export function useCardFocus(): CardFocus | null {
       return () => focusListeners.delete(l)
     },
     () => cardFocus
+  )
+}
+
+/** O que fazer ao abrir uma caixinha em Investimentos. */
+export type InvestAction = 'aporte' | 'resgate' | 'conferir' | 'plano'
+export interface InvestFocus {
+  accountId: number
+  action?: InvestAction
+}
+
+let investFocus: InvestFocus | null = null
+const investListeners = new Set<() => void>()
+
+function setInvestFocus(next: InvestFocus | null): void {
+  investFocus = next
+  investListeners.forEach((l) => l())
+}
+
+/** Abre Investimentos já no detalhe de uma caixinha (e, se dada, na ação). */
+export function openInvestment(accountId: number, action?: InvestAction): void {
+  setInvestFocus(action ? { accountId, action } : { accountId })
+  go('investimentos')
+}
+
+/** Volta de uma caixinha para a lista. */
+export function closeInvestment(): void {
+  if (investFocus !== null) setInvestFocus(null)
+}
+
+export function useInvestFocus(): InvestFocus | null {
+  return useSyncExternalStore(
+    (l) => {
+      investListeners.add(l)
+      return () => investListeners.delete(l)
+    },
+    () => investFocus
   )
 }
 

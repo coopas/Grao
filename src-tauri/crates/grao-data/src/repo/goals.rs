@@ -12,6 +12,7 @@ use super::people::month_bounds;
 use super::transactions::{all_transactions, create_transaction};
 use crate::core::balances::account_balance;
 use crate::db::connection::Db;
+use crate::invest::store::is_cdi_account;
 use crate::shared::dates::add_days;
 use crate::shared::money::MAX_CENTS;
 use crate::shared::types::{
@@ -131,6 +132,12 @@ pub fn set_plan(db: &Db, account_id: i64, p: &PlanPatch) -> Res<AccountPlan> {
         if !list_accounts(db)?.iter().any(|a| a.id == account_id) {
             return Err(AppError::NotFound("Conta"));
         }
+        // Na conta do CDI, o rendimento é o dos lotes, e o dinheiro fica sempre fora do livre.
+        if (matches!(p.yield_bp, Some(Some(_))) || p.saved == Some(false))
+            && is_cdi_account(db, account_id)?
+        {
+            return Err(cdi_refusal());
+        }
         let mut plan = plan_of(db, account_id)?;
         if let Some(v) = p.goal_cents {
             plan.goal_cents = v;
@@ -218,7 +225,7 @@ pub fn list_yields(db: &Db) -> Res<Vec<YieldEntry>> {
 }
 
 /// A categoria do rendimento: Rendimentos (pela arte ou pelo nome), de receita e ativa.
-fn yield_category(db: &Db) -> Res<Option<i64>> {
+pub(crate) fn yield_category(db: &Db) -> Res<Option<i64>> {
     let cats = categories_for_validation(db)?;
     let active = cats
         .iter()
@@ -247,7 +254,7 @@ const MONTH_NAMES: [&str; 12] = [
     "dezembro",
 ];
 
-fn month_name(month: &str) -> &'static str {
+pub(crate) fn month_name(month: &str) -> &'static str {
     let m: usize = month.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
     MONTH_NAMES[(m.clamp(1, 12)) - 1]
 }
@@ -258,7 +265,7 @@ fn percent_text(bp: i64) -> String {
 }
 
 /// `R$ 1.234,56` (para a observação do lançamento).
-fn brl(cents: i64) -> String {
+pub(crate) fn brl(cents: i64) -> String {
     let reais = (cents / 100).to_string();
     let mut grouped = String::new();
     for (i, c) in reais.chars().enumerate() {
@@ -268,6 +275,13 @@ fn brl(cents: i64) -> String {
         grouped.push(c);
     }
     format!("R$ {grouped},{:02}", cents % 100)
+}
+
+fn cdi_refusal() -> AppError {
+    AppError::Expected {
+        message: "Esta conta é uma caixinha que rende pelo CDI: o rendimento sai das aplicações dela, em Investimentos.".into(),
+        codes: vec!["caixinha-cdi".to_string()],
+    }
 }
 
 /// Lança o rendimento do mês `month` na conta: uma receita (Rendimentos) de `saldo no fim do mês anterior × taxa`,
@@ -280,6 +294,9 @@ pub fn launch_yield(db: &Db, account_id: i64, month: &str, today: &str) -> Res<T
             .into_iter()
             .find(|a| a.id == account_id)
             .ok_or(AppError::NotFound("Conta"))?;
+        if is_cdi_account(db, account_id)? {
+            return Err(cdi_refusal());
+        }
         let done: Option<(i64, String, i64)> = db
             .conn()
             .query_row(

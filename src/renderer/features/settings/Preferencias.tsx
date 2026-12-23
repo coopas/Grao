@@ -7,6 +7,7 @@ import { useToast } from '../../ui/Toast'
 import { saveReduceMotion } from './motionPref'
 import { saveThemePref } from './themePref'
 import { Atualizacoes } from './Atualizacoes'
+import { CaixinhasPrefs } from './CaixinhasPrefs'
 import { SegundoPlano } from './SegundoPlano'
 import { VerificarDados } from './VerificarDados'
 import { backgroundAvailable } from '../background/backgroundAvailable'
@@ -104,7 +105,7 @@ export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
           <div className={styles.text}>
             <span className={styles.label}>Seus dados ficam neste computador</span>
             <span className={styles.hint}>
-              O Grão não envia os seus dados pela internet. Só uma IA que você ligar na aba IA pode lê-los. Na aba Backup você exporta uma cópia e vê as cópias
+              O Grão não envia os seus dados pela internet. Com uma caixinha do CDI, ele busca as taxas no Banco Central, sem mandar nada seu. Só uma IA que você ligar na aba IA pode lê-los. Na aba Backup você exporta uma cópia e vê as cópias
               automáticas.
             </span>
           </div>
@@ -114,6 +115,8 @@ export function Preferencias({ onOpenBackup }: { onOpenBackup?(): void }) {
           <VerificarDados />
         </div>
       </section>
+
+      <CaixinhasPrefs />
 
       {backgroundAvailable() && <SegundoPlano />}
 

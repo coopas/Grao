@@ -195,7 +195,7 @@ fn pagamento_com_data_futura_tem_codigo_e_explicado_troca_a_frase() {
 
 /// As leituras que geram antes (`fresh()`, `ipc.ts:150-154` e os handlers que a chamam; as oito do TS e as
 /// visões novas que somam lançamentos do mês).
-const GENERATING_READS: [&str; 10] = [
+const GENERATING_READS: [&str; 19] = [
     "grao:accounts.list",
     "grao:transactions.list",
     "grao:transactions.daySums",
@@ -206,6 +206,15 @@ const GENERATING_READS: [&str; 10] = [
     "grao:dashboard.get",
     "grao:people.summary",
     "grao:planning.months",
+    "grao:investments.overview",
+    "grao:investments.detail",
+    "grao:investments.curve",
+    "grao:investments.simulate",
+    "grao:investments.simulateGoal",
+    "grao:investments.alerts",
+    "grao:contributions.list",
+    "grao:month.summary",
+    "grao:month.simulatePurchase",
 ];
 
 /// Um banco de 08/12 com tudo o que os 46 canais precisam para uma chamada que passa nas guardas: a conta 1 com
@@ -420,6 +429,49 @@ fn valid_args(f: &Fixture, channel: &str) -> Value {
         "grao:cards.installments" | "grao:repair.check" => json!([]),
         "grao:repair.apply" => json!([[{ "key": "sobras-de-contas-fixas", "ids": [1] }]]),
         "grao:repair.undo" => json!([[f.removed_tx]]),
+        "grao:investments.overview" | "grao:investments.alerts" | "grao:rates.status" => json!([]),
+        "grao:month.summary" => json!([null]),
+        "grao:investments.detail"
+        | "grao:investments.toManual"
+        | "grao:investments.unlink"
+        | "grao:contributions.remove" => json!([2]),
+        "grao:investments.curve" => json!([null, "6m"]),
+        "grao:investments.previewLink" | "grao:investments.link" => {
+            json!([{ "accountId": 2, "profile": { "product": "manual", "liquidity": "diaria" } }])
+        }
+        "grao:investments.edit" => {
+            json!([{ "accountId": 2, "profile": { "product": "manual", "liquidity": "diaria" } }])
+        }
+        "grao:investments.setClosed" => json!([2, true]),
+        "grao:investments.contribute" => {
+            json!([{ "accountId": 2, "sourceAccountId": 1, "amountCents": 100, "date": "2026-12-11" }])
+        }
+        "grao:investments.simulate" => json!([{ "accountId": 2, "want": "total" }]),
+        "grao:investments.redeem" => {
+            json!([{ "accountId": 2, "destAccountId": 1, "date": "2026-12-11", "want": "total" }])
+        }
+        "grao:investments.settle" => json!([{ "eventId": 1, "settledOn": "2026-12-11" }]),
+        "grao:investments.reconcile" => json!([{ "eventId": 1 }]),
+        "grao:investments.revert" => json!([1, ""]),
+        "grao:investments.check" => {
+            json!([{ "accountId": 2, "date": "2026-12-11", "basis": "bruto", "valueCents": 100 }])
+        }
+        "grao:investments.changeRate" => {
+            json!([{ "accountId": 2, "from": "2026-12-11", "cdiBp": 11000, "existing": false }])
+        }
+        "grao:investments.simulateGoal" => json!([{ "goalCents": 100000 }]),
+        "grao:investments.dismissAlert" => json!(["saldo:2026-12"]),
+        "grao:contributions.list" => json!([2, "2026-12", 12]),
+        "grao:contributions.save" => {
+            json!([{ "accountId": 2, "sourceAccountId": 1, "day": 5, "policy": "antes",
+            "steps": [{ "fromMonth": "2026-12", "amountCents": 100 }] }])
+        }
+        "grao:contributions.setMonth" => {
+            json!([{ "accountId": 2, "month": "2026-12", "amountCents": 0 }])
+        }
+        "grao:contributions.postpone" => json!([2, "2026-12"]),
+        "grao:month.simulatePurchase" => json!([{ "amountCents": 20000 }]),
+        "grao:rates.list" => json!(["2026-12-01", "2026-12-11"]),
         other => panic!("sem argumentos para {other}"),
     }
 }
@@ -556,4 +608,84 @@ fn pagar_antes_com_dois_codigos_nao_troca_a_frase() {
         got,
         json!({ "ok": false, "error": "Confira os dados: a conta é inválida; a categoria é inválida.", "codes": ["conta", "categoria"] })
     );
+}
+
+/// As caixinhas pela ponte, do vínculo ao resgate, com os nomes que a tela usa; pacotes errados param na guarda.
+#[test]
+fn caixinha_pela_ponte() {
+    let db = mem();
+    let clock = FixedClock::at("2026-12-22T09:00:00").unwrap();
+    let c = |channel: &str, args: Value| call(&db, &clock, channel, args).unwrap();
+    value(c(
+        "grao:accounts.create",
+        json!([{ "name": "Conta", "type": "corrente", "initialBalanceCents": 500000 }]),
+    ));
+    let profile = json!({ "product": "cdb", "liquidity": "diaria", "cdiBp": 10000 });
+    let pack = json!([{ "name": "Reserva", "profile": profile, "goalCents": 1000000 }]);
+    let preview = value(c("grao:investments.previewLink", pack.clone()));
+    assert_eq!(preview["position"]["grossCents"], 0);
+    assert_eq!(
+        value(c("grao:investments.overview", json!([])))["positions"],
+        json!([])
+    );
+    let made = value(c("grao:investments.link", pack));
+    let id = made["accountId"].clone();
+    assert_eq!(
+        (&made["mode"], &made["goalPercent"], &made["saved"]),
+        (&json!("cdi"), &json!(0), &json!(true))
+    );
+    let put = json!([{ "accountId": id, "sourceAccountId": 1, "amountCents": 80000, "date": "2026-12-22", "requestId": "a", "expectedVersion": made["version"] }]);
+    let moved = value(c("grao:investments.contribute", put.clone()));
+    assert_eq!(moved["repeated"], false);
+    assert_eq!(
+        value(c("grao:investments.contribute", put))["repeated"],
+        true
+    );
+    let d = c("grao:dashboard.get", json!(["mes", "2026-12-22"]));
+    assert_eq!(
+        (&d["savedCents"], &d["savedEstimatedCents"]),
+        (&json!(80000), &json!(80000))
+    );
+    let detail = value(c("grao:investments.detail", json!([id, 0])));
+    assert_eq!(detail["events"][0]["kind"], "aporte");
+    let out = value(c(
+        "grao:investments.redeem",
+        json!([{ "accountId": id, "destAccountId": 1, "date": "2026-12-22", "want": "bruto", "amountCents": 30000, "settledOn": "2026-12-22" }]),
+    ));
+    assert_eq!(out["event"]["amountCents"], 30000);
+    assert_eq!(
+        value(c("grao:month.summary", json!([])))["cashSettledCents"],
+        450000
+    );
+    value(c(
+        "grao:investments.revert",
+        json!([out["event"]["id"], "engano", null]),
+    ));
+    for (channel, args, what) in [
+        (
+            "grao:investments.contribute",
+            json!([{ "accountId": id, "amountCents": 1.5, "date": "2026-12-22" }]),
+            "aporte",
+        ),
+        (
+            "grao:investments.contribute",
+            json!([{ "accountId": id, "amountCents": 1, "date": "2026-12-22", "extra": 1 }]),
+            "aporte",
+        ),
+        ("grao:investments.redeem", json!([]), "resgate"),
+        (
+            "grao:investments.link",
+            json!([{ "profile": { "product": "fundo", "liquidity": "diaria" } }]),
+            "caixinha",
+        ),
+        ("grao:month.summary", json!(["ano"]), "até quando"),
+        ("grao:investments.curve", json!([id, "10a"]), "período"),
+        ("grao:rates.list", json!(["2026-13-01", "2026-12-01"]), "de"),
+    ] {
+        assert_eq!(
+            c(channel, args),
+            json!({ "ok": false, "error": format!("Dados inválidos: {what}.") }),
+            "{channel}"
+        );
+    }
 }

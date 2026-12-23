@@ -42,8 +42,8 @@ export async function seed(call, now) {
   const viagem = await account({ name: 'Viagem', type: 'poupanca', initialBalanceCents: reais(1500) })
 
   // ---- Metas (Planejar e Metas): a reserva na poupança e a viagem numa caixinha ----
-  await ok('grao:goals.set', poupanca.account, { goalCents: reais(20000), goalDate: dia(12, 1), goalArt: 'metas/reserva', yieldBp: 85 })
-  await ok('grao:goals.set', viagem.account, { goalCents: reais(6000), goalDate: dia(7, 1), goalArt: 'metas/viagem' })
+  await ok('grao:goals.set', poupanca.account, { goalCents: reais(20000), goalDate: dia(12, 1), goalArt: 'metas/reserva', yieldBp: 85, saved: true })
+  await ok('grao:goals.set', viagem.account, { goalCents: reais(6000), goalDate: dia(7, 1), goalArt: 'metas/viagem', saved: true })
 
   // ---- Limites do mês por categoria ----
   for (const [name, value] of [['Mercado', 1200], ['Restaurante', 300], ['Delivery', 150], ['Combustível', 250]]) {
@@ -198,6 +198,40 @@ export async function seed(call, now) {
   }
   await payClosed(azul.card, false)
   await payClosed(verde.card, true)
+
+  // ---- Caixinhas: a reserva num CDB a 110% do CDI, uma aplicação travada até o vencimento e um saldo manual ----
+  // A viagem e a poupança (que têm meta) ficam como contas guardadas comuns.
+  const reserva = await ok('grao:investments.link', {
+    name: 'Reserva de emergência',
+    profile: { product: 'cdb', institution: 'Banco Exemplo', objective: 'Reserva', liquidity: 'diaria', cdiBp: 11000 },
+    goalCents: reais(15000), goalDate: dia(10, 1), reserve: true, saved: true,
+    lots: [{ acquiredOn: dia(-8, 6), costCents: reais(5000) }, { acquiredOn: dia(-3, 5), costCents: reais(1500) }]
+  })
+  const reforma = await ok('grao:investments.link', {
+    name: 'Reforma da cozinha',
+    profile: { product: 'rdb', institution: 'Outro Banco', objective: 'Casa', liquidity: 'vencimento', maturity: dia(14, 10), cdiBp: 12000 },
+    goalCents: reais(8000), saved: true, reserve: false,
+    lots: [{ acquiredOn: dia(-5, 10), costCents: reais(3000) }]
+  })
+  await ok('grao:investments.link', {
+    name: 'Presente das crianças',
+    profile: { product: 'manual', institution: 'Banco Exemplo', objective: 'Família', liquidity: 'diaria' },
+    saved: true, reserve: false, verified: { date: dia(0, 1), basis: 'liquido', valueCents: reais(640) }
+  })
+  // As taxas que o app buscaria no Banco Central: aqui, um valor inventado para cada dia que falta (menos o último).
+  const { rates } = await ok('grao:investments.overview')
+  const br = (d) => d.split('-').reverse().join('/')
+  const missing = rates.missingDates.slice(0, -1)
+  await call('capturas:cdi', JSON.stringify(missing.map((d) => ({ data: br(d), valor: '13.65' }))), missing[0], missing.at(-1))
+  await ok('grao:investments.contribute', { accountId: reserva.accountId, sourceAccountId: corrente.account, amountCents: reais(300), date: now.slice(0, 10) })
+  await ok('grao:contributions.save', {
+    accountId: reserva.accountId, sourceAccountId: corrente.account, day: 15, policy: 'antes',
+    steps: [{ fromMonth: dia(0, 1).slice(0, 7), amountCents: reais(500) }, { fromMonth: dia(3, 1).slice(0, 7), amountCents: reais(700) }]
+  })
+  await ok('grao:contributions.save', {
+    accountId: reforma.accountId, sourceAccountId: corrente.account, day: 20, policy: 'antes',
+    steps: [{ fromMonth: dia(1, 1).slice(0, 7), amountCents: reais(250) }]
+  })
 
   return { accounts: [corrente.account, poupanca.account, carteira.account, viagem.account], cards: [azul.card, verde.card] }
 }

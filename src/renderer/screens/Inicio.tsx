@@ -14,6 +14,7 @@ import { EvolutionBlock } from '../features/home/EvolutionBlock'
 import { ForecastBlock } from '../features/home/ForecastBlock'
 import { blockState, HomeBlock, MoreLink, type BlockState } from '../features/home/HomeBlock'
 import { MonthBlock } from '../features/home/MonthBlock'
+import { MyMonth } from '../features/home/MyMonth'
 import { AGENDA_ID, nextBill, UpcomingBills } from '../features/home/UpcomingBills'
 import { openTransactionEditor } from '../features/transaction-form/QuickEntry'
 import { CATEGORY_ICON, categoryArt, isPayment } from '../features/transaction-form/options'
@@ -167,6 +168,9 @@ function Saldo(props: {
           {!!data.savedCents && (
             <div className={styles.parts}>
               <p>Guardado à parte (fora do saldo): {formatBRL(data.savedCents)}</p>
+              {data.savedEstimatedCents !== undefined && data.savedEstimatedCents !== data.savedCents && (
+                <p>Com o rendimento estimado, antes do imposto: {formatBRL(data.savedEstimatedCents)}</p>
+              )}
             </div>
           )}
           {next && (
@@ -298,6 +302,12 @@ export function Inicio() {
 
       {settled && !noAccounts && (
         <div className={styles.page}>
+          {/* Com o painel fora do ar, o aviso é um só (o do saldo). */}
+          {(data || !dashboard.isError) && (
+            <div className={styles.myMonth}>
+              <MyMonth />
+            </div>
+          )}
           <div className={styles.grid} data-cards={hasCards || cardsFailed || undefined}>
             <Saldo data={data} state={dashState} withCards={withCards} paidAhead={paidAhead} next={next} className={styles.saldoArea} />
             {(hasCards || cardsFailed) && (

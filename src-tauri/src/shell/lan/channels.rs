@@ -10,7 +10,7 @@ use grao_data::ipc::handlers::DATA_CHANNELS;
 
 /// Os canais que só leem. Qualquer outro canal que rodou pode ter mudado os dados: depois dele, o servidor confere
 /// os digests.
-pub const READ_ONLY: [&str; 28] = [
+pub const READ_ONLY: [&str; 40] = [
     "grao:accounts.list",
     "grao:categories.list",
     "grao:categories.usage",
@@ -39,6 +39,18 @@ pub const READ_ONLY: [&str; 28] = [
     "grao:repair.check",
     "grao:banks.available",
     "grao:banks.logo",
+    "grao:investments.overview",
+    "grao:investments.detail",
+    "grao:investments.curve",
+    "grao:investments.previewLink",
+    "grao:investments.simulate",
+    "grao:investments.simulateGoal",
+    "grao:investments.alerts",
+    "grao:contributions.list",
+    "grao:month.summary",
+    "grao:month.simulatePurchase",
+    "grao:rates.status",
+    "grao:rates.list",
 ];
 
 /// O celular pode chamar este canal.
@@ -76,5 +88,6 @@ pub fn read_only(channel: &str) -> bool {
                 | "grao:ai.setEnabled"
                 | "grao:ai.setWrite"
                 | "grao:ai.rotateKey"
+                | "grao:rates.refresh"
         )
 }

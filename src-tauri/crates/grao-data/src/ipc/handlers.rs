@@ -1,5 +1,5 @@
 //! Porta de `buildHandlers` (`src/main/ipc.ts`): os canais de dados `grao:<grupo>.<método>` (os 46 do TS e, no fim,
-//! os que vieram depois dele: pessoas, orçamento, metas e planejamento). Cada um confere os
+//! os que vieram depois dele: pessoas, orçamento, metas, planejamento e, em [`super::invest`], as caixinhas). Cada um confere os
 //! argumentos pelas guardas, na ordem do TS, gera as cobranças onde o TS gera (`fresh()` e `archiving`) e chama o
 //! repositório ou a visão. Os canais com envelope (`safe`) resolvem `{ ok, value } | { ok: false, … }`; os simples
 //! (`plain`) resolvem o valor ou rejeitam com a mensagem (`Err`).
@@ -68,7 +68,7 @@ pub const PLAIN_CHANNELS: [&str; 19] = [
 pub const TS_DATA_CHANNELS: usize = 46;
 
 /// Todos os canais de dados, na ordem de `buildHandlers` (os novos no fim).
-pub const DATA_CHANNELS: [&str; 63] = [
+pub const DATA_CHANNELS: [&str; 92] = [
     "grao:accounts.list",
     "grao:accounts.create",
     "grao:accounts.update",
@@ -132,6 +132,35 @@ pub const DATA_CHANNELS: [&str; 63] = [
     "grao:repair.check",
     "grao:repair.apply",
     "grao:repair.undo",
+    "grao:investments.overview",
+    "grao:investments.detail",
+    "grao:investments.curve",
+    "grao:investments.previewLink",
+    "grao:investments.link",
+    "grao:investments.edit",
+    "grao:investments.toManual",
+    "grao:investments.unlink",
+    "grao:investments.setClosed",
+    "grao:investments.contribute",
+    "grao:investments.simulate",
+    "grao:investments.redeem",
+    "grao:investments.settle",
+    "grao:investments.reconcile",
+    "grao:investments.revert",
+    "grao:investments.check",
+    "grao:investments.changeRate",
+    "grao:investments.simulateGoal",
+    "grao:investments.alerts",
+    "grao:investments.dismissAlert",
+    "grao:contributions.list",
+    "grao:contributions.save",
+    "grao:contributions.setMonth",
+    "grao:contributions.postpone",
+    "grao:contributions.remove",
+    "grao:month.summary",
+    "grao:month.simulatePurchase",
+    "grao:rates.status",
+    "grao:rates.list",
 ];
 
 /// Um canal de `buildHandlers`. `db` `None` = manutenção: todo canal recusa antes de conferir os argumentos
@@ -463,6 +492,7 @@ fn serve(db: &Db, today: &str, channel: &str, args: &[Value]) -> Res<Value> {
         "grao:repair.check" => to_json(repair_check(db, today)?),
         "grao:repair.apply" => to_json(repair_apply(db, &guard::fixes(a(0))?, today)?),
         "grao:repair.undo" => to_json(restore_leftovers(db, &guard::leftover_rows(a(0))?)?),
+        other if super::invest::owns(other) => super::invest::serve(db, today, other, args),
         other => Err(AppError::Internal(format!("canal sem handler: {other}"))),
     }
 }

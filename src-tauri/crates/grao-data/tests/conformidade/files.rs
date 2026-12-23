@@ -1659,8 +1659,8 @@ fn as_sondas_cobrem_toda_coluna_menos_as_chaves_inteiras() {
     // Só os nomes (não os tipos) vêm do spec aqui.
     let mut want: Vec<(String, String)> = Vec::new();
     for (table, cols) in grao_data::backup::columns::COLUMN_SPEC {
-        // As tabelas da migração 3 não têm sondas por arquivo (os arquivos-base são da v2).
-        if comum::replay::V3_TABLES.contains(table) {
+        // As tabelas das migrações 3 e 6 não têm sondas por arquivo (os arquivos-base são da v2).
+        if comum::replay::V3_TABLES.contains(table) || comum::replay::V6_TABLES.contains(table) {
             continue;
         }
         for (column, _) in *cols {

@@ -78,6 +78,44 @@ export function buildApi(call: Call, events: Events): GraoApi {
       yields: () => call('goals.yields'),
       launchYield: (accountId, month) => call('goals.launchYield', accountId, month)
     },
+    investments: {
+      overview: () => call('investments.overview'),
+      detail: (accountId, page) => call('investments.detail', accountId, page),
+      curve: (accountId, range) => call('investments.curve', accountId, range),
+      previewLink: (i) => call('investments.previewLink', i),
+      link: (i) => call('investments.link', i),
+      edit: (i) => call('investments.edit', i),
+      toManual: (accountId, verified) => call('investments.toManual', accountId, verified),
+      unlink: (accountId) => call('investments.unlink', accountId),
+      setClosed: (accountId, closed) => call('investments.setClosed', accountId, closed),
+      contribute: (i) => call('investments.contribute', i),
+      simulate: (i) => call('investments.simulate', i),
+      redeem: (i) => call('investments.redeem', i),
+      settle: (i) => call('investments.settle', i),
+      reconcile: (i) => call('investments.reconcile', i),
+      revert: (eventId, reason, expectedVersion) => call('investments.revert', eventId, reason, expectedVersion),
+      check: (i) => call('investments.check', i),
+      changeRate: (i) => call('investments.changeRate', i),
+      simulateGoal: (i) => call('investments.simulateGoal', i),
+      alerts: () => call('investments.alerts'),
+      dismissAlert: (key) => call('investments.dismissAlert', key)
+    },
+    contributions: {
+      list: (accountId, month, count) => call('contributions.list', accountId, month, count),
+      save: (i) => call('contributions.save', i),
+      setMonth: (i) => call('contributions.setMonth', i),
+      postpone: (accountId, month) => call('contributions.postpone', accountId, month),
+      remove: (accountId) => call('contributions.remove', accountId)
+    },
+    month: {
+      summary: (horizon) => call('month.summary', horizon),
+      simulatePurchase: (i) => call('month.simulatePurchase', i)
+    },
+    rates: {
+      status: () => call('rates.status'),
+      list: (from, to) => call('rates.list', from, to),
+      refresh: () => call('rates.refresh')
+    },
     planning: { months: (end, count) => call('planning.months', end, count) },
     repair: {
       check: () => call('repair.check'),

@@ -405,9 +405,9 @@ fn banco_antigo_e_copiado_antes_de_migrar_com_a_versao_de_antes_no_nome() {
     let s = Scratch::new("pre-migracao");
     seed(&s.join("grao.db"));
     assert_eq!(run_with(s.path(), &good_next(), NOW), Ok(()));
-    assert_eq!(pre_copies(&s), ["pre-migracao-v5-20261207-081500.db"]);
+    assert_eq!(pre_copies(&s), ["pre-migracao-v6-20261207-081500.db"]);
     let c =
-        rusqlite::Connection::open(s.join("backups/pre-migracao-v5-20261207-081500.db")).unwrap();
+        rusqlite::Connection::open(s.join("backups/pre-migracao-v6-20261207-081500.db")).unwrap();
     assert_eq!(
         c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
@@ -434,7 +434,7 @@ fn copia_pre_migracao_igual_a_uma_que_ja_existe_nao_se_repete() {
         );
         assert_eq!(r, Err((R::Migracao, DETAIL.migration, false, None)));
     }
-    assert_eq!(pre_copies(&s), ["pre-migracao-v5-20261207-081500.db"]);
+    assert_eq!(pre_copies(&s), ["pre-migracao-v6-20261207-081500.db"]);
     // O banco ficou na versão 2.
     let c = rusqlite::Connection::open(&live).unwrap();
     assert_eq!(
@@ -452,8 +452,8 @@ fn copia_pre_migracao_igual_a_uma_que_ja_existe_nao_se_repete() {
     assert_eq!(
         pre_copies(&s),
         [
-            "pre-migracao-v5-20261207-081500.db",
-            "pre-migracao-v5-20261207-091500.db"
+            "pre-migracao-v6-20261207-081500.db",
+            "pre-migracao-v6-20261207-091500.db"
         ]
     );
     // Cópia com o nome antigo e o mesmo conteúdo: a nova sai.
@@ -461,28 +461,28 @@ fn copia_pre_migracao_igual_a_uma_que_ja_existe_nao_se_repete() {
     seed(&s.join("grao.db"));
     let _ = run_with(s.path(), &failing_next(), NOW);
     fs::rename(
-        s.join("backups/pre-migracao-v5-20261207-081500.db"),
-        s.join("backups/pre-migracao-v5.db"),
+        s.join("backups/pre-migracao-v6-20261207-081500.db"),
+        s.join("backups/pre-migracao-v6.db"),
     )
     .unwrap();
     let _ = run_with(s.path(), &failing_next(), "2026-12-07T08:16:00");
-    assert_eq!(pre_copies(&s), ["pre-migracao-v5.db"]);
+    assert_eq!(pre_copies(&s), ["pre-migracao-v6.db"]);
     // Cópia de outra versão nunca serve de garantia; uma pasta com o nome também não.
     let s = Scratch::new("outra-versao");
     seed(&s.join("grao.db"));
     let _ = run_with(s.path(), &failing_next(), NOW);
     fs::rename(
-        s.join("backups/pre-migracao-v5-20261207-081500.db"),
+        s.join("backups/pre-migracao-v6-20261207-081500.db"),
         s.join("backups/pre-migracao-v9.db"),
     )
     .unwrap();
-    fs::create_dir(s.join("backups/pre-migracao-v5-20261201-000000.db")).unwrap();
+    fs::create_dir(s.join("backups/pre-migracao-v6-20261201-000000.db")).unwrap();
     let _ = run_with(s.path(), &failing_next(), "2026-12-07T08:16:00");
     assert_eq!(
         pre_copies(&s),
         [
-            "pre-migracao-v5-20261201-000000.db",
-            "pre-migracao-v5-20261207-081600.db",
+            "pre-migracao-v6-20261201-000000.db",
+            "pre-migracao-v6-20261207-081600.db",
             "pre-migracao-v9.db"
         ]
     );

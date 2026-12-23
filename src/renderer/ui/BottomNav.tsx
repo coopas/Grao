@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Ellipsis, Plus } from 'lucide-react'
 import { openQuickEntry } from '../features/transaction-form/QuickEntry'
-import { closeCard, MENU_SECTIONS, SCREEN_INFO, useNav, type Screen } from '../nav'
+import { closeCard, closeInvestment, MENU_SECTIONS, SCREEN_INFO, useNav, type Screen } from '../nav'
 import { Drawer } from './Drawer'
 import { usePendingCount } from './SidebarBlocks'
 import styles from './BottomNav.module.css'
@@ -19,6 +19,7 @@ export const MORE_SECTIONS: { label: string; screens: Screen[] }[] = [
 
 function open(screen: Screen, go: (s: Screen) => void): void {
   if (screen === 'cartoes') closeCard()
+  if (screen === 'investimentos') closeInvestment()
   go(screen)
 }
 

@@ -3,7 +3,7 @@
 use crate::shared::types::{Account, Transaction, TxKind, TxStatus};
 
 /// Efeito de um lançamento pago sobre uma conta (positivo entra, negativo sai).
-fn effect_on(account_id: i64, t: &Transaction) -> i64 {
+pub(crate) fn effect_on(account_id: i64, t: &Transaction) -> i64 {
     let here = t.account_id == Some(account_id);
     match t.kind {
         TxKind::Receita => {

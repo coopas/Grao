@@ -7,13 +7,19 @@ use super::types::{
 use serde::{Deserialize, Serialize};
 
 /// Chaves de configuração aceitas (lista fechada).
-pub const SETTING_KEYS: [&str; 6] = [
+pub const SETTING_KEYS: [&str; 12] = [
     "ultimaConta",
     "ultimoOnde",
     "periodoInicio",
     "reduzirMovimento",
     "tema",
     "metaEconomia",
+    "ocultarValores",
+    "margemProtegida",
+    "horizonteLivre",
+    "gastoEssencial",
+    "avisosInvestimentos",
+    "atualizarCdi",
 ];
 
 /// Cartão com a posição de hoje, a fatura aberta e a fatura a pagar (`CardSummary extends Card`).
@@ -168,6 +174,10 @@ pub struct Dashboard {
     /// Zero não vai no JSON.
     #[serde(skip_serializing_if = "is_zero")]
     pub saved_cents: i64,
+    /// O mesmo dinheiro guardado pelo valor de hoje: as caixinhas pela posição bruta estimada (ou conferida), com os
+    /// resgates a caminho, e as outras contas guardadas pelo saldo. Só com alguma caixinha.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_estimated_cents: Option<i64>,
     /// O que já está em "a receber" vindo de cada pessoa (receitas pendentes e previstas de conta fixa com a pessoa,
     /// até o fim do mês): o "se as pessoas pagarem" do previsto desconta isto do que ela deve, para não somar duas
     /// vezes. Vazio não vai no JSON.
